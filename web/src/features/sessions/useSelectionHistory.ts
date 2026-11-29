@@ -10,8 +10,9 @@ const MAX_CACHED_SESSIONS = 8;
 export function useSelectionHistory(
   chat: MutableRefObject<ChatState>, version: MutableRefObject<number>,
   history: MutableRefObject<Promise<void> | null>, update: (fn: (prev: ChatState) => ChatState) => void,
-  onRefresh: () => void,
+  onRefresh: () => void, setRetry: (fn: (() => void) | null) => void,
 ) {
+  const selfRef = useRef<(id: string) => void>(() => {});
   const [preview, setPreview] = useState<Preview | null>(null);
   const [reading, setReading] = useState(false);
   const sequence = useRef(0);
@@ -114,7 +115,10 @@ export function useSelectionHistory(
     const loading = api.history(id).then(snapshot => {
       if (current() && !chat.current.busy && snapshot.session_id === id) update(() => remember(snapshot));
     }).catch((error: unknown) => {
-      if (current()) update(prev => ({ ...prev, error: error instanceof Error ? error.message : '会话历史加载失败' }));
+      if (current()) {
+        setRetry(() => selfRef.current(id));
+        update(prev => ({ ...prev, error: error instanceof Error ? error.message : '会话历史加载失败' }));
+      }
     }).finally(() => {
       if (history.current === loading) {
         history.current = null;
@@ -122,7 +126,8 @@ export function useSelectionHistory(
       }
     });
     history.current = loading;
-  }, [chat, history, remember, update, version]);
+  }, [chat, history, remember, setRetry, update, version]);
+  selfRef.current = loadSelectionHistory;
 
   return { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory, reloadHistory, invalidateHistoryRefresh, committedKey, blankDraftId,
     cachedSelection: preview ? Boolean(preview.source) : committedCacheHit.current,
