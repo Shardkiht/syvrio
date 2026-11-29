@@ -25,15 +25,11 @@
   background-color: var(--accent-soft);
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.topics-browser, .document-subview) :is(button, summary) {
-    transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
-  }
   .topics-view:not([hidden]),
   .document-subview .result-article,
   .document-subview .pending-detail,
-  .document-subview .pending-footer,
-  .document-subview .candidate-evidence[open] > :not(summary) {
-    animation: surface-fade-in 140ms ease-out both;
+  .document-subview .pending-footer {
+    animation: surface-fade-in var(--view-motion) both;
   }
 }
 .memory-actions, .memory-pages, .memory-notice { padding: 6px 20px; }
