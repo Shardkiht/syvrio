@@ -1653,7 +1653,14 @@ button.fold-summary:hover {
   background: var(--accent);
 }
 .update-fill { opacity: 0; }
-.update-sweep { width: 30%; transform: translateX(116.6667%); }
+.update-sweep { width: 30%; transform: translateX(116.6667%); background: none; }
+.update-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+}
 .update-track[data-measured="true"] .update-fill { opacity: 1; }
 .update-track[data-measured="true"] .update-sweep { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
@@ -1662,14 +1669,21 @@ button.fold-summary:hover {
     animation: update-sweep 1150ms ease-in-out infinite alternate;
     transition: opacity 160ms ease;
   }
+  .update-sweep::before { animation: update-squeeze 1150ms ease-in-out infinite alternate; }
 }
 @keyframes update-sweep {
   from { transform: translateX(0); }
   to { transform: translateX(233.3333%); }
 }
+@keyframes update-squeeze {
+  0% { transform-origin: left; transform: scaleX(.72); }
+  20% { transform-origin: left; transform: scaleX(1); }
+  80% { transform-origin: right; transform: scaleX(1); }
+  100% { transform-origin: right; transform: scaleX(.72); }
+}
 @media (forced-colors: active) {
   .update-track { background: ButtonFace; }
-  .update-fill, .update-sweep { background: Highlight; }
+  .update-fill, .update-sweep::before { background: Highlight; }
 }
 .update-progress small { color: var(--muted); font-variant-numeric: tabular-nums; }
 

@@ -9,7 +9,7 @@ const release = {
   current, latest, available: true, managed: true, state: 'idle' as const, message: '',
 };
 
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); sessionStorage.clear(); });
 
 describe('software update', () => {
   it('restores measured download progress and clears it on install and failure', async () => {
@@ -84,6 +84,39 @@ describe('software update', () => {
     expect(changed).toHaveBeenCalledTimes(1);
     about.rerender(<SoftwareUpdate version={latest} onChanged={changed} />);
     expect(screen.getByRole('button', { name: 'Reload updated interface' })).toBeTruthy();
+  });
+
+  it('automatically reloads once when the installed version and its Web assets are ready', async () => {
+    vi.stubEnv('DEV', false);
+    vi.spyOn(api, 'updateStatus').mockResolvedValue({ state: 'completed', message: 'Update installed.' });
+    const onChanged = vi.fn();
+    const onReload = vi.fn();
+    const about = render(<SoftwareUpdate version={release.current} staticReady={false} onChanged={onChanged} onReload={onReload} />);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(onReload).not.toHaveBeenCalled();
+    about.rerender(<SoftwareUpdate version={latest} staticReady={false} onChanged={onChanged} onReload={onReload} />);
+    expect(onReload).not.toHaveBeenCalled();
+    about.rerender(<SoftwareUpdate version={latest} staticReady onChanged={onChanged} onReload={onReload} />);
+    await waitFor(() => expect(onReload).toHaveBeenCalledTimes(1));
+    about.unmount();
+    render(<SoftwareUpdate version={latest} staticReady onChanged={onChanged} onReload={onReload} />);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not automatically reload an incomplete or failed upgrade', async () => {
+    vi.stubEnv('DEV', false);
+    vi.useFakeTimers();
+    vi.spyOn(api, 'updateStatus')
+      .mockResolvedValueOnce({ state: 'running', message: 'Installing…' })
+      .mockResolvedValue({ state: 'failed', message: 'The previous version is running again.' });
+    const onReload = vi.fn();
+    render(<SoftwareUpdate version={latest} staticReady onChanged={vi.fn()} onReload={onReload} />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(onReload).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole('status').textContent).toContain('previous version');
+    expect(onReload).not.toHaveBeenCalled();
   });
 
   it('restores a completed update after About was closed during installation', async () => {
