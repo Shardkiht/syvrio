@@ -18,6 +18,7 @@ export function Composer({
   sessionId = null,
   drafts,
   busy,
+  stopping = false,
   checkingSelection = false,
   onSendAfterSelection,
   progress,
@@ -44,6 +45,7 @@ export function Composer({
   sessionId?: string | null;
   drafts?: Map<string | null, ComposerDraft>;
   busy: boolean;
+  stopping?: boolean;
   checkingSelection?: boolean;
   onSendAfterSelection?: (text: string, files: readonly File[], handedOff: () => void) => Promise<void>;
   progress: string;
@@ -414,8 +416,9 @@ export function Composer({
               )}
               <ContextMeter reading={meterReading} usage={contextUsage} newChat={newChat} compaction={compaction} />
               <button type="button" className={busy ? 'stop' : 'send'} onClick={busy ? onStop : submit}
-                disabled={waitingToSend || (!busy && checkingFiles) || (checkingSelection && !canOpenDuringSelection(value) && (!onSendAfterSelection || busy || commandDraft)) || (!busy && !hasDraft)}
-                aria-label={busy ? 'Stop' : 'Send'} title={busy ? 'Stop generating' : 'Send'}>
+                disabled={stopping || waitingToSend || (!busy && checkingFiles) || (checkingSelection && !canOpenDuringSelection(value) && (!onSendAfterSelection || busy || commandDraft)) || (!busy && !hasDraft)}
+                aria-label={busy ? (stopping ? 'Stopping' : 'Stop') : 'Send'}
+                title={busy ? (stopping ? 'Stop request in flight' : 'Stop generating') : 'Send'}>
                 {busy ? <StopIcon size={18} /> : <SendIcon />}
               </button>
             </div>

@@ -689,17 +689,33 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     }
   }, [checkingSelection, editing, navigation, stream, update]);
 
+  // 停止请求的在途状态：受理后按钮禁用，直到回合结束或请求失败。
+  const [stopping, setStopping] = useState(false);
+  const stoppingRef = useRef(false);
   const stop = useCallback(async () => {
-    if (navigation.current || checkingSelection) return;
+    if (navigation.current || checkingSelection || stoppingRef.current) return;
     const version = navigationVersion.current;
     const turnId = stream.current?.turnId ?? chatRef.current.turnId;
     if (turnId == null) return;
+    stoppingRef.current = true;
+    setStopping(true);
     try {
       await api.cancelTurn(turnId);
     } catch {
+      // 请求失败时立即恢复停止按钮，用户可以直接重试。
+      stoppingRef.current = false;
+      setStopping(false);
       if (version === navigationVersion.current) update((prev) => ({ ...prev, error: '停止请求失败，回复仍可能在生成' }));
     }
   }, [checkingSelection, navigation, stream, update]);
+
+  // 取消请求受理成功后保持 Stopping 态，直到该回合结束（busy 清除）。
+  useEffect(() => {
+    if (!chat.busy && stoppingRef.current) {
+      stoppingRef.current = false;
+      setStopping(false);
+    }
+  }, [chat.busy]);
 
   const newSession = useCallback(() => navigate(null), [navigate]);
   const selectSession = useCallback((sessionId: string) => {
@@ -895,6 +911,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     undoDraft: chat.sessionId === null ? undefined : undoDrafts[chat.sessionId],
     acknowledgeDraft,
     stop,
+    stopping,
     newSession,
     selectSession,
     catalog,

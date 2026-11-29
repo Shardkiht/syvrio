@@ -8,7 +8,7 @@
  * Ctrl+P 和 Ctrl+Q 留给浏览器打印页面和退出，网页端另设下列替代键位。
  */
 
-export type ShortcutAction = 'palette' | 'model' | 'settings' | 'sidebar' | 'escape' | 'stop';
+export type ShortcutAction = 'palette' | 'model' | 'settings' | 'sidebar' | 'escape';
 
 export interface KeyBinding {
   action: ShortcutAction;
