@@ -24,7 +24,7 @@ pytestmark = pytest.mark.search
 
 KEY = "test-key-placeholder"
 
-_SEARCH_EXTERNALS = {"baidu_search", "tavily", "exa", "you", "volcengine"}
+_SEARCH_EXTERNALS = {"tavily", "exa", "you", "volcengine"}
 _FETCH_EXTERNALS = {"tavily", "exa", "you", "volcengine"}
 
 

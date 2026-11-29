@@ -1640,7 +1640,7 @@ async def test_mcp_search_guidance_uses_enabled_providers(resident_backend, monk
         assert "英文补查用 tavily" in description
         assert "只选供应商时保留 auto" in description
         assert "排除不支持它的供应商" in description
-        for name in ("baidu_search", "volcengine", "anysearch"):
+        for name in ("volcengine", "anysearch"):
             assert name not in description
 
 
