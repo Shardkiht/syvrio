@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PendingAction, ReviewPanel } from './commands';
-import { CommandDialog, moveOption } from './CommandUI';
+import { CommandDialog, DocumentNavigation, moveOption } from './CommandUI';
 import { SearchIcon } from '../../shared/Icons';
 import { api } from '../../api/client';
 import type { SourceVersion } from '../../types';
@@ -72,11 +72,13 @@ export function PendingReview({
   onRetry,
   onResolve,
   onClose,
+  onBack,
 }: {
   panel: ReviewPanel;
   onRetry: () => void;
   onResolve: (action: PendingAction, id: string, text?: string) => Promise<void>;
   onClose: () => void;
+  onBack?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(panel.edit?.id ?? null);
   const [draft, setDraft] = useState<string | null>(() => panel.edit
@@ -133,8 +135,8 @@ export function PendingReview({
 
   if (pending && maintenance) return <MaintenanceReview onBack={() => setMaintenance(false)} onClose={onClose} />;
   return (
-    <CommandDialog title={panel.title} className={`command-panel pending-review${pending ? ' pending-drawer' : ''}`}
-      overlayClass={pending ? 'pending-drawer-overlay' : ''} onClose={() => { if (!busy && !editing && !action) onClose(); }}
+    <CommandDialog title={panel.title} className={`command-panel pending-review${pending ? ' pending-drawer' : onBack ? ' document-subview' : ''}`}
+      overlayClass={pending ? 'pending-drawer-overlay' : onBack ? 'fixed-panel-overlay' : ''} onClose={() => { if (!busy && !editing && !action) onClose(); }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -177,9 +179,11 @@ export function PendingReview({
           }
         }
       }}>
+        {onBack && <DocumentNavigation onBack={onBack} onClose={onClose}
+          backDisabled={busy || editing || action !== null} closeDisabled={busy} />}
         <header className="pending-header">
           <div>
-            <div className="confirm-title">{panel.title}</div>
+            <div className="confirm-title">{onBack ? 'Inferences' : panel.title}</div>
             <div className="pending-meta" role="status">
               {panel.loading ? (pending ? 'Loading candidates…' : 'Loading inferences…')
                 : panel.loadError && !panel.rows.length ? null : pending
@@ -187,8 +191,8 @@ export function PendingReview({
                 : (panel.count === 0 ? 'No inferences' : `${panel.count} inferences`)}
             </div>
           </div>
-          <button type="button" className="icon-button" aria-label={`Close ${panel.title.toLowerCase()}`}
-            disabled={busy} onClick={onClose}>×</button>
+          {!onBack && <button type="button" className="icon-button" aria-label={`Close ${panel.title.toLowerCase()}`}
+            disabled={busy} onClick={onClose}>×</button>}
         </header>
         {pending && <button type="button" className="maintenance-tab" disabled={busy || editing || action !== null}
           onClick={() => setMaintenance(true)}>Maintenance suggestions</button>}
@@ -227,7 +231,7 @@ export function PendingReview({
                 </button>
               ))}
             </div>
-            {(!pending || selected) && <div key={pending ? selected?.id : undefined} className="pending-detail" ref={detail}>
+            {(!pending || selected) && <div key={selected?.id} className="pending-detail" ref={detail}>
               {selected ? (
                 <>
                   <div className="pending-meta">{selected.topic}</div>

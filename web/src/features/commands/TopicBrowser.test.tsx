@@ -27,7 +27,7 @@ describe('TopicBrowser', () => {
   it('groups by category, filters by title or path, and reopens the list at the selected row', async () => {
     const readTopics = vi.fn();
     const readTopic = vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
-    render(<TopicBrowser initialTopics={topics} readTopics={readTopics} onClose={vi.fn()} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={readTopics} onClose={vi.fn()} />);
     expect(screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent)).toEqual(['library', 'crafts']);
     expect(screen.getByRole('button', { name: 'Materials 0 entries' })).toBeTruthy();
     const input = screen.getByRole<HTMLInputElement>('searchbox');
@@ -64,7 +64,7 @@ describe('TopicBrowser', () => {
     const readTopics = vi.fn(() => catalog.promise);
     const readTopic = vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
     const close = vi.fn();
-    render(<TopicBrowser initialTopic="library/reading" readTopics={readTopics} onClose={close} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="library/reading" readTopics={readTopics} onClose={close} />);
     expect(screen.getByRole('heading', { name: 'reading' })).toBeTruthy();
     expect(await screen.findByText(reading.entries[1].text)).toBeTruthy();
     expect(readTopics).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe('TopicBrowser', () => {
     const first = deferred<MemoryPage>();
     const second = deferred<MemoryPage>();
     vi.spyOn(api, 'memories').mockReset().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    render(<TopicBrowser initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Reading notes/ }));
     expect(screen.getByRole('status').textContent).toBe('Loading entries…');
     fireEvent.click(screen.getByRole('button', { name: 'Back to topics' }));
@@ -97,7 +97,7 @@ describe('TopicBrowser', () => {
     const readTopics = vi.fn().mockRejectedValueOnce(new Error('Temporary outage.')).mockResolvedValueOnce(topics);
     const readTopic = vi.spyOn(api, 'memories').mockReset().mockRejectedValueOnce(new Error('Try again.')).mockResolvedValueOnce(reading);
     const onClose = vi.fn();
-    render(<TopicBrowser readTopics={readTopics} onClose={onClose} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} readTopics={readTopics} onClose={onClose} />);
     expect(screen.getByRole('status').textContent).toBe('Loading topics…');
     expect((await screen.findByRole('alert')).textContent).toContain('Temporary outage.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -114,7 +114,7 @@ describe('TopicBrowser', () => {
 
   it('searches all memory text and requests only the selected page', async () => {
     const read = vi.spyOn(api, 'memories').mockReset().mockResolvedValue({ ...reading, next: 'cursor' });
-    render(<TopicBrowser initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'seed' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     expect(read).toHaveBeenLastCalledWith('', 'seed', 'cursor', expect.any(AbortSignal));
@@ -128,7 +128,7 @@ describe('TopicBrowser', () => {
     vi.spyOn(api, 'memories').mockReset().mockResolvedValue({
       next: null, entries: [{ ...reading.entries[0], text }],
     });
-    render(<TopicBrowser initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' 玻璃[a].É ' } });
     const item = await screen.findByRole('listitem');
     const body = item.querySelector('p')!;
@@ -141,7 +141,7 @@ describe('TopicBrowser', () => {
   it('keeps a manual edit inline and only writes after confirmation', async () => {
     vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
     const edit = vi.spyOn(api, 'editMemory').mockResolvedValue({ id: reading.entries[0].id });
-    render(<TopicBrowser initialTopic="library/reading" readTopics={vi.fn()} onClose={vi.fn()} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="library/reading" readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
     const input = screen.getByLabelText<HTMLTextAreaElement>('Memory text');
     expect(input.value).toBe(reading.entries[0].text);
@@ -161,7 +161,7 @@ describe('TopicBrowser', () => {
   it('adds a memory from an empty library after reviewing the topic and text', async () => {
     vi.spyOn(api, 'memories').mockReset().mockResolvedValue({ entries: [], next: null });
     const add = vi.spyOn(api, 'addMemory').mockResolvedValue({ id: 'synthetic' });
-    render(<TopicBrowser initialTopics={[]} readTopics={vi.fn().mockResolvedValue([])} onClose={vi.fn()} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={[]} readTopics={vi.fn().mockResolvedValue([])} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'All memories' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add memory' }));
     fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'notes' } });
@@ -175,7 +175,7 @@ describe('TopicBrowser', () => {
 
   it('distinguishes an empty catalog from an unloaded catalog', () => {
     const readTopics = vi.fn();
-    render(<TopicBrowser initialTopics={[]} readTopics={readTopics} onClose={vi.fn()} />);
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={[]} readTopics={readTopics} onClose={vi.fn()} />);
     expect(screen.getByText('No topics yet.')).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(readTopics).not.toHaveBeenCalled();

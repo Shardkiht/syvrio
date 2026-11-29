@@ -15,7 +15,7 @@ import { ArchivePanel } from '../features/sessions/ArchivePanel';
 import { DreamPanel } from '../features/commands/DreamPanel';
 import { TopicBrowser } from '../features/commands/TopicBrowser';
 import { api } from '../api/client';
-import { panelFor } from '../features/commands/commands';
+import { panelFor, readPanelTitle } from '../features/commands/commands';
 import { useChat } from '../features/chat/useChat';
 import { isComposing, matchShortcut } from '../shared/shortcuts';
 import { applyTheme, readTheme, watchSystemTheme, type ThemeMode } from '../shared/theme';
@@ -233,8 +233,8 @@ export default function App() {
               </div>
             </div>
             <div className="topbar-actions">
-              <button type="button" className="icon-button" aria-haspopup="dialog" aria-label="Browse memories"
-                title="Browse memories" onClick={() => void runCommand('/topics')}><FileIcon size={22} /></button>
+              <button type="button" className="icon-button" aria-haspopup="dialog" aria-label="Read documents"
+                title="Read documents" onClick={() => void runCommand('/topics')}><FileIcon size={22} /></button>
               <button
                 type="button"
                 className="icon-button commands-toggle"
@@ -381,6 +381,7 @@ export default function App() {
           <PendingReview key={panel.kind} panel={panel}
             onRetry={() => void runCommand('/' + panel.kind)}
             onResolve={(action, id, text) => reviewMemory(panel.kind, action, id, text)}
+            onBack={panel.kind === 'inferences' ? () => void runCommand('/topics') : undefined}
             onClose={closeDialog} />
         ) : 'kind' in panel && panel.kind === 'topics' ? (
           <TopicBrowser key={panel.topic ?? 'topics'} initialTopics={panel.topics} initialTopic={panel.topic ?? panel.document?.topic}
@@ -389,6 +390,7 @@ export default function App() {
               if (!list.topics) throw new Error('The topic list is unavailable.');
               return list.topics;
             }}
+            onOpenDocument={line => void runCommand(line)}
             onClose={closeDialog} />
         ) : 'kind' in panel && panel.kind === 'dream' ? (
           <DreamPanel key="dream" panel={panel} onPick={runCommand} onClose={closeDialog} />
@@ -399,7 +401,8 @@ export default function App() {
             onSelect={(id) => { closeDialog(); void selectSession(id); }} onClose={closeDialog} />
         ) : (
           <CommandResultDialog key={panel.title} panel={panel} title={title}
-            onRun={runCommand} onClose={closeDialog} />
+            onRun={runCommand} onClose={closeDialog}
+            onBack={panel.title === readPanelTitle('/profile') ? () => void runCommand('/topics') : undefined} />
         ))}
       </SurfacePresence>
     </>

@@ -33,10 +33,11 @@ function ReadError({ label, detail, retry }: { label: string; detail: string; re
   );
 }
 
-export function TopicBrowser({ initialTopics, initialTopic, readTopics, onClose }: {
+export function TopicBrowser({ initialTopics, initialTopic, readTopics, onOpenDocument, onClose }: {
   initialTopics?: TopicListItem[];
   initialTopic?: string;
   readTopics: () => Promise<TopicListItem[]>;
+  onOpenDocument: (line: '/profile' | '/inferences') => void;
   onClose: () => void;
 }) {
   const [directoryOpened, setDirectoryOpened] = useState(initialTopic === undefined);
@@ -88,7 +89,11 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, onClose 
           </div>
           {closeButton}
         </header>
-        <div className="memory-actions"><button onClick={() => setSelected('')}>All memories</button></div>
+        <div className="memory-actions document-actions">
+          <button type="button" onClick={() => setSelected('')}>All memories</button>
+          <button type="button" onClick={() => onOpenDocument('/profile')}>Profile</button>
+          <button type="button" onClick={() => onOpenDocument('/inferences')}>Inferences</button>
+        </div>
         {topics && topics.length > 0 && (
           <label className="review-search topics-search">
             <SearchIcon size={16} />
