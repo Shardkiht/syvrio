@@ -437,7 +437,7 @@ textarea, input, select { touch-action: manipulation; }
 }
 
 .connection.offline .dot { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
-/* 标签保留在 DOM 内，供辅助技术读取，并可在离线时显示相应提示。 */
+/* 标签保留在 DOM 内供辅助技术读取；在线时 sr-only 不增加视觉噪音，离线时显示文字。 */
 .connection-label {
   position: absolute;
   width: 1px;
@@ -445,6 +445,17 @@ textarea, input, select { touch-action: manipulation; }
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+.connection.offline .connection-label {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  margin-left: 6px;
+  color: var(--danger);
+  font-size: 12px;
 }
 
 .error-banner {
