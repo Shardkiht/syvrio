@@ -1098,7 +1098,9 @@ def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first
     }
     requests = []
 
-    def discover(*, cached_only=False, refresh=False, include_all=False):
+    def discover(*, cached_only=False, refresh=False, include_all=False, model_type=None):
+        if model_type == "embedding":
+            return {"deepseek": ["specialized-fixture"]}
         requests.append((cached_only, refresh, include_all))
         if include_all:
             return {**catalog, "deepseek": [*catalog["deepseek"], "specialized-fixture"]}
@@ -1128,6 +1130,9 @@ def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first
     assert len(all_models) == 48
     assert any(row["model"] == "specialized-fixture" for row in all_models)
     assert requests[-1] == (False, False, True)
+    types = client.get("/api/settings/models", params={"model_type": "embedding"}).json()
+    assert [row["model"] for row in types["items"]] == ["specialized-fixture"]
+    assert client.get("/api/settings/models", params={"model_type": "invalid"}).status_code == 422
     recovered = client.post(
         "/api/commands", json={"line": "/model deepseek/specialized-fixture"}
     ).json()

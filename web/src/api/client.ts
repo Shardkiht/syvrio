@@ -14,6 +14,7 @@ import type {
   HistoryResponse,
   MessageDraft,
   ModelSearchResponse,
+  ModelType,
   PendingEvidence,
   MemoryPage,
   MaintenanceDecision,
@@ -110,10 +111,11 @@ export const api = {
     ),
   pendingEvidence: (id: string, signal: AbortSignal) =>
     jsonRequest<PendingEvidence>(`/api/pending/${encodeURIComponent(id)}/evidence`, { signal, cache: 'no-store' }),
-  searchModels: (query: string, refresh: boolean, signal: AbortSignal, includeAll = false) => {
+  searchModels: (query: string, refresh: boolean, signal: AbortSignal, includeAll = false, modelType: ModelType | '' = '') => {
     const params = new URLSearchParams({ q: query });
     if (refresh) params.set('refresh', 'true');
     if (includeAll) params.set('include_all', 'true');
+    if (modelType) params.set('model_type', modelType);
     return jsonRequest<ModelSearchResponse>('/api/settings/models?' + params, { signal, cache: 'no-store' });
   },
   editDraft: (sessionId: string, messageId: string) =>
