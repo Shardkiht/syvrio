@@ -9,6 +9,7 @@ import { useTurnStream } from './useTurnStream';
 import {
   addInfo,
   initialChatState,
+  findLastUserMessage,
   toggleSegment,
   type ChatState,
 } from './chat';
@@ -482,43 +483,29 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     setFailedEdits(next);
   }, []);
 
-  const openMessageEditor = useCallback(async (
-    sessionId: string, messageId: string, input: EditedDraft, warning?: string,
+  const openMessageEditor = useCallback((
+    sessionId: string, messageId: string, draft: EditedDraft, warning?: string,
   ) => {
-    const available = () => {
-      const state = chatRef.current;
-      const latest = [...state.messages].reverse().find(m => m.role === 'user');
-      return state.sessionId === sessionId && latest?.savedId === messageId && !failedEditsRef.current[sessionId];
-    };
-    if (!available()) return;
-    const editId = newRequestId();
-    const edit: FailedEdit = { sessionId, messageId, draft: { ...input, editId }, mode: 'compose', dirty: false, error: '', warning };
-    if (input.files?.length) {
-      // 首次按键前先保存附件副本，这样即使编辑后立刻按 Ctrl+R 也能还原。
-      edit.warning = persistEdit(edit).warning;
-      if (edit.warning !== tabOnly) {
-        try {
-          await saveEditFiles(editId, input.attachments.map(item => item.id), input.files);
-          edit.draft.filesStored = true;
-        } catch { edit.warning = missingFiles; }
-      }
-    }
-    if (available()) showFailedEdit(edit);
-    else forgetEdit(sessionId, editId);
+    const state = chatRef.current;
+    if (state.sessionId !== sessionId || findLastUserMessage(state.messages)?.savedId !== messageId
+        || failedEditsRef.current[sessionId]) return;
+    showFailedEdit({ sessionId, messageId, draft, mode: 'compose', dirty: false, error: '', warning });
   }, [showFailedEdit]);
 
   const reviseFailedEdit = useCallback((sessionId: string, draft: EditedDraft) => {
     const saved = failedEditsRef.current[sessionId];
-    if (saved && saved.mode !== 'retry') showFailedEdit(persistEdit({ ...saved, draft, dirty: true }));
+    if (!saved || saved.mode === 'retry') return;
+    const next = { ...saved, draft, dirty: true };
+    showFailedEdit(saved.mode !== 'compose' && draft.editId ? persistEdit(next) : next);
   }, [showFailedEdit]);
 
-  const latestUser = [...chat.messages].reverse().find(m => m.role === 'user');
+  const latestUser = findLastUserMessage(chat.messages);
   useEffect(() => {
     if (failedEdit?.mode !== 'compose' || !latestUser?.savedId || latestUser.savedId === failedEdit.messageId || undoing) return;
     if (!failedEdit.dirty) {
       discardFailedEdit(failedEdit.sessionId);
     } else {
-      showFailedEdit(persistEdit({ ...failedEdit, mode: 'stale', error: 'A newer message is now the last turn. Your edit is saved here.' }));
+      showFailedEdit({ ...failedEdit, mode: 'stale', error: 'A newer message is now the last turn. You can still copy your edit.' });
     }
   }, [discardFailedEdit, failedEdit, latestUser?.savedId, showFailedEdit, undoing]);
 
@@ -536,7 +523,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     let draft: EditedDraft = { ...replacement, editId };
     const previous = failedEditsRef.current[sessionId];
     const pending = 'Delivery could not be confirmed. Retry this edit to check its receipt.';
-    let warning = persistEdit(previous ?? {
+    let warning = persistEdit(previous?.mode === 'retry' ? previous : {
       sessionId, messageId, draft, mode: 'edit', error: 'This edit was interrupted before it was submitted.',
     }).warning;
     try {

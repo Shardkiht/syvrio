@@ -230,28 +230,28 @@ describe('recovering a message edit', () => {
     expect(loadEdits()).toEqual({});
   });
 
-  it('preserves an unsent edit and its original file across a reload and a newer turn in another view', async () => {
+  it('keeps an unsent edit and its attachments in the current page only', async () => {
     const { requests, addNewer } = fixture('lost');
-    mockFileStore();
+    const batches = mockFileStore();
+    const storageWrites = vi.spyOn(Storage.prototype, 'setItem');
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit and resend last message' }));
     const editor = await screen.findByRole('textbox', { name: 'Edit last message' });
     fireEvent.change(editor, { target: { value: 'never submitted' } });
-    cleanup();
-    render(<App />);
-    expect(await screen.findByRole('textbox', { name: 'Edit last message' })).toHaveProperty('value', 'never submitted');
-    await screen.findByRole('link', { name: 'notes.txt' });
+    expect(await screen.findByRole('link', { name: 'notes.txt' })).toBeTruthy();
     addNewer();
     const saved = within(await screen.findByRole('region', { name: 'Saved message edit' }, { timeout: 3000 }));
     expect(saved.getByRole('textbox')).toHaveProperty('value', 'never submitted');
     expect(saved.getByRole('link').getAttribute('download')).toBe('notes.txt');
     expect(saved.queryByRole('button', { name: 'Resend' })).toBeNull();
-    expect(requests).toHaveLength(0);
+    expect(storageWrites.mock.calls.filter(([key]) => key.startsWith('syvrio.edit.'))).toEqual([]);
+    expect(batches.size).toBe(0);
+    expect(loadEdits()).toEqual({});
     cleanup();
     render(<App />);
-    const restored = within(await screen.findByRole('region', { name: 'Saved message edit' }));
-    expect(restored.getByRole('textbox')).toHaveProperty('value', 'never submitted');
-    expect(await restored.findByRole('link', { name: 'notes.txt' })).toBeTruthy();
+    await screen.findByText('newer question from another view');
+    expect(screen.queryByRole('region', { name: 'Saved message edit' })).toBeNull();
+    expect(screen.queryByText('never submitted')).toBeNull();
     expect(requests).toHaveLength(0);
   });
 

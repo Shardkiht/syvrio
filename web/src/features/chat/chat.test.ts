@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryResponse, StreamEvent } from '../../types';
-import { addInfo, initialChatState, loadHistory, reduceChat, startTurn, toggleSegment } from './chat';
+import { addInfo, findLastUserMessage, initialChatState, loadHistory, reduceChat, startTurn, toggleSegment } from './chat';
 
 const event = (type: StreamEvent['type'], fields: Partial<StreamEvent> = {}): StreamEvent => ({
   seq: 1,
@@ -18,6 +18,16 @@ const textOf = (state: ReturnType<typeof reduceChat>) =>
     .filter((segment) => segment.kind === 'text')
     .map((segment) => (segment.kind === 'text' ? segment.content : ''))
     .join('');
+
+it('finds the last user message without changing order', () => {
+  const first = startTurn(initialChatState, 'first question', null);
+  const second = startTurn(first, 'last question', null);
+  const withInfo = addInfo(second, 'status');
+  const ids = withInfo.messages.map(message => message.id);
+  expect(findLastUserMessage(withInfo.messages)?.content).toBe('last question');
+  expect(withInfo.messages.map(message => message.id)).toEqual(ids);
+  expect(findLastUserMessage([])).toBeUndefined();
+});
 
 describe('chat reducer', () => {
   it('keeps one live turn when a command result is inserted mid-stream', () => {

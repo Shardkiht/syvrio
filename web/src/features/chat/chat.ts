@@ -38,6 +38,14 @@ export type ChatMessage =
     }
   | { id: string; role: 'info'; content: string; at?: string; earlierCursor?: number; folded?: boolean; title?: string };
 
+export function findLastUserMessage(messages: readonly ChatMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === 'user') return message;
+  }
+  return undefined;
+}
+
 export interface ChatState {
   messages: ChatMessage[];
   busy: boolean;
