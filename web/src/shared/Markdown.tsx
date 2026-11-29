@@ -50,34 +50,36 @@ const readingReferences: Components = {
   },
 };
 
+const componentsFor = (reading: boolean): Components => ({
+  ...(reading ? readingReferences : chatReferences),
+  code({ className, children }) {
+    if (reading) return <code className={className}>{children}</code>;
+    const language = /language-([\w+-]+)/.exec(className || '')?.[1] || '';
+    const content = String(children).replace(/\n$/, '');
+    const block = Boolean(language) || content.includes('\n');
+    if (!block) return <code className={className}>{children}</code>;
+    return <CodeBlock language={language} content={content} />;
+  },
+  table({ children }) {
+    return (
+      <div className="table-wrap">
+        <table>{children}</table>
+      </div>
+    );
+  },
+});
+
 /** react-markdown 不渲染原始 HTML，rehype-sanitize 提供额外过滤。 */
-export const Markdown = memo(function Markdown({ text, reading = false }: { text: string; reading?: boolean }) {
+export const MarkdownBody = memo(function MarkdownBody(
+  { text, reading = false }: { text: string; reading?: boolean },
+) {
   return (
-    <div className="markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeSanitize]}
-        components={{
-          ...(reading ? readingReferences : chatReferences),
-          code({ className, children }) {
-            if (reading) return <code className={className}>{children}</code>;
-            const language = /language-([\w+-]+)/.exec(className || '')?.[1] || '';
-            const content = String(children).replace(/\n$/, '');
-            const block = Boolean(language) || content.includes('\n');
-            if (!block) return <code className={className}>{children}</code>;
-            return <CodeBlock language={language} content={content} />;
-          },
-          table({ children }) {
-            return (
-              <div className="table-wrap">
-                <table>{children}</table>
-              </div>
-            );
-          },
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]} components={componentsFor(reading)}>
+      {text}
+    </ReactMarkdown>
   );
+});
+
+export const Markdown = memo(function Markdown({ text, reading = false }: { text: string; reading?: boolean }) {
+  return <div className="markdown"><MarkdownBody text={text} reading={reading} /></div>;
 });
