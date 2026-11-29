@@ -124,8 +124,8 @@ it.each([false, true])('loads earlier pages in order after a retry (archived=%s)
 });
 
 describe('conversation entry motion', () => {
-  function select(version: number, session: string | null, entries: ChatMessage[], loading = false) {
-    return <MessageList selectionVersion={version} sessionId={session} messages={entries}
+  function select(version: number, session: string | null, entries: ChatMessage[], loading = false, cached = false) {
+    return <MessageList selectionVersion={version} cachedSelection={cached} sessionId={session} messages={entries}
       loading={loading} onToggle={() => {}} />;
   }
 
@@ -146,12 +146,12 @@ describe('conversation entry motion', () => {
   it('shows cached content immediately and cancels its entrance when a newer selection starts', () => {
     const { rerender } = render(select(0, 'a', messages));
     const animate = recordEntrances();
-    rerender(select(1, 'cached', messages));
+    rerender(select(1, 'cached', messages, false, true));
     expect(animate).toHaveBeenCalledOnce();
-    expect(animate).toHaveBeenCalledWith([{ opacity: 0.42 }, { opacity: 1 }],
-      { duration: 220, easing: 'cubic-bezier(0.2, 0, 0.2, 1)' });
+    expect(animate).toHaveBeenCalledWith([{ opacity: 0.82 }, { opacity: 1 }],
+      { duration: 130, easing: 'ease-out' });
     const entrance = animate.mock.results[0].value;
-    rerender(select(1, 'cached', [...messages]));
+    rerender(select(1, 'cached', [...messages], false, true));
     expect(entrance.cancel).not.toHaveBeenCalled();
 
     rerender(select(2, 'cold', [], true));
@@ -160,7 +160,7 @@ describe('conversation entry motion', () => {
     rerender(select(3, 'latest', [], true));
     expect(animate).toHaveBeenCalledTimes(1);
     rerender(select(3, 'latest', messages));
-    expect(animate).toHaveBeenCalledTimes(2);
+    expect(animate).toHaveBeenCalledTimes(1);
   });
 
   it('skips the hint on fast reads and times it from the latest selection on slow reads', () => {
@@ -191,15 +191,13 @@ describe('conversation entry motion', () => {
     }
   });
 
-  it('animates the new conversation once and keeps its first receipt and streaming messages steady', () => {
+  it('keeps a new conversation, its first receipt, and streaming messages steady', () => {
     const { rerender } = render(select(0, 'a', messages));
     const animate = recordEntrances();
     rerender(select(1, null, []));
-    expect(animate).toHaveBeenCalledOnce();
     rerender(select(1, 'new-id', messages.slice(0, 1)));
     rerender(select(1, 'new-id', messages));
-    expect(animate).toHaveBeenCalledOnce();
-    expect(animate.mock.results[0].value.cancel).not.toHaveBeenCalled();
+    expect(animate).not.toHaveBeenCalled();
   });
 
   it('displays the selected transcript immediately with reduced motion', () => {
@@ -208,7 +206,7 @@ describe('conversation entry motion', () => {
     try {
       const { rerender } = render(select(0, 'a', []));
       const animate = recordEntrances();
-      rerender(select(1, 'b', messages));
+      rerender(select(1, 'b', messages, false, true));
       expect(screen.getByText('latest answer')).toBeTruthy();
       expect(animate).not.toHaveBeenCalled();
     } finally {

@@ -40,6 +40,8 @@ it('renders cached history immediately, validates its version in the switch, and
       + (known ? '&known_version=' + known : ''));
   }
   render(<App />);
+  const animate = vi.fn(() => ({ cancel: vi.fn() }));
+  Object.defineProperty(screen.getByTestId('message-list').firstElementChild, 'animate', { value: animate });
   const shortcuts = 'Enter to send or queue · Ctrl+Enter to insert';
   expect(screen.getByText(shortcuts)).toBeTruthy();
   await select('a');
@@ -60,8 +62,10 @@ it('renders cached history immediately, validates its version in the switch, and
   expect(screen.queryByText('Old answer')).toBeNull();
   await act(async () => respond(switchResponse(sessionHistory('b', 'Another chat'), 'b1')));
   await screen.findByText('Another chat');
+  expect(animate).not.toHaveBeenCalled();
 
   await select('a', 'a1');
+  expect(animate).toHaveBeenCalledOnce();
   expect(screen.getByText('Old answer')).toBeTruthy();
   expect(screen.queryByText('Loading conversation…')).toBeNull();
   expect(document.querySelector('.composer-hint')?.textContent).toBe(shortcuts);
@@ -70,6 +74,8 @@ it('renders cached history immediately, validates its version in the switch, and
   await act(async () => respond({ session_id: 'a', title: 'a', history_version: 'a1', history: null }));
   expect(screen.getByText('Old answer')).toBeTruthy();
   expect(screen.getByTestId('thinking-body').textContent).toContain('Reasoning details');
+  expect(animate).toHaveBeenCalledOnce();
+  expect(animate.mock.results[0].value.cancel).not.toHaveBeenCalled();
   await select('b', 'b1');
   await act(async () => respond({ session_id: 'b', title: 'b', history_version: 'b1', history: null }));
   await select('a', 'a1');

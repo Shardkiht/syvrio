@@ -47,7 +47,7 @@ export default function App() {
   const openFiles = useCallback(() => picker.current?.click(), []);
   const {
     chat: boundChat, preview, loadingHistory, sendAfterSelection, composerDraftId,
-    selectionVersion, sendRevision,
+    selectionVersion, cachedSelection, sendRevision,
     checkingSelection,
     deliveries,
     contextUsage,
@@ -268,7 +268,7 @@ export default function App() {
             </div>
           )}
           <div className="thread">
-            <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} onToggle={toggle} loading={loadingHistory}
+            <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} cachedSelection={cachedSelection} onToggle={toggle} loading={loadingHistory}
               outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
               undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={checkingSelection ? undefined : actOnLastMessage} onEdit={openMessageEditor}
               inlineEditor={messageEdit?.mode === 'compose' ? { messageId: messageEdit.messageId, content: editor } : undefined} />

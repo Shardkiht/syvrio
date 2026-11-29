@@ -18,6 +18,7 @@ export function useSelectionHistory(
   const refreshSequence = useRef(0);
   const invalidateHistoryRefresh = useCallback(() => { ++refreshSequence.current; }, []);
   const committedKey = useRef(0);
+  const committedCacheHit = useRef(false);
   const blankDraftId = useRef('new/0');
   const active = useRef<Preview | null>(null);
   const cache = useRef(new Map<string, Snapshot>());
@@ -78,6 +79,7 @@ export function useSelectionHistory(
     setPreview(null);
     if (commit) {
       committedKey.current = current?.key ?? ++sequence.current;
+      committedCacheHit.current = Boolean(current?.source);
       if (current?.chat.sessionId === null) blankDraftId.current = current.draftId;
     }
     return current?.chat;
@@ -123,5 +125,6 @@ export function useSelectionHistory(
   }, [chat, history, remember, update, version]);
 
   return { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory, reloadHistory, invalidateHistoryRefresh, committedKey, blankDraftId,
+    cachedSelection: preview ? Boolean(preview.source) : committedCacheHit.current,
     loadingHistory: preview ? preview.chat.sessionId !== null && !preview.source : reading && history.current !== null };
 }

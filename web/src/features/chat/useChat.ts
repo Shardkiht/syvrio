@@ -176,7 +176,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const toggleChat = useCallback((id: string) => update(prev => toggleSegment(prev, id)), [update]);
   const onHistoryRefresh = useCallback(() => setHistoryRevision(value => value + 1), []);
   const { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory,
-    reloadHistory, invalidateHistoryRefresh, committedKey, blankDraftId, loadingHistory } =
+    reloadHistory, invalidateHistoryRefresh, committedKey, blankDraftId, loadingHistory, cachedSelection } =
     useSelectionHistory(chatRef, navigationVersion, navigationHistory, update, onHistoryRefresh);
 
   const { stream, detach, observe, trackDelivery } = useTurnStream({
@@ -844,7 +844,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
 
   return {
     chat,
-    sendRevision, preview: preview?.chat, loadingHistory, selectionVersion: preview?.key ?? committedKey.current, sendAfterSelection,
+    sendRevision, preview: preview?.chat, loadingHistory, cachedSelection, selectionVersion: preview?.key ?? committedKey.current, sendAfterSelection,
     composerDraftId: preview?.draftId ?? chat.sessionId ?? blankDraftId.current,
     checkingSelection,
     deliveries: { items: outgoing, retry: deliveries.retry, discard },
