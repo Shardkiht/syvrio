@@ -414,7 +414,7 @@ export function MessageList({
       >
         <div className="messages-content" ref={contentRef}>
           {!contentReady && <HistoryLoading key={selectionVersion ?? sessionId} />}
-          {messages.length === 0 && !loading && !outgoing?.length && (
+          {sessionId === null && messages.length === 0 && !loading && !outgoing?.length && (
             <h1 className="welcome">
               <picture>
                 <source media="(prefers-reduced-motion: reduce)" srcSet="/syvrio-wordmark.svg#still" />
