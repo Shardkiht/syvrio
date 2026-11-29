@@ -83,7 +83,7 @@
 .topics-title > span { padding-inline-start: 3px; }
 .topics-head .topics-close { flex: none; font-size: 23px; line-height: 1; }
 
-.topics-search { margin: 0 16px 8px; background: var(--panel-2); }
+.topics-search { margin: 12px 16px 8px; background: var(--panel-2); }
 .topics-search > svg,
 .topics-row > svg { flex: none; }
 .topics-search input { min-height: 36px; }
