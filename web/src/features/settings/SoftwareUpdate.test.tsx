@@ -17,15 +17,26 @@ describe('software update', () => {
     vi.spyOn(api, 'updateStatus')
       .mockResolvedValueOnce({ state: 'running', message: 'Downloading wheel',
         progress: { stage: 'download', message: 'Downloading wheel', downloaded: 256, total: 1024 } })
+      .mockResolvedValueOnce({ state: 'running', message: 'Downloading wheel',
+        progress: { stage: 'download', message: 'Downloading wheel', downloaded: 512, total: 1024 } })
       .mockResolvedValueOnce({ state: 'running', message: 'Installing dependencies',
         progress: { stage: 'install', message: 'Installing dependencies' } })
       .mockResolvedValue({ state: 'failed', message: 'The previous version is running again.' });
     render(<SoftwareUpdate version={release.current} onChanged={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByRole('progressbar', { name: 'Downloading wheel' }).getAttribute('value')).toBe('256');
+    const bar = screen.getByRole('progressbar', { name: 'Downloading wheel' });
+    const fill = bar.querySelector<HTMLElement>('.update-fill');
+    const sweep = bar.querySelector('.update-sweep');
+    expect(bar.getAttribute('aria-valuenow')).toBe('25');
+    expect(fill?.style.width).toBe('25%');
     expect(screen.getByText(/256 B.*25%/)).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(screen.getByRole('progressbar', { name: 'Installing dependencies' }).hasAttribute('value')).toBe(false);
+    expect(bar.getAttribute('aria-valuenow')).toBe('50');
+    expect(fill?.style.width).toBe('50%');
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole('progressbar', { name: 'Installing dependencies' })).toBe(bar);
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.querySelector('.update-sweep')).toBe(sweep);
     expect(screen.queryByText(/25%/)).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(screen.queryByRole('progressbar')).toBeNull();
