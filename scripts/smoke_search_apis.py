@@ -8,7 +8,7 @@
 用法：
   uv run python scripts/smoke_search_apis.py
   uv run python scripts/smoke_search_apis.py --provider tavily --operation search
-  uv run python scripts/smoke_search_apis.py --provider volcengine --operation fetch --live
+  uv run python scripts/smoke_search_apis.py --provider tavily --operation fetch --live
 
 Key 从凭据库读取，输出只含状态与数量，不回显 Key。
 """
@@ -40,11 +40,9 @@ SMOKE_URL = "https://example.com"
 
 # 各厂商尚未经真实响应核实的字段，随报告输出，提醒冒烟时重点确认。
 UNVERIFIED_FIELDS = {
-    "baidu_search": "鉴权头用 Authorization 还是 X-Appbuilder-Authorization",
     "tavily": "无",
     "exa": "无（Search 固定 type=auto；Contents text 默认关闭需显式开启）",
     "you": "Contents 响应字段形状（markdown/title）与 Search 日期字段",
-    "volcengine": "Fetch 的 Result.Title/Content 字段名与 Custom NeedContent 行为",
     "open_websearch": "无",
     "anysearch": "匿名 zone/language 行为与免费调用限制",
     "parallel_mcp": "匿名速率和厂商额度",

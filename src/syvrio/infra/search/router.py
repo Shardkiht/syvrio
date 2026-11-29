@@ -71,10 +71,6 @@ def _build_external_provider(name: str, api_key: str, timeout: float) -> SearchP
         from .providers.you import YouSearchProvider
 
         return YouSearchProvider(api_key, timeout=timeout)
-    if name == "volcengine":
-        from .providers.volcengine import VolcengineSearchProvider
-
-        return VolcengineSearchProvider(api_key, timeout=timeout)
     raise ValueError(f"未知的外部搜索 provider: {name}")
 
 

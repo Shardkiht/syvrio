@@ -28,7 +28,6 @@ PROVIDERS = {
     "tavily": ProviderSpec("Tavily", "TAVILY_API_KEY"),
     "exa": ProviderSpec("Exa", "EXA_API_KEY"),
     "you": ProviderSpec("You.com", "YDC_API_KEY"),
-    "volcengine": ProviderSpec("火山引擎豆包搜索", "VOLCENGINE_SEARCH_API_KEY"),
 }
 
 
@@ -36,7 +35,6 @@ def provider_selection_guidance(providers: Sequence[str]) -> str:
     """按实际启用的供应商生成场景说明；不参与路由或结果排序。"""
     enabled = set(providers)
     scenarios = (
-        ("volcengine", "中文热点用 volcengine"),
         ("anysearch", "中文补查用 anysearch"),
         ("exa", "英文技术资料优先 exa"),
         ("tavily", "英文补查用 tavily"),
