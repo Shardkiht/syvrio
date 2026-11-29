@@ -29,6 +29,18 @@ it('restores draft text from storage after a simulated reload', () => {
   expect(input.value).toBe('Saved draft');
 });
 
+it('shows a dedicated stopping state and returns to an active stop on failure', () => {
+  const props = { progress: '', onSend: vi.fn(), onStop: vi.fn() };
+  const { rerender } = render(<Composer {...props} busy stopping />);
+  expect(screen.getByRole('button', { name: 'Stopping' }).hasAttribute('disabled')).toBe(true);
+  // 取消请求失败后回到可点击的停止按钮，即重试入口。
+  rerender(<Composer {...props} busy />);
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  expect(stop.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(stop);
+  expect(props.onStop).toHaveBeenCalledOnce();
+});
+
 it('replays the context ball rebound on activation and respects reduced motion', () => {
   renderComposer();
   const dial = screen.getByRole('button', { name: /Context estimate/ });
