@@ -33,10 +33,13 @@ function ReadError({ label, detail, retry }: { label: string; detail: string; re
   );
 }
 
-export function TopicBrowser({ initialTopics, initialTopic, readTopics, onOpenDocument, onClose }: {
+export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading, loadError, onRetryTopics, onOpenDocument, onClose }: {
   initialTopics?: TopicListItem[];
   initialTopic?: string;
   readTopics: () => Promise<TopicListItem[]>;
+  loading?: boolean;
+  loadError?: string;
+  onRetryTopics?: () => void;
   onOpenDocument: (line: '/profile' | '/inferences') => void;
   onClose: () => void;
 }) {
@@ -85,7 +88,7 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, onOpenDo
         <header className="topics-head">
           <div className="topics-title">
             <h2>Topics</h2>
-            {topics && <span aria-live="polite">{pattern ? `${matches} of ${topics.length}` : topics.length}</span>}
+            {topics && <span aria-live="polite">{loading ? 'Refreshing…' : pattern ? `${matches} of ${topics.length}` : topics.length}</span>}
           </div>
           {closeButton}
         </header>
@@ -105,8 +108,9 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, onOpenDo
           </label>
         )}
         <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label="Topic list">
+          {loadError && onRetryTopics && <ReadError label={loadError} retry={onRetryTopics} />}
           {error !== null ? <ReadError label="Couldn’t load topics." detail={error} retry={retry} />
-            : !topics ? <p className="topics-notice" role="status">Loading topics…</p>
+            : !topics ? loadError ? null : <p className="topics-notice" role="status">Loading topics…</p>
             : !matches ? <p className="topics-notice" role="status">
               {topics.length ? 'No matching topics.' : 'No topics yet.'}
             </p>
