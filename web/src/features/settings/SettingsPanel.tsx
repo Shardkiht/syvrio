@@ -407,7 +407,7 @@ export function SettingsPanel({
               <div className="settings-section" data-testid="settings-about">
                 <div className="settings-section-title">About</div>
                 <dl className="settings-facts">
-                  <dt>Version</dt><dd><SoftwareUpdate version={health?.version} onChanged={onChanged}
+                  <dt>Version</dt><dd><SoftwareUpdate version={health?.version} staticReady={health?.static_ready} onChanged={onChanged}
                     checkOnOpen={selectedSection === null && initialSection === 'about'} /></dd>
                   <dt>Provider</dt><dd>{health?.provider ?? 'unknown'}</dd>
                   <dt>Model</dt><dd>{health?.model ?? 'unknown'}</dd>

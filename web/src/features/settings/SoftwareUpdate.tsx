@@ -7,6 +7,8 @@ import { SurfacePresence } from '../../shared/SurfacePresence';
 
 const POLL_INTERVAL = 2000;
 const RECONNECT_TIMEOUT = 120_000;
+const INTERFACE_RELOAD_KEY = 'syvrio.update.interface-reload';
+const reloadPage = () => window.location.reload();
 
 function downloadSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -14,8 +16,8 @@ function downloadSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-export function SoftwareUpdate({ version, onChanged, checkOnOpen = false }: {
-  version?: string; onChanged: () => void; checkOnOpen?: boolean;
+export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, staticReady = false, onReload = reloadPage }: {
+  version?: string; onChanged: () => void; checkOnOpen?: boolean; staticReady?: boolean; onReload?: () => void;
 }) {
   const [release, setRelease] = useState<UpdateCheck | null>(null);
   const [busy, setBusy] = useState<'status' | 'check' | 'install' | null>('status');
@@ -140,7 +142,20 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false }: {
 
   const active = running || busy === 'install';
   const installedVersion = release?.current ?? version;
-  const canReload = completed && installedVersion && installedVersion !== import.meta.env.VITE_SYVRIO_VERSION;
+  const loadedVersion: string = import.meta.env.VITE_SYVRIO_VERSION;
+  const canReload = completed && installedVersion && installedVersion !== loadedVersion;
+  useEffect(() => {
+    if (!canReload || active || !staticReady || import.meta.env.DEV) return;
+    const transition = `${loadedVersion}:${installedVersion}`;
+    // 旧静态文件仍被代理缓存时，本标签页只自动重载一次，避免刷新循环。
+    try {
+      if (window.sessionStorage.getItem(INTERFACE_RELOAD_KEY) === transition) return;
+      window.sessionStorage.setItem(INTERFACE_RELOAD_KEY, transition);
+    } catch {
+      return;
+    }
+    onReload();
+  }, [active, canReload, installedVersion, loadedVersion, onReload, staticReady]);
   const downloaded = progress?.downloaded;
   const total = progress?.total;
   const percent = downloaded != null && total != null && total > 0
