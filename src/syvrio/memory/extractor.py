@@ -124,7 +124,7 @@ def _extraction_key(config: LLMConfig) -> str:
 
 
 def _extract_response(completer, config, messages, api_key):
-    options = {"temperature": config.temperature, "api_key": api_key}
+    options = {"api_key": api_key}
     try:
         return completer(config, messages, response_format={"type": "json_object"}, **options)
     except Exception as exc:

@@ -55,7 +55,7 @@ class LLMConfig:
     api_key_env: str = DEFAULTS["llm"]["api_key_env"]
     reasoning_effort: str | None = DEFAULTS["llm"]["reasoning_effort"] or None
     num_retries: int = DEFAULTS["llm"]["num_retries"]
-    temperature: float = DEFAULTS["llm"]["temperature"]
+    temperature: float | None = None
     timeout: float = DEFAULTS["llm"]["timeout"]
     spark_thinking: str = DEFAULTS["llm"]["spark_thinking"]
     provider_urls: dict[str, str] = field(
@@ -241,6 +241,9 @@ def default_vault_path() -> Path:
 
 
 def _validate_types(data: dict, defaults: dict, prefix: str = "") -> None:
+    if prefix == "llm":
+        # 可选字段只参与类型校验，不注入到运行时默认配置。
+        defaults = {**defaults, "temperature": 0.0}
     # 自定义厂商端点允许动态名称，其余键由默认配置描述。
     if prefix != "llm.provider_urls":
         for key in data.keys() - defaults.keys():
@@ -366,6 +369,8 @@ def _settings_data(config: Config) -> dict:
     data.update(vault=config.vault.as_posix(), runtime=config.runtime, auto_push=config.auto_push)
     llm = data["llm"]
     llm["reasoning_effort"] = llm["reasoning_effort"] or ""
+    if llm["temperature"] is None:
+        llm.pop("temperature")
     llm["recent_models"] = [list(pair) for pair in llm["recent_models"]]
     for section, names in MEMORY_SECTIONS.items():
         data[section] = {name: data["chat"].pop(name) for name in names}

@@ -66,6 +66,8 @@ Syvrio 只维护 `main` 正式版，安装和更新共用 PyPI 的 `syvrio` 包�
 | `chat.toml` | 上下文、压缩、输出预留和工具预算 |
 | `memory.toml` | 检索和 embedding、自动召回、会话沉淀和 Dream |
 
+
+`models.toml` 的 `[llm]` 可以选填 `temperature = 0.3`。不填或注释该行时不发送该字段，使用厂商默认值；`0` 是有效的显式值。不支持自定义温度的模型请留空；星火 MaaS 固定使用厂商采样参数。
 在 Settings → Providers 或 `syvrio setup` 中保存模型 API Key。搜索和抓取的 Key 通过 `syvrio setup` 管理。此前仅通过环境变量提供的 Key，升级后需要在对应入口保存一次。**Remove API key** 删除该凭据，之后可在同一张卡片重新添加。如果当前模型正在使用这条凭据，先切换到使用其他凭据的模型。
 
 模型配置中的 `api_key_env` 指定凭据库里的条目名。密钥默认保存在系统钥匙串。在没有可用钥匙串的 Linux 或 WSL 上，Syvrio 可调用 `systemd-creds --user` 加密保存。密文默认放在用户数据目录下的 `syvrio/credentials/`，也可用 `SYVRIO_CREDENTIALS_DIR` 指定专用绝对路径。换机器或系统账号后需要重新添加密钥。
