@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CommandPalette, CommandResultDialog, ConfirmDialog, SessionCommandDialog } from '../features/commands/CommandUI';
 import { Composer, type ComposerDraft } from '../features/chat/Composer';
 import type { MeterReading } from '../features/chat/ContextMeter';
@@ -25,6 +25,43 @@ async function readTopicPanel(line: string, session: string | null) {
   const panel = panelFor(response);
   if (panel && 'kind' in panel && panel.kind === 'topics') return panel;
   throw new Error(response.message || 'Could not read topics.');
+}
+
+// Move only the composer when crossing between home and a chat, without reflowing messages.
+function useComposerTransition(home: boolean, selectionVersion: number) {
+  const thread = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ home: boolean; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const container = thread.current;
+    const composer = container?.querySelector<HTMLElement>('.composer');
+    const lane = composer?.querySelector<HTMLElement>('.composer-lane');
+    if (!container || !composer || !lane) return;
+    const start = previous.current;
+    // Measuring through the parent excludes any transform still animating on the lane.
+    const layoutTop = () => composer.getBoundingClientRect().top + lane.offsetTop;
+    const top = layoutTop();
+    previous.current = { home, top };
+    const offset = start ? start.top - top : 0;
+    const motion = start && start.home !== home && Math.abs(offset) > 1
+      && window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+      ? lane.animate?.(
+        [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }],
+        { duration: 240, easing: 'cubic-bezier(.2, .75, .3, 1)' },
+      )
+      : undefined;
+
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => { previous.current = { home, top: layoutTop() }; });
+    observer?.observe(container);
+    for (const child of container.children) observer?.observe(child);
+    observer?.observe(lane);
+    return () => {
+      observer?.disconnect();
+      motion?.cancel();
+    };
+  }, [home, selectionVersion]);
+
+  return thread;
 }
 
 export default function App() {
@@ -101,6 +138,7 @@ export default function App() {
   const model = health ? `${health.provider}/${health.model}` : 'Loading...';
   const outgoing = preview ? [] : deliveries.items.filter(item => (item.displaySessionId ?? item.sessionId) === chat.sessionId);
   const home = chat.sessionId === null && chat.messages.length === 0 && !loadingHistory && !outgoing.length;
+  const thread = useComposerTransition(home, selectionVersion);
   const currentSession = sessions.find(session => session.id === chat.sessionId);
   const title = currentSession?.title || 'New chat';
   const titleEditor = useSessionTitleEdits(renameSession);
@@ -267,7 +305,7 @@ export default function App() {
               <button type="button" onClick={dismissError}>Dismiss</button>
             </div>
           )}
-          <div className="thread">
+          <div className="thread" ref={thread}>
             <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} cachedSelection={cachedSelection} onToggle={toggle} loading={loadingHistory}
               outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
               undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={checkingSelection ? undefined : actOnLastMessage} onEdit={openMessageEditor}

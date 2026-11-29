@@ -459,8 +459,10 @@ describe('Web client interactions', () => {
     });
     render(<App />);
     await ready();
+    expect(screen.getByTestId('message-list').closest('.is-empty')).not.toBeNull();
     send('hi');
     await waitFor(() => expect(screen.getByTestId('user-message').textContent).toContain('hi'));
+    expect(screen.getByTestId('message-list').closest('.is-empty')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('assistant-message').textContent).toContain('Hello'));
     expect(screen.getByTestId('assistant-message').querySelector('strong')?.textContent).toBe('world');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy());
