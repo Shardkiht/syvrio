@@ -649,18 +649,23 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refresh();
     };
+    // 部分浏览器从后台返回不触发 visibilitychange，focus 一起监听；
+    // reading 标记保证与轮询及可见性刷新互斥，不会重复请求。
+    const onFocus = () => void refresh();
     accelerateQueuePolling.current = () => {
       if (stopped || reading) return;
       clearTimeout(timer);
       timer = setTimeout(refresh, BUSY_QUEUE_INTERVAL);
     };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
     void refresh();
     return () => {
       stopped = true;
       clearTimeout(timer);
       accelerateQueuePolling.current = () => {};
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
     };
   }, [chat.sessionId, checkingSelection, sidebarOpen, syncQueue]);
 
