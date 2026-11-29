@@ -34,6 +34,9 @@ function installFetch(initialBudget = 100000) {
         { provider: 'deepseek', model: 'deepseek-pro', label: 'deepseek/deepseek-pro', current: false },
       ];
       rows.push({ provider: 'other', model: 'distant', label: 'Distant', current: false });
+      if (params.get('include_all') === 'true') {
+        rows.push({ provider: 'other', model: 'specialized', label: 'Specialized', current: false });
+      }
       return json({ items: rows.filter(row => row.label.toLowerCase().includes(query.toLowerCase())), unavailable_providers: [] });
     }
     if (url === '/api/settings/providers') {
@@ -110,6 +113,25 @@ describe('settings panel', () => {
     fireEvent.change(search, { target: { value: '' } });
     fireEvent.click(await screen.findByTestId('model-deepseek-deepseek-flash'));
     await waitFor(() => expect(lines).toContain('/model deepseek/deepseek-flash'));
+  });
+
+  it('reveals all models without clearing the search and allows selecting a hidden model', async () => {
+    const lines = installFetch();
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'specialized' } });
+    expect(await screen.findByText('No matching models.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all models' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Specialized' }));
+    await waitFor(() => expect(lines).toContain('/model other/specialized'));
+    expect((search as HTMLInputElement).value).toBe('specialized');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show chat models' }));
+    expect(await screen.findByText('No matching models.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Specialized' })).toBeNull();
+    expect(lines.some(line => line.startsWith('refresh:'))).toBe(false);
   });
 
   it('lists models and switches through /model during a reply', async () => {

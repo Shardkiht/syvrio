@@ -1516,6 +1516,7 @@ button.fold-summary:hover {
   border-left: 1px solid var(--border);
 }
 .model-toolbar .icon-button:disabled { opacity: .5; }
+.model-filter-toggle { justify-self: start; }
 .model-choices, .setting-options { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .model-choices > .empty, .model-choices > .settings-hint { flex-basis: 100%; }
 .model-choice, .setting-choice {

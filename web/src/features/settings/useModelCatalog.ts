@@ -3,7 +3,7 @@ import { api } from '../../api/client';
 import type { ActionFeedback } from '../../shared/ActionFeedback';
 import type { HealthResponse, ModelSearchResponse } from '../../types';
 
-export function useModelCatalog(visible: boolean, query: string, health: HealthResponse | null) {
+export function useModelCatalog(visible: boolean, query: string, health: HealthResponse | null, showAll: boolean) {
   const [catalog, setCatalog] = useState<ModelSearchResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -32,7 +32,9 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
     setError('');
     if (refresh) setFeedback({ kind: 'pending', message: 'Refreshing model list…' });
     try {
-      const result = await api.searchModels('', refresh, request.signal);
+      const result = await (showAll
+        ? api.searchModels('', refresh, request.signal, true)
+        : api.searchModels('', refresh, request.signal));
       if (request.signal.aborted) return;
       setCatalog(result);
       if (refresh) {
@@ -53,12 +55,12 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
         setLoading(false);
       }
     }
-  }, []);
+  }, [showAll]);
 
   useEffect(() => {
     invalidate();
     return () => active.current?.abort();
-  }, [health?.provider, health?.model, invalidate]);
+  }, [health?.provider, health?.model, invalidate, showAll]);
 
   useEffect(() => {
     if (visible && loading && !active.current) void load(false);

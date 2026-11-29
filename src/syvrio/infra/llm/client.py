@@ -8,7 +8,7 @@ import re
 import time
 from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import lru_cache
 from threading import Event, Lock
 from typing import Protocol
@@ -27,7 +27,13 @@ class GenerationCancelled(ChatModelError):
     """用户主动停止了本次生成，不应重试。"""
 
 
-ModelCatalog = dict[str, tuple[str, ...] | None]
+@dataclass(frozen=True, slots=True)
+class CatalogModel:
+    levels: tuple[str, ...] | None = None
+    specialized: bool = False
+
+
+ModelCatalog = dict[str, CatalogModel]
 _MODEL_CACHE: dict[tuple[str, str, bytes], tuple[float, ModelCatalog]] = {}
 _MODEL_FETCH_LOCKS: dict[tuple[str, str, bytes], Lock] = {}
 _MODEL_LOCK = Lock()
@@ -339,16 +345,19 @@ def fetch_provider_models(
     refresh: bool = False,
     *,
     api_key: str | None = None,
+    include_all: bool = False,
 ) -> list[str]:
     """向 OpenAI 兼容端点请求真实模型列表；带进程内 12 小时 TTL 缓存。"""
-    return list(_provider_catalog(config, timeout, ttl, refresh, api_key))
+    catalog = _provider_catalog(config, timeout, ttl, refresh, api_key)
+    return [model for model, info in catalog.items() if include_all or not info.specialized]
 
 
 def provider_reasoning_levels(
     config: LLMConfig, *, api_key: str | None = None
 ) -> tuple[str, ...] | None:
     """返回当前模型声明的可选档位，未提供列表时返回 None。"""
-    levels = _provider_catalog(config, timeout=3.0, api_key=api_key).get(config.model)
+    entry = _provider_catalog(config, timeout=3.0, api_key=api_key).get(config.model)
+    levels = entry.levels if entry else None
     if (
         levels is None
         and config.uses_qianwen_api
@@ -420,12 +429,16 @@ def _model_cache_key(config: LLMConfig, api_key: str | None) -> tuple[str, str, 
     return config.provider, config.base_url, hashlib.sha256((api_key or "").encode()).digest()
 
 
-def cached_provider_models(config: LLMConfig, *, api_key: str | None = None) -> list[str] | None:
+def cached_provider_models(
+    config: LLMConfig, *, api_key: str | None = None, include_all: bool = False
+) -> list[str] | None:
     """返回当前进程里最近一次成功获取的模型列表，不发起网络请求。"""
     if api_key is None:
         api_key = config.api_key()
     cached = _MODEL_CACHE.get(_model_cache_key(config, api_key))
-    return list(cached[1]) if cached and cached[1] else None
+    if not cached or not cached[1]:
+        return None
+    return [model for model, info in cached[1].items() if include_all or not info.specialized]
 
 
 def clear_model_cache() -> None:
@@ -474,27 +487,16 @@ _NON_CHAT_MODEL_MODES = {
     "search",
     "ocr",
 }
-_NON_CHAT_MODEL_NAME = re.compile(
-    r"(?:^|[._:-])(?:embeddings?|embed|rerank(?:er)?|tts|stt|asr|"
-    r"transcrib(?:e|er)|transcription|moderation)(?:$|[._:-])"
-    r"|^whisper(?:$|[._:-])|^bge-(?:m3|small|base|large)(?:$|[._:-])"
-)
 
 
-def _is_chat_catalog_model(model, config: LLMConfig, model_cost: dict) -> bool:
-    """优先使用明确的模型用途；不认识的 ID 保留，避免误隐藏自定义模型。"""
-    model_id = model.id
-    key = replace(config, model=model_id).litellm_model()
-    local = model_cost.get(key) or model_cost.get(model_id) or {}
-    for declared in (_field(model, "mode"), _field(model, "type"), local.get("mode")):
-        if isinstance(declared, str):
-            mode = re.sub(r"[- ]+", "_", declared.strip().casefold())
-            if mode in _CHAT_MODEL_MODES:
-                return True
-            if mode in _NON_CHAT_MODEL_MODES:
-                return False
-    name = model_id.rsplit("/", 1)[-1].strip().casefold()
-    return not _NON_CHAT_MODEL_NAME.search(name)
+def _is_specialized_catalog_model(model) -> bool:
+    """仅凭厂商明确的用途声明隐藏；冲突、未知和无声明时照常展示。"""
+    modes = {
+        re.sub(r"[- ]+", "_", value.strip().casefold())
+        for field_name in ("mode", "type")
+        if isinstance(value := _field(model, field_name), str)
+    }
+    return bool(modes & _NON_CHAT_MODEL_MODES and not modes & _CHAT_MODEL_MODES)
 
 
 def _fetch_provider_models_uncached(
@@ -508,14 +510,13 @@ def _fetch_provider_models_uncached(
         with OpenAI(
             api_key=api_key or "local", base_url=config.base_url, timeout=timeout, max_retries=0
         ) as client:
-            models = client.models.list().data
-            costs = _litellm().model_cost
             return {
-                model.id: _advertised_levels(model, spark=config.is_spark)
-                for model in models
-                if isinstance(model.id, str)
-                and model.id.strip()
-                and _is_chat_catalog_model(model, config, costs)
+                model.id: CatalogModel(
+                    _advertised_levels(model, spark=config.is_spark),
+                    _is_specialized_catalog_model(model),
+                )
+                for model in client.models.list().data
+                if isinstance(model.id, str) and model.id.strip()
             }
     except Exception:
         return {}
