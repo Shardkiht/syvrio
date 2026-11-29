@@ -6,6 +6,7 @@ import { ContextMeter, type MeterReading } from './ContextMeter';
 import { CommandSuggestions } from '../commands/CommandUI';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 import { clipboardFiles, uniqueDraftFiles } from './draftAttachments';
+import { schedulePersist } from './drafts';
 import { DraftAttachmentIcon } from './AttachmentImage';
 import { PlusIcon, SendIcon, StopIcon } from '../../shared/Icons';
 
@@ -79,6 +80,7 @@ export function Composer({
     previousId.current = sessionId;
     if (value || files.length) drafts.set(sessionId, { text: value, files });
     else drafts.delete(sessionId);
+    schedulePersist(drafts);
   }, [drafts, files, sessionId, value]);
   const comparingFiles = useRef(false);
   const pendingSelections = useRef<File[][]>([]);
