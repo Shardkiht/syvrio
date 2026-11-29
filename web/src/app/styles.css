@@ -2084,11 +2084,17 @@ button.fold-summary:hover {
 /* 移动端 */
 
 @media (pointer: coarse) {
-  button:is(.icon-button, .context-dial, .session-delete, .attachment-remove, .send, .stop, .jump-to-bottom button) {
+  button:is(.icon-button, .context-dial, .session-delete, .attachment-remove, .send, .stop, .jump-to-bottom button),
+  .settings-dialog button {
     -webkit-tap-highlight-color: transparent;
   }
 
-  .icon-button:enabled:active { background-color: var(--panel-2); }
+  .settings-nav button {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .icon-button:enabled:active,
+  .settings-nav button:enabled:not(.active):active { background-color: var(--panel-2); }
 }
 
 @media (max-width: 767px) {
