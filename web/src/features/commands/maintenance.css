@@ -1,4 +1,28 @@
 .maintenance-tab { align-self: flex-start; }
+.maintenance-tab,
+:is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer) button:not(.icon-button),
+.maintenance-card :is(input, select) {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.maintenance-tab:hover:enabled,
+:is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer) button:hover:enabled:not(.icon-button) {
+  border-color: var(--accent);
+}
+.maintenance-tab:disabled,
+:is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer) button:disabled:not(.icon-button) {
+  opacity: .5;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .maintenance-card :is(input, select) { font-size: 16px; }
+}
 .maintenance-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .maintenance-controls, .maintenance-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .maintenance-confirm p { width: 100%; }

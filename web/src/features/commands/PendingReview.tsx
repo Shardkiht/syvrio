@@ -109,7 +109,7 @@ export function PendingReview({
   useEffect(() => { if (action) confirm.current?.focus(); }, [action]);
   const editor = useRef<HTMLTextAreaElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (!action && editing) editor.current?.focus(); }, [action, editing]);
+  useEffect(() => { if (!action && editing) editor.current?.focus({ preventScroll: true }); }, [action, editing]);
   useEffect(() => {
     if (action || draft !== null || document.activeElement !== document.body) return;
     (editButton.current ?? list.current?.querySelector<HTMLButtonElement>('button'))?.focus();
@@ -232,13 +232,14 @@ export function PendingReview({
                 <>
                   <div className="pending-meta">{selected.topic}</div>
                   {selected.question && <p className="pending-meta">{selected.question}</p>}
-                  {draft === null ? (
-                    <p className="pending-text">{selected.text}</p>
-                  ) : (
-                    <textarea aria-label={pending ? 'Edit candidate' : 'Edit inference'} ref={editor} rows={5}
-                      value={draft} readOnly={busy || action !== null}
-                      onChange={(event) => setDraft(event.target.value)} />
-                  )}
+                  <div className="pending-text-field" data-editing={editing || undefined}>
+                    <p className="pending-text" aria-hidden={editing || undefined}>{draft ?? selected.text}</p>
+                    {draft !== null && (
+                      <textarea aria-label={pending ? 'Edit candidate' : 'Edit inference'} ref={editor} rows={1}
+                        value={draft} readOnly={busy || action !== null}
+                        onChange={(event) => setDraft(event.target.value)} />
+                    )}
+                  </div>
                   <CandidateEvidence key={selected.id} id={selected.id} inference={!pending} />
                 </>
               ) : <p className="pending-meta">Select an item to review.</p>}
