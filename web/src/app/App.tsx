@@ -136,6 +136,7 @@ export default function App() {
     focusComposer,
     toggle,
     dismissError,
+    retryError,
   } = useChat(openFiles, assignDraft);
 
   const chat = preview ?? boundChat;
@@ -309,7 +310,10 @@ export default function App() {
           {chat.error && (
             <div className="error-banner" role="alert" data-testid="error-banner">
               <span>{chat.error}</span>
-              <button type="button" onClick={dismissError}>Dismiss</button>
+              <span className="error-banner-actions">
+                <button type="button" onClick={retryError}>Retry</button>
+                <button type="button" onClick={dismissError}>Dismiss</button>
+              </span>
             </div>
           )}
           <div className="thread" ref={thread}>

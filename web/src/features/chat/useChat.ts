@@ -134,15 +134,29 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     setChat(next);
   }, []);
 
+  // 顶部错误条的可重试动作：登记失败操作的恢复入口，Retry 点击后执行。
+  const errorRetry = useRef<(() => void) | null>(null);
+  const refreshSessionsRef = useRef<() => Promise<void>>(async () => {});
+  const catalogStale = useRef(false);
+  const setRetry = useCallback((fn: (() => void) | null) => { errorRetry.current = fn; }, []);
+
   const refreshSessions = useCallback(async () => {
     const version = ++sessionsVersion.current;
     try {
       const result = await api.listSessions();
-      if (version === sessionsVersion.current) setSessions(result.items);
+      if (version === sessionsVersion.current) {
+        setSessions(result.items);
+        setOnline(true);
+      }
     } catch {
-      if (version === sessionsVersion.current) setOnline(false);
+      if (version === sessionsVersion.current) {
+        setOnline(false);
+        errorRetry.current = () => void refreshSessionsRef.current();
+        update((prev) => ({ ...prev, error: 'Could not refresh conversations.' }));
+      }
     }
-  }, []);
+  }, [update]);
+  refreshSessionsRef.current = refreshSessions;
 
   const { replyingSessionIds, readQueue } = useSessionActivity(sessions, refreshSessions);
 
@@ -183,7 +197,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const onHistoryRefresh = useCallback(() => setHistoryRevision(value => value + 1), []);
   const { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory,
     reloadHistory, invalidateHistoryRefresh, committedKey, blankDraftId, loadingHistory, cachedSelection } =
-    useSelectionHistory(chatRef, navigationVersion, navigationHistory, update, onHistoryRefresh);
+    useSelectionHistory(chatRef, navigationVersion, navigationHistory, update, onHistoryRefresh, setRetry);
 
   const { stream, detach, observe, trackDelivery } = useTurnStream({
     chat: chatRef, selectionHistory: navigationHistory, syncQueue: syncRef, update,
@@ -779,6 +793,21 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     }
   }, [deleteTarget, discardFailedEdit, forget, open, refreshSessions, requestDeleteSession, setDialog]);
 
+  const loadCatalog = useCallback(async () => {
+    try {
+      const commands = await api.commands();
+      catalogStale.current = false;
+      setCatalog(commands.items);
+    } catch {
+      // 目录加载失败不缓存空结果，下次打开命令面板时重新拉取。
+      catalogStale.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (dialog?.kind === 'palette' && catalogStale.current) void loadCatalog();
+  }, [dialog, loadCatalog]);
+
   useEffect(() => {
     let alive = true;
     const version = navigationVersion.current;
@@ -794,17 +823,13 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         }
         if (saved) await navigate(saved);
         if (!alive) return;
-        const [info, listing, commands] = await Promise.all([
-          api.health(),
-          api.listSessions(),
-          api.commands().catch(() => ({ items: [] as CommandInfo[] })),
-        ]);
+        const [info, listing] = await Promise.all([api.health(), api.listSessions()]);
         if (!alive) return;
         setHealth(info);
         if (version === navigationVersion.current && sessionListVersion === sessionsVersion.current) {
           setSessions(listing.items);
         }
-        setCatalog(commands.items);
+        void loadCatalog();
         setOnline(true);
         if (!info.static_ready) {
           update((prev) => ({ ...prev, error: 'Web 静态资源未构建，请运行 scripts/build_web.py' }));
@@ -828,7 +853,15 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
           }
         }
       } catch {
-        if (alive) setOnline(false);
+        if (alive) {
+          setOnline(false);
+          errorRetry.current = () => {
+            void refreshSessions();
+            void refreshHealth();
+            void loadCatalog();
+          };
+          update((prev) => ({ ...prev, error: 'Could not reach the backend.' }));
+        }
       }
     })();
     const goOnline = () => setOnline(true);
@@ -846,7 +879,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       window.removeEventListener('pagehide', onPageHide);
       detach();
     };
-  }, [detach, loadSelectionHistory, navigate, observe, readQueue, remember, update]);
+  }, [detach, loadCatalog, loadSelectionHistory, navigate, observe, readQueue, refreshHealth, refreshSessions, remember, update]);
 
   const toggleSidebar = useCallback(() => setSidebarOpen((open) => !open), []);
   const openDialog = useCallback((next: Parameters<typeof open>[0], trigger?: HTMLElement) => {
@@ -929,6 +962,15 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     focusSignal,
     focusComposer,
     toggle: preview ? togglePreview : toggleChat,
-    dismissError: () => update((prev) => ({ ...prev, error: null })),
+    dismissError: () => {
+      errorRetry.current = null;
+      update((prev) => ({ ...prev, error: null }));
+    },
+    retryError: () => {
+      const fn = errorRetry.current;
+      errorRetry.current = null;
+      update((prev) => ({ ...prev, error: null }));
+      fn?.();
+    },
   };
 }
