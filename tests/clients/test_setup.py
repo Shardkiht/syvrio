@@ -1424,7 +1424,6 @@ def test_llm_setup_can_enter_a_model_manually_when_api_discovery_is_unavailable(
     assert result["key_saved"] is False
 
 
-
 def test_search_pause_menu_lists_only_paused_providers_and_resumes(tmp_path, monkeypatch, capsys):
     from syvrio.app import setup as module
     from syvrio.infra.config import Config
