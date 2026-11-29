@@ -2179,8 +2179,8 @@ button.fold-summary:hover {
   .settings-head { padding: 4px 8px 0 16px; }
   .settings-head .confirm-title { font-size: 18px; }
   .settings-head .icon-button { width: 44px; height: 44px; }
-  .settings-nav { gap: 2px; padding: 2px 10px 6px; }
-  .settings-nav button { min-height: 44px; padding: 4px 8px; }
+  .settings-nav { gap: 0 2px; padding: 2px 10px 6px; }
+  .settings-nav button { min-height: 36px; padding: 2px 8px; }
   .settings-content { padding: 16px; }
   .model-toolbar .icon-button { width: 44px; height: 44px; }
   .model-toolbar .icon-button svg { width: 18px; height: 18px; }
