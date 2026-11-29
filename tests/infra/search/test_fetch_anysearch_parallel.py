@@ -338,9 +338,8 @@ def test_registry_preserves_order_and_keeps_keys_optional(monkeypatch):
         "anysearch",
         "tavily",
         "you",
-        "volcengine",
     ]
-    keys = {"EXA_API_KEY", "TAVILY_API_KEY", "YDC_API_KEY", "VOLCENGINE_SEARCH_API_KEY"}
+    keys = {"EXA_API_KEY", "TAVILY_API_KEY", "YDC_API_KEY"}
     requested = []
 
     def read_key(name):

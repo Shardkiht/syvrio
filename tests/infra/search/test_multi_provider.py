@@ -24,8 +24,8 @@ pytestmark = pytest.mark.search
 
 KEY = "test-key-placeholder"
 
-_SEARCH_EXTERNALS = {"tavily", "exa", "you", "volcengine"}
-_FETCH_EXTERNALS = {"tavily", "exa", "you", "volcengine"}
+_SEARCH_EXTERNALS = {"tavily", "exa", "you"}
+_FETCH_EXTERNALS = {"tavily", "exa", "you"}
 
 
 @pytest.fixture
@@ -54,10 +54,10 @@ def test_all_four_fetch_providers_register_with_keys(provider_keys):
 
 
 def test_search_and_fetch_orders_are_independent(provider_keys):
-    search_config = SearchConfig(providers=["tavily", "exa"])
-    fetch_config = FetchConfig(providers=["volcengine"])
-    assert set(build_registry(search_config)) == {"tavily", "exa"}
-    assert set(build_fetch_registry(fetch_config, search_config)) == {"volcengine"}
+    search_config = SearchConfig(providers=["exa", "tavily"])
+    fetch_config = FetchConfig(providers=["tavily"])
+    assert set(build_registry(search_config)) == {"exa", "tavily"}
+    assert set(build_fetch_registry(fetch_config, search_config)) == {"tavily"}
 
 
 def test_unkeyed_provider_never_registers_or_fires(monkeypatch):
