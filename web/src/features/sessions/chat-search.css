@@ -64,8 +64,8 @@
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 @media (max-width: 767px) {
-  .sidebar-head {
-    display: grid; grid-template-columns: 1fr auto auto; grid-template-rows: 44px 0;
+  .sidebar .sidebar-head {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: 44px 0;
     row-gap: 0; transition: grid-template-rows .15s ease, row-gap .15s ease;
   }
   .sidebar-head[data-search-open="true"] { grid-template-rows: 44px 44px; row-gap: 4px; }
