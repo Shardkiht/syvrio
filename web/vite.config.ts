@@ -8,7 +8,15 @@ const version = readFileSync(versionFile, 'utf8').match(/^__version__ = "([^"]+)
 if (!version) throw new Error('Could not read the Syvrio package version.');
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'syvrio-dev-favicon',
+    apply: 'serve',
+    transformIndexHtml(html, context) {
+      return context.server
+        ? html.replace('href="/syvrio.svg?v=2"', 'href="/src/app/dev-favicon.svg"')
+        : html;
+    },
+  }],
   define: { 'import.meta.env.VITE_SYVRIO_VERSION': JSON.stringify(version) },
   // 将 Vite 和 Vitest 缓存放在项目内，兼容无法写入操作系统临时目录的环境。
   cacheDir: 'node_modules/.vite',
