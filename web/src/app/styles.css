@@ -1781,6 +1781,7 @@ button.fold-summary:hover {
   min-width: 0;
   max-height: min(42dvh, 320px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border-inline-start: 1px solid var(--border);
   padding-inline-start: 12px;
 }
