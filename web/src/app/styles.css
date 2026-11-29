@@ -1580,6 +1580,39 @@ button.fold-summary:hover {
 .software-update .setting-choice { font-size: 13px; }
 .settings-facts .update-result { margin-block-start: 5px; }
 .update-progress { display: grid; gap: 4px; max-width: 26rem; margin-top: 6px; }
+.update-steps {
+  display: flex;
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 4px;
+  list-style: none;
+}
+.update-steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.update-steps li::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.update-steps li:not(:last-child) { flex: 1; }
+.update-steps li:not(:last-child)::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.update-steps li[data-state="current"] { color: var(--accent); font-weight: 600; }
+.update-steps li[data-state="current"]::before { background: var(--accent); }
+.update-steps li[data-state="done"]::before,
+.update-steps li[data-state="done"]::after { background: var(--accent); }
 .update-track {
   position: relative;
   height: 5px;

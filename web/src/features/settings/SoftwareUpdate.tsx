@@ -10,6 +10,24 @@ const RECONNECT_TIMEOUT = 120_000;
 const INTERFACE_RELOAD_KEY = 'syvrio.update.interface-reload';
 const reloadPage = () => window.location.reload();
 
+const updateSteps = ['Download', 'Install', 'Restart'];
+function stepFor(stage?: string) {
+  switch (stage) {
+    case 'prepare':
+    case 'download': return 0;
+    case 'venv':
+    case 'install':
+    case 'verify': return 1;
+    case 'pre_restart':
+    case 'stop':
+    case 'switch':
+    case 'start':
+    case 'health':
+    case 'rollback': return 2;
+    default: return -1;
+  }
+}
+
 function downloadSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
@@ -47,7 +65,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
       setRelease(result);
       setCompleted(result.state === 'completed');
       if (result.state === 'running') {
-        setMessage(result.message);
+        setMessage(result.progress?.message || result.message);
         setProgress(result.progress);
         watchUpdate();
       }
@@ -74,7 +92,6 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
       } catch (error) {
         if (controller.signal.aborted) return;
         setBusy(null);
-        setProgress(null);
         const code = error instanceof ApiError ? error.status : undefined;
         const retryable = !code || code === 404 || code >= 500;
         disconnectedAt ??= Date.now();
@@ -82,6 +99,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
           setMessage('Reconnecting to the update service…');
           timer = window.setTimeout(poll, POLL_INTERVAL);
         } else {
+          setProgress(null);
           setRunning(false);
           if (code === 401 || code === 403) setMessage('Access denied. Sign in again to check the update.');
           else if (tracking && retryable) setMessage('Could not reconnect. Reopen About to check the update.');
@@ -97,7 +115,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
       if (status.state === 'running') {
         tracking = true;
         setRunning(true);
-        setMessage(status.message || 'Installing the update…');
+        setMessage(status.progress?.message || status.message || 'Installing the update…');
         timer = window.setTimeout(poll, POLL_INTERVAL);
       } else if (checkOnOpen && !tracking) {
         await check(controller.signal);
@@ -124,7 +142,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
     setRelease(null);
     try {
       const accepted = await api.installUpdate(release.latest);
-      setMessage(accepted.message);
+      setMessage(accepted.progress?.message || accepted.message);
       setProgress(accepted.progress);
       watchUpdate();
     } catch (error) {
@@ -156,7 +174,8 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
     }
     onReload();
   }, [active, canReload, installedVersion, loadedVersion, onReload, staticReady]);
-  const downloaded = progress?.downloaded;
+  const step = stepFor(progress?.stage);
+  const downloaded = progress?.stage === 'download' ? progress.downloaded : null;
   const total = progress?.total;
   const percent = downloaded != null && total != null && total > 0
     ? Math.min(100, Math.max(0, downloaded * 100 / total))
@@ -179,10 +198,16 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
       )}
     </div>
     {message && <p role="status" className="settings-hint update-result">
-      {active && progress ? progress.message : message}
+      {message}
     </p>}
     {active && <div className="update-progress">
-      <div className="update-track" role="progressbar" aria-label={progress?.message || message || 'Updating Syvrio'}
+      <ol className="update-steps" aria-label="Update stages">
+        {updateSteps.map((label, index) => (
+          <li key={label} data-state={index < step ? 'done' : index === step ? 'current' : 'pending'}
+            aria-current={index === step ? 'step' : undefined}>{label}</li>
+        ))}
+      </ol>
+      <div className="update-track" role="progressbar" aria-label={message || 'Updating Syvrio'}
         aria-valuenow={percent != null ? Math.floor(percent) : undefined}
         data-measured={percent != null}>
         <span className="update-fill" style={{ width: `${percent ?? 0}%` }} aria-hidden="true" />

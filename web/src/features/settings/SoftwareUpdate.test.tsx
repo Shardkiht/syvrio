@@ -24,6 +24,8 @@ describe('software update', () => {
       .mockResolvedValue({ state: 'failed', message: 'The previous version is running again.' });
     render(<SoftwareUpdate version={release.current} onChanged={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(0));
+    const steps = within(screen.getByRole('list', { name: 'Update stages' }));
+    expect(steps.getByText('Download').getAttribute('aria-current')).toBe('step');
     const bar = screen.getByRole('progressbar', { name: 'Downloading wheel' });
     const fill = bar.querySelector<HTMLElement>('.update-fill');
     const sweep = bar.querySelector('.update-sweep');
@@ -34,6 +36,8 @@ describe('software update', () => {
     expect(bar.getAttribute('aria-valuenow')).toBe('50');
     expect(fill?.style.width).toBe('50%');
     await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(steps.getByText('Download').getAttribute('data-state')).toBe('done');
+    expect(steps.getByText('Install').getAttribute('aria-current')).toBe('step');
     expect(screen.getByRole('progressbar', { name: 'Installing dependencies' })).toBe(bar);
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
     expect(bar.querySelector('.update-sweep')).toBe(sweep);
@@ -41,6 +45,26 @@ describe('software update', () => {
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(screen.getByRole('status').textContent).toMatch(/previous version/);
+  });
+
+  it('keeps the restart stage visible during a temporary disconnect', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, 'updateStatus')
+      .mockResolvedValueOnce({ state: 'running', message: 'Stopping old service',
+        progress: { stage: 'stop', message: 'Stopping old service' } })
+      .mockRejectedValueOnce(new NetworkError('Disconnected'))
+      .mockResolvedValue({ state: 'completed', message: 'Update installed.' });
+    const changed = vi.fn();
+    render(<SoftwareUpdate version={current} onChanged={changed} />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const stages = within(screen.getByRole('list', { name: 'Update stages' }));
+    expect(stages.getByText('Restart').getAttribute('aria-current')).toBe('step');
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(stages.getByText('Restart').getAttribute('aria-current')).toBe('step');
+    expect(screen.getByRole('progressbar', { name: 'Reconnecting to the update service…' }).hasAttribute('aria-valuenow')).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it('reports the latest version without offering installation when /update finds no upgrade', async () => {
