@@ -39,6 +39,8 @@
   /* 阅读区与输入框共用宽度，保持左右边缘对齐。 */
   --content: 720px;
   --chat-image-width: 192px;
+  --control-motion: 120ms ease-out;
+  --view-motion: 140ms ease-out;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1881,7 +1883,26 @@ button.fold-summary:hover {
 .surface-frame { display: contents; }
 .surface-frame[data-closing] > * { pointer-events: none; }
 
+/* Shared feedback for controls without a more specific interaction style. */
+:where(body) :where(button:not(.icon-button):enabled, summary, a[href]):active {
+  filter: brightness(.9);
+}
 @media (prefers-reduced-motion: no-preference) {
+  :where(body) :where(button, summary, a[href], select, input, textarea) {
+    transition: background-color var(--control-motion), border-color var(--control-motion),
+      color var(--control-motion), box-shadow var(--control-motion), filter var(--control-motion);
+  }
+  .archive-list,
+  .archive-controls,
+  .archive-panel .messages-content,
+  .memory-editor,
+  .memory-editor [aria-label="Confirm save"],
+  .maintenance-confirm,
+  .candidate-evidence[open] > :not(summary),
+  .source-fact details[open] > :not(summary),
+  .pending-footer [role="status"] {
+    animation: surface-fade-in var(--view-motion) both;
+  }
   .modal-layer::before {
     --backdrop-motion: var(--modal-exit);
     transition: backdrop-filter var(--backdrop-motion), background-color var(--backdrop-motion), visibility var(--backdrop-motion);
@@ -1931,7 +1952,7 @@ button.fold-summary:hover {
     .command-suggestions { transform: translateY(4px); }
   }
   .settings-section, .provider-form, .fold-body {
-    animation: surface-fade-in 140ms ease-out;
+    animation: surface-fade-in var(--view-motion);
   }
 }
 @keyframes pending-detail-in {
