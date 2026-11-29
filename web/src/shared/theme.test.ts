@@ -40,11 +40,13 @@ describe('theme preference', () => {
     document.head.innerHTML = '<meta name="theme-color" content="" />';
     const system = mockSystemTheme(true);
     applyTheme('auto');
-    const unwatch = watchSystemTheme(() => applyTheme('auto'));
+    const unwatch = watchSystemTheme(() => applyTheme('auto', false));
 
-    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(window.localStorage.getItem('syvrio.theme')).toBe('auto');
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#292c32');
     system.setDark(false);
+    expect(document.documentElement.dataset.theme).toBe('light');
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#f6f7f9');
 
     unwatch();

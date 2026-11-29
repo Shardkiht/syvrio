@@ -21,19 +21,10 @@ function systemPrefersDark(): boolean {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 
-/**
- * 将主题偏好应用到当前文档。
- *
- * 自动模式移除主题覆盖，由 styles.css 中的 prefers-color-scheme 决定配色。
- * 明确选定主题时，:root[data-theme=...] 优先于媒体查询，地址栏也同步使用所选颜色。
- *
- * 启动时以 persist: false 恢复原有偏好，避免写入用户从未选择的值。
- */
+/** 将实际配色应用到文档，只在用户选择时保存偏好。 */
 export function applyTheme(mode: ThemeMode, persist = true): void {
-  const root = document.documentElement;
-  if (mode === 'auto') root.removeAttribute('data-theme');
-  else root.dataset.theme = mode;
   const dark = mode === 'auto' ? systemPrefersDark() : mode === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', dark ? DARK_BG : LIGHT_BG);

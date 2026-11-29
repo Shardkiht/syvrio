@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import { api, attachmentUrl } from '../../api/client';
-import type { ChatMessage, Segment } from './chat';
+import { findLastUserMessage, type ChatMessage, type Segment } from './chat';
 import { Collapsible } from '../../shared/Collapsible';
 import { Markdown } from '../../shared/Markdown';
 import { MessageActions, type MessageActionHandler, type OpenEditor } from './MessageActions';
@@ -244,7 +244,7 @@ export function MessageList({
   loading?: boolean;
   outgoing?: ReactNode[];
 }) {
-  const latestUser = [...messages].reverse().find((message) => message.role === 'user');
+  const latestUser = findLastUserMessage(messages);
   const ref = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
