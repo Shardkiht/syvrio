@@ -154,6 +154,8 @@ Use `syvrio setup` to configure the model and API base URL. The wizard and `/thi
 
 For Qianwen AI Platform pay-as-you-go, open **Settings → Providers → 千问 AI 平台** and select **Add key**. Open **Model**, refresh the catalog, then search by name and select a model. Terminal users can save the key with `syvrio setup`. Syvrio stores Qianwen and Bailian credentials separately. [Qianwen API key guide](https://platform.qianwenai.com/docs/api-reference/preparation/api-key)
 
+SenseNova uses its own `SENSENOVA_API_KEY` and the OpenAI-compatible endpoint `https://token.sensenova.cn/v1`. Save the key under **Settings → Providers → 商汤 SenseNova**, then refresh the model catalog; `syvrio setup` provides the same configuration flow in a terminal. Chat, tool calls, and model discovery reuse the shared OpenAI-compatible client rather than a SenseNova-specific call path. [SenseNova API documentation](https://platform.sensenova.cn/docs)
+
 ## Web search
 
 The `search` tool queries public web pages through a local [open-websearch](https://github.com/Aas-ee/open-webSearch) daemon by default and needs no API key. Start the daemon in a separate terminal:

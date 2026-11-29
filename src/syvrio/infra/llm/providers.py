@@ -32,6 +32,12 @@ PRESETS: tuple[ProviderPreset, ...] = (
     ),
     ProviderPreset("qianwen", "千问 AI 平台", QIANWEN_BASE_URL, QIANWEN_API_KEY_ENV),
     ProviderPreset(
+        "sensenova",
+        "商汤 SenseNova",
+        "https://token.sensenova.cn/v1",
+        "SENSENOVA_API_KEY",
+    ),
+    ProviderPreset(
         "spark",
         "讯飞星火 Spark（MaaS）",
         "https://maas-api.cn-huabei-1.xf-yun.com/v2",
@@ -50,6 +56,7 @@ PROVIDER_LABELS = {
     "siliconflow": "SiliconFlow",
     "dashscope": "百炼",
     "qianwen": "千问 AI 平台",
+    "sensenova": "商汤 SenseNova",
     "spark": "讯飞星火",
     "openai": "OpenAI",
     "openrouter": "OpenRouter",

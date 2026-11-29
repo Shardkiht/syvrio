@@ -66,6 +66,44 @@ def test_spark_preset_and_configuration_roundtrip(tmp_path):
     assert load_config(path).llm == llm
 
 
+def test_sensenova_uses_shared_openai_compatible_path(
+    tmp_path, monkeypatch, isolate_llm_credentials
+):
+    from types import SimpleNamespace
+
+    from syvrio.infra.llm import client
+
+    preset = next(item for item in PRESETS if item.key == "sensenova")
+    assert preset.base_url == "https://token.sensenova.cn/v1"
+    assert preset.api_key_env == "SENSENOVA_API_KEY"
+    assert provider_label("sensenova") == "商汤 SenseNova"
+    isolate_llm_credentials[preset.api_key_env] = "synthetic-sensenova"
+    llm = LLMConfig(
+        provider=preset.key,
+        base_url=preset.base_url,
+        model="sensenova-6.7-flash-lite",
+        api_key_env=preset.api_key_env,
+    )
+    path = tmp_path / "config.toml"
+    write_config(path, Config(vault=tmp_path / "vault", llm=llm))
+    assert load_config(path).llm == llm
+
+    calls = []
+    fake = SimpleNamespace(completion=lambda **kwargs: calls.append(kwargs) or "response")
+    monkeypatch.setattr(client, "_litellm", lambda: fake)
+    assert client.complete(llm, [{"role": "user", "content": "test"}]) == "response"
+    assert calls == [
+        {
+            "model": "openai/sensenova-6.7-flash-lite",
+            "messages": [{"role": "user", "content": "test"}],
+            "api_key": "synthetic-sensenova",
+            "timeout": llm.timeout,
+            "num_retries": llm.num_retries,
+            "api_base": preset.base_url,
+        }
+    ]
+
+
 @pytest.mark.parametrize("temperature", [None, 0, 0.3])
 def test_optional_temperature_roundtrips_and_only_explicit_values_are_sent(
     tmp_path, monkeypatch, isolate_llm_credentials, temperature
@@ -532,7 +570,7 @@ def test_model_key_uses_only_credentials(monkeypatch, isolate_llm_credentials):
 
 def test_provider_presets_cover_domestic_providers():
     keys = {preset.key for preset in PRESETS}
-    assert {"deepseek", "siliconflow", "dashscope", "custom"} <= keys
+    assert {"deepseek", "siliconflow", "dashscope", "sensenova", "custom"} <= keys
 
 
 def test_litellm_metadata_exposes_context_and_reasoning():
