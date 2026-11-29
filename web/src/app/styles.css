@@ -466,6 +466,11 @@ textarea, input, select { touch-action: manipulation; }
   text-decoration: underline;
 }
 
+.error-banner-actions {
+  display: flex;
+  gap: 14px;
+}
+
 .messages {
   --message-bottom-gap: 28px;
   flex: 1;

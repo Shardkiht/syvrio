@@ -628,6 +628,38 @@ it('keeps the stop control in a stopping state until the turn settles', async ()
   expect(result.current.chat.busy).toBe(false);
 });
 
+it('offers a retry for a failed backend connection and clears the banner once it succeeds', async () => {
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('down'));
+  const list = vi.spyOn(api, 'listSessions').mockRejectedValueOnce(new Error('down'))
+    .mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'commands').mockRejectedValueOnce(new Error('down')).mockResolvedValue({ items: [] });
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => {});
+  expect(result.current.chat.error).toBe('Could not reach the backend.');
+  await act(async () => { result.current.retryError(); });
+  await act(async () => {});
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(result.current.chat.error).toBeNull();
+  expect(result.current.online).toBe(true);
+  unmount();
+});
+
+it('refetches the command catalog when the palette opens after a failed load', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue({
+    status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
+    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+  });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  const commands = vi.spyOn(api, 'commands').mockRejectedValueOnce(new Error('down'))
+    .mockResolvedValue({ items: [] });
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => {});
+  expect(commands).toHaveBeenCalledTimes(1);
+  await act(async () => { result.current.openDialog({ kind: 'palette' }); });
+  expect(commands).toHaveBeenCalledTimes(2);
+  unmount();
+});
+
 it('restores the stop control when the cancel request fails', async () => {
   vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
