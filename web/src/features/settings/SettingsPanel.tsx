@@ -73,7 +73,7 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
           }
         }}
       >
-        <FilterIcon size={16} />
+        <FilterIcon size={20} />
       </button>
       {open && (
         <div
@@ -106,7 +106,7 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
               onClick={() => { onChange(item.value); close(); }}
             >
               <span>{item.label}</span>
-              {item.value === value && <CheckIcon size={14} />}
+              {item.value === value && <CheckIcon size={16} />}
             </button>
           ))}
         </div>
@@ -287,7 +287,7 @@ export function SettingsPanel({
     <button ref={refreshControl} type="button" className={section === 'model' ? 'model-refresh icon-button' : 'model-refresh'}
       aria-label="Refresh model list" title="Refresh model list" aria-busy={refreshing}
       disabled={busy} aria-disabled={busy || refreshing} onClick={() => void catalog.refresh()}>
-      <RefreshIcon size={17} />
+      <RefreshIcon size={20} />
       {section === 'providers' && 'Refresh model list'}
     </button>
   );
@@ -377,7 +377,7 @@ export function SettingsPanel({
                 <div className="model-catalog">
                   <div className="model-toolbar">
                     <label className="model-search">
-                      <SearchIcon size={16} />
+                      <SearchIcon size={19} />
                       <input
                         type="search"
                         aria-label="Search models by name"
