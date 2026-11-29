@@ -3,7 +3,7 @@ import { searchCommands, type ResultAction, type ResultPanel, type Suggestion } 
 import { isComposing } from '../../shared/shortcuts';
 import type { CommandInfo, SessionInfo } from '../../types';
 import { CommandDialog } from './CommandDialog';
-import { CheckIcon } from '../../shared/Icons';
+import { ArrowUpIcon, CheckIcon } from '../../shared/Icons';
 import { Markdown } from '../../shared/Markdown';
 import './command-results.css';
 
@@ -174,11 +174,26 @@ export function ConfirmDialog({
   );
 }
 
-export function CommandResultDialog({ panel, title, onRun, onClose }: {
+export function DocumentNavigation({ onBack, onClose, backDisabled, closeDisabled }: {
+  onBack: () => void;
+  onClose: () => void;
+  backDisabled?: boolean;
+  closeDisabled?: boolean;
+}) {
+  return <div className="topics-head topics-nav document-nav">
+    <button type="button" className="topics-back" aria-label="Back to topics" disabled={backDisabled}
+      onClick={onBack}><ArrowUpIcon size={16} />Topics</button>
+    <button type="button" className="icon-button topics-close" aria-label="Close documents"
+      disabled={closeDisabled} onClick={onClose}>×</button>
+  </div>;
+}
+
+export function CommandResultDialog({ panel, title, onRun, onClose, onBack }: {
   panel: ResultPanel;
   title: string;
   onRun: (line: string) => void | Promise<unknown>;
   onClose: () => void;
+  onBack?: () => void;
 }) {
   const [draft, setDraft] = useState(panel.draft ?? title);
   const [working, setWorking] = useState<string | null>(null);
@@ -198,7 +213,7 @@ export function CommandResultDialog({ panel, title, onRun, onClose }: {
     finally { setWorking(null); }
   };
   const grouped = Boolean(panel.groups?.length);
-  const receipt = !grouped && !panel.reading && !panel.rename;
+  const receipt = !onBack && !grouped && !panel.reading && !panel.rename;
   const inlineFields = new Set(panel.groups?.flatMap((group) => group.fields.map(({ label }) => label)));
   const actionButton = (action: ResultAction, inline = false) => (
     <button type="button" key={action.line}
@@ -209,7 +224,8 @@ export function CommandResultDialog({ panel, title, onRun, onClose }: {
     </button>
   );
   return (
-    <CommandDialog title={panel.title} className={`command-panel command-result result-sheet${receipt ? ' result-receipt' : ''}`}
+    <CommandDialog title={panel.title} className={`command-panel command-result result-sheet${onBack ? ' document-subview' : receipt ? ' result-receipt' : ''}`}
+      overlayClass={onBack ? 'fixed-panel-overlay' : ''}
       testId="command-result-overlay" onClose={onClose} onKeyDown={(event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's'
           && (panel.rename || shortcut)) {
@@ -225,6 +241,7 @@ export function CommandResultDialog({ panel, title, onRun, onClose }: {
           else onClose();
         }
       }}>
+      {onBack && <DocumentNavigation onBack={onBack} onClose={onClose} />}
       <header className="result-header">
         {receipt && panel.feedback && <span className="result-symbol" data-feedback={panel.feedback} aria-hidden="true">
           {panel.feedback === 'success' ? <CheckIcon size={15} /> : panel.feedback === 'error' ? '!' : 'i'}
@@ -253,7 +270,7 @@ export function CommandResultDialog({ panel, title, onRun, onClose }: {
       {actionError && <p className="result-error" role="alert">{actionError}</p>}
       <div className="confirm-actions result-actions">
         {refreshSource && refreshSource !== panel && <span className="result-updated" role="status">Refreshed</span>}
-        <button type="button" onClick={onClose}>{panel.rename ? 'Cancel' : 'Close'}</button>
+        {!onBack && <button type="button" onClick={onClose}>{panel.rename ? 'Cancel' : 'Close'}</button>}
         {actions.filter((action) => !action.field || !inlineFields.has(action.field)).map((action) => actionButton(action))}
         {panel.rename && <button type="button" className="result-primary" onClick={() => void run(saveLine)}
           disabled={working !== null || !draft.trim()} aria-busy={working !== null}>

@@ -48,6 +48,8 @@ corepack pnpm dev
 
 ## 客户端行为
 
+Web 顶栏的 Read documents 统一打开主题目录、全部记忆、Profile 和 Inferences；`/profile` 与 `/inferences` 直达对应页面。Pending 保持右侧面板。
+
 Web 的主题浏览器按游标从 `/api/memories` 查询有效记忆。主题筛选与正文搜索分别在目录和条目视图中操作。手动新增和更正复用记忆服务；推断来源仅在展开时读取，以保存的证据提交号对照当前版本。
 
 终端发送与导航按界面版本串行处理。导航先完成时，将等待发送的原文和附件恢复到原会话；原会话已有其他草稿时通过 Ctrl+R 单独重试。后端历史响应通过 `tool_content_truncated` 标记工具预览，Web 和 TUI 在展开时按记录 ID 读取完整结果。重新打开归档工具结果时使用相同的归档标志，已撤销的记录无法查阅。
