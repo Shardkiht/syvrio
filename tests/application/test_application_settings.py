@@ -527,7 +527,7 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
         ("whisper-1", {}),
         ("gpt-4o-transcribe", {}),
         ("known-specialized-model", {}),
-        ("qwen-omni-latest", {"mode": "chat"}),
+        ("qwen-omni-latest", {"mode": "chat", "type": "multimodal"}),
         ("qwen2-audio-instruct", {}),
         ("custom-tts-chat-alias", {"type": "chat-completion"}),
     ]
@@ -600,6 +600,17 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
             assert [option.model for option in settings.search_models()[0]] == expected_models
             assert settings.search_models("vendor-speech")[0] == []
             assert fetch_provider_models(llm, include_all=True) == [model for model, _ in rows]
+            for kind, expected in (
+                ("embedding", ["vendor-feature"]),
+                ("audio", ["vendor-speech"]),
+                ("multimodal", ["qwen-omni-latest"]),
+                ("chat", ["conflicting-chat", "custom-tts-chat-alias"]),
+            ):
+                items, unavailable = settings.search_models(model_type=kind)
+                assert [item.model for item in items] == expected
+                assert unavailable == []
+            unknown, _ = settings.search_models("tts", model_type="unknown")
+            assert [item.model for item in unknown] == ["qwen3-tts-flash"]
             assert [
                 option.model
                 for option in settings.search_models("vendor-speech", include_all=True)[0]

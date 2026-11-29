@@ -25,6 +25,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.types import Lifespan, Receive, Scope, Send
 
 from ...application.command_catalog import parse_command
+from ...infra.llm import ModelType
 from ...infra.observability.diagnostics import record_event
 from ...infra.session.attachment_policy import ATTACHMENT_POLICY, IMAGE_TYPES
 from ...infra.session.attachments import AttachmentBatch
@@ -482,9 +483,12 @@ def create_api(
 
     @app.get("/api/settings/models", response_model=ModelSearchResponse, tags=["web"])
     async def search_models(
-        q: str = Query("", max_length=512), refresh: bool = False, include_all: bool = False
+        q: str = Query("", max_length=512),
+        refresh: bool = False,
+        include_all: bool = False,
+        model_type: ModelType | None = None,
     ):
-        return await asyncio.to_thread(owner.search_models, q, refresh, include_all)
+        return await asyncio.to_thread(owner.search_models, q, refresh, include_all, model_type)
 
     @app.get("/api/settings/providers", response_model=ProviderListResponse, tags=["web"])
     async def providers():

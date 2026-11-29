@@ -4,12 +4,23 @@ import { api } from '../../api/client';
 import { thinkingOptions } from '../commands/commands';
 import { SHORTCUT_HELP } from '../../shared/shortcuts';
 import type { ThemeMode } from '../../shared/theme';
-import type { CommandResponse, HealthResponse } from '../../types';
+import type { CommandResponse, HealthResponse, ModelType } from '../../types';
 import { useModelCatalog } from './useModelCatalog';
 import { FeedbackMessage } from '../../shared/ActionFeedback';
 import { ProvidersSection } from './ProvidersSection';
 import { SoftwareUpdate } from './SoftwareUpdate';
 import { CheckIcon, RefreshIcon, SearchIcon } from '../../shared/Icons';
+
+const MODEL_TYPES: { value: ModelType; label: string; chatView?: boolean }[] = [
+  { value: 'chat', label: 'Chat', chatView: true },
+  { value: 'multimodal', label: 'Multimodal', chatView: true },
+  { value: 'embedding', label: 'Embedding' },
+  { value: 'rerank', label: 'Rerank' },
+  { value: 'audio', label: 'Audio' },
+  { value: 'visual', label: 'Image / video' },
+  { value: 'other', label: 'Other' },
+  { value: 'unknown', label: 'Unknown', chatView: true },
+];
 
 type SectionKey = 'model' | 'appearance' | 'thinking' | 'context' | 'providers' | 'shortcuts' | 'about';
 
@@ -94,8 +105,18 @@ export function SettingsPanel({
   const [notice, setNotice] = useState(initialNotice);
   const [modelQuery, setModelQuery] = useState('');
   const [showAllModels, setShowAllModels] = useState(false);
+  const [modelType, setModelType] = useState<ModelType | ''>('');
+  const isSpecialized = (value: string) => MODEL_TYPES.some(item => item.value === value && !item.chatView);
+  function setType(value: ModelType | '') {
+    setModelType(value);
+    if (isSpecialized(value)) setShowAllModels(true);
+  }
+  function toggleModelScope() {
+    if (showAllModels && isSpecialized(modelType)) setModelType('');
+    setShowAllModels(!showAllModels);
+  }
   const query = modelQuery.trim();
-  const catalog = useModelCatalog(section === 'model', query, health, showAllModels);
+  const catalog = useModelCatalog(section === 'model', query, health, showAllModels, modelType);
   const { results, loading: loadingModel } = catalog;
   const refreshing = catalog.feedback?.kind === 'pending';
   const refreshControl = useRef<HTMLButtonElement>(null);
@@ -276,16 +297,29 @@ export function SettingsPanel({
                         onChange={event => setModelQuery(event.target.value)}
                       />
                     </label>
+                    <button
+                      type="button"
+                      className="model-filter-toggle"
+                      aria-controls="settings-model-list"
+                      aria-label={showAllModels ? 'Show chat models' : 'Show all models'}
+                      title={showAllModels ? 'Show chat models' : 'Show all models'}
+                      onClick={toggleModelScope}
+                    >
+                      {showAllModels ? 'Show chat' : 'Show all'}
+                    </button>
+                    <span className="model-filter-divider" aria-hidden="true" />
+                    <select
+                      className="model-type-select"
+                      aria-label="Model type"
+                      aria-controls="settings-model-list"
+                      value={modelType}
+                      onChange={event => setType(event.target.value as ModelType | '')}
+                    >
+                      <option value="">Any type</option>
+                      {MODEL_TYPES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                    </select>
                     {refreshButton}
                   </div>
-                  <button
-                    type="button"
-                    className="setting-choice model-filter-toggle"
-                    aria-controls="settings-model-list"
-                    onClick={() => setShowAllModels(value => !value)}
-                  >
-                    {showAllModels ? 'Show chat models' : 'Show all models'}
-                  </button>
                   <FeedbackMessage feedback={catalog.feedback} />
                   {catalog.error && <p className="provider-error" role="alert">{catalog.error}</p>}
                   <div className="model-choices" id="settings-model-list" data-testid="settings-models">
@@ -306,7 +340,7 @@ export function SettingsPanel({
                     ))}
                     {!loadingModel && results && results.items.length === 0 && (
                       <div className="empty" role="status">
-                        {query ? 'No matching models.' : 'No models available.'}
+                        {query || modelType ? 'No matching models.' : 'No models available.'}
                       </div>
                     )}
                     {results && results.unavailable_providers.length > 0 && catalog.feedback?.kind !== 'warning' && (

@@ -37,7 +37,11 @@ function installFetch(initialBudget = 100000) {
       if (params.get('include_all') === 'true') {
         rows.push({ provider: 'other', model: 'specialized', label: 'Specialized', current: false });
       }
-      return json({ items: rows.filter(row => row.label.toLowerCase().includes(query.toLowerCase())), unavailable_providers: [] });
+      const kind = params.get('model_type');
+      return json({ items: rows.filter(row =>
+        row.label.toLowerCase().includes(query.toLowerCase())
+        && (!kind || (row.model === 'specialized' ? 'embedding' : 'chat') === kind)
+      ), unavailable_providers: [] });
     }
     if (url === '/api/settings/providers') {
       return json({ items: [
@@ -132,6 +136,26 @@ describe('settings panel', () => {
     expect(await screen.findByText('No matching models.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Specialized' })).toBeNull();
     expect(lines.some(line => line.startsWith('refresh:'))).toBe(false);
+  });
+
+  it('places separate scope and type controls in the search bar and restores chat mode', async () => {
+    installFetch();
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    const toolbar = within(screen.getByRole('searchbox').closest('.model-toolbar') as HTMLElement);
+    const scope = toolbar.getByRole('button', { name: 'Show all models' });
+    const type = toolbar.getByRole('combobox', { name: 'Model type' }) as HTMLSelectElement;
+    expect(scope).not.toBe(type);
+    expect(toolbar.getByRole('button', { name: 'Refresh model list' })).toBeTruthy();
+
+    fireEvent.change(type, { target: { value: 'embedding' } });
+    expect(await screen.findByTestId('model-other-specialized')).toBeTruthy();
+    expect(screen.queryByTestId('model-deepseek-deepseek-pro')).toBeNull();
+
+    fireEvent.click(toolbar.getByRole('button', { name: 'Show chat models' }));
+    expect(type.value).toBe('');
+    expect(await screen.findByTestId('model-deepseek-deepseek-pro')).toBeTruthy();
+    expect(screen.queryByTestId('model-other-specialized')).toBeNull();
   });
 
   it('lists models and switches through /model during a reply', async () => {

@@ -7,6 +7,7 @@ from dataclasses import replace
 from ... import __version__
 from ...application.turns import ConversationTurn
 from ...infra.errors import SyvrioError
+from ...infra.llm import ModelType
 from ...infra.observability.diagnostics import record_event
 from ...infra.session import SESSION_ID_RE
 from ...infra.session.attachments import AttachmentBatch
@@ -388,10 +389,14 @@ class APIChannel(ResidentChannel):
     # 设置与供应商，对应 TUI 的 Ctrl+P
 
     def search_models(
-        self, query: str, refresh: bool = False, include_all: bool = False
+        self,
+        query: str,
+        refresh: bool = False,
+        include_all: bool = False,
+        model_type: ModelType | None = None,
     ) -> ModelSearchResponse:
         items, unavailable = self._app_service.settings.search_models(
-            query, refresh=refresh, include_all=include_all
+            query, refresh=refresh, include_all=include_all, model_type=model_type
         )
         return ModelSearchResponse(items=items, unavailable_providers=unavailable)
 

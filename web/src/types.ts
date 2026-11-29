@@ -122,6 +122,8 @@ export interface ProviderListResponse {
   items: ProviderInfo[];
 }
 
+export type ModelType = 'chat' | 'multimodal' | 'embedding' | 'rerank' | 'audio' | 'visual' | 'other' | 'unknown';
+
 export interface ModelSearchResponse {
   items: Array<{ provider: string; model: string; label: string; current: boolean }>;
   unavailable_providers: string[];

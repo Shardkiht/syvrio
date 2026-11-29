@@ -11,7 +11,7 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from functools import lru_cache
 from threading import Event, Lock
-from typing import Protocol
+from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from ..config import SPARK_THINKING_MODES, LLMConfig
@@ -27,10 +27,16 @@ class GenerationCancelled(ChatModelError):
     """用户主动停止了本次生成，不应重试。"""
 
 
+ModelType = Literal[
+    "chat", "multimodal", "embedding", "rerank", "audio", "visual", "other", "unknown"
+]
+_CHAT_TYPES = {"chat", "multimodal", "unknown"}
+
+
 @dataclass(frozen=True, slots=True)
 class CatalogModel:
     levels: tuple[str, ...] | None = None
-    specialized: bool = False
+    model_type: ModelType = "unknown"
 
 
 ModelCatalog = dict[str, CatalogModel]
@@ -346,10 +352,15 @@ def fetch_provider_models(
     *,
     api_key: str | None = None,
     include_all: bool = False,
+    model_type: ModelType | None = None,
 ) -> list[str]:
     """向 OpenAI 兼容端点请求真实模型列表；带进程内 12 小时 TTL 缓存。"""
     catalog = _provider_catalog(config, timeout, ttl, refresh, api_key)
-    return [model for model, info in catalog.items() if include_all or not info.specialized]
+    if model_type is not None:
+        return [model for model, info in catalog.items() if info.model_type == model_type]
+    return [
+        model for model, info in catalog.items() if include_all or info.model_type in _CHAT_TYPES
+    ]
 
 
 def provider_reasoning_levels(
@@ -438,7 +449,9 @@ def cached_provider_models(
     cached = _MODEL_CACHE.get(_model_cache_key(config, api_key))
     if not cached or not cached[1]:
         return None
-    return [model for model, info in cached[1].items() if include_all or not info.specialized]
+    return [
+        model for model, info in cached[1].items() if include_all or info.model_type in _CHAT_TYPES
+    ]
 
 
 def clear_model_cache() -> None:
@@ -464,39 +477,37 @@ def _advertised_levels(model, *, spark: bool) -> tuple[str, ...] | None:
 
 
 _CHAT_MODEL_MODES = {"chat", "chat_completion", "chat_completions", "completion", "responses"}
-_NON_CHAT_MODEL_MODES = {
-    "embedding",
-    "embeddings",
-    "text_embedding",
-    "rerank",
-    "reranker",
-    "audio_speech",
-    "audio_transcription",
-    "text_to_speech",
-    "speech_to_text",
-    "tts",
-    "stt",
-    "asr",
-    "image_generation",
-    "image_edit",
-    "video_generation",
-    "moderation",
-    "guardrail",
-    "vector_store",
-    "evaluation",
-    "search",
-    "ocr",
+_MODEL_MODES: dict[ModelType, set[str]] = {
+    "multimodal": {"multimodal", "multi_modal", "multimodal_chat", "vision_language", "omni"},
+    "embedding": {"embedding", "embeddings", "text_embedding"},
+    "rerank": {"rerank", "reranker"},
+    "audio": {
+        "audio_speech",
+        "audio_transcription",
+        "text_to_speech",
+        "speech_to_text",
+        "tts",
+        "stt",
+        "asr",
+    },
+    "visual": {"image_generation", "image_edit", "video_generation"},
+    "other": {"moderation", "guardrail", "vector_store", "evaluation", "search", "ocr"},
 }
 
 
-def _is_specialized_catalog_model(model) -> bool:
-    """仅凭厂商明确的用途声明隐藏；冲突、未知和无声明时照常展示。"""
+def _catalog_model_type(model) -> ModelType:
+    """只用厂商明确声明；对话信息优先，无法区分时保留为未知。"""
     modes = {
         re.sub(r"[- ]+", "_", value.strip().casefold())
         for field_name in ("mode", "type")
         if isinstance(value := _field(model, field_name), str)
     }
-    return bool(modes & _NON_CHAT_MODEL_MODES and not modes & _CHAT_MODEL_MODES)
+    if modes & _MODEL_MODES["multimodal"]:
+        return "multimodal"
+    if modes & _CHAT_MODEL_MODES:
+        return "chat"
+    matches = [kind for kind, aliases in _MODEL_MODES.items() if modes & aliases]
+    return matches[0] if len(matches) == 1 else "unknown"
 
 
 def _fetch_provider_models_uncached(
@@ -513,7 +524,7 @@ def _fetch_provider_models_uncached(
             return {
                 model.id: CatalogModel(
                     _advertised_levels(model, spark=config.is_spark),
-                    _is_specialized_catalog_model(model),
+                    _catalog_model_type(model),
                 )
                 for model in client.models.list().data
                 if isinstance(model.id, str) and model.id.strip()
