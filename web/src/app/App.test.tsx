@@ -317,6 +317,39 @@ describe('Web client interactions', () => {
     } finally { save.mockRestore(); }
   });
 
+  it('polls the queue every ten seconds while idle and every second while replying', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let replying: string[] = [];
+      const calls = installFetch({
+        'GET /api/chat/queue': () => json({ session_id: null, active: null, waiting: [], paused: false,
+          revision: 0, replying_session_ids: replying }),
+      });
+      const reads = () => calls.filter(call => call === 'GET /api/chat/queue').length;
+      const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      render(<App />);
+      await advance(0);
+      const initial = reads();
+      expect(initial).toBeGreaterThan(0);
+      await advance(9999);
+      expect(reads()).toBe(initial);
+      replying = ['s-1'];
+      await advance(1);
+      expect(reads()).toBe(initial + 1);
+      await advance(999);
+      expect(reads()).toBe(initial + 1);
+      replying = [];
+      await advance(1);
+      expect(reads()).toBe(initial + 2);
+      await advance(5000);
+      expect(reads()).toBe(initial + 2);
+      await act(async () => { fireEvent(document, new Event('visibilitychange')); });
+      expect(reads()).toBe(initial + 3);
+      await advance(5000);
+      expect(reads()).toBe(initial + 3);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('marks all replying chats in the sidebar, including a new chat from another view', async () => {
     let replying: string[] = [];
     let rows = SESSIONS;
@@ -334,6 +367,7 @@ describe('Web client interactions', () => {
     expect(dot('s-1')).toBeNull();
     rows = [...SESSIONS, { ...SESSIONS[0], id: 's-2', title: 'Other chat' }];
     replying = ['s-1', 's-2'];
+    fireEvent(document, new Event('visibilitychange'));
     await waitFor(() => { expect(dot('s-1')).toBeTruthy(); expect(dot('s-2')).toBeTruthy(); }, { timeout: 2500 });
     fireEvent.click(screen.getByTestId('session-s-idle'));
     await waitFor(() => expect(screen.getByTestId('session-s-idle').getAttribute('aria-current')).toBe('page'));
@@ -1903,6 +1937,7 @@ describe('Session archive', () => {
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'Keep my unfinished message' } });
     moved = true;
+    fireEvent(document, new Event('visibilitychange'));
     await screen.findByText('This conversation was moved to Archive.', {}, { timeout: 5500 });
     expect(input.value).toBe('Keep my unfinished message');
     expect(screen.queryByTestId('session-s-1')).toBeNull();
