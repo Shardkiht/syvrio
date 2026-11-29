@@ -118,6 +118,7 @@ export default function App() {
     openMessageEditor,
     acknowledgeDraft,
     stop,
+    stopping,
     newSession,
     selectSession,
     catalog,
@@ -208,8 +209,6 @@ export default function App() {
         void runCommand('/model');
       } else if (action === 'settings') {
         openDialog({ kind: 'settings', section: 'model' });
-      } else if (action === 'stop' && chat.busy) {
-        void stop();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -329,6 +328,7 @@ export default function App() {
               attachmentPolicy={health?.attachment_policy}
               openFiles={openFiles}
               busy={chat.busy}
+              stopping={stopping}
               progress={chat.progress}
               newChat={chat.sessionId === null}
               contextUsage={preview ? undefined : contextUsage}

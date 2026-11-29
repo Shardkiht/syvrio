@@ -601,3 +601,53 @@ it('refreshes the queue immediately when the window regains focus', async () => 
     vi.useRealTimers();
   }
 });
+
+it('keeps the stop control in a stopping state until the turn settles', async () => {
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(client, 'submitChat').mockResolvedValue({ turn_id: 7, session_id: 's', text: 'hi' });
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  vi.spyOn(client, 'replayTurn').mockImplementation(async (_id, _after, emit) => {
+    emit({ type: 'start', seq: 1, turn_id: 7, session_id: 's' });
+    await gate;
+    emit({ type: 'done', seq: 2, turn_id: 7, text: 'Finished' });
+  });
+  vi.spyOn(api, 'history').mockRejectedValue(new Error('unused'));
+  const cancel = vi.spyOn(api, 'cancelTurn').mockResolvedValue({ cancelled: true, turn_id: 7, active_turn_id: 7 });
+  const { result } = renderHook(() => useChat());
+  await act(async () => { await result.current.send('hi'); });
+  await waitFor(() => expect(result.current.chat.busy).toBe(true));
+  expect(result.current.stopping).toBe(false);
+  await act(async () => { await result.current.stop(); });
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(result.current.stopping).toBe(true);
+  await act(async () => { release(); });
+  await waitFor(() => expect(result.current.stopping).toBe(false));
+  expect(result.current.chat.busy).toBe(false);
+});
+
+it('restores the stop control when the cancel request fails', async () => {
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(client, 'submitChat').mockResolvedValue({ turn_id: 8, session_id: 't', text: 'hi' });
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  vi.spyOn(client, 'replayTurn').mockImplementation(async (_id, _after, emit) => {
+    emit({ type: 'start', seq: 1, turn_id: 8, session_id: 't' });
+    await gate;
+    emit({ type: 'done', seq: 2, turn_id: 8, text: 'Finished' });
+  });
+  vi.spyOn(api, 'history').mockRejectedValue(new Error('unused'));
+  vi.spyOn(api, 'cancelTurn').mockRejectedValue(new Error('offline'));
+  const { result } = renderHook(() => useChat());
+  await act(async () => { await result.current.send('hi'); });
+  await waitFor(() => expect(result.current.chat.busy).toBe(true));
+  await act(async () => { await result.current.stop(); });
+  expect(result.current.stopping).toBe(false);
+  expect(result.current.chat.error).toBe('停止请求失败，回复仍可能在生成');
+  await act(async () => { release(); });
+  await waitFor(() => expect(result.current.chat.busy).toBe(false));
+});
