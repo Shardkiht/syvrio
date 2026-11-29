@@ -192,10 +192,10 @@ def test_qianwen_glm_efforts_use_catalog_or_platform_defaults(monkeypatch):
     config = LLMConfig(
         provider="qianwen", model=model, base_url="https://maas.qianwenaiapi.com/compatible-mode/v1"
     )
-    catalog = {model: None}
+    catalog = {model: client.CatalogModel()}
     monkeypatch.setattr(client, "_provider_catalog", lambda *args, **kwargs: catalog)
     assert client.provider_reasoning_levels(config) == ("low", "high", "max")
-    catalog[model] = ("high",)
+    catalog[model] = client.CatalogModel(("high",))
     assert client.provider_reasoning_levels(config) == ("high",)
     catalog.clear()
     config.base_url = "https://other.invalid/v1"
@@ -218,7 +218,7 @@ def test_discover_models_for_inactive_provider_at_saved_endpoint(
 
     seen = {}
 
-    def fetch(source, *, api_key, refresh=False):
+    def fetch(source, *, api_key, refresh=False, include_all=False):
         assert api_key == isolate_llm_credentials[source.api_key_env]
         seen[source.provider] = (source.base_url, source.api_key_env, refresh)
         return ["deepseek-v4.1-flash-1017"] if source.provider == "dashscope" else []
@@ -254,7 +254,9 @@ def test_model_catalog_resolves_each_credential_once_and_observes_rotation(tmp_p
     monkeypatch.setattr(config, "stored_key", read)
     monkeypatch.setattr(client, "_MODEL_CACHE", {})
     monkeypatch.setattr(
-        client, "_fetch_provider_models_uncached", lambda cfg, timeout, key: {key: None}
+        client,
+        "_fetch_provider_models_uncached",
+        lambda cfg, timeout, key: {key: client.CatalogModel()},
     )
     for cached in (False, True):
         names.clear()
@@ -518,6 +520,7 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
         ("invalid", {"effort": {"supported_levels": ["high", {}]}}),
         ("vendor-feature", {"type": "embedding"}),
         ("vendor-speech", {"mode": "audio_speech"}),
+        ("conflicting-chat", {"mode": "audio_speech", "type": "chat"}),
         ("text-embedding-3-small", {}),
         ("BAAI/bge-m3", {}),
         ("qwen3-tts-flash", {}),
@@ -582,6 +585,13 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
                 "router-model",
                 "no-metadata",
                 "invalid",
+                "conflicting-chat",
+                "text-embedding-3-small",
+                "BAAI/bge-m3",
+                "qwen3-tts-flash",
+                "whisper-1",
+                "gpt-4o-transcribe",
+                "known-specialized-model",
                 "qwen-omni-latest",
                 "qwen2-audio-instruct",
                 "custom-tts-chat-alias",
@@ -589,6 +599,11 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
             assert listing.result() == expected_models
             assert [option.model for option in settings.search_models()[0]] == expected_models
             assert settings.search_models("vendor-speech")[0] == []
+            assert fetch_provider_models(llm, include_all=True) == [model for model, _ in rows]
+            assert [
+                option.model
+                for option in settings.search_models("vendor-speech", include_all=True)[0]
+            ] == ["vendor-speech"]
             assert [value for value, _ in options] == ["", "low", "high", "max"]
             assert settings.apply_reasoning("max").ok
             assert not settings.apply_reasoning("medium").ok
@@ -639,7 +654,9 @@ def test_spark_switch_respects_declared_modes(tmp_path, monkeypatch, declared, o
     service.config_path = settings.config_path = tmp_path / "config.toml"
     service.config.llm = LLMConfig(provider="spark", model="old", spark_thinking="disabled")
     levels = client._advertised_levels({"thinking": {"supported_types": declared}}, spark=True)
-    monkeypatch.setattr(client, "_provider_catalog", lambda *args, **kwargs: {"new": levels})
+    monkeypatch.setattr(
+        client, "_provider_catalog", lambda *args, **kwargs: {"new": client.CatalogModel(levels)}
+    )
 
     assert settings.apply_model("spark", "new").ok
     assert [value for value, _ in settings.reasoning_options()] == options

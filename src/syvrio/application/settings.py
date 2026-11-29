@@ -66,12 +66,12 @@ class SettingsUseCases:
         return sources
 
     def model_catalog(
-        self, *, cached_only: bool = False, refresh: bool = False
+        self, *, cached_only: bool = False, refresh: bool = False, include_all: bool = False
     ) -> dict[str, list[str]]:
         sources = self._model_sources()
         if cached_only:
             return {
-                name: cached_provider_models(source, api_key=key) or []
+                name: cached_provider_models(source, api_key=key, include_all=include_all) or []
                 for name, (source, key) in sources.items()
             }
         if not sources:
@@ -80,7 +80,13 @@ class SettingsUseCases:
             max_workers=len(sources), thread_name_prefix="syvrio-models"
         ) as pool:
             requests = {
-                name: pool.submit(fetch_provider_models, source, refresh=refresh, api_key=key)
+                name: pool.submit(
+                    fetch_provider_models,
+                    source,
+                    refresh=refresh,
+                    api_key=key,
+                    include_all=include_all,
+                )
                 for name, (source, key) in sources.items()
             }
             return {key: request.result() for key, request in requests.items()}
@@ -89,11 +95,13 @@ class SettingsUseCases:
         self,
         fetched: dict[str, list[str]] | list[str] | None = None,
         capabilities: bool = True,
+        *,
+        include_all: bool = False,
     ) -> list[ModelOption]:
         current = self.config.llm
         catalog = {current.provider: fetched} if isinstance(fetched, list) else fetched
         if catalog is None:
-            catalog = self.model_catalog(cached_only=True)
+            catalog = self.model_catalog(cached_only=True, include_all=include_all)
         entries = [(provider, model) for provider, models in catalog.items() for model in models]
         recent = {key: index for index, key in enumerate(current.recent_model_ids())}
 
@@ -139,9 +147,9 @@ class SettingsUseCases:
         return options
 
     def search_models(
-        self, query: str = "", *, refresh: bool = False
+        self, query: str = "", *, refresh: bool = False, include_all: bool = False
     ) -> tuple[list[ModelOption], list[str]]:
-        catalog = self.model_catalog(refresh=refresh)
+        catalog = self.model_catalog(refresh=refresh, include_all=include_all)
         options = self.model_choices(catalog)
         needle = query.strip().casefold()
         matches = [
@@ -150,7 +158,19 @@ class SettingsUseCases:
             if needle in f"{option.provider}/{option.model}".casefold()
             or needle in option.label.casefold()
         ]
-        return matches, [provider for provider, models in catalog.items() if not models]
+        # 目录只有专用模型不是供应商读取失败。
+        unavailable = [name for name, models in catalog.items() if not models]
+        if unavailable and not include_all:
+            sources = self._model_sources()
+            unavailable = [
+                name
+                for name in unavailable
+                if name not in sources
+                or not cached_provider_models(
+                    sources[name][0], api_key=sources[name][1], include_all=True
+                )
+            ]
+        return matches, unavailable
 
     def _credential_name(self, preset: ProviderPreset) -> str:
         current = self.config.llm

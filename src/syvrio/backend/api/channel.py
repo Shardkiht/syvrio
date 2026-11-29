@@ -387,8 +387,12 @@ class APIChannel(ResidentChannel):
 
     # 设置与供应商，对应 TUI 的 Ctrl+P
 
-    def search_models(self, query: str, refresh: bool = False) -> ModelSearchResponse:
-        items, unavailable = self._app_service.settings.search_models(query, refresh=refresh)
+    def search_models(
+        self, query: str, refresh: bool = False, include_all: bool = False
+    ) -> ModelSearchResponse:
+        items, unavailable = self._app_service.settings.search_models(
+            query, refresh=refresh, include_all=include_all
+        )
         return ModelSearchResponse(items=items, unavailable_providers=unavailable)
 
     def providers(self) -> ProviderListResponse:
