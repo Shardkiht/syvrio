@@ -100,7 +100,7 @@ export default function App() {
     onDiscard={() => discardFailedEdit(messageEdit.sessionId)} />;
   const model = health ? `${health.provider}/${health.model}` : 'Loading...';
   const outgoing = preview ? [] : deliveries.items.filter(item => (item.displaySessionId ?? item.sessionId) === chat.sessionId);
-  const empty = chat.messages.length === 0 && !loadingHistory && !outgoing.length;
+  const home = chat.sessionId === null && chat.messages.length === 0 && !loadingHistory && !outgoing.length;
   const currentSession = sessions.find(session => session.id === chat.sessionId);
   const title = currentSession?.title || 'New chat';
   const titleEditor = useSessionTitleEdits(renameSession);
@@ -188,7 +188,7 @@ export default function App() {
           onOpenArchive={() => openDialog({ kind: 'archive' })}
           onClose={() => setSidebarOpen(false)}
         />
-        <main className={`main${empty ? ' is-empty' : ''}`}>
+        <main className={`main${home ? ' is-empty' : ''}`}>
           <header className="topbar">
             <button
               type="button"
@@ -299,7 +299,7 @@ export default function App() {
               catalog={catalog}
               focusSignal={focusSignal}
               onInputMount={onComposerMount}
-              hero={empty}
+              hero={home}
             />
           </div>
         </main>

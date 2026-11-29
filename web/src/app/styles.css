@@ -325,8 +325,7 @@ textarea, input, select { touch-action: manipulation; }
   background: var(--bg);
 }
 
-/* 会话记录与输入框共用一列，从空视图进入对话时仅调整位置，保持组件挂载。
-    */
+/* 会话记录与输入框共用一列，首页和对话使用同一个底部输入区。 */
 .thread {
   --composer-radius: 20px;
   --chat-inset-start: clamp(16px, 4vw, 32px);
@@ -531,6 +530,8 @@ textarea, input, select { touch-action: manipulation; }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* 对话长短变化不能让输入框跟着滚动条来回移动。 */
+  scrollbar-gutter: stable;
   padding-block: 20px var(--message-bottom-gap);
   padding-inline: var(--chat-inset-start) var(--chat-inset-end);
   scroll-behavior: smooth;
@@ -595,13 +596,12 @@ textarea, input, select { touch-action: manipulation; }
 }
 
 /* 首页内容居中展示，不沿用对话记录从顶部开始的布局。 */
-.main.is-empty .thread { justify-content: safe center; padding-bottom: 5cqh; }
-.main.is-empty .messages { flex: 0 1 auto; overflow: hidden; padding-top: 0; }
+.main.is-empty .messages-content { min-height: 100%; display: grid; place-items: center; }
 
 .welcome {
   width: 224px;
   max-width: 100%;
-  margin: 0 auto 30px;
+  margin: 0;
 }
 .welcome picture { display: block; }
 .welcome img {
@@ -1232,7 +1232,7 @@ button.fold-summary:hover {
   justify-content: center;
   gap: 8px;
   max-width: var(--content);
-  margin: 16px auto 0;
+  margin: 0 auto 12px;
 }
 
 .composer-chips button {
@@ -1259,6 +1259,9 @@ button.fold-summary:hover {
   font-size: 16px;
   line-height: 1.4;
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 斜杠命令补全 */
@@ -2042,7 +2045,6 @@ button.fold-summary:hover {
     --chat-inset-end: max(14px, env(safe-area-inset-right));
   }
   .messages { --message-bottom-gap: 20px; padding-top: 8px; }
-  .main.is-empty .thread { padding-bottom: 3cqh; }
   .composer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   /* 输入框使用 16 像素字号，防止 iOS Safari 聚焦时放大页面。 */
   .composer textarea, .palette-input, .provider-form input, .settings-content input {
@@ -2053,7 +2055,7 @@ button.fold-summary:hover {
     min-height: calc(1.5em + 16px);
   }
   .composer-actions { --composer-control-size: 34px; }
-  .composer-chips { gap: 6px; margin-top: 12px; }
+  .composer-chips { gap: 6px; }
   .composer-chips button { padding: 6px 11px; font-size: 16px; }
   .composer-hint { display: none; }
   /* 折叠行保留足够的触控高度，用箭头提示可以展开。 */
@@ -2127,7 +2129,6 @@ button.fold-summary:hover {
 
 /* 较矮的横屏手机也应能在键盘上方完整显示对话框。 */
 @media (max-height: 520px) and (orientation: landscape) {
-  .main.is-empty .thread { padding-bottom: 0; }
   .overlay { --overlay-lift: 12px; }
   .fixed-panel-overlay { padding-block-start: var(--overlay-top); }
   .command-palette, .command-panel, .confirm-dialog { max-height: min(92dvh, 100%); }
