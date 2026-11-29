@@ -112,6 +112,35 @@ describe('TopicBrowser', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('keeps the cached list visible while refreshing, replaces it in place, and offers retry on failure', () => {
+    const onRetryTopics = vi.fn();
+    const { rerender } = render(
+      <TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} loading readTopics={vi.fn()} onClose={vi.fn()} />,
+    );
+    expect(screen.getByText('Refreshing…')).toBeTruthy();
+    rerender(
+      <TopicBrowser onOpenDocument={vi.fn()} initialTopics={[...topics, { topic: 'crafts/foam', title: 'Foam', entries: 3 }]} readTopics={vi.fn()} onClose={vi.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: 'Foam 3 entries' })).toBeTruthy();
+    expect(screen.queryByText('Refreshing…')).toBeNull();
+    rerender(
+      <TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} loadError="Temporary outage." onRetryTopics={onRetryTopics} readTopics={vi.fn()} onClose={vi.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: 'Materials 0 entries' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Temporary outage.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryTopics).toHaveBeenCalledOnce();
+  });
+
+  it('shows only the retryable error when the first load fails with nothing cached', () => {
+    const onRetryTopics = vi.fn();
+    render(<TopicBrowser onOpenDocument={vi.fn()} loadError="Temporary outage." onRetryTopics={onRetryTopics} readTopics={vi.fn().mockResolvedValue([])} onClose={vi.fn()} />);
+    expect(screen.getByRole('alert').textContent).toContain('Temporary outage.');
+    expect(screen.queryByText('Loading topics…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryTopics).toHaveBeenCalledOnce();
+  });
+
   it('searches all memory text and requests only the selected page', async () => {
     const read = vi.spyOn(api, 'memories').mockReset().mockResolvedValue({ ...reading, next: 'cursor' });
     render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
