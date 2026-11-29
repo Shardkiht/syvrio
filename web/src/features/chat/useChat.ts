@@ -675,37 +675,49 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     if (!sidebarOpen && !chat.sessionId && !checkingSelection) return;
     let stopped = false;
     let reading = false;
+    let suspended = document.visibilityState === 'hidden';
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
-      if (stopped || reading) return;
+      if (stopped || reading || suspended) return;
       clearTimeout(timer);
       reading = true;
       try { await syncQueue(); } catch { /* 按当前频率重试。 */ }
       finally { reading = false; }
-      if (!stopped) {
+      if (!stopped && !suspended) {
         const busy = checkingSelection || serverQueueBusy.current || chatRef.current.busy || queueRef.current.length > 0;
         timer = setTimeout(refresh, busy ? BUSY_QUEUE_INTERVAL : IDLE_QUEUE_INTERVAL);
       }
     };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void refresh();
+    // 页面不可见时完全暂停轮询（省外网隧道按请求计费的流量），回前台立即补拉并恢复周期。
+    const resume = () => {
+      if (document.visibilityState === 'hidden') return;
+      suspended = false;
+      void refresh();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        suspended = true;
+        clearTimeout(timer);
+        return;
+      }
+      resume();
     };
     // 部分浏览器从后台返回不触发 visibilitychange，focus 一起监听；
     // reading 标记保证与轮询及可见性刷新互斥，不会重复请求。
-    const onFocus = () => void refresh();
+    const onFocus = () => resume();
     accelerateQueuePolling.current = () => {
-      if (stopped || reading) return;
+      if (stopped || reading || suspended) return;
       clearTimeout(timer);
       timer = setTimeout(refresh, BUSY_QUEUE_INTERVAL);
     };
-    document.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onFocus);
-    void refresh();
+    if (!suspended) void refresh();
     return () => {
       stopped = true;
       clearTimeout(timer);
       accelerateQueuePolling.current = () => {};
-      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onFocus);
     };
   }, [chat.sessionId, checkingSelection, sidebarOpen, syncQueue]);

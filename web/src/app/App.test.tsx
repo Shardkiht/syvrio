@@ -350,6 +350,38 @@ describe('Web client interactions', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('suspends queue polling while hidden and refreshes once on return', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const calls = installFetch({
+        'GET /api/chat/queue': () => json({ session_id: null, active: null, waiting: [], paused: false,
+          revision: 0, replying_session_ids: [] }),
+      });
+      const reads = () => calls.filter(call => call === 'GET /api/chat/queue').length;
+      const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      const setVisibility = (value: 'visible' | 'hidden') => {
+        Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+        fireEvent(document, new Event('visibilitychange'));
+      };
+      render(<App />);
+      await advance(0);
+      const initial = reads();
+      expect(initial).toBeGreaterThan(0);
+      setVisibility('hidden');
+      await advance(30000);
+      expect(reads()).toBe(initial);
+      setVisibility('visible');
+      expect(reads()).toBe(initial + 1);
+      await advance(9999);
+      expect(reads()).toBe(initial + 1);
+      await advance(1);
+      expect(reads()).toBe(initial + 2);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      vi.useRealTimers();
+    }
+  });
+
   it('marks all replying chats in the sidebar, including a new chat from another view', async () => {
     let replying: string[] = [];
     let rows = SESSIONS;
