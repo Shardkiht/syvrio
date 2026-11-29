@@ -148,6 +148,8 @@ describe('conversation entry motion', () => {
     const animate = recordEntrances();
     rerender(select(1, 'cached', messages));
     expect(animate).toHaveBeenCalledOnce();
+    expect(animate).toHaveBeenCalledWith([{ opacity: 0.8 }, { opacity: 1 }],
+      { duration: 150, easing: 'ease-out' });
     const entrance = animate.mock.results[0].value;
     rerender(select(1, 'cached', [...messages]));
     expect(entrance.cancel).not.toHaveBeenCalled();

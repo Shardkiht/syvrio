@@ -262,8 +262,8 @@ export function MessageList({
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!content?.animate || !reducedMotion || reducedMotion.matches) return;
     const entrance = content.animate([
-      { opacity: 0.8, transform: 'translateY(-3px)' },
-      { opacity: 1, transform: 'none' },
+      { opacity: 0.8 },
+      { opacity: 1 },
     ], { duration: 150, easing: 'ease-out' });
     const stop = () => entrance.cancel();
     reducedMotion.addEventListener?.('change', stop);
