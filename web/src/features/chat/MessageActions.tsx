@@ -8,7 +8,7 @@ export type MessageActionHandler = (
   sessionId: string, messageId: string, replacement?: EditedDraft,
 ) => Promise<boolean>;
 
-export type OpenEditor = (sessionId: string, messageId: string, draft: EditedDraft, warning?: string) => Promise<void>;
+export type OpenEditor = (sessionId: string, messageId: string, draft: EditedDraft, warning?: string) => void;
 
 export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit }: {
   sessionId: string;
@@ -28,9 +28,9 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
       const draft: MessageDraft = await api.editDraft(sessionId, messageId);
       try {
         const files = await Promise.all(draft.attachments.map(item => api.readUpload(sessionId, item)));
-        await onEdit?.(sessionId, messageId, { ...draft, files });
+        onEdit?.(sessionId, messageId, { ...draft, files });
       } catch (reason) {
-        await onEdit?.(sessionId, messageId, draft, reason instanceof Error ? reason.message : 'Could not read the attachments.');
+        onEdit?.(sessionId, messageId, draft, reason instanceof Error ? reason.message : 'Could not read the attachments.');
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to open this message.');

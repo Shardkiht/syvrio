@@ -1,5 +1,4 @@
-/* 浅色是基础配色，系统深色偏好或浏览器中明确保存的 data-theme 可覆盖它。
-    */
+/* 默认浅色，主题初始化会应用手动选择或系统配色。 */
 :root {
   color-scheme: light;
   --orb-glass-shade: rgb(127 163 208 / .44);
@@ -41,64 +40,6 @@
   --chat-image-width: 192px;
   --control-motion: 120ms ease-out;
   --view-motion: 140ms ease-out;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --orb-glass-shade: color-mix(in srgb, var(--accent) 24%, transparent);
-    --orb-water-base: #34416c;
-    --bg: #292c32;
-    --sidebar-bg: #24272d;
-    --panel: #33373f;
-    --panel-2: #3b4049;
-    --panel-3: #474d59;
-    --border: #4c535f;
-    --border-strong: #697382;
-    --text: #eef0f5;
-    --muted: #b8c0cd;
-    --accent: #aabaff;
-    --accent-soft: rgba(151, 170, 255, .17);
-    --search-match-bg: #745521;
-    --search-match-line: #ffc465;
-    --accent-contrast: #202432;
-    --danger: #ffaaa3;
-    --danger-soft: rgba(255, 170, 163, .14);
-    --ok: #90d9b5;
-    --code-bg: #24272d;
-    --overlay: rgba(12, 15, 20, .43);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .16);
-    --shadow-md: 0 10px 28px rgba(0, 0, 0, .24);
-    --shadow-lg: 0 20px 52px rgba(0, 0, 0, .32);
-  }
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-  --orb-glass-shade: rgb(127 163 208 / .44);
-  --orb-water-base: #a6c4ed;
-  --bg: #ffffff;
-  --sidebar-bg: #f7f8fa;
-  --panel: #ffffff;
-  --panel-2: #f1f3f7;
-  --panel-3: #e8ebf1;
-  --border: #e3e6ec;
-  --border-strong: #d2d7e0;
-  --text: #16181d;
-  --muted: #626b7a;
-  --accent: #3a56d4;
-  --accent-soft: rgba(58, 86, 212, .10);
-  --search-match-bg: #ffe19a;
-  --search-match-line: #935900;
-  --accent-contrast: #ffffff;
-  --danger: #c0392b;
-  --danger-soft: rgba(192, 57, 43, .09);
-  --ok: #17784f;
-  --code-bg: #f7f8fa;
-  --overlay: rgba(15, 23, 42, .32);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .07);
-  --shadow-md: 0 10px 30px rgba(15, 23, 42, .10);
-  --shadow-lg: 0 24px 60px rgba(15, 23, 42, .18);
 }
 
 :root[data-theme="dark"] {
