@@ -1,13 +1,33 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { testAttachmentPolicy } from '../../test/attachmentPolicy';
-import { Composer } from './Composer';
+import { Composer, type ComposerDraft } from './Composer';
+import { loadDrafts } from './drafts';
 
 function renderComposer() {
   return render(
     <Composer busy={false} progress="" onSend={() => {}} onStop={() => {}} />,
   );
 }
+
+it('restores draft text from storage after a simulated reload', () => {
+  sessionStorage.clear();
+  const drafts = new Map<string | null, ComposerDraft>();
+  const shared = { busy: false, progress: '', onSend: vi.fn(), onStop: vi.fn() };
+  vi.useFakeTimers();
+  try {
+    const view = render(<Composer {...shared} drafts={drafts} />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Saved draft' } });
+    vi.advanceTimersByTime(300);
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+  // 模拟刷新：重新从存储载入草稿后挂载输入框。
+  render(<Composer {...shared} drafts={loadDrafts()} />);
+  const input = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+  expect(input.value).toBe('Saved draft');
+});
 
 it('replays the context ball rebound on activation and respects reduced motion', () => {
   renderComposer();

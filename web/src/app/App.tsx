@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CommandPalette, CommandResultDialog, ConfirmDialog, SessionCommandDialog } from '../features/commands/CommandUI';
-import { Composer, type ComposerDraft } from '../features/chat/Composer';
+import { Composer } from '../features/chat/Composer';
+import { flushDrafts, loadDrafts } from '../features/chat/drafts';
 import type { MeterReading } from '../features/chat/ContextMeter';
 import { CommandsIcon, FileIcon, InboxIcon, PanelIcon, SettingsIcon } from '../shared/Icons';
 import { RecoveredEdit } from '../features/chat/MessageActions';
@@ -66,7 +67,7 @@ function useComposerTransition(home: boolean, selectionVersion: number) {
 
 export default function App() {
   const picker = useRef<HTMLInputElement>(null);
-  const drafts = useRef(new Map<string | null, ComposerDraft>());
+  const drafts = useRef(loadDrafts());
   const meterReading = useRef<MeterReading | null>(null);
   const initialFocusHandled = useRef(false);
   const onComposerMount = useCallback((input: HTMLTextAreaElement) => {
@@ -80,6 +81,13 @@ export default function App() {
   const assignDraft = useCallback((blank: string, id: string) => {
     const draft = drafts.current.get(blank);
     if (draft) { drafts.current.set(id, draft); drafts.current.delete(blank); }
+    flushDrafts(drafts.current);
+  }, []);
+  useEffect(() => {
+    // 刷新或关闭标签页时，把还在防抖等待中的草稿立即写入存储。
+    const flush = () => flushDrafts(drafts.current);
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
   }, []);
   const openFiles = useCallback(() => picker.current?.click(), []);
   const {
