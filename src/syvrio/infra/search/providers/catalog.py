@@ -25,7 +25,6 @@ PROVIDERS = {
         "Parallel MCP（匿名可用，可选 Key）", "PARALLEL_API_KEY", optional_key=True
     ),
     "searxng": ProviderSpec("自托管 SearXNG（无需 Key）", fetch=False),
-    "baidu_search": ProviderSpec("百度千帆 AI 搜索", "BAIDU_SEARCH_API_KEY", fetch=False),
     "tavily": ProviderSpec("Tavily", "TAVILY_API_KEY"),
     "exa": ProviderSpec("Exa", "EXA_API_KEY"),
     "you": ProviderSpec("You.com", "YDC_API_KEY"),
@@ -38,7 +37,6 @@ def provider_selection_guidance(providers: Sequence[str]) -> str:
     enabled = set(providers)
     scenarios = (
         ("volcengine", "中文热点用 volcengine"),
-        ("baidu_search", "国内官网和政策用 baidu_search"),
         ("anysearch", "中文补查用 anysearch"),
         ("exa", "英文技术资料优先 exa"),
         ("tavily", "英文补查用 tavily"),

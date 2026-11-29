@@ -59,10 +59,6 @@ def _build_optional_provider(name: str, api_key: str, config: SearchConfig) -> S
 
 def _build_external_provider(name: str, api_key: str, timeout: float) -> SearchProvider:
     # 延迟导入：未配置 Key 时不必加载这些模块。
-    if name == "baidu_search":
-        from .providers.baidu import BaiduSearchProvider
-
-        return BaiduSearchProvider(api_key, timeout=timeout)
     if name == "tavily":
         from .providers.tavily import TavilySearchProvider
 

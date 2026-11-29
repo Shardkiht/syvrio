@@ -1424,29 +1424,6 @@ def test_llm_setup_can_enter_a_model_manually_when_api_discovery_is_unavailable(
     assert result["key_saved"] is False
 
 
-def test_baidu_menu_only_offers_search(monkeypatch, tmp_path, isolate_llm_credentials):
-    import questionary
-
-    from syvrio.app import setup as module
-    from syvrio.infra.config import Config
-
-    menus = []
-
-    def select(title, choices):
-        menus.append([choice.value for choice in choices])
-        return "baidu_search" if len(menus) == 1 else "back"
-
-    monkeypatch.setattr(module, "_select", select)
-    isolate_llm_credentials["BAIDU_SEARCH_API_KEY"] = "synthetic-key"
-    monkeypatch.setattr(
-        questionary, "password", lambda *a, **kw: type("Answer", (), {"ask": lambda self: ""})()
-    )
-    monkeypatch.setattr(module, "ask", lambda _: "")
-    module._configure_search_provider(
-        module.SetupSession(Config(vault=tmp_path), tmp_path / "config.toml"), []
-    )
-    assert "search" in menus[1] and "fetch" not in menus[1]
-
 
 def test_search_pause_menu_lists_only_paused_providers_and_resumes(tmp_path, monkeypatch, capsys):
     from syvrio.app import setup as module
