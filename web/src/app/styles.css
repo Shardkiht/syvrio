@@ -1952,9 +1952,7 @@ button.fold-summary:hover {
     -webkit-tap-highlight-color: transparent;
   }
 
-  button:is(.icon-button, .context-dial, .session-delete, .attachment-remove, .send, .stop, .jump-to-bottom button):enabled:active {
-    background-image: radial-gradient(circle closest-side, var(--accent-soft) 96%, transparent 100%);
-  }
+  .icon-button:enabled:active { background-color: var(--panel-2); }
 }
 
 @media (max-width: 767px) {
