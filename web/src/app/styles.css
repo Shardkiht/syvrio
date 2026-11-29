@@ -1947,6 +1947,16 @@ button.fold-summary:hover {
 
 /* 移动端 */
 
+@media (pointer: coarse) {
+  button:is(.icon-button, .context-dial, .session-delete, .attachment-remove, .send, .stop, .jump-to-bottom button) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:is(.icon-button, .context-dial, .session-delete, .attachment-remove, .send, .stop, .jump-to-bottom button):enabled:active {
+    background-image: radial-gradient(circle closest-side, var(--accent-soft) 96%, transparent 100%);
+  }
+}
+
 @media (max-width: 767px) {
   :root { --chat-image-width: 144px; }
   .sidebar {
