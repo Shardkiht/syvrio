@@ -151,10 +151,6 @@ def _build_external_fetch_provider(name: str, api_key: str, timeout: float) -> F
         from .providers.you import YouFetchProvider
 
         return YouFetchProvider(api_key, timeout=timeout)
-    if name == "volcengine":
-        from .providers.volcengine import VolcengineFetchProvider
-
-        return VolcengineFetchProvider(api_key, timeout=timeout)
     raise ValueError(f"未知的外部抓取 provider: {name}")
 
 
