@@ -242,7 +242,6 @@ def test_tool_guidance_does_not_recommend_disabled_providers(tmp_path):
     assert "保留 auto" in properties["search_engine"]["description"]
     assert "省略则用配置顺序" in provider_description
     for name in (
-        "baidu_search",
         "volcengine",
         "exa",
         "tavily",
@@ -260,7 +259,6 @@ def test_tool_guidance_does_not_recommend_disabled_providers(tmp_path):
 def test_tool_guidance_recommends_only_enabled_scenario_sources(tmp_path):
     names = [
         "volcengine",
-        "baidu_search",
         "anysearch",
         "exa",
         "tavily",
@@ -275,7 +273,6 @@ def test_tool_guidance_recommends_only_enabled_scenario_sources(tmp_path):
     description = spec.parameters["properties"]["providers"]["description"]
 
     assert "中文热点用 volcengine" in description
-    assert "国内官网和政策用 baidu_search" in description
     assert "中文补查用 anysearch" in description
     assert "英文技术资料优先 exa" in description
     assert "复杂资料用 parallel_mcp" in description
