@@ -1415,6 +1415,44 @@ describe('Slash commands and shortcuts', () => {
     expect(calls).not.toContain('POST /api/chat');
   });
 
+  it('opens Profile and editable Inferences from the document window while Pending stays a drawer', async () => {
+    const row = { id: 'inf-review', topic: 'general', status: 'hypothesis', text: 'Original inference.' };
+    const spy = spyCommands(({ line }) => {
+      if (line === '/topics') return commandResult({ command: 'topics', intent: 'topics', data: { topics: [] } });
+      if (line === '/profile') return commandResult({ command: 'profile', intent: 'profile', message: '# Published profile', data: { fact_count: 1 } });
+      if (line.startsWith('/inferences')) return commandResult({ command: 'inferences', intent: 'inferences',
+        data: { kind: 'inferences', rows: line === '/inferences' ? [row] : [], count: line === '/inferences' ? 1 : 0 } });
+      return commandResult({ command: 'pending', intent: 'pending', data: { kind: 'pending', rows: [], count: 0 } });
+    });
+    installFetch(spy.overrides);
+    render(<App />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Read documents' }));
+    const directory = () => screen.getByRole('dialog', { name: 'Topics' });
+    fireEvent.click(within(directory()).getByRole('button', { name: 'Profile' }));
+    const profile = await screen.findByRole('dialog', { name: 'Memory profile' });
+    await within(profile).findByRole('heading', { name: 'Published profile' });
+    expect(profile.parentElement?.classList.contains('fixed-panel-overlay')).toBe(true);
+    fireEvent.click(within(profile).getByRole('button', { name: 'Back to topics' }));
+    fireEvent.click(within(directory()).getByRole('button', { name: 'Inferences' }));
+    const inferences = screen.getByRole('dialog', { name: 'Inference review' });
+    expect(inferences.parentElement?.classList.contains('fixed-panel-overlay')).toBe(true);
+    fireEvent.click(await within(inferences).findByRole('button', { name: /Original inference/ }));
+    fireEvent.click(within(inferences).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(within(inferences).getByRole('textbox', { name: 'Edit inference' }), { target: { value: 'Corrected inference.' } });
+    fireEvent.click(within(inferences).getByRole('button', { name: 'Save correction' }));
+    fireEvent.click(within(inferences).getByRole('button', { name: 'Confirm' }));
+    await within(inferences).findByText('No inferences');
+    expect(spy.lines).toContain('/inferences correct inf-review');
+    fireEvent.click(within(inferences).getByRole('button', { name: 'Back to topics' }));
+    fireEvent.click(within(directory()).getByRole('button', { name: 'Close topics' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open pending review' }));
+    const pending = screen.getByRole('dialog', { name: 'Pending review' });
+    await within(pending).findByText('No pending candidates');
+    expect(pending.classList.contains('pending-drawer')).toBe(true);
+    expect(within(pending).queryByRole('button', { name: 'Back to topics' })).toBeNull();
+  });
+
   it('opens a paged topic and returns to the filtered directory', async () => {
     const topic = 'garden/seed-notes';
     const spy = spyCommands(({ line }) => commandResult({
