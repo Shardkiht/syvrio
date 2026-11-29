@@ -219,6 +219,7 @@ export function MessageList({
   messages,
   sessionId,
   selectionVersion,
+  cachedSelection = false,
   sendRevision = 0,
   onToggle,
   onMessageAction,
@@ -232,6 +233,7 @@ export function MessageList({
   messages: ChatMessage[];
   sessionId: string | null;
   selectionVersion?: number;
+  cachedSelection?: boolean;
   sendRevision?: number;
   onToggle: (segmentId: string) => void;
   onMessageAction?: MessageActionHandler;
@@ -251,27 +253,27 @@ export function MessageList({
   const [announcement, setAnnouncement] = useState('');
   const lastTop = useRef(0);
   const previousSession = useRef<string | null | undefined>(undefined);
-  // 首个回执只分配会话 ID，只有主动选择新会话才触发进入动画。
+  // 切换时只有立即呈现的缓存快照淡入，确认或刷新当前会话不重播。
   const lastShownSelection = useRef(selectionVersion ?? 0);
   const contentReady = !loading || messages.length > 0;
 
   useLayoutEffect(() => {
-    if (!contentReady || selectionVersion === undefined || selectionVersion <= lastShownSelection.current) return;
+    if (!cachedSelection || selectionVersion === undefined || selectionVersion <= lastShownSelection.current) return;
     lastShownSelection.current = selectionVersion;
     const content = contentRef.current;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!content?.animate || !reducedMotion || reducedMotion.matches) return;
     const entrance = content.animate([
-      { opacity: 0.42 },
+      { opacity: 0.82 },
       { opacity: 1 },
-    ], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0.2, 1)' });
+    ], { duration: 130, easing: 'ease-out' });
     const stop = () => entrance.cancel();
     reducedMotion.addEventListener?.('change', stop);
     return () => {
       reducedMotion.removeEventListener?.('change', stop);
       stop();
     };
-  }, [contentReady, selectionVersion]);
+  }, [cachedSelection, selectionVersion]);
 
   const updateFollow = useCallback((element: HTMLDivElement) => {
     if (returnFrame.current !== null) return;
