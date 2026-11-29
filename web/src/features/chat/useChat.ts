@@ -21,6 +21,9 @@ import { forgetEdit, loadEdits, missingFiles, persistEdit, tabOnly, type EditedD
 
 type MessageAction = { sessionId: string; messageId: string };
 
+const BUSY_QUEUE_INTERVAL = 1_000;
+const IDLE_QUEUE_INTERVAL = 10_000;
+
 export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, sessionId: string) => void) {
   const [chat, setChat] = useState<ChatState>(initialChatState);
   const chatRef = useRef<ChatState>(chat);
@@ -58,6 +61,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const [focusSignal, setFocusSignal] = useState(0);
   const [queued, setQueued] = useState<TurnReceipt[]>([]);
   const queueRef = useRef<TurnReceipt[]>([]);
+  const serverQueueBusy = useRef(false);
+  const accelerateQueuePolling = useRef<() => void>(() => {});
   const [queuePaused, setQueuePaused] = useState(false);
   const [undoDrafts, setUndoDrafts] = useState<Record<string, string>>({});
   const changeQueue = useCallback((items: TurnReceipt[]) => {
@@ -444,6 +449,9 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     if (!response || (response.stale && !receipt)) return;
     const { state } = response;
     if (version !== navigationVersion.current || navigation.current) return;
+    const wasBusy = serverQueueBusy.current;
+    serverQueueBusy.current = Boolean(state.active || state.waiting.length || state.replying_session_ids?.length);
+    if (!wasBusy && (serverQueueBusy.current || receipt)) accelerateQueuePolling.current();
     reconcileSelection(state.session_id);
     if (state.archived_session_id && state.archived_session_id === chatRef.current.sessionId) {
       forget(state.archived_session_id);
@@ -625,13 +633,35 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   useEffect(() => {
     if (!sidebarOpen && !chat.sessionId && !checkingSelection) return;
     let stopped = false;
+    let reading = false;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
-      try { await syncQueue(); } catch { /* 下次刷新界面时重试。 */ }
-      if (!stopped) timer = setTimeout(refresh, 1000);
+      if (stopped || reading) return;
+      clearTimeout(timer);
+      reading = true;
+      try { await syncQueue(); } catch { /* 按当前频率重试。 */ }
+      finally { reading = false; }
+      if (!stopped) {
+        const busy = checkingSelection || serverQueueBusy.current || chatRef.current.busy || queueRef.current.length > 0;
+        timer = setTimeout(refresh, busy ? BUSY_QUEUE_INTERVAL : IDLE_QUEUE_INTERVAL);
+      }
     };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    accelerateQueuePolling.current = () => {
+      if (stopped || reading) return;
+      clearTimeout(timer);
+      timer = setTimeout(refresh, BUSY_QUEUE_INTERVAL);
+    };
+    document.addEventListener('visibilitychange', onVisible);
     void refresh();
-    return () => { stopped = true; clearTimeout(timer); };
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      accelerateQueuePolling.current = () => {};
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [chat.sessionId, checkingSelection, sidebarOpen, syncQueue]);
 
   const insert = useCallback(async (text: string) => {

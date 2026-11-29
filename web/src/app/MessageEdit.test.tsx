@@ -240,6 +240,7 @@ describe('recovering a message edit', () => {
     fireEvent.change(editor, { target: { value: 'never submitted' } });
     expect(await screen.findByRole('link', { name: 'notes.txt' })).toBeTruthy();
     addNewer();
+    fireEvent(document, new Event('visibilitychange'));
     const saved = within(await screen.findByRole('region', { name: 'Saved message edit' }, { timeout: 3000 }));
     expect(saved.getByRole('textbox')).toHaveProperty('value', 'never submitted');
     expect(saved.getByRole('link').getAttribute('download')).toBe('notes.txt');

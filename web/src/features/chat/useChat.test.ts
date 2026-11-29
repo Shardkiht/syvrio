@@ -56,7 +56,7 @@ it('keeps the receipt queue when an older poll returns last in the same session'
     await act(async () => { await result.current.selectSession('a'); });
     queue.mockClear().mockReturnValueOnce(oldPoll.promise)
       .mockResolvedValue({ ...empty, waiting: [receipt], paused: true });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(queue).toHaveBeenCalledTimes(1);
     await act(async () => { await result.current.send(receipt.text); });
     expect(result.current.queued).toEqual([receipt.text]);
@@ -92,7 +92,7 @@ it.each(['streaming', 'finished'])('keeps a %s turn when an older history refres
   try {
     await act(async () => { await result.current.selectSession('a'); });
     queue.mockResolvedValue({ ...empty, revision: 2 });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(history).toHaveBeenCalledOnce();
     queue.mockResolvedValue({ ...empty, revision: 2, active: receipt });
     await act(async () => { await result.current.send(receipt.text); });
@@ -178,7 +178,7 @@ it.each([
     await act(async () => { void result.current.send(turn.text); });
     expect(submit).toHaveBeenCalledOnce();
     expect(queue).toHaveBeenCalledTimes(delayed === 'post' ? 0 : 1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     const saved = result.current.chat.messages;
     expect(JSON.stringify(saved)).toContain('Saved reply');
     await act(async () => {
@@ -214,7 +214,7 @@ it('applies the newer queue revision even when its request started first', async
     await act(async () => { await result.current.selectSession('a'); });
     queue.mockClear().mockReturnValueOnce(earlierPoll.promise)
       .mockResolvedValueOnce({ ...empty, active: ongoing, waiting: [next] });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(queue).toHaveBeenCalledTimes(1);
     await act(async () => { await result.current.send(next.text); });
     expect(result.current.queued).toEqual([next.text]);
