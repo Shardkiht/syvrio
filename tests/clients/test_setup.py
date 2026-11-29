@@ -66,6 +66,62 @@ def test_spark_preset_and_configuration_roundtrip(tmp_path):
     assert load_config(path).llm == llm
 
 
+@pytest.mark.parametrize("temperature", [None, 0, 0.3])
+def test_optional_temperature_roundtrips_and_only_explicit_values_are_sent(
+    tmp_path, monkeypatch, isolate_llm_credentials, temperature
+):
+    from types import SimpleNamespace
+
+    from syvrio.infra.llm import client
+
+    path = tmp_path / "syvrio.toml"
+    write_config(
+        path,
+        Config(
+            vault=tmp_path / "vault",
+            llm=LLMConfig(
+                provider="qianwen",
+                model="kimi-k3.1-pro",
+                api_key_env="QIANWEN_API_KEY",
+                temperature=temperature,
+            ),
+        ),
+    )
+    config = load_config(path)
+    assert config.llm.temperature == temperature
+    models_text = (tmp_path / "models.toml").read_text()
+    assert ("temperature" in models_text) == (temperature is not None)
+
+    calls = []
+
+    def completion(**kwargs):
+        calls.append(kwargs)
+        if kwargs.get("stream"):
+            return iter([{"choices": [{"delta": {"content": "ok"}}]}])
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))])
+
+    isolate_llm_credentials["QIANWEN_API_KEY"] = "synthetic-key"
+    monkeypatch.setattr(
+        client,
+        "_litellm",
+        lambda: SimpleNamespace(completion=completion, completion_cost=lambda **_: 0),
+    )
+    messages = [{"role": "user", "content": "ping"}]
+    client.complete(config.llm, messages)
+    client.LiteLLMChatModel(config.llm).chat(messages, [], on_delta=lambda _: None)
+    assert len(calls) == 2
+    for call in calls:
+        if temperature is None:
+            assert "temperature" not in call
+        else:
+            assert call["temperature"] == temperature
+
+    config.llm.temperature = None
+    write_config(path, config)
+    assert load_config(path).llm.temperature is None
+    assert "temperature" not in (tmp_path / "models.toml").read_text()
+
+
 @pytest.mark.parametrize("mode", ["", "enabled", "auto", "disabled"])
 def test_spark_chat_parameters_match_maas_contract(monkeypatch, mode, isolate_llm_credentials):
     from types import SimpleNamespace
@@ -84,6 +140,7 @@ def test_spark_chat_parameters_match_maas_contract(monkeypatch, mode, isolate_ll
         api_key_env=preset.api_key_env,
         reasoning_effort="high",
         spark_thinking=mode,
+        temperature=0.3,
     )
     tools = [
         {
@@ -769,6 +826,7 @@ def test_single_model_stream_releases_real_aiohttp_session(
     from syvrio.infra.llm import client
 
     hits = []
+    payloads = []
     sessions = []
     token = Event()
     release = Event()
@@ -780,6 +838,7 @@ def test_single_model_stream_releases_real_aiohttp_session(
         def do_POST(self):
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             hits.append(payload["model"])
+            payloads.append(payload)
             if scenario == "cancel":
                 token.set()
             if scenario in {"timeout", "cancel"}:
@@ -850,6 +909,7 @@ def test_single_model_stream_releases_real_aiohttp_session(
 
     expected = ["gpt-4o"] * (2 if scenario == "retry" else 1)
     assert hits == expected
+    assert all("temperature" not in payload for payload in payloads)
     assert sessions and all(transport.client.closed for transport in sessions)
 
 

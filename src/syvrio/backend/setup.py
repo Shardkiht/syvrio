@@ -39,7 +39,6 @@ def test_connection(llm: LLMConfig) -> tuple[bool, str]:
         complete(
             llm,
             [{"role": "user", "content": "ping"}],
-            temperature=0,
             max_tokens=1,
         )
         return True, "连接成功"

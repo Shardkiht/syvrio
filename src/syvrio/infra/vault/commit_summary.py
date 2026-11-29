@@ -82,7 +82,7 @@ def summarize_diff(diff: str, config: LLMConfig, staged_stat: str, context_windo
         messages = _summary_messages(diff, staged_stat, budget)
         if not messages:
             return fallback
-        response = complete(config, messages, temperature=0.2, max_tokens=output_tokens)
+        response = complete(config, messages, max_tokens=output_tokens)
         content = _clean(response.choices[0].message.content or "")
         return content or fallback
     except Exception:

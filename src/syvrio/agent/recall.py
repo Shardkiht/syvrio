@@ -139,7 +139,6 @@ class RecallQueryBuilder:
                         "content": f"最近对话：\n{recent_block}\n\n当前问题：\n{text}",
                     },
                 ],
-                temperature=0.0,
                 max_tokens=(
                     SPARK_REWRITE_MAX_TOKENS
                     if self.llm.provider.lower() == "spark"

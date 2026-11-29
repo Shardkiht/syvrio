@@ -130,9 +130,7 @@ class LLMSummarizer:
                 max_chars, carry_budget, chat.context_window - estimate_messages_tokens(messages)
             )
             try:
-                response = complete(
-                    self.config, messages, temperature=0.2, max_tokens=output_tokens
-                )
+                response = complete(self.config, messages, max_tokens=output_tokens)
                 content = (response.choices[0].message.content or "").strip()
             except Exception:
                 break
