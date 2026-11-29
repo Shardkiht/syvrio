@@ -8,7 +8,7 @@ import re
 import time
 from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from threading import Event, Lock
 from typing import Protocol
@@ -450,6 +450,53 @@ def _advertised_levels(model, *, spark: bool) -> tuple[str, ...] | None:
     return tuple(dict.fromkeys(declared))
 
 
+_CHAT_MODEL_MODES = {"chat", "chat_completion", "chat_completions", "completion", "responses"}
+_NON_CHAT_MODEL_MODES = {
+    "embedding",
+    "embeddings",
+    "text_embedding",
+    "rerank",
+    "reranker",
+    "audio_speech",
+    "audio_transcription",
+    "text_to_speech",
+    "speech_to_text",
+    "tts",
+    "stt",
+    "asr",
+    "image_generation",
+    "image_edit",
+    "video_generation",
+    "moderation",
+    "guardrail",
+    "vector_store",
+    "evaluation",
+    "search",
+    "ocr",
+}
+_NON_CHAT_MODEL_NAME = re.compile(
+    r"(?:^|[._:-])(?:embeddings?|embed|rerank(?:er)?|tts|stt|asr|"
+    r"transcrib(?:e|er)|transcription|moderation)(?:$|[._:-])"
+    r"|^whisper(?:$|[._:-])|^bge-(?:m3|small|base|large)(?:$|[._:-])"
+)
+
+
+def _is_chat_catalog_model(model, config: LLMConfig, model_cost: dict) -> bool:
+    """优先使用明确的模型用途；不认识的 ID 保留，避免误隐藏自定义模型。"""
+    model_id = model.id
+    key = replace(config, model=model_id).litellm_model()
+    local = model_cost.get(key) or model_cost.get(model_id) or {}
+    for declared in (_field(model, "mode"), _field(model, "type"), local.get("mode")):
+        if isinstance(declared, str):
+            mode = re.sub(r"[- ]+", "_", declared.strip().casefold())
+            if mode in _CHAT_MODEL_MODES:
+                return True
+            if mode in _NON_CHAT_MODEL_MODES:
+                return False
+    name = model_id.rsplit("/", 1)[-1].strip().casefold()
+    return not _NON_CHAT_MODEL_NAME.search(name)
+
+
 def _fetch_provider_models_uncached(
     config: LLMConfig, timeout: float, api_key: str | None
 ) -> ModelCatalog:
@@ -461,10 +508,14 @@ def _fetch_provider_models_uncached(
         with OpenAI(
             api_key=api_key or "local", base_url=config.base_url, timeout=timeout, max_retries=0
         ) as client:
+            models = client.models.list().data
+            costs = _litellm().model_cost
             return {
                 model.id: _advertised_levels(model, spark=config.is_spark)
-                for model in client.models.list().data
-                if isinstance(model.id, str) and model.id.strip()
+                for model in models
+                if isinstance(model.id, str)
+                and model.id.strip()
+                and _is_chat_catalog_model(model, config, costs)
             }
     except Exception:
         return {}
