@@ -9,7 +9,7 @@ import { useModelCatalog } from './useModelCatalog';
 import { FeedbackMessage } from '../../shared/ActionFeedback';
 import { ProvidersSection } from './ProvidersSection';
 import { SoftwareUpdate } from './SoftwareUpdate';
-import { CheckIcon, RefreshIcon, SearchIcon } from '../../shared/Icons';
+import { CheckIcon, FilterIcon, RefreshIcon, SearchIcon } from '../../shared/Icons';
 
 const MODEL_TYPES: { value: ModelType; label: string; chatView?: boolean }[] = [
   { value: 'chat', label: 'Chat', chatView: true },
@@ -21,6 +21,99 @@ const MODEL_TYPES: { value: ModelType; label: string; chatView?: boolean }[] = [
   { value: 'other', label: 'Other' },
   { value: 'unknown', label: 'Unknown', chatView: true },
 ];
+
+function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange: (value: ModelType | '') => void }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const selected = MODEL_TYPES.find(item => item.value === value);
+  const options = [{ value: '' as const, label: 'All types' }, ...MODEL_TYPES];
+
+  useLayoutEffect(() => {
+    if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [open]);
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  return (
+    <div
+      ref={root}
+      className="model-type-picker"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="model-type-trigger"
+        data-filtered={Boolean(value)}
+        aria-label="Model type"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? 'settings-model-type-menu' : undefined}
+        title={selected ? `Model type: ${selected.label}` : 'Filter by model type'}
+        onClick={() => setOpen(current => !current)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <FilterIcon size={16} />
+      </button>
+      {open && (
+        <div
+          id="settings-model-type-menu"
+          ref={menu}
+          className="model-type-menu"
+          role="menu"
+          aria-label="Model type"
+          onKeyDown={event => {
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              close();
+            } else if (event.key === 'Home' || event.key === 'End') {
+              event.preventDefault();
+              items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
+            } else {
+              moveOption(event, items);
+            }
+          }}
+        >
+          {options.map(item => (
+            <button
+              key={item.value}
+              type="button"
+              role="menuitemradio"
+              tabIndex={-1}
+              aria-checked={item.value === value}
+              onClick={() => { onChange(item.value); close(); }}
+            >
+              <span>{item.label}</span>
+              {item.value === value && <CheckIcon size={14} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 type SectionKey = 'model' | 'appearance' | 'thinking' | 'context' | 'providers' | 'shortcuts' | 'about';
 
@@ -308,16 +401,7 @@ export function SettingsPanel({
                       {showAllModels ? 'Show chat' : 'Show all'}
                     </button>
                     <span className="model-filter-divider" aria-hidden="true" />
-                    <select
-                      className="model-type-select"
-                      aria-label="Model type"
-                      aria-controls="settings-model-list"
-                      value={modelType}
-                      onChange={event => setType(event.target.value as ModelType | '')}
-                    >
-                      <option value="">Any type</option>
-                      {MODEL_TYPES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-                    </select>
+                    <ModelTypePicker value={modelType} onChange={setType} />
                     {refreshButton}
                   </div>
                   <FeedbackMessage feedback={catalog.feedback} />
