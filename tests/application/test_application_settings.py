@@ -516,6 +516,17 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
         ("router-model", {"reasoning": {"supported_efforts": ["xhigh", "high"]}}),
         ("no-metadata", {}),
         ("invalid", {"effort": {"supported_levels": ["high", {}]}}),
+        ("vendor-feature", {"type": "embedding"}),
+        ("vendor-speech", {"mode": "audio_speech"}),
+        ("text-embedding-3-small", {}),
+        ("BAAI/bge-m3", {}),
+        ("qwen3-tts-flash", {}),
+        ("whisper-1", {}),
+        ("gpt-4o-transcribe", {}),
+        ("known-specialized-model", {}),
+        ("qwen-omni-latest", {"mode": "chat"}),
+        ("qwen2-audio-instruct", {}),
+        ("custom-tts-chat-alias", {"type": "chat-completion"}),
     ]
 
     class Handler(BaseHTTPRequestHandler):
@@ -557,11 +568,27 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
                 base_url=f"http://127.0.0.1:{server.server_port}/v1",
             )
             service.config.llm = llm
+            from syvrio.infra.llm import client
+
+            monkeypatch.setitem(
+                client._litellm().model_cost, "openai/known-specialized-model", {"mode": "rerank"}
+            )
             monkeypatch.setattr("syvrio.infra.llm.client.supported_params", lambda _: ())
             with ThreadPoolExecutor(max_workers=2) as pool:
                 listing = pool.submit(fetch_provider_models, llm)
                 options = settings.reasoning_options()
-            assert listing.result() == [model for model, _ in rows]
+            expected_models = [
+                "deep-model",
+                "router-model",
+                "no-metadata",
+                "invalid",
+                "qwen-omni-latest",
+                "qwen2-audio-instruct",
+                "custom-tts-chat-alias",
+            ]
+            assert listing.result() == expected_models
+            assert [option.model for option in settings.search_models()[0]] == expected_models
+            assert settings.search_models("vendor-speech")[0] == []
             assert [value for value, _ in options] == ["", "low", "high", "max"]
             assert settings.apply_reasoning("max").ok
             assert not settings.apply_reasoning("medium").ok
