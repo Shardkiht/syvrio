@@ -262,9 +262,9 @@ export function MessageList({
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!content?.animate || !reducedMotion || reducedMotion.matches) return;
     const entrance = content.animate([
-      { opacity: 0.8 },
+      { opacity: 0.42 },
       { opacity: 1 },
-    ], { duration: 150, easing: 'ease-out' });
+    ], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0.2, 1)' });
     const stop = () => entrance.cancel();
     reducedMotion.addEventListener?.('change', stop);
     return () => {
