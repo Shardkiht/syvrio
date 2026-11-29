@@ -108,7 +108,7 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
           </label>
         )}
         <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label="Topic list">
-          {loadError && onRetryTopics && <ReadError label={loadError} retry={onRetryTopics} />}
+          {loadError && onRetryTopics && <ReadError label={loadError} detail="" retry={onRetryTopics} />}
           {error !== null ? <ReadError label="Couldn’t load topics." detail={error} retry={retry} />
             : !topics ? loadError ? null : <p className="topics-notice" role="status">Loading topics…</p>
             : !matches ? <p className="topics-notice" role="status">

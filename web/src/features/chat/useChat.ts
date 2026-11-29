@@ -287,7 +287,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       // 列表属于 Vault，等待切换会话时也可读取。
       const result = await api.runCommand({ line: '/topics', session_id: null, confirmed: false });
       const next = panelFor(result);
-      if (result.status !== 'ok' || !next || next.kind !== 'topics' || !('topics' in next) || !next.topics) {
+      if (result.status !== 'ok' || !next || !('topics' in next) || next.kind !== 'topics' || !next.topics) {
         throw new Error(result.message || 'Unable to load the list.');
       }
       if (sequence !== commandSequence.current) return;
