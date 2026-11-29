@@ -582,3 +582,22 @@ it('replays a dropped stream after its last event without resubmitting the messa
   expect(replay).toHaveBeenCalledTimes(2);
   expect(submit).toHaveBeenCalledTimes(1);
 });
+
+it('refreshes the queue immediately when the window regains focus', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+    vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+    vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+    const empty = { session_id: 'a', active: null, waiting: [], paused: false, revision: 1 };
+    const queue = vi.spyOn(client, 'queueState').mockResolvedValue(empty);
+    const { result, unmount } = renderHook(() => useChat());
+    await act(async () => { await result.current.selectSession('a'); });
+    queue.mockClear();
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(queue).toHaveBeenCalledTimes(1);
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
