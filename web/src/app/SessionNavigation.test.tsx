@@ -9,7 +9,7 @@ import { sessionHistory, switchResponse } from '../test/sessionHistory';
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('renders cached history immediately, validates its version in the switch, and replaces stale content', async () => {
-  const rows = ['a', 'b'].map(id => ({ id, title: id, messages: 1, started_at: '', updated_at: '', current: false }));
+  const rows = ['a', 'b', 'empty'].map(id => ({ id, title: id, messages: 1, started_at: '', updated_at: '', current: false }));
   vi.spyOn(api, 'listSessions').mockResolvedValue({ items: rows });
   vi.spyOn(api, 'health').mockResolvedValue({ provider: 'test', model: 'model', status: 'ok',
     version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null, single_client: false });
@@ -83,7 +83,20 @@ it('renders cached history immediately, validates its version in the switch, and
   await act(async () => respond(switchResponse(sessionHistory('a', 'Updated answer'), 'a2')));
   await screen.findByText('Updated answer');
   expect(screen.queryByText('Old answer')).toBeNull();
-  expect(calls).toHaveLength(5);
+  await select('empty');
+  const emptyHistory = sessionHistory('empty', 'Unused sample');
+  emptyHistory.items = [];
+  await act(async () => respond(switchResponse(emptyHistory, 'empty1')));
+  expect(screen.getByTestId('session-empty').getAttribute('aria-current')).toBe('page');
+  expect(screen.getByTestId('message-list').closest('.main')?.classList.contains('is-empty')).toBe(false);
+  expect(screen.queryByRole('heading', { name: 'Syvrio', level: 1 })).toBeNull();
+  await select('a', 'a2');
+  await act(async () => respond({ session_id: 'a', title: 'a', history_version: 'a2', history: null }));
+  await select('empty', 'empty1');
+  expect(screen.getByTestId('message-list').closest('.main')?.classList.contains('is-empty')).toBe(false);
+  await act(async () => respond({ session_id: 'empty', title: 'empty', history_version: 'empty1', history: null }));
+  expect(screen.getByTestId('message-list').closest('.main')?.classList.contains('is-empty')).toBe(false);
+  expect(calls).toHaveLength(8);
 });
 
 it.each(['confirmed', 'failed', 'superseded'] as const)(
