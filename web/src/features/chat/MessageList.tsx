@@ -3,7 +3,8 @@ import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import { api, attachmentUrl } from '../../api/client';
 import { findLastUserMessage, type ChatMessage, type Segment } from './chat';
 import { Collapsible } from '../../shared/Collapsible';
-import { Markdown } from '../../shared/Markdown';
+import { Markdown, MarkdownBody } from '../../shared/Markdown';
+import { splitStreamingText } from '../../shared/markdownBlocks';
 import { MessageActions, type MessageActionHandler, type OpenEditor } from './MessageActions';
 import { ArrowUpIcon } from '../../shared/Icons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
@@ -175,7 +176,19 @@ const EarlierRows = memo(function EarlierRows({ cursor, sessionId, archived }: {
 
 function SegmentView({ segment, onToggle }: { segment: Exclude<Segment, ToolSegment>; onToggle: () => void }) {
   if (segment.kind === 'thinking') return <Thinking segment={segment} onToggle={onToggle} />;
-  if (segment.kind === 'text') return <Markdown text={segment.content} />;
+  if (segment.kind === 'text') {
+    // 长文本在已定稿块边界拆分：前缀 memo 命中不重解析，每批只重解析活跃尾部。
+    // 两段平铺在同一个 .markdown 里，CSS 按后代选择器生效，边界间距与普通块一致。
+    const parts = splitStreamingText(segment.content);
+    return parts ? (
+      <div className="markdown">
+        <MarkdownBody text={parts[0]} />
+        <MarkdownBody text={parts[1]} />
+      </div>
+    ) : (
+      <Markdown text={segment.content} />
+    );
+  }
   return <div className="event-line">{segment.text}</div>;
 }
 
