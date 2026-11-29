@@ -110,9 +110,10 @@ export const api = {
     ),
   pendingEvidence: (id: string, signal: AbortSignal) =>
     jsonRequest<PendingEvidence>(`/api/pending/${encodeURIComponent(id)}/evidence`, { signal, cache: 'no-store' }),
-  searchModels: (query: string, refresh: boolean, signal: AbortSignal) => {
+  searchModels: (query: string, refresh: boolean, signal: AbortSignal, includeAll = false) => {
     const params = new URLSearchParams({ q: query });
     if (refresh) params.set('refresh', 'true');
+    if (includeAll) params.set('include_all', 'true');
     return jsonRequest<ModelSearchResponse>('/api/settings/models?' + params, { signal, cache: 'no-store' });
   },
   editDraft: (sessionId: string, messageId: string) =>

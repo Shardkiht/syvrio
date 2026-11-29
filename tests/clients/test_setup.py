@@ -559,7 +559,7 @@ def test_provider_model_list_cache(monkeypatch):
     monkeypatch.setattr(
         client,
         "_fetch_provider_models_uncached",
-        lambda cfg, timeout, api_key: calls.append(1) or {"model-a": None},
+        lambda cfg, timeout, api_key: calls.append(1) or {"model-a": client.CatalogModel()},
     )
     client.clear_model_cache()
     try:
@@ -587,7 +587,7 @@ def test_cached_provider_models_reads_cache_only(monkeypatch):
     monkeypatch.setattr(
         client,
         "_fetch_provider_models_uncached",
-        lambda cfg, timeout, api_key: calls.append(1) or {"model-a": None},
+        lambda cfg, timeout, api_key: calls.append(1) or {"model-a": client.CatalogModel()},
     )
     client.clear_model_cache()
     try:
@@ -1018,11 +1018,13 @@ def test_llm_setup_discovers_models_using_the_entered_workspace_and_key(
     monkeypatch.setattr(syvrio.infra.llm, "model_metadata", lambda _: {})
     calls = []
 
+    from syvrio.infra.llm.client import CatalogModel
+
     def fetch(source, timeout, api_key):
         assert source.provider == provider and source.base_url == endpoint
         assert api_key == "synthetic-key" and not keys
         calls.append(source.provider)
-        return {model: (selected,)}
+        return {model: CatalogModel((selected,))}
 
     monkeypatch.setattr("syvrio.infra.llm.client._fetch_provider_models_uncached", fetch)
     choose = providers._choose_reasoning
@@ -1059,9 +1061,11 @@ def test_setup_uses_only_entered_or_saved_credentials(tmp_path, monkeypatch, cap
     model = "spark-synthetic"
     endpoint = "https://fixture.invalid/v1"
 
+    from syvrio.infra.llm.client import CatalogModel
+
     def catalog(source, timeout, api_key):
         keys.append(api_key)
-        return {model: ("auto",)}
+        return {model: CatalogModel(("auto",))}
 
     def complete(source, *args, **kwargs):
         keys.append(source.api_key())

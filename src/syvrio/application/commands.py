@@ -653,7 +653,7 @@ class CommandUseCases:
 
         if argument and not refresh:
             try:
-                options = settings.model_options(capabilities=False)
+                options = settings.model_options(capabilities=False, include_all=True)
             except Exception:
                 options = []
             # 应用选择后省略 options，避免浏览器立即再次打开选择器。

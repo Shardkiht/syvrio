@@ -1098,8 +1098,10 @@ def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first
     }
     requests = []
 
-    def discover(*, cached_only=False, refresh=False):
-        requests.append((cached_only, refresh))
+    def discover(*, cached_only=False, refresh=False, include_all=False):
+        requests.append((cached_only, refresh, include_all))
+        if include_all:
+            return {**catalog, "deepseek": [*catalog["deepseek"], "specialized-fixture"]}
         return catalog
 
     monkeypatch.setattr(settings, "model_catalog", discover)
@@ -1116,12 +1118,21 @@ def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first
         ("deepseek", "Chat-New-Model")
     ]
     assert result["unavailable_providers"] == ["spark"] and not selected
-    assert requests == [(False, False)]
+    assert requests == [(False, False, False)]
     assert client.get("/api/settings/models", params={"q": "not-present"}).json()["items"] == []
     assert len(client.get("/api/settings/models", params={"refresh": True}).json()["items"]) == 47
-    assert requests[-1] == (False, True)
+    assert requests[-1] == (False, True, False)
     choices = client.post("/api/commands", json={"line": "/model"}).json()["data"]["options"]
     assert len(choices) == 47
+    all_models = client.get("/api/settings/models", params={"include_all": True}).json()["items"]
+    assert len(all_models) == 48
+    assert any(row["model"] == "specialized-fixture" for row in all_models)
+    assert requests[-1] == (False, False, True)
+    recovered = client.post(
+        "/api/commands", json={"line": "/model deepseek/specialized-fixture"}
+    ).json()
+    assert recovered["status"] == "ok"
+    assert selected.pop() == ("deepseek", "specialized-fixture")
     assert ("deepseek", "Chat-New-Model") in [(row["provider"], row["model"]) for row in choices]
     applied = client.post("/api/commands", json={"line": "/model deepseek/Chat-New-Model"}).json()
     assert applied["status"] == "ok" and selected == [("deepseek", "Chat-New-Model")]

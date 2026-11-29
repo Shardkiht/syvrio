@@ -93,8 +93,9 @@ export function SettingsPanel({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(initialNotice);
   const [modelQuery, setModelQuery] = useState('');
+  const [showAllModels, setShowAllModels] = useState(false);
   const query = modelQuery.trim();
-  const catalog = useModelCatalog(section === 'model', query, health);
+  const catalog = useModelCatalog(section === 'model', query, health, showAllModels);
   const { results, loading: loadingModel } = catalog;
   const refreshing = catalog.feedback?.kind === 'pending';
   const refreshControl = useRef<HTMLButtonElement>(null);
@@ -277,6 +278,14 @@ export function SettingsPanel({
                     </label>
                     {refreshButton}
                   </div>
+                  <button
+                    type="button"
+                    className="setting-choice model-filter-toggle"
+                    aria-controls="settings-model-list"
+                    onClick={() => setShowAllModels(value => !value)}
+                  >
+                    {showAllModels ? 'Show chat models' : 'Show all models'}
+                  </button>
                   <FeedbackMessage feedback={catalog.feedback} />
                   {catalog.error && <p className="provider-error" role="alert">{catalog.error}</p>}
                   <div className="model-choices" id="settings-model-list" data-testid="settings-models">
