@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import type { ActionFeedback } from '../../shared/ActionFeedback';
-import type { HealthResponse, ModelSearchResponse } from '../../types';
+import type { HealthResponse, ModelSearchResponse, ModelType } from '../../types';
 
-export function useModelCatalog(visible: boolean, query: string, health: HealthResponse | null, showAll: boolean) {
+export function useModelCatalog(visible: boolean, query: string, health: HealthResponse | null, showAll: boolean, modelType: ModelType | '') {
   const [catalog, setCatalog] = useState<ModelSearchResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -32,8 +32,8 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
     setError('');
     if (refresh) setFeedback({ kind: 'pending', message: 'Refreshing model list…' });
     try {
-      const result = await (showAll
-        ? api.searchModels('', refresh, request.signal, true)
+      const result = await (showAll || modelType
+        ? api.searchModels('', refresh, request.signal, showAll, modelType)
         : api.searchModels('', refresh, request.signal));
       if (request.signal.aborted) return;
       setCatalog(result);
@@ -55,12 +55,12 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
         setLoading(false);
       }
     }
-  }, [showAll]);
+  }, [showAll, modelType]);
 
   useEffect(() => {
     invalidate();
     return () => active.current?.abort();
-  }, [health?.provider, health?.model, invalidate, showAll]);
+  }, [health?.provider, health?.model, invalidate, showAll, modelType]);
 
   useEffect(() => {
     if (visible && loading && !active.current) void load(false);

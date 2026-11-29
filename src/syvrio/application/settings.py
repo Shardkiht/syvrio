@@ -17,6 +17,7 @@ from ..infra.config import (
 )
 from ..infra.formatting import format_tokens
 from ..infra.llm import (
+    ModelType,
     cached_provider_models,
     fetch_provider_models,
     model_metadata,
@@ -66,7 +67,12 @@ class SettingsUseCases:
         return sources
 
     def model_catalog(
-        self, *, cached_only: bool = False, refresh: bool = False, include_all: bool = False
+        self,
+        *,
+        cached_only: bool = False,
+        refresh: bool = False,
+        include_all: bool = False,
+        model_type: ModelType | None = None,
     ) -> dict[str, list[str]]:
         sources = self._model_sources()
         if cached_only:
@@ -76,6 +82,7 @@ class SettingsUseCases:
             }
         if not sources:
             return {}
+        type_filter = {} if model_type is None else {"model_type": model_type}
         with ThreadPoolExecutor(
             max_workers=len(sources), thread_name_prefix="syvrio-models"
         ) as pool:
@@ -86,6 +93,7 @@ class SettingsUseCases:
                     refresh=refresh,
                     api_key=key,
                     include_all=include_all,
+                    **type_filter,
                 )
                 for name, (source, key) in sources.items()
             }
@@ -147,10 +155,20 @@ class SettingsUseCases:
         return options
 
     def search_models(
-        self, query: str = "", *, refresh: bool = False, include_all: bool = False
+        self,
+        query: str = "",
+        *,
+        refresh: bool = False,
+        include_all: bool = False,
+        model_type: ModelType | None = None,
     ) -> tuple[list[ModelOption], list[str]]:
-        catalog = self.model_catalog(refresh=refresh, include_all=include_all)
-        options = self.model_choices(catalog)
+        type_filter = {} if model_type is None else {"model_type": model_type}
+        catalog = self.model_catalog(refresh=refresh, include_all=include_all, **type_filter)
+        options = (
+            self.model_choices(catalog)
+            if model_type is None
+            else self.model_options(catalog, capabilities=False)
+        )
         needle = query.strip().casefold()
         matches = [
             option
@@ -160,7 +178,7 @@ class SettingsUseCases:
         ]
         # 目录只有专用模型不是供应商读取失败。
         unavailable = [name for name, models in catalog.items() if not models]
-        if unavailable and not include_all:
+        if unavailable and (not include_all or model_type is not None):
             sources = self._model_sources()
             unavailable = [
                 name
