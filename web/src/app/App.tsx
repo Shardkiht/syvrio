@@ -15,6 +15,7 @@ import { SessionTitle, useSessionTitleEdits } from '../features/sessions/Session
 import { ArchivePanel } from '../features/sessions/ArchivePanel';
 import { DreamPanel } from '../features/commands/DreamPanel';
 import { TopicBrowser } from '../features/commands/TopicBrowser';
+import { saveTopics } from '../features/commands/topicsCache';
 import { api } from '../api/client';
 import { panelFor, readPanelTitle } from '../features/commands/commands';
 import { useChat } from '../features/chat/useChat';
@@ -435,9 +436,11 @@ export default function App() {
             onClose={closeDialog} />
         ) : 'kind' in panel && panel.kind === 'topics' ? (
           <TopicBrowser key={panel.topic ?? 'topics'} initialTopics={panel.topics} initialTopic={panel.topic ?? panel.document?.topic}
+            loading={panel.loading} loadError={panel.loadError} onRetryTopics={() => void runCommand('/topics')}
             readTopics={async () => {
               const list = await readTopicPanel('/topics', null);
               if (!list.topics) throw new Error('The topic list is unavailable.');
+              saveTopics(list.topics);
               return list.topics;
             }}
             onOpenDocument={line => void runCommand(line)}

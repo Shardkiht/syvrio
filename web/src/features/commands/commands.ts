@@ -118,6 +118,8 @@ export interface TopicsPanel {
   topics?: TopicListItem[];
   topic?: string;
   document?: TopicDocument;
+  loading?: boolean;
+  loadError?: string;
 }
 
 export interface DreamPanelState {

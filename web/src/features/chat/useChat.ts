@@ -13,7 +13,8 @@ import {
   toggleSegment,
   type ChatState,
 } from './chat';
-import { isCommandLine, panelFor, resultPanelFor, readPanelTitle, panelMatches, type PendingAction, type ReviewPanel } from '../commands/commands';
+import { isCommandLine, panelFor, resultPanelFor, readPanelTitle, panelMatches, type PendingAction, type ReviewPanel, type TopicsPanel } from '../commands/commands';
+import { cachedTopics, saveTopics } from '../commands/topicsCache';
 import type { CommandInfo, CompactionPhase, ContextUsage, HealthResponse, SessionInfo } from '../../types';
 
 import { readEditFiles, saveEditFiles } from './editFiles';
@@ -276,6 +277,29 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     }
   }, [setPanel]);
 
+  // 与 openReview 同构：缓存列表先行显示，后台重新拉取并覆盖，保证新内容及时刷新。
+  const openTopics = useCallback(async () => {
+    const sequence = ++commandSequence.current;
+    const cached = cachedTopics();
+    const opening: TopicsPanel = { kind: 'topics', topics: cached, loading: true };
+    setPanel(opening);
+    try {
+      // 列表属于 Vault，等待切换会话时也可读取。
+      const result = await api.runCommand({ line: '/topics', session_id: null, confirmed: false });
+      const next = panelFor(result);
+      if (result.status !== 'ok' || !next || next.kind !== 'topics' || !('topics' in next) || !next.topics) {
+        throw new Error(result.message || 'Unable to load the list.');
+      }
+      if (sequence !== commandSequence.current) return;
+      saveTopics(next.topics);
+      setPanel(current => current === opening ? { kind: 'topics', topics: next.topics } : current);
+    } catch (error) {
+      if (sequence !== commandSequence.current) return;
+      const loadError = error instanceof Error ? error.message : 'Unable to load the list.';
+      setPanel(current => current === opening ? { kind: 'topics', topics: cached, loading: false, loadError } : current);
+    }
+  }, [setPanel]);
+
   const runCommand = useCallback(async (
     line: string,
     confirmed = false,
@@ -287,6 +311,9 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const bare = requestLine.toLowerCase();
     if (bare === '/pending' || bare === '/inferences') {
       return openReview(bare === '/pending' ? 'pending' : 'inferences');
+    }
+    if (bare === '/topics') {
+      return openTopics();
     }
     // 原生文件选择器必须在键盘或指针事件触发时打开。
     const native = catalog.find((entry) => entry.support === 'client' && entry.intent === 'pick_attachments'
@@ -450,7 +477,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     } finally {
       finishEdit?.();
     }
-  }, [beginEdit, catalog, dialog, editing, navigation, open, setPanel, checkingSelection, navigate, openFiles, openReview, refreshHealth, refreshSessions, reloadHistory]);
+  }, [beginEdit, catalog, dialog, editing, navigation, open, setPanel, checkingSelection, navigate, openFiles, openReview, openTopics, refreshHealth, refreshSessions, reloadHistory]);
 
   const syncQueue = useCallback(async (receipt?: TurnReceipt) => {
     if (navigation.current) return;
