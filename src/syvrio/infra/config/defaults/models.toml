@@ -8,5 +8,4 @@ spark_thinking = ""
 provider_urls = {}
 recent_models = []
 num_retries = 2
-temperature = 0.1
 timeout = 60.0

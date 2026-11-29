@@ -128,7 +128,7 @@ def test_commit_summary_keeps_later_files_and_fits_the_model_window(tmp_path, mo
     )
     received = []
 
-    def complete(config, messages, *, temperature, max_tokens):
+    def complete(config, messages, *, max_tokens):
         assert estimate_messages_tokens(messages) + max_tokens <= 4096
         received.append(messages[-1]["content"])
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="摘要"))])
@@ -160,7 +160,7 @@ def test_git_summary_respects_model_output_limit(monkeypatch, metadata, expected
     monkeypatch.setattr(client, "model_metadata", lambda _: metadata)
     monkeypatch.setattr(commit_summary, "model_metadata", lambda _: metadata)
 
-    def complete(config, messages, *, max_tokens, temperature):
+    def complete(config, messages, *, max_tokens):
         assert max_tokens == expected
         assert estimate_messages_tokens(messages) + max_tokens <= metadata["max_input_tokens"]
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="摘要"))])

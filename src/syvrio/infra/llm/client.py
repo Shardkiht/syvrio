@@ -175,7 +175,6 @@ def complete(
     *,
     tools: list[dict] | None = None,
     response_format: dict | None = None,
-    temperature: float | None = None,
     max_tokens: int | None = None,
     api_key: str | None = None,
 ):
@@ -189,8 +188,9 @@ def complete(
         "api_key": api_key,
         "timeout": config.timeout,
         "num_retries": config.num_retries,
-        "temperature": config.temperature if temperature is None else temperature,
     }
+    if config.temperature is not None:
+        kwargs["temperature"] = config.temperature
     if config.base_url:
         kwargs["api_base"] = config.base_url
     if config.reasoning_effort:
@@ -566,10 +566,11 @@ class LiteLLMChatModel:
             "api_key": request_api_key(self.config),
             "timeout": self.config.timeout,
             "num_retries": self.config.num_retries,
-            "temperature": self.config.temperature,
             "stream": True,
             "stream_options": {"include_usage": True},
         }
+        if self.config.temperature is not None:
+            kwargs["temperature"] = self.config.temperature
         if self.config.base_url:
             kwargs["api_base"] = self.config.base_url
         if self.config.reasoning_effort:
