@@ -1784,7 +1784,42 @@ button.fold-summary:hover {
   border-inline-start: 1px solid var(--border);
   padding-inline-start: 12px;
 }
-.pending-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pending-text-field {
+  position: relative;
+  margin-block: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+.pending-text-field[data-editing] { background: var(--panel-2); border-color: var(--border); }
+.pending-text-field:focus-within { border-color: var(--accent); }
+.pending-text-field :is(p, textarea) {
+  margin: 0;
+  padding: 7px 9px;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pending-text-field[data-editing] .pending-text { visibility: hidden; }
+.pending-text::after { content: "\200b"; }
+.pending-text-field textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  appearance: none;
+  resize: none;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+}
+.pending-text-field textarea:focus-visible { outline: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .pending-text-field { transition: border-color 140ms ease-out, background-color 140ms ease-out; }
+}
 .candidate-evidence { margin-block: 12px; overflow-wrap: anywhere; }
 .candidate-evidence summary { width: fit-content; cursor: pointer; color: var(--accent); }
 .candidate-evidence[open] summary { margin-bottom: 8px; }
@@ -1795,16 +1830,6 @@ button.fold-summary:hover {
   white-space: pre-wrap;
 }
 .candidate-evidence ul { margin: 4px 0; padding-inline-start: 20px; }
-.pending-detail textarea {
-  width: 100%;
-  padding: 8px;
-  resize: vertical;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel-2);
-  color: var(--text);
-  font: inherit;
-}
 .pending-footer { display: grid; gap: 6px; font-size: 14px; }
 .delivery-line { display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; }
 .delivery-dots, .delivery-retry {
@@ -1942,7 +1967,6 @@ button.fold-summary:hover {
   .pending-body { grid-template-columns: minmax(0, 1fr); }
   .pending-list { max-height: min(26dvh, 180px); }
   .pending-detail { border-inline-start: 0; border-top: 1px solid var(--border); padding: 8px 0 0; }
-  .pending-detail textarea { font-size: 16px; }
 }
 
 /* 移动端 */
