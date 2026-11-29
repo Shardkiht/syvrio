@@ -144,16 +144,32 @@ describe('settings panel', () => {
     await screen.findByTestId('model-deepseek-deepseek-pro');
     const toolbar = within(screen.getByRole('searchbox').closest('.model-toolbar') as HTMLElement);
     const scope = toolbar.getByRole('button', { name: 'Show all models' });
-    const type = toolbar.getByRole('combobox', { name: 'Model type' }) as HTMLSelectElement;
+    const type = toolbar.getByRole('button', { name: 'Model type' });
     expect(scope).not.toBe(type);
     expect(toolbar.getByRole('button', { name: 'Refresh model list' })).toBeTruthy();
 
-    fireEvent.change(type, { target: { value: 'embedding' } });
+    expect(type.textContent).toBe('');
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(type);
+    const clear = screen.getByRole('menuitemradio', { name: 'All types' });
+    expect(clear.getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(clear);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Embedding' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(type);
     expect(await screen.findByTestId('model-other-specialized')).toBeTruthy();
     expect(screen.queryByTestId('model-deepseek-deepseek-pro')).toBeNull();
 
     fireEvent.click(toolbar.getByRole('button', { name: 'Show chat models' }));
-    expect(type.value).toBe('');
+    expect(type.getAttribute('data-filtered')).toBe('false');
+    fireEvent.keyDown(type, { key: 'ArrowDown' });
+    const active = screen.getByRole('menuitemradio', { name: 'All types' });
+    fireEvent.keyDown(active, { key: 'ArrowDown' });
+    const next = screen.getByRole('menuitemradio', { name: 'Chat' });
+    expect(document.activeElement).toBe(next);
+    fireEvent.keyDown(next, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(type);
     expect(await screen.findByTestId('model-deepseek-deepseek-pro')).toBeTruthy();
     expect(screen.queryByTestId('model-other-specialized')).toBeNull();
   });

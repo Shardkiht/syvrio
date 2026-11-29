@@ -1516,7 +1516,7 @@ button.fold-summary:hover {
   border-left: 1px solid var(--border);
 }
 .model-toolbar .icon-button:disabled { opacity: .5; }
-.model-filter-toggle, .model-type-select {
+.model-filter-toggle, .model-type-trigger {
   flex: none;
   min-height: 34px;
   margin-block: 3px;
@@ -1532,13 +1532,56 @@ button.fold-summary:hover {
 .model-filter-divider {
   flex: none;
   align-self: center;
-  block-size: 18px;
-  margin-inline: clamp(4px, 1.3vw, 8px);
-  border-inline-start: 1px solid var(--border);
+  block-size: 22px;
+  margin-inline: clamp(6px, 1.5vw, 10px);
+  border-inline-start: 1px solid color-mix(in srgb, var(--muted) 64%, var(--border-strong));
 }
-.model-type-select { max-inline-size: clamp(76px, 23vw, 118px); }
-.model-type-select option { background: var(--panel); color: var(--text); }
-.model-filter-toggle:hover, .model-type-select:hover { background: var(--panel-2); }
+.model-type-picker { display: flex; position: relative; flex: none; }
+.model-type-trigger {
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  padding: 0;
+  color: var(--muted);
+}
+.model-filter-toggle:hover, .model-type-trigger:hover { background: var(--panel-2); color: var(--text); }
+.model-type-trigger[aria-expanded="true"], .model-type-trigger[data-filtered="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.model-type-menu {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  inline-size: 166px;
+  max-block-size: min(310px, 45dvh);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+}
+.model-type-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+}
+.model-type-menu button:is(:hover, :focus-visible) { background: var(--panel-2); }
+.model-type-menu button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); }
 
 .model-choices, .setting-options { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .model-choices > .empty, .model-choices > .settings-hint { flex-basis: 100%; }

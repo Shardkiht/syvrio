@@ -51,6 +51,10 @@ export function SearchIcon(props: IconProps) {
   return <Svg {...props}><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></Svg>;
 }
 
+export function FilterIcon(props: IconProps) {
+  return <Svg {...props}><path d="M4 5h16l-6 7v5l-4 2v-7Z" /></Svg>;
+}
+
 export function FileIcon(props: IconProps) {
   return <Svg {...props}>
     <path d="M13.5 3H6a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.5v-10Z" />
