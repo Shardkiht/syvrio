@@ -325,7 +325,7 @@ textarea, input, select { touch-action: manipulation; }
   background: var(--bg);
 }
 
-/* 会话记录与输入框共用一列，首页和对话使用同一个底部输入区。 */
+/* 首页垂直居中；进入会话后，保留同一个输入组件并贴底。 */
 .thread {
   --composer-radius: 20px;
   --chat-inset-start: clamp(16px, 4vw, 32px);
@@ -596,12 +596,13 @@ textarea, input, select { touch-action: manipulation; }
 }
 
 /* 首页内容居中展示，不沿用对话记录从顶部开始的布局。 */
-.main.is-empty .messages-content { min-height: 100%; display: grid; place-items: center; }
+.main.is-empty .thread { justify-content: safe center; }
+.main.is-empty .messages { flex: 0 1 auto; overflow: hidden; padding-block: 0; }
 
 .welcome {
   width: 224px;
   max-width: 100%;
-  margin: 0;
+  margin: 0 auto 30px;
 }
 .welcome picture { display: block; }
 .welcome img {
@@ -1232,7 +1233,7 @@ button.fold-summary:hover {
   justify-content: center;
   gap: 8px;
   max-width: var(--content);
-  margin: 0 auto 12px;
+  margin: 16px auto 0;
 }
 
 .composer-chips button {
@@ -2055,7 +2056,7 @@ button.fold-summary:hover {
     min-height: calc(1.5em + 16px);
   }
   .composer-actions { --composer-control-size: 34px; }
-  .composer-chips { gap: 6px; }
+  .composer-chips { gap: 6px; margin-top: 12px; }
   .composer-chips button { padding: 6px 11px; font-size: 16px; }
   .composer-hint { display: none; }
   /* 折叠行保留足够的触控高度，用箭头提示可以展开。 */

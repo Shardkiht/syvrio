@@ -23,6 +23,10 @@ it('renders cached history immediately, validates its version in the switch, and
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
     const route = new URL(path, 'http://localhost');
     calls.push((init?.method ?? 'GET') + ' ' + route.pathname + route.search);
+    if (route.pathname === '/api/sessions' && init?.method === 'POST') {
+      bound = null;
+      return Promise.resolve(new Response(JSON.stringify({ session_id: null, title: '', draft: true })));
+    }
     if (!route.pathname.endsWith('/switch')) throw new Error('Unexpected extra request: ' + path);
     return new Promise<Response>(resolve => {
       respond = body => {
@@ -39,13 +43,28 @@ it('renders cached history immediately, validates its version in the switch, and
     expect(calls[count]).toBe('POST /api/sessions/' + id + '/switch?include_history=true'
       + (known ? '&known_version=' + known : ''));
   }
+  const slide = vi.fn(() => ({ cancel: vi.fn() }));
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+    matches: query === '(prefers-reduced-motion: no-preference)', media: query,
+  }) as MediaQueryList);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (!this.matches('.composer')) return new DOMRect();
+    Object.defineProperty(this.querySelector('.composer-lane')!, 'animate', { value: slide });
+    return new DOMRect(0, this.closest('.is-empty') ? 250 : 550, 500, 100);
+  });
   render(<App />);
+  expect(screen.getByTestId('message-list').closest('.main')?.classList.contains('is-empty')).toBe(true);
+  expect(screen.getByRole('heading', { name: 'Syvrio', level: 1 })).toBeTruthy();
   const animate = vi.fn(() => ({ cancel: vi.fn() }));
   Object.defineProperty(screen.getByTestId('message-list').firstElementChild, 'animate', { value: animate });
   const shortcuts = 'Enter to send or queue · Ctrl+Enter to insert';
   expect(screen.getByText(shortcuts)).toBeTruthy();
   await select('a');
   expect(await screen.findByText('Loading conversation…')).toBeTruthy();
+  expect(slide).toHaveBeenCalledWith(
+    [{ transform: 'translateY(-300px)' }, { transform: 'translateY(0)' }],
+    expect.objectContaining({ duration: 240 }),
+  );
   expect(document.querySelector('.main.is-empty')).toBeNull();
   expect(document.querySelector('.composer-hint')?.textContent).toBe(shortcuts);
   const old = sessionHistory('a', 'Old answer');
@@ -97,6 +116,14 @@ it('renders cached history immediately, validates its version in the switch, and
   await act(async () => respond({ session_id: 'empty', title: 'empty', history_version: 'empty1', history: null }));
   expect(screen.getByTestId('message-list').closest('.main')?.classList.contains('is-empty')).toBe(false);
   expect(calls).toHaveLength(8);
+  expect(slide).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+  await screen.findByRole('heading', { name: 'Syvrio', level: 1 });
+  expect(slide).toHaveBeenCalledTimes(2);
+  expect(slide).toHaveBeenLastCalledWith(
+    [{ transform: 'translateY(300px)' }, { transform: 'translateY(0)' }],
+    expect.objectContaining({ duration: 240 }),
+  );
 });
 
 it.each(['confirmed', 'failed', 'superseded'] as const)(

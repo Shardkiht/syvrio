@@ -359,15 +359,6 @@ export function Composer({
         </ul>
       )}
       {fileError && <div className="progress" role="alert"><span>{fileError}</span></div>}
-      {starters.length > 0 && (
-        <div className="composer-chips">
-          {starters.map((item) => (
-            <button key={item.name} type="button" onClick={() => fillCommand(item.name)}>
-              /{item.name}
-            </button>
-          ))}
-        </div>
-      )}
       {commandHint && <div className="progress" role="status"><span>{commandHint}</span></div>}
       <div className="composer-lane">
         <SurfacePresence>
@@ -429,6 +420,15 @@ export function Composer({
           </div>
         </div>
       </div>
+      {starters.length > 0 && (
+        <div className="composer-chips">
+          {starters.map((item) => (
+            <button key={item.name} type="button" onClick={() => fillCommand(item.name)}>
+              /{item.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="composer-hint">{waitingToSend ? 'Waiting to send…' : 'Enter to send or queue · Ctrl+Enter to insert'}</div>
     </div>
   );
