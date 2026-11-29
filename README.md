@@ -163,6 +163,8 @@ Git 仓库位于 `Vault/export/`，其中的 Markdown 和 JSONL 由同一个已�
 
 千问 AI 平台的按量付费入口在 **Settings → Providers → 千问 AI 平台**。选择 **Add key** 保存凭据，再到 **Model** 刷新目录，按名称搜索并选择模型。终端可用 `syvrio setup` 保存密钥。千问和百炼分别保存凭据。[千问平台 API 说明](https://platform.qianwenai.com/docs/api-reference/preparation/api-key)
 
+商汤 SenseNova 使用独立的 `SENSENOVA_API_KEY`，默认 OpenAI 兼容地址为 `https://token.sensenova.cn/v1`。在 **Settings → Providers → 商汤 SenseNova** 保存 Key 后刷新模型目录；终端也可通过 `syvrio setup` 配置。聊天、工具调用和模型列表复用统一的 OpenAI 兼容客户端，不另设商汤专用调用链。[商汤 SenseNova API 文档](https://platform.sensenova.cn/docs)
+
 ## 联网搜索
 
 `search` 工具默认通过本地 [open-websearch](https://github.com/Aas-ee/open-webSearch) daemon 查询公开网页，不需要 API Key。先单独启动 daemon：

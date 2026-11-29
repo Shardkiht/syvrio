@@ -90,7 +90,15 @@ class LLMConfig:
         provider = (self.provider or "").strip().lower()
         model = (self.model or "").strip()
         # 这些接口遵循 OpenAI 的传输协议，包括带命名空间的模型 ID。
-        if provider in ("", "custom", "openai-compatible", "siliconflow", "spark", "qianwen"):
+        if provider in (
+            "",
+            "custom",
+            "openai-compatible",
+            "siliconflow",
+            "spark",
+            "qianwen",
+            "sensenova",
+        ):
             return model if model.startswith("openai/") else f"openai/{model}"
         if model.startswith(f"{provider}/"):
             return model
