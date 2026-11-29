@@ -143,7 +143,9 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false }: {
   const canReload = completed && installedVersion && installedVersion !== import.meta.env.VITE_SYVRIO_VERSION;
   const downloaded = progress?.downloaded;
   const total = progress?.total;
-  const measured = downloaded != null && total != null && total > 0;
+  const percent = downloaded != null && total != null && total > 0
+    ? Math.min(100, Math.max(0, downloaded * 100 / total))
+    : undefined;
   return <>
     <div className="software-update">
       <span>{installedVersion ?? 'unknown'}</span>
@@ -165,10 +167,14 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false }: {
       {active && progress ? progress.message : message}
     </p>}
     {active && <div className="update-progress">
-      <progress aria-label={progress?.message || message || 'Updating Syvrio'}
-        value={measured ? downloaded : undefined} max={measured ? total : undefined} />
+      <div className="update-track" role="progressbar" aria-label={progress?.message || message || 'Updating Syvrio'}
+        aria-valuenow={percent != null ? Math.floor(percent) : undefined}
+        data-measured={percent != null}>
+        <span className="update-fill" style={{ width: `${percent ?? 0}%` }} aria-hidden="true" />
+        <span className="update-sweep" aria-hidden="true" />
+      </div>
       {downloaded != null && <small>{downloadSize(downloaded)}
-        {measured && ` / ${downloadSize(total)} · ${Math.floor(downloaded * 100 / total)}%`}</small>}
+        {percent != null && total != null && ` / ${downloadSize(total)} · ${Math.floor(percent)}%`}</small>}
     </div>}
     {createPortal(<SurfacePresence modal>
       {confirm && release && <ConfirmDialog title="Install software update?" confirmLabel="Install and restart" focusCancel

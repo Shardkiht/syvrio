@@ -1639,7 +1639,38 @@ button.fold-summary:hover {
 .software-update .setting-choice { font-size: 13px; }
 .settings-facts .update-result { margin-block-start: 5px; }
 .update-progress { display: grid; gap: 4px; max-width: 26rem; margin-top: 6px; }
-.update-progress progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.update-track {
+  position: relative;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--panel-3);
+}
+.update-fill, .update-sweep {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.update-fill { opacity: 0; }
+.update-sweep { width: 30%; transform: translateX(116.6667%); }
+.update-track[data-measured="true"] .update-fill { opacity: 1; }
+.update-track[data-measured="true"] .update-sweep { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .update-fill { transition: width 360ms ease-out, opacity 160ms ease; }
+  .update-sweep {
+    animation: update-sweep 1150ms ease-in-out infinite alternate;
+    transition: opacity 160ms ease;
+  }
+}
+@keyframes update-sweep {
+  from { transform: translateX(0); }
+  to { transform: translateX(233.3333%); }
+}
+@media (forced-colors: active) {
+  .update-track { background: ButtonFace; }
+  .update-fill, .update-sweep { background: Highlight; }
+}
 .update-progress small { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .settings-keys { margin: 0; font-size: 13px; }
