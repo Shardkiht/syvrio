@@ -1845,6 +1845,18 @@ button.fold-summary:hover {
 }
 .pending-header { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .review-load-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.review-load-error button,
+.candidate-evidence [role="alert"] button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
+}
+.review-load-error button:enabled:hover,
+.candidate-evidence [role="alert"] button:enabled:hover { border-color: var(--border-strong); }
 .pending-meta { color: var(--muted); font-size: 13.5px; }
 .review-search {
   display: flex;

@@ -1,3 +1,4 @@
+import { describeError, ErrorCode } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, NetworkError, newRequestId, submitChat, type TurnReceipt } from '../../api/client';
 import { readEditFiles, removeEditFiles, saveEditFiles } from './editFiles';
@@ -26,7 +27,7 @@ function recover(): Delivery[] {
 
 function transient(error: unknown) {
   return error instanceof NetworkError || (error instanceof ApiError
-    && (error.code === 'backend_unavailable' || [502, 503, 504].includes(error.status ?? 0)));
+    && (error.code === ErrorCode.BACKEND_UNAVAILABLE || [502, 503, 504].includes(error.status ?? 0)));
 }
 
 type Schedule = (task: () => Promise<void>, onFailure: (error: unknown) => void) => Promise<void>;
@@ -70,7 +71,7 @@ export function useDeliveries(
       ? saveEditFiles(item.id, item.attachments.map(file => file.id), item.files).catch(() => {}) : undefined;
     const onFailure = (error: unknown) => {
       if (!pending.current.some(row => row.id === item.id)) return;
-      update({ ...item, error: error instanceof Error ? error.message : 'Delivery failed.', reconnect: transient(error) });
+      update({ ...item, error: describeError(error), reconnect: transient(error) });
       failed?.(error);
     };
     try {

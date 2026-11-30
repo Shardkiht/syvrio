@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..infra.errors import ErrorMessage
 from ..infra.time import parse_timestamp, serialize_timestamp, utc_timestamp
 
 
@@ -47,12 +48,12 @@ class MemoryContext(BaseModel):
         if value is None:
             return None
         if not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?", value):
-            raise ValueError("事实日期须为 YYYY、YYYY-MM 或 YYYY-MM-DD")
+            raise ValueError(ErrorMessage.FACT_DATES_MUST_BE_YYYY_YYYY_MM_OR_YYYY_MM)
         parts = [int(part) for part in value.split("-")]
         try:
             date(parts[0], parts[1] if len(parts) > 1 else 1, parts[2] if len(parts) > 2 else 1)
         except ValueError as exc:
-            raise ValueError("事实日期不存在") from exc
+            raise ValueError(ErrorMessage.THE_FACT_DATE_DOES_NOT_EXIST) from exc
         return value
 
     @field_validator("location")
@@ -61,7 +62,7 @@ class MemoryContext(BaseModel):
         if value is not None:
             value = value.strip()
             if not value:
-                raise ValueError("上下文文本不能为空")
+                raise ValueError(ErrorMessage.CONTEXT_TEXT_CANNOT_BE_EMPTY)
         return value
 
     @model_validator(mode="after")
@@ -77,7 +78,7 @@ class MemoryContext(BaseModel):
             month = end_parts[1] if len(end_parts) > 1 else 12
             day = end_parts[2] if len(end_parts) > 2 else calendar.monthrange(year, month)[1]
             if start > date(year, month, day):
-                raise ValueError("事实生效结束时间不能早于开始时间")
+                raise ValueError(ErrorMessage.THE_FACT_END_DATE_CANNOT_BE_EARLIER_THAN_ITS_START)
         return self
 
 
@@ -92,7 +93,7 @@ class TimeRange(BaseModel):
     @model_validator(mode="after")
     def validate_bounds(self) -> TimeRange:
         if self.start is None and self.end is None:
-            raise ValueError("Provide a start or an end for a time range.")
+            raise ValueError(ErrorMessage.PROVIDE_A_START_OR_AN_END_FOR_A_TIME_RANGE)
         MemoryContext(valid_from=self.start, valid_to=self.end)
         return self
 
@@ -111,7 +112,7 @@ class MemoryDraft(BaseModel):
             or ":" in value
             or any(not part or part.startswith(".") for part in value.split("/"))
         ):
-            raise ValueError("Use a topic name or a relative topic such as general/reading.")
+            raise ValueError(ErrorMessage.USE_A_TOPIC_NAME_OR_A_RELATIVE_TOPIC_SUCH_AS)
         return value
 
 
@@ -165,7 +166,7 @@ class MemoryUpdate(BaseModel):
         if self.status is None and not (
             self.context and self.context.model_dump(exclude_none=True)
         ):
-            raise ValueError("A memory update needs context or status.")
+            raise ValueError(ErrorMessage.A_MEMORY_UPDATE_NEEDS_CONTEXT_OR_STATUS)
         return self
 
     def merge_context(
@@ -180,12 +181,14 @@ class MemoryUpdate(BaseModel):
                 current = fields.setdefault(key, {})
                 for k, v in value.items():
                     if k in current and current[k] != v:
-                        raise ValueError("Context field already has a value.")
+                        raise ValueError(
+                            ErrorMessage.CONTEXT_FIELD_ALREADY_HAS_A_VALUE.format(f"{key}.{k}")
+                        )
                     if k not in current:
                         changes.setdefault(key, {})[k] = v
                         current[k] = v
             elif key in fields and fields[key] != value:
-                raise ValueError(f"Context field {key} already has a value.")
+                raise ValueError(ErrorMessage.CONTEXT_FIELD_ALREADY_HAS_A_VALUE.format(key))
             elif key not in fields:
                 changes[key] = fields[key] = value
         if not changes:
@@ -231,7 +234,7 @@ class Inference(BaseModel):
     @classmethod
     def unique_sources(cls, values: list[str]) -> list[str]:
         if any(not value.strip() for value in values):
-            raise ValueError("推断来源 ID 不能为空")
+            raise ValueError(ErrorMessage.INFERENCE_SOURCE_IDS_CANNOT_BE_EMPTY)
         return sorted({value.strip() for value in values})
 
 
@@ -245,7 +248,7 @@ class ReflectionProposal(BaseModel):
     @classmethod
     def nonempty_text(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("回顾候选不能为空。")
+            raise ValueError(ErrorMessage.RECALL_CANDIDATES_CANNOT_BE_EMPTY)
         return value.strip()
 
     @field_validator("source_ids")
@@ -267,7 +270,7 @@ class ProfileSummaryResponse(BaseModel):
     @classmethod
     def nonempty_summary(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("画像摘要不能为空。")
+            raise ValueError(ErrorMessage.THE_PROFILE_SUMMARY_CANNOT_BE_EMPTY)
         return value.strip()
 
 
@@ -288,13 +291,13 @@ class PendingItem(MemoryDraft):
     @classmethod
     def unique_ids(cls, values: list[str]) -> list[str]:
         if any(not value.strip() for value in values):
-            raise ValueError("A related memory ID cannot be empty.")
+            raise ValueError(ErrorMessage.A_RELATED_MEMORY_ID_CANNOT_BE_EMPTY)
         return list(dict.fromkeys(values))
 
     @model_validator(mode="after")
     def source_pair(self) -> PendingItem:
         if (self.session_id is None) != (self.message_id is None):
-            raise ValueError("A session source needs both a session and a message ID.")
+            raise ValueError(ErrorMessage.A_SESSION_SOURCE_NEEDS_BOTH_A_SESSION_AND_A_MESSAGE)
         return self
 
 

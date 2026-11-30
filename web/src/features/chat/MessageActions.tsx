@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import type { EditedDraft, FailedEdit } from './editRecovery';
@@ -30,10 +31,10 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
         const files = await Promise.all(draft.attachments.map(item => api.readUpload(sessionId, item)));
         onEdit?.(sessionId, messageId, { ...draft, files });
       } catch (reason) {
-        onEdit?.(sessionId, messageId, draft, reason instanceof Error ? reason.message : 'Could not read the attachments.');
+        onEdit?.(sessionId, messageId, draft, describeError(reason));
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to open this message.');
+      setError(describeError(reason));
     } finally {
       setWorking(false);
     }

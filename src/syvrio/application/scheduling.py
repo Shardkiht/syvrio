@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING
 
+from ..infra.errors import ErrorCode, ErrorMessage
 from ..infra.observability.diagnostics import record_event
 from ..infra.session import SESSION_ID_RE
 from ..infra.session.attachments import AttachmentBatch
@@ -71,14 +72,17 @@ class ConversationScheduler:
         with self._lock:
             if (exact or session_id is not None) and session_id != self.conversation.current_id:
                 raise ConversationError(
-                    "session_mismatch", "A different session is selected. Refresh first."
+                    ErrorCode.SESSION_MISMATCH,
+                    ErrorMessage.A_DIFFERENT_SESSION_IS_SELECTED_REFRESH_FIRST,
                 )
 
     def _require_open(self) -> None:
         if self._editing:
-            raise ConversationError("busy", "A message edit is in progress.")
+            raise ConversationError(ErrorCode.BUSY, ErrorMessage.A_MESSAGE_EDIT_IS_IN_PROGRESS)
         if self._closed:
-            raise ConversationError("shutting_down", "The service is shutting down.")
+            raise ConversationError(
+                ErrorCode.SHUTTING_DOWN, ErrorMessage.THE_SERVICE_IS_SHUTTING_DOWN
+            )
 
     @contextmanager
     def operation(self, name: str, *, require_idle: bool = True) -> Iterator[None]:
@@ -86,15 +90,20 @@ class ConversationScheduler:
             self._require_open()
         if not self.command_lock.acquire(blocking=False):
             raise ConversationError(
-                "busy", "Another operation is still running. Wait for it to finish."
+                ErrorCode.BUSY,
+                ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
             )
         try:
             with self._lock:
                 self._require_open()
                 if require_idle and self.conversation.active_turn:
-                    raise ConversationError("busy", "A reply is being generated. Stop it or wait.")
+                    raise ConversationError(
+                        ErrorCode.BUSY, ErrorMessage.A_REPLY_IS_BEING_GENERATED_STOP_IT_OR_WAIT
+                    )
                 if require_idle and self.conversation.has_queued:
-                    raise ConversationError("busy", "This session still has queued messages.")
+                    raise ConversationError(
+                        ErrorCode.BUSY, ErrorMessage.THIS_SESSION_STILL_HAS_QUEUED_MESSAGES
+                    )
                 if require_idle:
                     self._operation = name
             try:
@@ -130,7 +139,7 @@ class ConversationScheduler:
         name, argument = parse_command(line)
         if expected_message_id is not None and (name != "undo" or not session_id):
             raise ConversationError(
-                "invalid_request", "A message target requires /undo and a session."
+                ErrorCode.INVALID_REQUEST, ErrorMessage.A_MESSAGE_TARGET_REQUIRES_UNDO_AND_A_SESSION
             )
         target = (
             {"expected_message_id": expected_message_id} if expected_message_id is not None else {}
@@ -145,7 +154,9 @@ class ConversationScheduler:
             self._require_open()
             self.check_session(session_id)
             if name == "new" and self.conversation.has_queued:
-                raise ConversationError("busy", "This session still has queued messages.")
+                raise ConversationError(
+                    ErrorCode.BUSY, ErrorMessage.THIS_SESSION_STILL_HAS_QUEUED_MESSAGES
+                )
             active = self.conversation.active_turn
             if name == "undo" and active is not None:
                 if active.undo_claimed:
@@ -155,7 +166,8 @@ class ConversationScheduler:
             else:
                 if not self.command_lock.acquire(blocking=False):
                     raise ConversationError(
-                        "busy", "Another command is still running. Wait for it to finish."
+                        ErrorCode.BUSY,
+                        ErrorMessage.ANOTHER_COMMAND_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
                     )
                 if not turn_setting:
                     self._operation = name or "command"
@@ -201,10 +213,11 @@ class ConversationScheduler:
     def _chat_text(message: str) -> str:
         text = message.strip()
         if not text:
-            raise ConversationError("empty_message", "Message must not be empty.")
+            raise ConversationError(ErrorCode.EMPTY_MESSAGE, ErrorMessage.MESSAGE_CANNOT_BE_EMPTY)
         if text.startswith("/"):
             raise ConversationError(
-                "command_required", "Submit slash commands through the command interface."
+                ErrorCode.COMMAND_REQUIRED,
+                ErrorMessage.SUBMIT_SLASH_COMMANDS_THROUGH_THE_COMMAND_INTERFACE,
             )
         return text
 
@@ -221,11 +234,18 @@ class ConversationScheduler:
             self._require_open()
             if session_id is not None:
                 if not SESSION_ID_RE.fullmatch(session_id):
-                    raise ConversationError("invalid_session_id", "Invalid session ID.")
+                    raise ConversationError(
+                        ErrorCode.INVALID_SESSION_ID, ErrorMessage.INVALID_SESSION_ID
+                    )
                 if not self.conversation.session_exists(session_id):
-                    raise ConversationError("session_not_found", "Session not found.")
+                    raise ConversationError(
+                        ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND
+                    )
             if self._operation or (self.conversation.active_turn and session_id is None):
-                raise ConversationError("busy", "Another operation is still running.")
+                raise ConversationError(
+                    ErrorCode.BUSY,
+                    ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
+                )
             self.check_session(session_id, exact=True)
             if session_id is None:
                 session_id = self.conversation.runtime.ensure_session().id
@@ -266,7 +286,9 @@ class ConversationScheduler:
     ) -> ConversationTurn:
         text = self._chat_text(message)
         if not session_id:
-            raise ConversationError("invalid_request", "Editing a message requires its session.")
+            raise ConversationError(
+                ErrorCode.INVALID_REQUEST, ErrorMessage.EDITING_A_MESSAGE_REQUIRES_ITS_SESSION
+            )
         files = tuple((item.name, item.sha256) for item in attachments.files) if attachments else ()
         edit = MessageEdit(receipt_owner, message_id, text, files)
         with self._lock:
@@ -276,16 +298,20 @@ class ConversationScheduler:
             if prior is not None:
                 if prior.edit != edit:
                     raise ConversationError(
-                        "edit_conflict", "This message already has a different replacement."
+                        ErrorCode.EDIT_CONFLICT,
+                        ErrorMessage.THIS_MESSAGE_ALREADY_HAS_A_DIFFERENT_REPLACEMENT,
                     )
                 if attachments:
                     attachments.discard()
                 return prior
             if self._operation:
-                raise ConversationError("busy", "Another operation is still running.")
+                raise ConversationError(
+                    ErrorCode.BUSY,
+                    ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
+                )
             active = self.conversation.active_turn
             if active and active.undo_claimed:
-                raise ConversationError("busy", "Undo already in progress.")
+                raise ConversationError(ErrorCode.BUSY, ErrorMessage.UNDO_ALREADY_IN_PROGRESS)
             latest = (
                 self.conversation.ask_user_message_id
                 if active
@@ -293,8 +319,8 @@ class ConversationScheduler:
             )
             if latest != message_id:
                 raise ConversationError(
-                    "edit_conflict",
-                    "This message is no longer the latest. Refresh the conversation.",
+                    ErrorCode.EDIT_CONFLICT,
+                    ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_THE_LATEST_REFRESH_THE_CONVERSATION,
                 )
             self._editing = True
             self.conversation.pause_after_undo(True)
@@ -307,21 +333,23 @@ class ConversationScheduler:
             try:
                 with self._lock:
                     if self._closed:
-                        raise ConversationError("shutting_down", "The service is shutting down.")
+                        raise ConversationError(
+                            ErrorCode.SHUTTING_DOWN, ErrorMessage.THE_SERVICE_IS_SHUTTING_DOWN
+                        )
                     self._launch(turn)
                     self.registry.remember(turn)
                     self.conversation.resume_after_undo()
             except Exception as exc:
                 record_event("web.edit_admission_failed", exc)
                 raise ConversationError(
-                    "edit_not_sent", "The original turn was kept. Retry this edit."
+                    ErrorCode.EDIT_NOT_SENT, ErrorMessage.THE_ORIGINAL_TURN_WAS_KEPT_RETRY_THIS_EDIT
                 ) from exc
             turn.saved_or_closed.wait()
             if turn.message_id is None:
                 if turn.edit_conflict:
-                    raise ConversationError("edit_conflict", turn.edit_conflict)
+                    raise ConversationError(ErrorCode.EDIT_CONFLICT, turn.edit_conflict)
                 raise ConversationError(
-                    "edit_not_sent", "The original turn was kept. Retry this edit."
+                    ErrorCode.EDIT_NOT_SENT, ErrorMessage.THE_ORIGINAL_TURN_WAS_KEPT_RETRY_THIS_EDIT
                 )
             return turn
         finally:
@@ -351,7 +379,9 @@ class ConversationScheduler:
             events.finish("failed", message="Could not start a request.")
             self._close_turn(turn, events)
             record_event("web.worker_failed", exc)
-            raise ConversationError("turn_unavailable", "Could not start a request.") from exc
+            raise ConversationError(
+                ErrorCode.TURN_UNAVAILABLE, ErrorMessage.COULD_NOT_START_A_REQUEST
+            ) from exc
 
     @staticmethod
     def _close_turn(turn: ConversationTurn, events: TurnEvents) -> None:
@@ -450,16 +480,21 @@ class ConversationScheduler:
         with self._lock:
             self._require_open()
             if self.conversation.active_turn_id != turn_id:
-                raise ConversationError("inactive_turn", "This reply has already finished.")
+                raise ConversationError(
+                    ErrorCode.INACTIVE_TURN, ErrorMessage.THIS_REPLY_HAS_ALREADY_FINISHED
+                )
             self.check_session(session_id, exact=True)
             request = self.conversation.insert_message(turn_id, message)
         if request is None:
             raise ConversationError(
-                "insertion_unavailable", "Cannot insert now. Enter queues the message."
+                ErrorCode.INSERTION_UNAVAILABLE,
+                ErrorMessage.CANNOT_INSERT_NOW_ENTER_QUEUES_THE_MESSAGE,
             )
         request.finished.wait()
         if not request.applied:
-            raise ConversationError("insertion_unavailable", "The message was not inserted.")
+            raise ConversationError(
+                ErrorCode.INSERTION_UNAVAILABLE, ErrorMessage.THE_MESSAGE_WAS_NOT_INSERTED
+            )
 
     def cancel(self, turn_id: int) -> bool:
         with self._lock:

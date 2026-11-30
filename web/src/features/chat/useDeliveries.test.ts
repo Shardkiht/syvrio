@@ -43,7 +43,7 @@ it.each([false, true])('recovers a lost receipt without duplicating a send (acce
   const getSession = () => 'review';
   const first = renderHook(() => useDeliveries(getSession, accepted));
   await act(async () => { await first.result.current.send('review', receipt.text, []); });
-  expect(first.result.current.items[0].error).toBe('Receipt unavailable');
+  expect(first.result.current.items[0].error).toBe('Network error. Check your connection and retry.');
   first.unmount();
   const second = renderHook(() => useDeliveries(getSession, accepted));
   expect(second.result.current.items[0].text).toBe(receipt.text);

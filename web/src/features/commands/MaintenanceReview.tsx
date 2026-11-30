@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { formatLocalTimestamp } from '../../shared/time';
@@ -23,7 +24,7 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
       await api.reviewMaintenance(item.id, decision);
       onResolved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Review failed.');
+      setError(describeError(e));
       setBusy(false);
       setDecision(null);
     }
@@ -93,7 +94,7 @@ export function MaintenanceReview({ onBack, onClose }: { onBack: () => void; onC
         setError('');
         if (result.job.state === 'queued') timer = setTimeout(() => void read(), 1500);
       } catch (e) {
-        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : 'Unable to load suggestions.');
+        if (!ctl.signal.aborted) setError(describeError(e));
       } finally {
         if (!ctl.signal.aborted) setRefreshing(false);
       }
@@ -107,7 +108,7 @@ export function MaintenanceReview({ onBack, onClose }: { onBack: () => void; onC
       const job = await api.runMaintenance();
       setPage(current => current && {...current, job});
       refresh(n => n + 1);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to start maintenance.'); }
+    } catch (e) { setError(describeError(e)); }
     finally { setRunning(false); }
   }
   function navigate(next: number[]) { setPage(null); setPages(next); }

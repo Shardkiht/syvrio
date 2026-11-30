@@ -13,6 +13,7 @@ from ..application.contracts import ImportDocument
 from ..application.memory import MemoryUseCases
 from ..application.reflection import ReflectionUseCases
 from ..infra.config import WebShareConfig, update_config
+from ..infra.errors import ErrorMessage
 from ..infra.search import SearchQuery, build_search_router, provider_selection_guidance
 from ..infra.search.tool_request import (
     SEARCH_CONTEXT_DESCRIPTION,
@@ -90,7 +91,7 @@ class ResidentOperations:
             "tool_search": self.tool_search,
         }
         if name not in operations:
-            raise KeyError("Unknown backend operation.")
+            raise KeyError(ErrorMessage.UNKNOWN_BACKEND_OPERATION)
         return operations[name](**data)
 
     def web_share(self, domain: str, github_id: str | None, save: bool = False) -> dict:
@@ -100,11 +101,13 @@ class ResidentOperations:
                 host = normalize_domain(domain or cfg.web_share.domain)
             except ValueError as exc:
                 raise ValueError(
-                    "请用 --domain 指定 ngrok 分配的完整主机名，例如 demo.ngrok-free.dev。"
+                    ErrorMessage.USE_DOMAIN_TO_PROVIDE_THE_FULL_NGROK_HOSTNAME_FOR_EXAMPLE
                 ) from exc
             account = cfg.web_share.github_user_id if github_id is None else github_id
             if not re.fullmatch(r"[1-9][0-9]{0,19}", account):
-                raise ValueError("请用 --github-id 指定唯一允许登录的 GitHub 数字账号 ID。")
+                raise ValueError(
+                    ErrorMessage.USE_GITHUB_ID_TO_PROVIDE_THE_NUMERIC_GITHUB_ACCOUNT_ALLOWED
+                )
             share = WebShareConfig(domain=host, github_user_id=account)
             if save and cfg.web_share != share:
                 update_config(self.service.config_path, cfg, web_share=share)
@@ -146,7 +149,7 @@ class ResidentOperations:
 
     def _router(self):
         if not self.service.config.search.enabled:
-            raise ValueError("Search is disabled.")
+            raise ValueError(ErrorMessage.SEARCH_IS_DISABLED)
         if self.search_router is None:
             self.search_router = build_search_router(self.service.config.search, self.service.paths)
         return self.search_router

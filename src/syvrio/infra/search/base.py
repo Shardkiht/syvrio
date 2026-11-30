@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import ConfigDict, with_config
 
-from ..errors import SyvrioError
+from ..errors import ErrorMessage, SyvrioError
 
 # 常见 TUN 代理的合成 DNS 段，仅用于域名解析结果，不放行直接 IP 目标。
 DEFAULT_FAKE_IPV4 = "198.18.0.0/15"
@@ -44,16 +44,16 @@ def _is_blocked_address(
     return not any(address in network for network in allowed)
 
 
-def assert_public_fetch_url(url: str, label: str = "抓取地址") -> None:
+def assert_public_fetch_url(url: str, label: str = "Fetch URL") -> None:
     """抓取入口只接受公网 http(s) 地址，作为上游 daemon 校验之外的纵深防御。"""
     parts = urlsplit(url)
     if parts.scheme.lower() not in ("http", "https"):
-        raise ValueError(f"{label}必须是 http 或 https 链接")
+        raise ValueError(ErrorMessage.MUST_USE_HTTP_OR_HTTPS.format(label))
     host = (parts.hostname or "").rstrip(".").lower()
     if not host:
-        raise ValueError(f"{label}缺少主机名")
+        raise ValueError(ErrorMessage.MUST_INCLUDE_A_HOSTNAME.format(label))
     if host == "localhost" or host.endswith(".localhost"):
-        raise ValueError(f"{label}不能指向本机地址")
+        raise ValueError(ErrorMessage.MUST_NOT_TARGET_THE_LOCAL_HOST.format(label))
     allowed = _fake_ip_networks()
     try:
         literal = ipaddress.ip_address(host)
@@ -61,19 +61,21 @@ def assert_public_fetch_url(url: str, label: str = "抓取地址") -> None:
         literal = None
     if literal is not None:
         if _is_blocked_address(literal, ()):
-            raise ValueError(f"{label}不能指向私网或本机地址")
+            raise ValueError(ErrorMessage.MUST_NOT_TARGET_A_PRIVATE_OR_LOCAL_ADDRESS.format(label))
         return
     try:
         port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except ValueError:
-        raise ValueError(f"{label}端口不合法") from None
+        raise ValueError(ErrorMessage.HAS_AN_INVALID_PORT.format(label)) from None
     except OSError as exc:
-        raise ValueError(f"{label}无法解析主机名：{host}") from exc
+        raise ValueError(ErrorMessage.HOSTNAME_COULD_NOT_BE_RESOLVED.format(label, host)) from exc
     for info in infos:
         address = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
         if _is_blocked_address(address, allowed):
-            raise ValueError(f"{label}解析到非公网地址，已拒绝抓取")
+            raise ValueError(
+                ErrorMessage.RESOLVES_TO_A_NON_PUBLIC_ADDRESS_THE_FETCH_WAS_REJECTED.format(label)
+            )
 
 
 def normalize_search_engines(
@@ -89,15 +91,15 @@ def normalize_search_engines(
                 value = json.loads(value)
             except ValueError:
                 raise ValueError(
-                    "search_engine must be a valid JSON array or engine name"
+                    ErrorMessage.SEARCH_ENGINE_MUST_BE_A_VALID_JSON_ARRAY_OR_ENGINE
                 ) from None
             if not isinstance(value, list):
-                raise ValueError("search_engine must be a list of strings")
+                raise ValueError(ErrorMessage.SEARCH_ENGINE_MUST_BE_A_LIST_OF_STRINGS)
             return normalize_search_engines(value, allowed, limit)
         values = [value]
     elif isinstance(value, (list, tuple)):
         if not all(isinstance(item, str) for item in value):
-            raise ValueError("search_engine entries must be strings")
+            raise ValueError(ErrorMessage.SEARCH_ENGINE_ENTRIES_MUST_BE_STRINGS)
         values = []
         for item in value:
             # 双重序列化：有的 provider 会把数组元素本身也编码成 JSON 字符串
@@ -108,17 +110,17 @@ def normalize_search_engines(
                     parsed = json.loads(stripped)
                 except ValueError:
                     raise ValueError(
-                        "search_engine must be a valid JSON array or engine name"
+                        ErrorMessage.SEARCH_ENGINE_MUST_BE_A_VALID_JSON_ARRAY_OR_ENGINE
                     ) from None
                 if not isinstance(parsed, list) or not all(
                     isinstance(inner, str) for inner in parsed
                 ):
-                    raise ValueError("search_engine must be a list of strings")
+                    raise ValueError(ErrorMessage.SEARCH_ENGINE_MUST_BE_A_LIST_OF_STRINGS)
                 values.extend(parsed)
             else:
                 values.append(item)
     else:
-        raise ValueError("search_engine must be a string or list of strings")
+        raise ValueError(ErrorMessage.SEARCH_ENGINE_MUST_BE_A_STRING_OR_LIST_OF_STRINGS)
 
     selected: list[str] = []
     allowed_set = set(allowed)
@@ -127,11 +129,11 @@ def normalize_search_engines(
         if not name or name == "auto":
             continue
         if name not in allowed_set:
-            raise ValueError(f"unsupported search engine {name}")
+            raise ValueError(ErrorMessage.UNSUPPORTED_SEARCH_ENGINE.format(name))
         if name not in selected:
             selected.append(name)
     if limit > 0 and len(selected) > limit:
-        raise ValueError(f"at most {limit} search engines")
+        raise ValueError(ErrorMessage.AT_MOST_SEARCH_ENGINES.format(limit))
     return tuple(selected)
 
 
@@ -150,23 +152,25 @@ def normalize_search_providers(value: object, limit: int = 8) -> tuple[str, ...]
             try:
                 parsed = json.loads(text)
             except ValueError:
-                raise ValueError("providers must be a valid JSON array or provider name") from None
+                raise ValueError(
+                    ErrorMessage.PROVIDERS_MUST_BE_A_VALID_JSON_ARRAY_OR_PROVIDER_NAME
+                ) from None
             if not isinstance(parsed, list):
-                raise ValueError("providers must be a list of strings")
+                raise ValueError(ErrorMessage.PROVIDERS_MUST_BE_A_LIST_OF_STRINGS)
             value = parsed
         else:
             value = [text]
     if not isinstance(value, (list, tuple)):
-        raise ValueError("providers must be a list of strings")
+        raise ValueError(ErrorMessage.PROVIDERS_MUST_BE_A_LIST_OF_STRINGS)
     if not all(isinstance(item, str) for item in value):
-        raise ValueError("providers entries must be strings")
+        raise ValueError(ErrorMessage.PROVIDERS_ENTRIES_MUST_BE_STRINGS)
     selected: list[str] = []
     for item in value:
         name = item.strip().lower()
         if name and name not in selected:
             selected.append(name)
     if len(selected) > limit:
-        raise ValueError(f"at most {limit} providers")
+        raise ValueError(ErrorMessage.AT_MOST_PROVIDERS.format(limit))
     return tuple(selected)
 
 
@@ -289,7 +293,11 @@ def page_result(
 ) -> FetchResult:
     content = str(body or "").strip()
     if not content:
-        raise ProviderError(provider, ProviderErrorKind.BAD_RESPONSE, "未返回正文")
+        raise ProviderError(
+            provider,
+            ProviderErrorKind.BAD_RESPONSE,
+            ErrorMessage.THE_RESPONSE_DID_NOT_INCLUDE_CONTENT,
+        )
     final_url = str(url or "").strip() or query.url
     text, truncated = truncate_fetch_content(content, query.max_chars)
     return FetchResult(query.url, final_url, str(title or "").strip() or final_url, text, truncated)

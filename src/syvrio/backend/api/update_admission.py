@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 
+from ...infra.errors import ErrorCode, ErrorMessage
 from ..updates.activity import ResidentActivity
 from .http import STATE_MODIFYING, error_response
 
@@ -20,6 +21,6 @@ def guard_update_writes(app: FastAPI, activity: ResidentActivity) -> None:
         with activity.work(background=False) as admitted:
             if not admitted:
                 return error_response(
-                    "update_busy", "The service is restarting for an update.", 409
+                    ErrorCode.UPDATE_BUSY, ErrorMessage.THE_SERVICE_IS_RESTARTING_FOR_AN_UPDATE, 409
                 )
             return await call_next(request)

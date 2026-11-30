@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Protocol
 
 from ..config import FetchConfig, SearchConfig, read_api_key
+from ..errors import ErrorMessage
 from ..storage.paths import SyvrioPaths, vault_paths
 from .base import (
     FetchQuery,
@@ -53,7 +54,7 @@ class FetchRouter:
     def fetch(self, url: str, max_chars: int | None = None) -> FetchResult:
         text = url.strip()
         if not text:
-            raise ValueError("抓取地址为空")
+            raise ValueError(ErrorMessage.FETCH_URL_CANNOT_BE_EMPTY)
         assert_public_fetch_url(text)
         failures: list[SearchFailure] = []
         best_partial: FetchResult | None = None
@@ -76,7 +77,7 @@ class FetchRouter:
             result.provider = name
             if result.final_url and result.final_url != text:
                 # 外部服务未必披露跳转链；拒绝已知的非公网最终地址。
-                assert_public_fetch_url(result.final_url, "重定向后的抓取地址")
+                assert_public_fetch_url(result.final_url, "Redirected fetch URL")
             if result.content_kind == "page" and (
                 not result.truncated
                 or (max_chars is not None and 0 < max_chars <= len(result.content))
@@ -98,7 +99,7 @@ class FetchRouter:
             # 这里失败的是抓取而不是搜索；provider 标明 fetch，避免上层误判。
             kind = "quota" if all(item.kind == "quota" for item in failures) else "unavailable"
             raise ProviderError("fetch", kind, detail, quota_exhausted=exhausted)
-        raise ProviderError("fetch", "unavailable", "没有支持网页抓取的 provider")
+        raise ProviderError("fetch", "unavailable", ErrorMessage.NO_PROVIDER_SUPPORTS_WEB_FETCHING)
 
 
 def build_fetch_registry(
@@ -151,7 +152,7 @@ def _build_external_fetch_provider(name: str, api_key: str, timeout: float) -> F
         from .providers.you import YouFetchProvider
 
         return YouFetchProvider(api_key, timeout=timeout)
-    raise ValueError(f"未知的外部抓取 provider: {name}")
+    raise ValueError(ErrorMessage.UNKNOWN_EXTERNAL_FETCH_PROVIDER.format(name))
 
 
 def build_fetch_router(

@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ..errors import SyvrioError
+from ..errors import ErrorMessage, SyvrioError
 
 TEXT_SUFFIXES = frozenset(
     {
@@ -38,12 +38,13 @@ def read_document(path: Path, *, content: bytes | None = None, filename: str | N
     # 共享原件没有扩展名，只有这种情况才由消息中的原文件名提供格式。
     suffix = path.suffix.lower() or Path(filename or "").suffix.lower()
     if suffix not in SUPPORTED_SUFFIXES:
+        label = suffix or "no extension"
         raise DocumentError(
-            f"不支持的文件格式：{suffix or '无扩展名'}。请导出为 TXT、Markdown 或常见文档格式。"
+            ErrorMessage.UNSUPPORTED_FILE_FORMAT_EXPORT_IT_AS_TXT_MARKDOWN_OR_A.format(label)
         )
     try:
         if (path.stat().st_size if content is None else len(content)) > MAX_DOCUMENT_BYTES:
-            raise DocumentError("文件超过 20 MiB，请拆分后导入。")
+            raise DocumentError(ErrorMessage.THE_FILE_EXCEEDS_20_MIB_SPLIT_IT_BEFORE_IMPORTING)
         if suffix in TEXT_SUFFIXES:
             raw = path.read_bytes() if content is None else content
             # 只凭 BOM 识别 UTF-16，避免把无 BOM 的普通文本误判成 UTF-16。
@@ -60,13 +61,13 @@ def read_document(path: Path, *, content: bytes | None = None, filename: str | N
                 except UnicodeError:
                     continue
             if text is None or "\0" in text:
-                raise DocumentError("无法解码文本，请转换为 UTF-8 后重试。")
+                raise DocumentError(ErrorMessage.COULD_NOT_DECODE_THE_TEXT_CONVERT_IT_TO_UTF_8)
         else:
             try:
                 from markitdown import MarkItDown
             except ImportError as exc:
                 raise DocumentError(
-                    "文档解析依赖未安装：开发环境运行 uv sync --extra documents；工具安装使用 uv tool install 'syvrio[documents]'（新包发布后）。"
+                    ErrorMessage.DOCUMENT_PARSER_IS_NOT_INSTALLED_FOR_DEVELOPMENT_RUN_UV_SYNC
                 ) from exc
             converter = MarkItDown(enable_plugins=False)
             if content is None and path.suffix.lower() == suffix:
@@ -81,7 +82,9 @@ def read_document(path: Path, *, content: bytes | None = None, filename: str | N
         raise
     except Exception as exc:
         # 不回显解析器异常里的文档片段或内部路径。
-        raise DocumentError("文件读取或解析失败，请检查文件是否损坏、加密或缺少解析依赖。") from exc
+        raise DocumentError(ErrorMessage.COULD_NOT_READ_OR_PARSE_THE_FILE_CHECK_THAT_IT) from exc
     if not text.strip():
-        raise DocumentError("未提取到文字；扫描件或图片需先做 OCR，再导入文本。")
+        raise DocumentError(
+            ErrorMessage.NO_TEXT_EXTRACTED_SCANNED_DOCUMENTS_OR_IMAGES_NEED_OCR_BEFORE
+        )
     return text

@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 from ..config import SearchConfig, read_api_key
+from ..errors import ErrorMessage
 from ..storage.paths import SyvrioPaths, vault_paths
 from .attempts import SearchAttempt, SearchRun
 from .base import (
@@ -54,7 +55,7 @@ def _build_optional_provider(name: str, api_key: str, config: SearchConfig) -> S
         from .providers.parallel_mcp import ParallelMcpProvider
 
         return ParallelMcpProvider(api_key, timeout=max(15.0, config.timeout))
-    raise ValueError(f"未知的可选搜索 provider: {name}")
+    raise ValueError(ErrorMessage.UNKNOWN_OPTIONAL_SEARCH_PROVIDER.format(name))
 
 
 def _build_external_provider(name: str, api_key: str, timeout: float) -> SearchProvider:
@@ -71,7 +72,7 @@ def _build_external_provider(name: str, api_key: str, timeout: float) -> SearchP
         from .providers.you import YouSearchProvider
 
         return YouSearchProvider(api_key, timeout=timeout)
-    raise ValueError(f"未知的外部搜索 provider: {name}")
+    raise ValueError(ErrorMessage.UNKNOWN_EXTERNAL_SEARCH_PROVIDER.format(name))
 
 
 # 空结果与时效性查询的缓存短命 TTL；成功结果沿用配置的 cache_ttl。
@@ -234,17 +235,21 @@ class SearchRouter:
     def search(self, query: SearchQuery) -> SearchOutcome:
         text = query.query.strip()
         if not text:
-            raise ValueError("搜索关键词为空")
+            raise ValueError(ErrorMessage.SEARCH_QUERY_CANNOT_BE_EMPTY)
         limit = max(1, min(query.limit or self.max_results, 15))
         strategy = (query.strategy or "auto").strip().lower()
         if strategy not in SEARCH_STRATEGIES:
-            raise SearchArgumentError("strategy", f"unsupported search strategy: {strategy}")
+            raise SearchArgumentError(
+                "strategy", ErrorMessage.UNSUPPORTED_SEARCH_STRATEGY.format(strategy)
+            )
         requested = normalize_search_providers(query.providers, limit=MAX_SELECTED_PROVIDERS)
         enabled = [name for name in self.order if name in self.registry]
         if strategy == "strict" and not requested:
-            raise SearchArgumentError("providers", "strict strategy requires at least one provider")
+            raise SearchArgumentError(
+                "providers", ErrorMessage.STRICT_STRATEGY_REQUIRES_AT_LEAST_ONE_PROVIDER
+            )
         selection_failures = [
-            SearchFailure(name, "unavailable", "未启用或未注册的搜索 provider")
+            SearchFailure(name, "unavailable", "Search provider is not enabled or registered.")
             for name in requested
             if name not in enabled
         ]

@@ -10,6 +10,7 @@ from itertools import groupby, islice
 from threading import Event, Lock
 
 from ..infra.config import ChatConfig, Config, LLMConfig, load_config
+from ..infra.errors import ErrorMessage
 from ..infra.llm import (
     AssistantTurn,
     ChatModel,
@@ -217,7 +218,7 @@ class AgentRuntime:
                 self._selection = loaded
             if isinstance(self._selection, Session) and self._selection.id == selected:
                 return self._selection
-        raise RuntimeError("会话在装载时已切换。")
+        raise RuntimeError(ErrorMessage.THE_SESSION_CHANGED_WHILE_IT_WAS_BEING_LOADED)
 
     @property
     def has_session(self) -> bool:
@@ -275,7 +276,7 @@ class AgentRuntime:
     @property
     def current(self) -> Session:
         if not self.has_session:
-            raise RuntimeError("会话尚未开始")
+            raise RuntimeError(ErrorMessage.THE_SESSION_HAS_NOT_STARTED)
         return self.ensure_session()
 
     def ask(
@@ -306,7 +307,7 @@ class AgentRuntime:
         """
         text = redact_secrets(text.strip())
         if not text:
-            raise ValueError("消息为空。")
+            raise ValueError(ErrorMessage.MESSAGE_CANNOT_BE_EMPTY)
         settings = turn_settings or self.turn_settings()
         with self.service.work.write():
             if session is None:
@@ -382,11 +383,11 @@ class AgentRuntime:
 
         def progress(phase: str) -> None:
             if cancel is not None and cancel.is_set():
-                raise GenerationCancelled("Stopped by user")
+                raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
             if on_progress is not None:
                 on_progress(phase)
             if cancel is not None and cancel.is_set():
-                raise GenerationCancelled("Stopped by user")
+                raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
 
         message_id = new_message_id()
         journal = TurnJournal(self.service.paths, session.id, message_id)
@@ -414,7 +415,7 @@ class AgentRuntime:
         )
         latency.event("recall.finished", elapsed_ms=elapsed_ms(started))
         if cancel is not None and cancel.is_set():
-            raise GenerationCancelled("Stopped by user")
+            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
         started = time.monotonic()
         latency.event("context.started")
         paths = (
@@ -642,7 +643,7 @@ class AgentRuntime:
 
         if not final.strip():
             raise ChatModelError(
-                "The model returned no visible answer. Retry or select another model."
+                ErrorMessage.THE_MODEL_RETURNED_NO_VISIBLE_ANSWER_RETRY_OR_SELECT_ANOTHER
             )
 
         if self.on_title_needed is not None and not session.saved_title():
@@ -807,7 +808,7 @@ class AgentRuntime:
             live = self.sessions.load(target_session.id)
             if expected_latest is not None and live.last_user_message_id() != expected_latest:
                 raise TurnUndoError(
-                    "This message is no longer the latest. Refresh the conversation."
+                    ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_THE_LATEST_REFRESH_THE_CONVERSATION
                 )
             result = self._undo_locked(live, message_id, replacement)
             self.sessions.publish_records(target_session, live)
@@ -841,7 +842,7 @@ class AgentRuntime:
             return None
         inputs = target_session.latest_turn_inputs()
         if not any(record.get("id") == target["id"] for record in inputs):
-            raise TurnUndoError("Only the latest turn can be undone.")
+            raise TurnUndoError(ErrorMessage.ONLY_THE_LATEST_TURN_CAN_BE_UNDONE)
         root_id = inputs[0]["id"]
         events = [{"type": "undo", "id": new_message_id(), "message_id": root_id}]
         if replacement is not None:
@@ -853,11 +854,11 @@ class AgentRuntime:
                 record.get("turn_undo_recorded") is True for record in records[first:]
             ):
                 raise TurnUndoError(
-                    "This turn's undo records are missing. Restore a complete backup to undo it."
+                    ErrorMessage.THIS_TURN_S_UNDO_RECORDS_ARE_MISSING_RESTORE_A_COMPLETE
                 )
             live = self.sessions.load(target_session.id)
             if live.latest_turn_inputs() != inputs:
-                raise TurnUndoError("The latest turn changed; refresh before undoing.")
+                raise TurnUndoError(ErrorMessage.THE_LATEST_TURN_CHANGED_REFRESH_BEFORE_UNDOING)
             restored = journal.restore()
             if restored:
                 self.service.audit.write(
@@ -976,14 +977,14 @@ class AgentRuntime:
 
             def delta(text: str) -> None:
                 if cancel is not None and cancel.is_set():
-                    raise GenerationCancelled("Stopped by user")
+                    raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
                 parts.append(text)
                 if on_delta is not None:
                     on_delta(text)
 
             def reasoning(text: str) -> None:
                 if cancel is not None and cancel.is_set():
-                    raise GenerationCancelled("Stopped by user")
+                    raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
                 thoughts.append(text)
                 if on_thinking is not None:
                     on_thinking(ThinkingUpdate(text))
@@ -992,7 +993,7 @@ class AgentRuntime:
                 kwargs = {"cancel": cancel, "on_reasoning": reasoning} if native_adapter else {}
                 turn = model.chat(messages, tools, on_delta=delta, **kwargs)
                 if cancel is not None and cancel.is_set():
-                    raise GenerationCancelled("Stopped by user")
+                    raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
                 return turn
             except ChatModelError as exc:
                 exc.partial_content = "".join(parts)
@@ -1013,4 +1014,4 @@ class AgentRuntime:
                 last_error = exc
                 if attempt < 2:
                     time.sleep(0.5 * (attempt + 1))
-        raise ChatModelError(f"LLM call failed: {last_error}")
+        raise ChatModelError(ErrorMessage.LLM_CALL_FAILED.format(last_error))
