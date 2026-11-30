@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useEffect, useRef, useState } from 'react';
 
 /** 以当前展示的条目或查询作为面板的标识。 */
@@ -12,7 +13,7 @@ export function usePanelRead<T>(initial: T | undefined, read: (signal: AbortSign
     const controller = new AbortController();
     reader.current(controller.signal).then(
       value => { if (!controller.signal.aborted) setLoaded(value); },
-      reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason)); },
+      reason => { if (!controller.signal.aborted) setError(describeError(reason)); },
     );
     return () => controller.abort();
   }, [initial, attempt, enabled]);

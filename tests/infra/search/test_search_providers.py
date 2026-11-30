@@ -508,7 +508,7 @@ def test_exa_fetch_missing_text_is_error():
         )
     )
     provider = make(ExaFetchProvider, sent)
-    with pytest.raises(ProviderError, match="未返回正文"):
+    with pytest.raises(ProviderError, match="The response did not include content"):
         provider.fetch(FetchQuery("https://example.com/a", 4000))
 
 
@@ -578,7 +578,7 @@ def test_you_fetch_missing_markdown_is_error():
         lambda request: httpx.Response(200, json=[{"url": "https://example.com/a", "markdown": ""}])
     )
     provider = make(YouFetchProvider, sent)
-    with pytest.raises(ProviderError, match="未返回正文"):
+    with pytest.raises(ProviderError, match="The response did not include content"):
         provider.fetch(FetchQuery("https://example.com/a", 4000))
 
 

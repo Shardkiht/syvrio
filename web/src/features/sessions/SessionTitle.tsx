@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useRef, useState } from 'react';
 import { isComposing } from '../../shared/shortcuts';
 import type { SessionInfo } from '../../types';
@@ -34,7 +35,7 @@ export function useSessionTitleEdits(rename: (id: string, title: string) => Prom
       await rename(id, title);
       discard(id);
     } catch (failure) {
-      set(id, { value: title, error: failure instanceof Error ? failure.message : 'Could not save the title.' });
+      set(id, { value: title, error: describeError(failure) });
     } finally {
       pending.current.delete(id);
     }

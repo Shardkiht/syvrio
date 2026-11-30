@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from threading import RLock
 from typing import Any
 
+from ..errors import ErrorCode, ErrorMessage
 from ..llm.tokens import estimate_tokens
 from ..security.secrets import redact_secrets
 from ..storage.database import encode, on_commit, transaction
@@ -136,7 +137,7 @@ class SessionStore(SessionQuery):
         cleanup(self.paths)
         staging = self.attachments_dir / ".incoming"
         if staging.resolve() != staging:
-            raise ValueError("Invalid attachment staging directory.")
+            raise ValueError(ErrorMessage.INVALID_ATTACHMENT_STAGING_DIRECTORY)
         if staging.is_dir():
             for batch in staging.iterdir():
                 if batch.is_dir() and not batch.is_symlink():
@@ -309,14 +310,16 @@ class SessionStore(SessionQuery):
                 (session_id,),
             ).fetchone()
             if first is None or first[0] != message_id:
-                raise ValueError("Distillation cursor no longer points at this message.")
+                raise ValueError(ErrorMessage.DISTILLATION_CURSOR_NO_LONGER_POINTS_AT_THIS_MESSAGE)
             record = {"type": "distilled", "up_to": message_id}
             _stamp_event(record)
             self._insert(db, session_id, record)
 
     def rename(self, session: Session, title: str) -> None:
         if not isinstance(title, str) or not (title := title.strip()) or len(title) > 80:
-            raise ConversationError("invalid_title", "Enter a session title of 1 to 80 characters.")
+            raise ConversationError(
+                ErrorCode.INVALID_TITLE, ErrorMessage.ENTER_A_SESSION_TITLE_OF_1_TO_80_CHARACTERS
+            )
         self.append(session, {"type": "title", "title": title})
 
     def set_archived(self, session_id, archived):

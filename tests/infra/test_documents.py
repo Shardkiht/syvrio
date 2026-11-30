@@ -56,7 +56,7 @@ def test_unreadable_or_empty_text_is_rejected(tmp_path, content):
 
 
 def test_unsupported_format_is_not_sent_as_text(tmp_path):
-    with pytest.raises(DocumentError, match="不支持"):
+    with pytest.raises(DocumentError, match="Unsupported file format"):
         read_document(tmp_path / "synthetic.exe")
 
 

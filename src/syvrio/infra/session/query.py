@@ -9,6 +9,7 @@ from heapq import merge
 from itertools import islice
 from pathlib import Path
 
+from ..errors import ErrorMessage
 from ..storage.database import transaction, transaction_mode
 from ..storage.documents import DocumentError
 from ..storage.paths import SESSION_ID_RE, SyvrioPaths, vault_paths
@@ -59,7 +60,7 @@ class SessionQuery:
     @staticmethod
     def _validate_session_id(session_id):
         if not isinstance(session_id, str) or not SESSION_ID_RE.fullmatch(session_id):
-            raise KeyError("非法会话 ID")
+            raise KeyError(ErrorMessage.INVALID_SESSION_ID)
 
     def exists(self, session_id, *, archived=False):
         self._validate_session_id(session_id)
@@ -214,9 +215,9 @@ class SessionQuery:
     ) -> HistoryWindow:
         self._validate_session_id(session_id)
         if before_seq is not None and not (1 <= before_seq < 2**63):
-            raise ValueError("Invalid history cursor.")
+            raise ValueError(ErrorMessage.INVALID_HISTORY_CURSOR)
         if tool_preview < 0:
-            raise ValueError("Invalid history preview size.")
+            raise ValueError(ErrorMessage.INVALID_HISTORY_PREVIEW_SIZE)
         with transaction(self.paths, write=False) as db:
             session = db.execute(
                 "SELECT title FROM sessions WHERE id=? AND archived=?", (session_id, archived)
@@ -416,7 +417,7 @@ class SessionQuery:
     def search_chats(self, query: str, limit: int = 20, *, exclude_session: str = "") -> dict:
         keyword = query.strip()
         if not 1 <= len(keyword) <= 160 or not 1 <= limit <= 50:
-            raise ValueError("Enter 1–160 characters and request 1–50 matches.")
+            raise ValueError(ErrorMessage.ENTER_1_160_CHARACTERS_AND_REQUEST_1_50_MATCHES)
         pattern = re.compile(re.escape(keyword), re.IGNORECASE)
         hits = []
         with transaction(self.paths, write=False) as db:
@@ -499,7 +500,7 @@ class SessionQuery:
     def _source(self, session_id, message_id, *, active_only, include_archived):
         self._validate_session_id(session_id)
         if not isinstance(message_id, str) or not SESSION_ID_RE.fullmatch(message_id):
-            raise ValueError("Invalid source message ID.")
+            raise ValueError(ErrorMessage.INVALID_SOURCE_MESSAGE_ID)
         with transaction(self.paths, write=False) as db:
             row = db.execute(
                 """
@@ -514,7 +515,7 @@ class SessionQuery:
         if row is None:
             raise KeyError(session_id)
         if row["kind"] != "message" or row["role"] != "user":
-            raise ValueError("Source does not identify a unique user message.")
+            raise ValueError(ErrorMessage.SOURCE_DOES_NOT_IDENTIFY_A_UNIQUE_USER_MESSAGE)
         result = {"content": row["content"], "at": row["at"]}
         if row["local_date"] is not None:
             result["original_local_date"] = row["local_date"]

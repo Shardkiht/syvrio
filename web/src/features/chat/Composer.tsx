@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject, type KeyboardEvent } from 'react';
 import { canOpenDuringSelection, isCommandLine, suggestionsFor, type Suggestion } from '../commands/commands';
 import { isComposing } from '../../shared/shortcuts';
@@ -182,7 +183,7 @@ export function Composer({
           setFiles(draft);
           setFileError('');
         } catch (error) {
-          setFileError(error instanceof Error ? error.message : 'Could not read the selected files.');
+          setFileError(describeError(error));
         }
       }
     } finally {

@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 import httpx
 
+from ...errors import ErrorMessage
 from ..base import (
     FetchQuery,
     FetchResult,
@@ -33,7 +34,7 @@ def _request(
     except ProviderError as exc:
         # 匿名额度耗尽时响应可能含自动生成的账号和密钥，只转发状态码。
         parts = exc.detail.split(maxsplit=2)
-        detail = "AnySearch 请求失败"
+        detail = "AnySearch request failed."
         if len(parts) >= 2 and parts[0] == "HTTP" and parts[1].isascii() and parts[1].isdigit():
             detail = f"HTTP {parts[1]}"
         pause = "official_quota_exhausted" if exc.kind == ProviderErrorKind.QUOTA else ""
@@ -79,17 +80,25 @@ class AnySearchProvider:
             raise ProviderError(
                 NAME,
                 ProviderErrorKind.BAD_RESPONSE,
-                f"业务错误 code={str(code)[:40]}",
+                ErrorMessage.BUSINESS_ERROR_CODE.format(str(code)[:40]),
                 code=str(code)[:40],
             )
         data = payload.get("data")
         if not isinstance(data, dict):
-            raise ProviderError(NAME, ProviderErrorKind.BAD_RESPONSE, "响应缺少 data 对象")
+            raise ProviderError(
+                NAME,
+                ProviderErrorKind.BAD_RESPONSE,
+                ErrorMessage.THE_RESPONSE_IS_MISSING_THE_DATA_OBJECT,
+            )
         results = data.get("results")
         if results is None:
             return []
         if not isinstance(results, list):
-            raise ProviderError(NAME, ProviderErrorKind.BAD_RESPONSE, "data.results 字段类型异常")
+            raise ProviderError(
+                NAME,
+                ProviderErrorKind.BAD_RESPONSE,
+                ErrorMessage.THE_DATA_RESULTS_FIELD_HAS_AN_INVALID_TYPE,
+            )
         mapped = [_map_result(item) for item in results]
         return [item for item in mapped if item is not None]
 
@@ -113,7 +122,11 @@ class AnySearchFetchProvider:
         payload = _request(self._client, "/extract", {"url": query.url}, headers)
         data = payload.get("data")
         if payload.get("code") != 0 or not isinstance(data, dict):
-            raise ProviderError(NAME, ProviderErrorKind.BAD_RESPONSE, "Extract 响应结构异常")
+            raise ProviderError(
+                NAME,
+                ProviderErrorKind.BAD_RESPONSE,
+                ErrorMessage.THE_EXTRACT_RESPONSE_HAS_AN_INVALID_STRUCTURE,
+            )
         return extracted_result(
             NAME,
             query,

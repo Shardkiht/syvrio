@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import { initialChatState, loadHistory, toggleSegment, type ChatMessage } from './chat';
@@ -42,7 +43,7 @@ export function EarlierHistory({ sessionId, archived, cursor, children }: {
       setHistory(prev => ({ ...prev, messages: [...older.messages, ...prev.messages] }));
       setBefore(page.earlier_cursor ?? null);
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load earlier messages.');
+      if (!controller.signal.aborted) setError(describeError(e));
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;

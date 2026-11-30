@@ -10,6 +10,7 @@ from ..application.channels import ConversationDirectory
 from ..application.commands import CommandUseCases
 from ..application.conversation import ConversationUseCases
 from ..application.service import ApplicationService
+from ..infra.errors import ErrorCode, ErrorMessage
 from ..infra.llm import LiteLLMChatModel
 from ..infra.observability.diagnostics import record_event
 from ..infra.session import SessionStore
@@ -112,7 +113,8 @@ class ResidentChannel:
                 self._client_lock = ownership
         except (LockTimeout, OSError) as exc:
             raise ConversationError(
-                "client_busy", "A resident Syvrio backend already owns this Vault."
+                ErrorCode.CLIENT_BUSY,
+                ErrorMessage.A_RESIDENT_SYVRIO_BACKEND_ALREADY_OWNS_THIS_VAULT,
             ) from exc
         try:
             prepare_vault_runtime(self._service.paths)

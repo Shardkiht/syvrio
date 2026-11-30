@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from ...errors import ErrorMessage
 from ..base import (
     ProviderError,
     ProviderErrorKind,
@@ -48,20 +49,22 @@ def normalize_base_url(value: str) -> str:
     """校验并规范化 SearXNG 实例地址；允许本机/私网地址（自托管场景）。"""
     text = str(value or "").strip()
     if not text:
-        raise ValueError("SearXNG 实例地址不能为空")
+        raise ValueError(ErrorMessage.SEARXNG_INSTANCE_URL_CANNOT_BE_EMPTY)
     try:
         parts = urlsplit(text)
         _ = parts.port
     except ValueError as exc:
-        raise ValueError("SearXNG 实例地址端口不合法") from exc
+        raise ValueError(ErrorMessage.SEARXNG_INSTANCE_URL_HAS_AN_INVALID_PORT) from exc
     if parts.scheme.lower() not in ("http", "https"):
-        raise ValueError("SearXNG 实例地址必须是 http 或 https")
+        raise ValueError(ErrorMessage.SEARXNG_INSTANCE_URL_MUST_USE_HTTP_OR_HTTPS)
     if not parts.hostname:
-        raise ValueError("SearXNG 实例地址缺少主机名")
+        raise ValueError(ErrorMessage.SEARXNG_INSTANCE_URL_MUST_INCLUDE_A_HOSTNAME)
     if parts.username or parts.password:
-        raise ValueError("SearXNG 实例地址不能包含用户名或密码")
+        raise ValueError(ErrorMessage.SEARXNG_INSTANCE_URL_MUST_NOT_CONTAIN_A_USERNAME_OR_PASSWORD)
     if parts.query or parts.fragment:
-        raise ValueError("SearXNG 实例地址不能包含查询参数或片段")
+        raise ValueError(
+            ErrorMessage.SEARXNG_INSTANCE_URL_MUST_NOT_CONTAIN_QUERY_PARAMETERS_OR_FRAGMENTS
+        )
     netloc = parts.netloc.lower()
     path = parts.path.rstrip("/")
     return urlunsplit((parts.scheme.lower(), netloc, path, "", ""))
@@ -120,7 +123,11 @@ class SearxngProvider:
         if results is None:
             results = []
         if not isinstance(results, list):
-            raise ProviderError(NAME, ProviderErrorKind.BAD_RESPONSE, "results 字段类型异常")
+            raise ProviderError(
+                NAME,
+                ProviderErrorKind.BAD_RESPONSE,
+                ErrorMessage.THE_RESULTS_FIELD_HAS_AN_INVALID_TYPE,
+            )
         partial = _partial_failures(payload.get("unresponsive_engines"))
         mapped = _map_results(results, max(1, min(query.limit, MAX_RESULTS)))
         if not mapped and partial:
@@ -128,8 +135,9 @@ class SearxngProvider:
             raise ProviderError(
                 NAME,
                 _aggregate_kind(partial),
-                "内部引擎均无响应："
-                + "; ".join(f"{item.provider}: {item.detail}" for item in partial[:5]),
+                ErrorMessage.ALL_SEARCH_ENGINES_FAILED.format(
+                    "; ".join(f"{item.provider}: {item.detail}" for item in partial[:5])
+                ),
             )
         self._search_state.partial_failures = partial
         return mapped
@@ -142,7 +150,7 @@ def _read_limited(response: httpx.Response) -> bytes:
             raise ProviderError(
                 NAME,
                 ProviderErrorKind.BAD_RESPONSE,
-                f"响应超过 {MAX_RESPONSE_BYTES // (1024 * 1024)} MiB 限制",
+                ErrorMessage.RESPONSE_SIZE_LIMIT_MIB.format(MAX_RESPONSE_BYTES // (1024 * 1024)),
             )
         data.extend(chunk)
     return bytes(data)
@@ -155,35 +163,43 @@ def _parse_json(raw: bytes) -> dict[str, Any]:
         raise ProviderError(
             NAME,
             ProviderErrorKind.BAD_RESPONSE,
-            "响应不是合法 JSON（请确认 SearXNG 已在 settings.yml 的 search.formats 中启用 json）",
+            ErrorMessage.THE_RESPONSE_IS_NOT_VALID_JSON_ENABLE_JSON_UNDER_SEARCH,
         ) from exc
     if not isinstance(payload, dict):
-        raise ProviderError(NAME, ProviderErrorKind.BAD_RESPONSE, "响应顶层不是 JSON 对象")
+        raise ProviderError(
+            NAME,
+            ProviderErrorKind.BAD_RESPONSE,
+            ErrorMessage.THE_RESPONSE_BODY_IS_NOT_A_JSON_OBJECT,
+        )
     return payload
 
 
 def _status_error(status: int) -> ProviderError:
     if status == 401:
         return ProviderError(
-            NAME, ProviderErrorKind.AUTH, "HTTP 401：实例需要认证，当前仅支持无认证访问"
+            NAME,
+            ProviderErrorKind.AUTH,
+            ErrorMessage.HTTP_401_THE_INSTANCE_REQUIRES_AUTHENTICATION_ONLY_UNAUTHENTICATED_ACCESS_IS,
         )
     if status == 403:
         return ProviderError(
             NAME,
             ProviderErrorKind.BAD_RESPONSE,
-            "HTTP 403：请确认 SearXNG 的 settings.yml 已启用 search.formats 的 json",
+            ErrorMessage.HTTP_403_ENABLE_JSON_UNDER_SEARCH_FORMATS_IN_THE_SEARXNG,
         )
     if status == 402:
-        return ProviderError(NAME, ProviderErrorKind.QUOTA, "HTTP 402")
+        return ProviderError(NAME, ProviderErrorKind.QUOTA, ErrorMessage.HTTP_402)
     if status == 429:
-        return ProviderError(NAME, ProviderErrorKind.RATE_LIMIT, "HTTP 429")
+        return ProviderError(NAME, ProviderErrorKind.RATE_LIMIT, ErrorMessage.HTTP_429)
     if status >= 500:
-        return ProviderError(NAME, ProviderErrorKind.UNAVAILABLE, f"HTTP {status}")
+        return ProviderError(NAME, ProviderErrorKind.UNAVAILABLE, ErrorMessage.HTTP.format(status))
     if status == 404:
         return ProviderError(
-            NAME, ProviderErrorKind.BAD_RESPONSE, "HTTP 404：请检查 searxng_base_url 与实例路径"
+            NAME,
+            ProviderErrorKind.BAD_RESPONSE,
+            ErrorMessage.HTTP_404_CHECK_SEARXNG_BASE_URL_AND_THE_INSTANCE_PATH,
         )
-    return ProviderError(NAME, ProviderErrorKind.BAD_RESPONSE, f"HTTP {status}")
+    return ProviderError(NAME, ProviderErrorKind.BAD_RESPONSE, ErrorMessage.HTTP.format(status))
 
 
 def _map_language(value: str | None) -> str:

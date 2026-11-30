@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useState } from 'react';
 import type { DreamPanelState } from './commands';
 import { formatLocalTimestamp } from '../../shared/time';
@@ -53,7 +54,7 @@ export function DreamPanel({ panel, onPick, onClose }: {
     try {
       await onPick(`/dream ${id}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not submit the Dream command. Try again.');
+      setError(describeError(cause));
     } finally {
       setSubmitting(null);
     }

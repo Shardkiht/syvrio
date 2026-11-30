@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..infra.config import MIN_CONTEXT_WINDOW
+from ..infra.errors import ErrorCode
 from ..infra.observability.diagnostics import record_event
 from ..infra.session.errors import ConversationError
 from ..memory.turn_undo import TurnUndoError
@@ -595,7 +596,7 @@ class CommandUseCases:
             try:
                 conversation.rename_current(argument)
             except ConversationError as exc:
-                if exc.code != "invalid_title":
+                if exc.code != ErrorCode.INVALID_TITLE:
                     raise
                 return CommandResult("error", name, "rename", str(exc))
             return CommandResult(

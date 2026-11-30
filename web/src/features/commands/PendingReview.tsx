@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useEffect, useRef, useState } from 'react';
 import type { PendingAction, ReviewPanel } from './commands';
 import { CommandDialog, DocumentNavigation, moveOption } from './CommandUI';
@@ -127,7 +128,7 @@ export function PendingReview({
       setDraft(null);
       setAction(null);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Unable to update the candidate.');
+      setError(describeError(failure));
     } finally {
       setBusy(false);
     }

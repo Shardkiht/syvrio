@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { initialChatState, loadHistory, toggleSegment, type ChatState } from '../chat/chat';
@@ -42,7 +43,7 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: 
       setRows(previous => [...new Map([...previous, ...page.items].map(row => [row.id, row])).values()]);
       setMore(page.items.length === 500);
       setError('');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load more conversations.'); }
+    } catch (e) { setError(describeError(e)); }
     finally { setLoading(false); }
   }
   async function restore() {
@@ -55,7 +56,7 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: 
       setError('');
       await onRestore();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Restore failed.');
+      setError(describeError(e));
     } finally { setRestoring(false); }
   }
   return (

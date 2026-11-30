@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, ApiError } from '../../api/client';
@@ -73,7 +74,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
       else if (result.managed) setMessage(`Syvrio ${result.latest} is available.`);
       else setMessage(`Syvrio ${result.latest} is available. Update with your package manager.`);
     } catch (error) {
-      if (!signal?.aborted) setMessage(error instanceof Error ? error.message : 'Could not check for updates.');
+      if (!signal?.aborted) setMessage(describeError(error));
     } finally {
       if (!signal?.aborted) setBusy(null);
     }
@@ -103,7 +104,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
           setRunning(false);
           if (code === 401 || code === 403) setMessage('Access denied. Sign in again to check the update.');
           else if (tracking && retryable) setMessage('Could not reconnect. Reopen About to check the update.');
-          else setMessage(error instanceof Error ? error.message : 'Could not read update status.');
+          else setMessage(describeError(error));
         }
         return;
       }

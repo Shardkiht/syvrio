@@ -1,3 +1,4 @@
+import { describeError, ErrorCode } from '../../shared/errors';
 import { useState } from 'react';
 import { api, ApiError, newRequestId } from '../../api/client';
 import type { MemoryRow } from '../../types';
@@ -18,7 +19,7 @@ function MemoryEditor({ entry, topic, onCancel, onSaved }: {
   const { value: latest, error: loadError, retry } = usePanelRead(undefined, async signal => {
     try { return await api.memory(entry!.id, signal); }
     catch (err) {
-      if (err instanceof ApiError && err.code === 'memory_unavailable') return null;
+      if (err instanceof ApiError && err.code === ErrorCode.MEMORY_UNAVAILABLE) return null;
       throw err;
     }
   }, conflict && !!entry && !missing);
@@ -32,11 +33,11 @@ function MemoryEditor({ entry, topic, onCancel, onSaved }: {
       else await api.addMemory(name, text, requestId);
       onSaved();
     } catch (err) {
-      if (entry && err instanceof ApiError && err.code === 'memory_changed') {
+      if (entry && err instanceof ApiError && err.code === ErrorCode.MEMORY_CHANGED) {
         if (conflict) retry();
         else setConflict(true);
-      } else if (err instanceof ApiError && err.code === 'memory_unavailable') setMissing(true);
-      else setError(err instanceof Error ? err.message : 'Save failed.');
+      } else if (err instanceof ApiError && err.code === ErrorCode.MEMORY_UNAVAILABLE) setMissing(true);
+      else setError(describeError(err));
       setConfirm(false);
     } finally { setBusy(false); }
   }

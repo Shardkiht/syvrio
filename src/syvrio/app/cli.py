@@ -21,7 +21,7 @@ from ..backend.client_contracts import (
     MemoryDraft,
 )
 from ..backend.diagnostics import start_diagnostics
-from ..infra.errors import SyvrioError
+from ..infra.errors import ErrorMessage, SyvrioError
 from ..infra.observability.diagnostics import record_event, stop_diagnostics
 from .session_ui import print_sessions
 from .tui.launcher import run_chat
@@ -190,10 +190,10 @@ def list_sessions(
 ) -> None:
     """列出、归档或还原会话。"""
     if sum(value is not None for value in (archive, restore, purge)) + archived > 1:
-        raise typer.BadParameter("请只选择一个会话操作。")
+        raise typer.BadParameter(ErrorMessage.SELECT_ONLY_ONE_SESSION_ACTION)
     target = next((value for value in (archive, restore, purge) if value is not None), None)
     if target is not None and not SESSION_ID_RE.fullmatch(target):
-        raise typer.BadParameter("无效的会话 ID。")
+        raise typer.BadParameter(ErrorMessage.INVALID_SESSION_ID)
     service = _service(config)
     if target is None:
         print_sessions(
@@ -364,7 +364,7 @@ def memory_maintenance(
 ) -> None:
     """排队检查正式记忆，或查看进度；在 Web Pending 中审核建议。"""
     if action not in ("run", "status"):
-        raise typer.BadParameter("Use run or status.")
+        raise typer.BadParameter(ErrorMessage.USE_RUN_OR_STATUS)
     client = _service(config)
     job = (
         client.request("POST", "/api/maintenance/run")
@@ -386,7 +386,7 @@ def inferences(
     try:
         if action:
             if not inference_id:
-                raise ValueError("操作时必须提供推断 ID。")
+                raise ValueError(ErrorMessage.AN_INFERENCE_ID_IS_REQUIRED_FOR_THIS_ACTION)
             items = [service.review_inference(inference_id, action, text)]
         else:
             items = [

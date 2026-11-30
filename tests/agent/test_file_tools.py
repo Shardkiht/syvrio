@@ -21,7 +21,7 @@ def test_file_reads_are_complete_by_default_and_paged_on_request(service, tmp_pa
     text = "合成个人资料。" * 3000
     path.write_text(text, encoding="utf-8")
     handlers = file_handlers(service, [path])
-    with pytest.raises(ValueError, match="本条用户消息"):
+    with pytest.raises(ValueError, match="explicitly provided in this user message"):
         handlers["read_file"]({"path": str(tmp_path / "other.txt")})
     full = handlers["read_file"]({"path": str(path)})
     assert full["text"] == text and full["total_chars"] == len(text) and full["next_offset"] is None

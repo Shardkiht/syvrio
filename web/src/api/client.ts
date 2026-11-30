@@ -1,3 +1,4 @@
+
 import type {
   CancelResponse,
   ChatRequest,
@@ -36,7 +37,7 @@ export class ApiError extends Error {
 }
 
 async function readError(response: Response): Promise<ApiError> {
-  const fallback = `Request failed (${response.status})`;
+  const fallback = 'Unknown error';
   try {
     const payload = await response.json();
     return new ApiError(payload?.error?.message || fallback, payload?.error?.code, response.status);

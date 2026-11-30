@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import { api, attachmentUrl } from '../../api/client';
@@ -29,7 +30,7 @@ function ToolBody({ segment }: { segment: ToolSegment }) {
     const controller = new AbortController();
     api.toolResult(detail.sessionId, detail.recordId, detail.archived, controller.signal)
       .then(result => { if (!controller.signal.aborted) setContent(result.content); })
-      .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load the full result.'); });
+      .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     return () => controller.abort();
   }, [detail, attempt]);
   return <>

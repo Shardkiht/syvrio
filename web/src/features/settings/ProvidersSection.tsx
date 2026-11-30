@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import type { ProviderAction, ProviderActionRequest, ProviderInfo } from '../../types';
@@ -46,7 +47,7 @@ export function ProvidersSection({ onChanged, refreshControl }: {
       }
     } catch (failure) {
       if (!signal?.aborted) {
-        setLoadError(failure instanceof Error ? failure.message : 'Could not load providers.');
+        setLoadError(describeError(failure));
       }
     } finally {
       if (!signal?.aborted) setLoaded(true);
@@ -98,7 +99,7 @@ export function ProvidersSection({ onChanged, refreshControl }: {
       setFeedback({ target, kind: 'success', message });
       onChanged();
     } catch (failure) {
-      setFeedback({ target, kind: 'error', message: failure instanceof Error ? failure.message : 'Provider action failed.' });
+      setFeedback({ target, kind: 'error', message: describeError(failure) });
     }
   }
 
