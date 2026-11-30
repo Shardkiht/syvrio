@@ -7,6 +7,7 @@ from functools import cache
 from urllib.parse import urlsplit
 
 from ..infra.config import FetchConfig, SearchConfig, read_api_key
+from ..infra.errors import ErrorMessage
 from ..infra.search import (
     SEARCH_ENGINES,
     ProviderError,
@@ -158,13 +159,13 @@ def register_network_tools(
             if not url:
                 return ToolOutcome(
                     ok=False,
-                    content=json.dumps({"error": "url 为空"}, ensure_ascii=False),
+                    content=json.dumps({"error": "URL is empty."}, ensure_ascii=False),
                     display="Fetch failed: empty url",
                 )
             try:
                 max_chars = int(arguments["max_chars"]) if "max_chars" in arguments else None
                 if max_chars is not None and max_chars < 1:
-                    raise ValueError("max_chars 须为正整数")
+                    raise ValueError(ErrorMessage.MAX_CHARS_MUST_BE_A_POSITIVE_INTEGER)
                 result = fetch_router.fetch(url, max_chars=max_chars)
             except (ProviderError, TypeError, ValueError) as exc:
                 error = {"error": str(exc)}

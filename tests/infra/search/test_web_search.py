@@ -151,7 +151,7 @@ def test_fetch_url_rejects_private_dns_answer(monkeypatch):
             (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", port))
         ],
     )
-    with pytest.raises(ValueError, match="非公网"):
+    with pytest.raises(ValueError, match="non-public"):
         assert_public_fetch_url("https://rebind.example/")
 
 
@@ -210,7 +210,7 @@ def test_explicit_fake_ip_ranges_replace_defaults(monkeypatch, configured):
             (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("198.18.0.15", port))
         ],
     )
-    with pytest.raises(ValueError, match="非公网"):
+    with pytest.raises(ValueError, match="non-public"):
         assert_public_fetch_url("https://example.com/")
 
 
@@ -225,7 +225,7 @@ def test_fake_dns_does_not_hide_private_answer(monkeypatch, address):
             for ip in ("198.18.0.15", address)
         ],
     )
-    with pytest.raises(ValueError, match="非公网"):
+    with pytest.raises(ValueError, match="non-public"):
         assert_public_fetch_url("https://example.com/")
 
 
@@ -236,7 +236,7 @@ def test_fake_ip_exceptions_never_allow_literal_non_public_targets(monkeypatch, 
         monkeypatch.delenv("FAKE_IP_CIDRS", raising=False)
     else:
         monkeypatch.setenv("FAKE_IP_CIDRS", configured)
-    with pytest.raises(ValueError, match="私网或本机"):
+    with pytest.raises(ValueError, match="private or local"):
         assert_public_fetch_url(f"http://{host}/")
 
 
@@ -253,7 +253,7 @@ def test_router_fetch_rejects_private_url_before_provider():
     provider = CountingProvider()
     router = FetchRouter({"fake": provider}, order=["fake"])
 
-    with pytest.raises(ValueError, match="私网或本机"):
+    with pytest.raises(ValueError, match="private or local"):
         router.fetch("http://127.0.0.1:8080/admin", 1000)
     assert provider.calls == 0
 
@@ -268,7 +268,7 @@ def test_router_fetch_rejects_private_redirect_target(public_dns):
 
     router = FetchRouter({"fake": RedirectingProvider()}, order=["fake"])
 
-    with pytest.raises(ValueError, match="私网或本机"):
+    with pytest.raises(ValueError, match="private or local"):
         router.fetch("https://example.com/start", 1000)
 
 
@@ -364,7 +364,7 @@ def test_fetch_router_all_failed_reports_fetch_error(public_dns):
 def test_fetch_router_without_provider_raises_clear_error(public_dns):
     router = FetchRouter({}, order=[])
     assert not router.supports_fetch
-    with pytest.raises(ProviderError, match="没有支持网页抓取"):
+    with pytest.raises(ProviderError, match="No provider supports web fetching"):
         router.fetch("https://example.com", 1000)
 
 
@@ -372,9 +372,9 @@ def test_fetch_router_rejects_private_and_bad_urls():
     provider = _FetchOnly("fake", FetchResult("u", "u", "t", "c"))
     router = FetchRouter({"fake": provider}, order=["fake"])
 
-    with pytest.raises(ValueError, match="私网或本机"):
+    with pytest.raises(ValueError, match="private or local"):
         router.fetch("http://127.0.0.1:8080/admin", 1000)
-    with pytest.raises(ValueError, match="必须是 http 或 https"):
+    with pytest.raises(ValueError, match="must use http or https"):
         router.fetch("ftp://example.com/file", 1000)
     assert provider.calls == []
 
@@ -385,7 +385,7 @@ def test_fetch_router_rejects_private_final_url(public_dns):
     )
     router = FetchRouter({"fake": provider}, order=["fake"])
 
-    with pytest.raises(ValueError, match="私网"):
+    with pytest.raises(ValueError, match="private"):
         router.fetch("https://example.com/start", 1000)
 
 

@@ -16,7 +16,7 @@ from ..infra.config import (
     default_config_path,
     load_config,
 )
-from ..infra.errors import SyvrioError
+from ..infra.errors import ErrorMessage, SyvrioError
 from ..infra.llm import LiteLLMEmbedder
 from ..infra.retrieval import (
     Embedder,
@@ -182,9 +182,9 @@ class MemoryService:
         draft = MemoryDraft.model_validate(add) if add is not None else None
         changes = [MemoryUpdate.model_validate(update) for update in (updates or [])]
         if draft is None and not changes:
-            raise ValueError("Provide a memory draft or at least one update.")
+            raise ValueError(ErrorMessage.PROVIDE_A_MEMORY_DRAFT_OR_AT_LEAST_ONE_UPDATE)
         if len({change.id for change in changes}) != len(changes):
-            raise ValueError("Combine updates for the same memory ID.")
+            raise ValueError(ErrorMessage.COMBINE_UPDATES_FOR_THE_SAME_MEMORY_ID)
         with self.work.write():
             source = self._source_fields(session_id, message_id)
             result = []
@@ -222,27 +222,29 @@ class MemoryService:
                         or existing.source_message_id != message_id
                         or existing.supersedes != supersedes
                     ):
-                        raise ValueError("The memory ID already identifies a different fact.")
+                        raise ValueError(
+                            ErrorMessage.THE_MEMORY_ID_ALREADY_IDENTIFIES_A_DIFFERENT_FACT
+                        )
                     new = existing
                 result.append(new)
             for change in changes:
                 if change.context and contains_secret(change.context.model_dump_json()):
-                    raise ValueError("Credentials cannot be stored in memory context.")
+                    raise ValueError(ErrorMessage.CREDENTIALS_CANNOT_BE_STORED_IN_MEMORY_CONTEXT)
                 result.append(self.store.save_revision(change.id, change))
             return result
 
     def validate_draft(self, draft: MemoryDraft) -> None:
         self.store.topic_name(draft.topic)
         if contains_secret(draft.model_dump_json(exclude_none=True)):
-            raise ValueError("Credentials detected; the write was blocked.")
+            raise ValueError(ErrorMessage.CREDENTIALS_DETECTED_THE_WRITE_WAS_BLOCKED)
 
     def require_entry(self, entry_id: str, *, include_deprecated: bool = False) -> Entry:
         entry = self.store.find(entry_id)
         if entry is not None and (include_deprecated or entry.status == STATUS_ACTIVE):
             return entry
         if include_deprecated:
-            raise MemoryTargetError("The target memory does not exist.")
-        raise MemoryTargetError("The target must be an active memory.")
+            raise MemoryTargetError(ErrorMessage.THE_TARGET_MEMORY_DOES_NOT_EXIST)
+        raise MemoryTargetError(ErrorMessage.THE_TARGET_MUST_BE_AN_ACTIVE_MEMORY)
 
     def memorize(self, draft: MemoryDraft, **source) -> Entry:
         return self.add(draft, **source)
@@ -254,7 +256,9 @@ class MemoryService:
             old = self.require_entry(entry_id)
             patch = MemoryCorrection.model_validate(draft.model_dump(exclude_unset=True))
             if patch.expected_revision is not None and patch.expected_revision != old.revision:
-                raise MemoryRevisionConflict("The memory changed. Refresh before correcting it.")
+                raise MemoryRevisionConflict(
+                    ErrorMessage.THE_MEMORY_CHANGED_REFRESH_BEFORE_CORRECTING_IT
+                )
             merged = patch.apply_to(old)
             self.validate_draft(merged)
             query = f"{old.text} {patch.text}" if patch.text else old.text
@@ -297,7 +301,9 @@ class MemoryService:
             old_boundary = MemoryContext(valid_to=end)
             new_boundary = MemoryContext(valid_from=start)
             if previous_id == current_id or date_bounds(end)[0] > date_bounds(start)[1]:
-                raise MemoryTargetError("Check the order of the facts and their effective dates.")
+                raise MemoryTargetError(
+                    ErrorMessage.CHECK_THE_ORDER_OF_THE_FACTS_AND_THEIR_EFFECTIVE_DATES
+                )
             self.store.save_revision(
                 previous_id, MemoryUpdate(id=previous_id, context=old_boundary)
             )
@@ -329,18 +335,18 @@ class MemoryService:
             message_id=message_id,
         )
         if contains_secret(item.question):
-            raise ValueError("Credentials cannot be stored in a pending question.")
+            raise ValueError(ErrorMessage.CREDENTIALS_CANNOT_BE_STORED_IN_A_PENDING_QUESTION)
         with self.work.write():
             self._source_fields(session_id, message_id)
             if any(self.store.find(key) is None for key in item.related_ids):
-                raise ValueError("Pending references must identify existing memories.")
+                raise ValueError(ErrorMessage.PENDING_REFERENCES_MUST_IDENTIFY_EXISTING_MEMORIES)
             return self.queue.add_unique(item)
 
     def prepare_import(
         self, text: str, extractor=None, *, llm_config: LLMConfig | None = None
     ) -> tuple[tuple, list[Candidate]]:
         if not text.strip():
-            raise ValueError("The import content is empty.")
+            raise ValueError(ErrorMessage.THE_IMPORT_CONTENT_IS_EMPTY)
         if extractor is None:
             extractor = ImportExtractor(
                 llm_config or self.config.llm, topics=[item.topic for item in self.store.topics()]
@@ -355,7 +361,7 @@ class MemoryService:
             candidates = extractor.extract(text, json.dumps(evidence, ensure_ascii=False)).memories
             if self.evidence_version(include_pending=True) == version:
                 return version, candidates
-        raise ValueError("Memory changed during document review. Retry the import.")
+        raise ValueError(ErrorMessage.MEMORY_CHANGED_DURING_DOCUMENT_REVIEW_RETRY_THE_IMPORT)
 
     def import_text(
         self,
@@ -379,7 +385,9 @@ class MemoryService:
     ) -> MemorizeResult:
         with self.work.read() if dry_run else self.work.write():
             if self.evidence_version(include_pending=True) != version:
-                raise ValueError("Memory changed after document review. Request fresh evidence.")
+                raise ValueError(
+                    ErrorMessage.MEMORY_CHANGED_AFTER_DOCUMENT_REVIEW_REQUEST_FRESH_EVIDENCE
+                )
             return self._import_candidates(candidates, dry_run, session_id, message_id)
 
     def _import_candidates(
@@ -474,7 +482,7 @@ class MemoryService:
     ) -> tuple[Inference, bool]:
         text = text.strip()
         if not text or contains_secret(text) or contains_secret(kind):
-            raise ValueError("Inference text and kind must be nonempty and free of credentials.")
+            raise ValueError(ErrorMessage.INFERENCE_TEXT_AND_KIND_MUST_BE_NONEMPTY_AND_FREE_OF)
         stamp = utc_timestamp()
         item = Inference(
             id="inf-" + uuid4().hex,
@@ -491,7 +499,7 @@ class MemoryService:
                 evidence_commit = self.store.evidence_commit()
             versions = self.store.evidence_sources(item.source_ids, evidence_commit)
             if set(versions) != set(item.source_ids):
-                raise ValueError("Unknown source memory in the selected revision.")
+                raise ValueError(ErrorMessage.UNKNOWN_SOURCE_MEMORY_IN_THE_SELECTED_REVISION)
             item.source_versions = versions
             anchor = item.source_ids[0]
             normalized = normalize_text(item.text)
@@ -512,26 +520,26 @@ class MemoryService:
         self, inference_id: str, action: str, text: str | None = None
     ) -> Inference:
         if action not in {"confirm", "reject", "correct"}:
-            raise ValueError("Action must be confirm, reject, or correct.")
+            raise ValueError(ErrorMessage.ACTION_MUST_BE_CONFIRM_REJECT_OR_CORRECT)
         with self.work.write():
             old = self.inferences.get(inference_id)
             if old is None:
-                raise KeyError("Inference not found.")
+                raise KeyError(ErrorMessage.INFERENCE_NOT_FOUND)
             target = "confirmed" if action == "confirm" else "deprecated"
             if action != "correct" and old.status == target:
                 return old
             if old.status == "deprecated":
-                raise ValueError("This inference is deprecated.")
+                raise ValueError(ErrorMessage.THIS_INFERENCE_IS_DEPRECATED)
             stamp = utc_timestamp()
             updated = old.model_copy(update={"status": target, "updated_at": stamp})
             if action == "correct":
                 content = (text or "").strip()
                 if not content or contains_secret(content):
-                    raise ValueError("The correction is empty or contains credentials.")
+                    raise ValueError(ErrorMessage.THE_CORRECTION_IS_EMPTY_OR_CONTAINS_CREDENTIALS)
                 if content == old.text:
                     return old
                 if any(self.store.find(key) is None for key in old.source_ids):
-                    raise ValueError("An inference source is unavailable.")
+                    raise ValueError(ErrorMessage.AN_INFERENCE_SOURCE_IS_UNAVAILABLE)
                 replacement = old.model_copy(
                     update={
                         "id": "inf-" + uuid4().hex,
@@ -581,11 +589,11 @@ class MemoryService:
         original_query: str = "",
     ) -> list[RecallEntry]:
         if not isinstance(query, str) or not query.strip():
-            raise ValueError("Provide a nonempty recall query.")
+            raise ValueError(ErrorMessage.PROVIDE_A_NONEMPTY_RECALL_QUERY)
         if limit is None:
             limit = self.config.retrieval.default_limit
         if type(limit) is not int or limit < 1:
-            raise ValueError("Recall limit must be a positive integer.")
+            raise ValueError(ErrorMessage.RECALL_LIMIT_MUST_BE_A_POSITIVE_INTEGER)
         period = TimeRange.model_validate(time_range) if time_range is not None else None
         snapshot = self.store.snapshot()
         if not (period or location or emotion or original_query):
@@ -641,9 +649,11 @@ class MemoryService:
             if item is None:
                 entry = self.store.find(entry_id)
                 if entry is None:
-                    raise KeyError(f"Pending item not found: {item_id}")
+                    raise KeyError(ErrorMessage.PENDING_ITEM_NOT_FOUND.format(item_id))
                 if text_override is not None and text_override.strip() != entry.text:
-                    raise ValueError("This pending item was already approved with different text.")
+                    raise ValueError(
+                        ErrorMessage.THIS_PENDING_ITEM_WAS_ALREADY_APPROVED_WITH_DIFFERENT_TEXT
+                    )
                 return entry
             text = item.text if text_override is None else text_override.strip()
             edited = text != item.text
@@ -662,7 +672,7 @@ class MemoryService:
         with self.work.write():
             item = self.queue.resolve(item_id, "rejected")
             if item is None:
-                raise KeyError(f"Pending item not found: {item_id}")
+                raise KeyError(ErrorMessage.PENDING_ITEM_NOT_FOUND.format(item_id))
             return item
 
     def topics(self) -> list[dict]:
@@ -675,12 +685,12 @@ class MemoryService:
         if not session_id and not message_id:
             return {}
         if not session_id or not message_id:
-            raise ValueError("A session source needs both a session and a user message.")
+            raise ValueError(ErrorMessage.A_SESSION_SOURCE_NEEDS_BOTH_A_SESSION_AND_A_USER)
         try:
             self.session_query.user_message(session_id, message_id, active_only=True)
         except (KeyError, ValueError, OSError) as exc:
             raise ValueError(
-                "The source user message is unavailable. No memory was written."
+                ErrorMessage.THE_SOURCE_USER_MESSAGE_IS_UNAVAILABLE_NO_MEMORY_WAS_WRITTEN
             ) from exc
         return {"session_id": session_id, "message_id": message_id}
 
@@ -688,12 +698,12 @@ class MemoryService:
         if not isinstance(memory_id, str) or not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9_.:-]*", memory_id
         ):
-            raise ValueError("Invalid memory ID.")
+            raise ValueError(ErrorMessage.INVALID_MEMORY_ID)
         with self.work.read():
             if commit_id is None:
                 entry = self.store.find(memory_id)
                 if entry is None:
-                    raise KeyError("Memory not found.")
+                    raise KeyError(ErrorMessage.MEMORY_NOT_FOUND)
                 session_id, message_id = entry.source_session_id, entry.source_message_id
             else:
                 session_id, message_id = self.store.version_origin(memory_id, commit_id)
@@ -704,11 +714,11 @@ class MemoryService:
                     "message": "无对应会话来源",
                 }
             if not session_id or not message_id:
-                raise ValueError("Memory has an incomplete session source.")
+                raise ValueError(ErrorMessage.MEMORY_HAS_AN_INCOMPLETE_SESSION_SOURCE)
             try:
                 message = self.session_query.user_message(session_id, message_id)
             except (KeyError, ValueError, OSError) as exc:
-                raise ValueError("The original source message is unavailable.") from exc
+                raise ValueError(ErrorMessage.THE_ORIGINAL_SOURCE_MESSAGE_IS_UNAVAILABLE) from exc
             return {"status": "found", "memory_id": memory_id, "message": message}
 
     def topic_entries(self, topic: str) -> list[Entry]:

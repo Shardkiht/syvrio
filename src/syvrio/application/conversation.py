@@ -8,7 +8,7 @@ from typing import Callable
 from ..agent.context import CompactionPhase, ContextManager
 from ..agent.insertion import InsertionRequest, TurnInsertion
 from ..agent.runtime import AgentRuntime, TurnSettings
-from ..infra.errors import ErrorCode
+from ..infra.errors import ErrorCode, ErrorMessage
 from ..infra.llm import ChatModelError, GenerationCancelled
 from ..infra.observability.diagnostics import record_event
 from ..infra.security.secrets import redact_secrets
@@ -214,7 +214,9 @@ class ConversationUseCases:
             for index, turn in enumerate(self._queue):
                 if turn.turn_id == turn_id:
                     return self._pop_queued(index)
-        raise ConversationError(ErrorCode.INACTIVE_TURN, "This message is no longer queued.")
+        raise ConversationError(
+            ErrorCode.INACTIVE_TURN, ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_QUEUED
+        )
 
     def take_next(self) -> QueuedLine | None:
         with self._lock:
@@ -309,7 +311,7 @@ class ConversationUseCases:
                 return Submission("undo_now")
             if expected_message_id is not None and expected_message_id != self._ask_user_message_id:
                 raise TurnUndoError(
-                    "This message is no longer the latest. Refresh the conversation."
+                    ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_THE_LATEST_REFRESH_THE_CONVERSATION
                 )
             if self._undo_requested:
                 return Submission("undo_busy", message="Undo already in progress.")
@@ -373,7 +375,7 @@ class ConversationUseCases:
             insertion = self._insertion
             settings = self._turn_settings
         if turn_id is None:
-            record_event("turn.unbound", RuntimeError("run_turn without begin_turn"))
+            record_event("turn.unbound", RuntimeError(ErrorMessage.RUN_TURN_WITHOUT_BEGIN_TURN))
             return TurnResult(status="failed", error="No active turn", turn_id=None)
         try:
             if session_id and self.current_id != session_id:
@@ -522,19 +524,19 @@ class ConversationUseCases:
     def browse(self, session_id: str) -> None:
         with self.scheduling.operation("switch"):
             if not self.session_exists(session_id):
-                raise ConversationError(ErrorCode.SESSION_NOT_FOUND, "Session not found.")
+                raise ConversationError(ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND)
             self.runtime.browse(session_id)
 
     def navigate(self, session_id: str | None) -> SwitchResult:
         with self.scheduling.operation("new" if session_id is None else "switch"):
             if session_id is not None and not self.session_exists(session_id):
-                raise ConversationError(ErrorCode.SESSION_NOT_FOUND, "Session not found.")
+                raise ConversationError(ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND)
             try:
                 return self.switch(session_id)
             except (KeyError, OSError, ValueError) as exc:
                 record_event("web.switch_failed", exc)
                 raise ConversationError(
-                    ErrorCode.SESSION_UNREADABLE, "Session could not be restored."
+                    ErrorCode.SESSION_UNREADABLE, ErrorMessage.SESSION_COULD_NOT_BE_RESTORED
                 ) from exc
 
     def switch(self, session_id: str | None) -> SwitchResult:
@@ -621,14 +623,14 @@ class ConversationUseCases:
             if not self.sessions.exists(session_id, archived=True):
                 if self.sessions.exists(session_id):
                     raise ConversationError(
-                        "archive_required",
-                        "Archive this conversation before permanently deleting it.",
+                        ErrorCode.ARCHIVE_REQUIRED,
+                        ErrorMessage.ARCHIVE_THIS_CONVERSATION_BEFORE_PERMANENTLY_DELETING_IT,
                     )
                 return False
             if not confirmed:
                 raise ConversationError(
                     ErrorCode.CONFIRM_REQUIRED,
-                    "Deleting a session is permanent; confirm the action first.",
+                    ErrorMessage.DELETING_A_SESSION_IS_PERMANENT_CONFIRM_THE_ACTION_FIRST,
                 )
             allowed, reason = self.delete_guard(session_id)
             if not allowed:

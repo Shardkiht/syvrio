@@ -354,7 +354,7 @@ def test_invalid_session_id_is_rejected(tmp_path):
     try:
         store.load("../../etc/passwd")
     except KeyError as exc:
-        assert "非法会话" in str(exc)
+        assert "Invalid session ID" in str(exc)
     else:
         raise AssertionError("应当拒绝非法会话 ID")
 

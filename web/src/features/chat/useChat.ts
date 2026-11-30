@@ -606,8 +606,11 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       const code = error instanceof ApiError ? error.code : undefined;
       if (draft.files && !code) draft = { ...draft, receiptUnknown: true };
       if (code === ErrorCode.EDIT_NOT_SENT) draft = { ...draft, receiptUnknown: false };
-      const rejected = ['edit_not_sent', 'invalid_upload', 'empty_message', 'command_required', 'upload_too_large'].includes(code ?? '');
-      const stale = ['edit_conflict', 'session_mismatch', 'session_not_found'].includes(code ?? '');
+      const rejectedCodes: readonly string[] = [ErrorCode.EDIT_NOT_SENT, ErrorCode.INVALID_UPLOAD, ErrorCode.EMPTY_MESSAGE,
+        ErrorCode.COMMAND_REQUIRED, ErrorCode.UPLOAD_TOO_LARGE];
+      const staleCodes: readonly string[] = [ErrorCode.EDIT_CONFLICT, ErrorCode.SESSION_MISMATCH, ErrorCode.SESSION_NOT_FOUND];
+      const rejected = rejectedCodes.includes(code ?? '');
+      const stale = staleCodes.includes(code ?? '');
       const mode = stale ? 'stale' : !draft.receiptUnknown && (!draft.files || rejected) ? 'edit' : 'retry';
       const message = error instanceof ApiError ? error.message : draft.files ? pending
         : describeError(error);

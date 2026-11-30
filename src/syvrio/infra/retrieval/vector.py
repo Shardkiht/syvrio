@@ -11,6 +11,7 @@ from threading import Lock
 
 import numpy as np
 
+from ..errors import ErrorMessage
 from ..observability.diagnostics import record_event, record_once
 from ..storage.cache_database import cache_transaction
 from ..storage.database import DatabaseError, after_commit
@@ -197,13 +198,17 @@ class VectorRetriever:
                     self.embedder.embed([text for _, text in batch]), dtype=np.float32
                 )
                 if values.ndim != 2 or values.shape[0] != len(batch):
-                    raise ValueError("embedding 返回形状或数量与输入不一致")
+                    raise ValueError(ErrorMessage.EMBEDDING_SHAPE_OR_COUNT_DOES_NOT_MATCH_THE_INPUT)
                 if values.shape[1] == 0 or not np.isfinite(values).all():
-                    raise ValueError("embedding 返回空维度或非有限数值")
+                    raise ValueError(
+                        ErrorMessage.EMBEDDING_CONTAINS_NO_DIMENSIONS_OR_HAS_NON_FINITE_VALUES
+                    )
                 if expected_dim is not None and values.shape[1] != expected_dim:
                     record_event(
                         "retrieval.vector_dimension_failed",
-                        ValueError("Embedding dimensions differ."),
+                        ValueError(
+                            ErrorMessage.EMBEDDING_DIMENSIONS_DO_NOT_MATCH_THE_EXPECTED_OR_EXISTING_VECTORS
+                        ),
                     )
                     self._mark_degraded()
                     return
@@ -212,7 +217,9 @@ class VectorRetriever:
                         return self._build(
                             snapshot, expected_dim=values.shape[1], digest_for=digest_for
                         )
-                    raise ValueError("embedding 返回维度与已有向量不一致")
+                    raise ValueError(
+                        ErrorMessage.EMBEDDING_DIMENSIONS_DO_NOT_MATCH_THE_EXPECTED_OR_EXISTING_VECTORS
+                    )
                 dimensions = values.shape[1]
                 vectors.update(zip((digest for digest, _ in batch), _unit(values), strict=True))
             ordered = kept + fresh
@@ -241,7 +248,7 @@ class VectorRetriever:
         try:
             vector = np.array(self.embedder.embed_query(query), dtype=np.float32)
             if vector.ndim != 1 or not vector.size or not np.isfinite(vector).all():
-                raise ValueError("查询 embedding 返回无效向量")
+                raise ValueError(ErrorMessage.THE_QUERY_EMBEDDING_IS_INVALID)
             if vector.size != index.matrix.shape[1]:
                 index = self._index_for(snapshot, expected_dim=vector.size)
                 if index is None or index.matrix is None:

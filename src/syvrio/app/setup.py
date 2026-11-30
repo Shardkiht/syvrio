@@ -399,7 +399,9 @@ def _run_llm_setup(setup: SetupSession) -> dict:
     if api_key:
         key_saved = setup.set_key(env_name, api_key)
         if not key_saved:
-            keyring_error = "API Key 保存失败，请检查系统凭据库是否可用后重试。"
+            keyring_error = (
+                "Could not save the API key. Check the system credential store and retry."
+            )
 
     setup.save_model(provider, base_url, env_name, model, selected, context_window)
 

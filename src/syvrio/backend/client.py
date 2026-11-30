@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import httpx
 
-from ..infra.errors import SyvrioError
+from ..infra.errors import ErrorCode, ErrorMessage, SyvrioError
 from ..infra.storage.documents import MAX_DOCUMENT_BYTES
 from .client_contracts import Entry, Inference, MemoryDraft, PendingItem, RecallEntry
 from .endpoint import client_paths, connect
@@ -51,7 +51,7 @@ class ResidentClient:
             detail = response.json()["error"]
         except (ValueError, KeyError):
             response.raise_for_status()
-        if detail["code"] == "not_found":
+        if detail["code"] == ErrorCode.NOT_FOUND:
             raise KeyError(detail["message"])
         raise ResidentRequestError(detail["message"])
 
@@ -140,7 +140,7 @@ class ResidentClient:
                         if line.startswith("data:"):
                             yield json.loads(line[5:])
         except httpx.TransportError as exc:
-            raise OSError("Connection to the resident was interrupted.") from exc
+            raise OSError(ErrorMessage.CONNECTION_TO_THE_RESIDENT_WAS_INTERRUPTED) from exc
 
     def memorize(self, draft: MemoryDraft):
         return Entry.model_validate(

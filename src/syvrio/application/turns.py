@@ -18,7 +18,7 @@ from weakref import WeakValueDictionary
 from pydantic import BaseModel
 
 from ..agent.runtime import ThinkingUpdate
-from ..infra.errors import ErrorCode
+from ..infra.errors import ErrorCode, ErrorMessage
 from ..infra.session.attachments import AttachmentBatch
 from ..infra.session.errors import ConversationError
 from ..infra.session.receipts import ReceiptStore
@@ -223,7 +223,7 @@ class TurnRegistry:
         submit: Callable[[], ConversationTurn],
     ) -> dict:
         if not re.fullmatch(r"[a-f0-9]{32}", submission_id):
-            raise ConversationError(ErrorCode.INVALID_REQUEST, "Invalid submission ID.")
+            raise ConversationError(ErrorCode.INVALID_REQUEST, ErrorMessage.INVALID_SUBMISSION_ID)
         files = [(item.name, item.sha256) for item in attachments.files] if attachments else []
         payload = json.dumps([session_id, message.strip(), files], ensure_ascii=False).encode()
         signature = hashlib.sha256(payload).hexdigest()
@@ -232,7 +232,8 @@ class TurnRegistry:
             if stored is not None:
                 if stored.request_digest != signature:
                     raise ConversationError(
-                        "submission_conflict", "This delivery ID belongs to another message."
+                        ErrorCode.SUBMISSION_CONFLICT,
+                        ErrorMessage.THIS_DELIVERY_ID_BELONGS_TO_ANOTHER_MESSAGE,
                     )
                 if stored.instance == self._instance:
                     if attachments:
@@ -252,8 +253,8 @@ class TurnRegistry:
                         "history_only": True,
                     }
                 raise ConversationError(
-                    "delivery_unknown",
-                    "Delivery could not be confirmed. Check the conversation before sending again.",
+                    ErrorCode.DELIVERY_UNKNOWN,
+                    ErrorMessage.DELIVERY_COULD_NOT_BE_CONFIRMED_CHECK_THE_CONVERSATION_BEFORE_SENDING,
                 )
 
             # 分发前先预留，以免回执丢失后重复启动同一回合。

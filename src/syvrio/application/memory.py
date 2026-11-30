@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sized
 from pathlib import Path
 
+from ..infra.errors import ErrorMessage
 from ..infra.storage.documents import DocumentError, read_document
 from ..memory.extractor import split_chunks
 from ..memory.models import MemoryCorrection, MemoryDraft
@@ -139,11 +140,11 @@ class MemoryUseCases:
     ) -> ImportResult:
         if total_files is None:
             if not isinstance(documents, Sized):
-                raise ValueError("Provide a file count for streamed documents.")
+                raise ValueError(ErrorMessage.PROVIDE_A_FILE_COUNT_FOR_STREAMED_DOCUMENTS)
             total_files = len(documents)
         if not total_files:
             raise ValueError(
-                "No supported files found for import; only the current directory level is scanned."
+                ErrorMessage.NO_SUPPORTED_FILES_FOUND_FOR_IMPORT_ONLY_THE_CURRENT_DIRECTORY
             )
         total = ImportResult(apply=apply)
         for file_index, document in enumerate(documents, 1):

@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from ... import __version__
 from ...application.turns import ConversationTurn
-from ...infra.errors import ErrorCode, SyvrioError
+from ...infra.errors import ErrorCode, ErrorMessage, SyvrioError
 from ...infra.llm import ModelType
 from ...infra.observability.diagnostics import record_event
 from ...infra.session import SESSION_ID_RE
@@ -103,7 +103,9 @@ class APIChannel(ResidentChannel):
                 try:
                     used = self._conversation.estimate_saved_usage(session_id)
                 except KeyError as exc:
-                    raise APIError(ErrorCode.NOT_FOUND, "Session not found.", 404) from exc
+                    raise APIError(
+                        ErrorCode.NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND, 404
+                    ) from exc
         limits = self._conversation.context_limits(session_id)
         return ContextUsageResponse(
             session_id=session_id,
@@ -167,7 +169,9 @@ class APIChannel(ResidentChannel):
         inputs = session.latest_turn_inputs()
         if not inputs or inputs[-1]["id"] != message_id:
             raise APIError(
-                ErrorCode.STALE_MESSAGE, "Only the latest user message can be edited.", 409
+                ErrorCode.STALE_MESSAGE,
+                ErrorMessage.ONLY_THE_LATEST_USER_MESSAGE_CAN_BE_EDITED,
+                409,
             )
         return MessageDraft(
             text="\n\n".join(item["content"] for item in inputs),
@@ -223,11 +227,13 @@ class APIChannel(ResidentChannel):
                 tool_preview=TOOL_CONTENT_LIMIT,
             )
         except KeyError as exc:
-            raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
+            raise APIError(
+                ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND, 404
+            ) from exc
         except (ValueError, OSError) as exc:
             record_event("web.history_unreadable", exc)
             raise APIError(
-                ErrorCode.SESSION_UNREADABLE, "Session history could not be read.", 500
+                ErrorCode.SESSION_UNREADABLE, ErrorMessage.SESSION_HISTORY_COULD_NOT_BE_READ, 500
             ) from exc
         return self.project_history(page, current=self._conversation.current_id == session_id)
 
@@ -236,9 +242,13 @@ class APIChannel(ResidentChannel):
         try:
             content = self._sessions.tool_content(session_id, record_id, archived=archived)
         except KeyError as exc:
-            raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
+            raise APIError(
+                ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND, 404
+            ) from exc
         if content is None:
-            raise APIError(ErrorCode.NOT_FOUND, "This tool result is no longer available.", 404)
+            raise APIError(
+                ErrorCode.NOT_FOUND, ErrorMessage.THIS_TOOL_RESULT_IS_NO_LONGER_AVAILABLE, 404
+            )
         return content
 
     @staticmethod
@@ -341,13 +351,17 @@ class APIChannel(ResidentChannel):
         try:
             items, revision = self._conversation.deletion_preview(session_id, archived=True)
         except KeyError as exc:
-            raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
+            raise APIError(
+                ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND, 404
+            ) from exc
         except SessionProtectedError as exc:
             raise APIError(ErrorCode.SESSION_PROTECTED, str(exc), 409) from exc
         except (ValueError, OSError) as exc:
             record_event("session.delete_failed", exc)
             raise APIError(
-                ErrorCode.DELETE_FAILED, "The related pending items could not be read.", 500
+                ErrorCode.DELETE_FAILED,
+                ErrorMessage.THE_RELATED_PENDING_ITEMS_COULD_NOT_BE_READ,
+                500,
             ) from exc
         return SessionDeletionPreview(
             pending=[PendingDeletionItem(id=item.id, text=item.text) for item in items],
@@ -363,7 +377,7 @@ class APIChannel(ResidentChannel):
             if not self._conversation.delete_session(
                 session_id, pending_revision, confirmed=confirmed
             ):
-                raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404)
+                raise APIError(ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND, 404)
         except SessionProtectedError as exc:
             raise APIError(ErrorCode.SESSION_PROTECTED, str(exc), 409) from exc
         except SessionDeletionChanged as exc:
@@ -372,7 +386,7 @@ class APIChannel(ResidentChannel):
             record_event("session.delete_failed", exc)
             raise APIError(
                 ErrorCode.DELETE_FAILED,
-                "Session could not be deleted; the file was kept.",
+                ErrorMessage.SESSION_COULD_NOT_BE_DELETED_THE_FILE_WAS_KEPT,
                 500,
             ) from exc
         return DeleteSessionResponse(session_id=session_id)
@@ -411,7 +425,7 @@ class APIChannel(ResidentChannel):
         """供应商凭据只保存在服务器端，接口仅返回是否已配置。"""
         settings = self._app_service.settings
         if not settings.supports_provider(provider):
-            raise APIError(ErrorCode.UNKNOWN_PROVIDER, "Unknown provider.", 404)
+            raise APIError(ErrorCode.UNKNOWN_PROVIDER, ErrorMessage.UNKNOWN_PROVIDER, 404)
         with (
             self.scheduling.operation("provider", require_idle=body.action != "set_endpoint"),
             self.scheduling.settings_lock,
@@ -420,7 +434,7 @@ class APIChannel(ResidentChannel):
                 if not body.confirmed:
                     raise APIError(
                         ErrorCode.CONFIRM_REQUIRED,
-                        "Confirm deletion of the saved API key.",
+                        ErrorMessage.CONFIRM_DELETION_OF_THE_SAVED_API_KEY,
                         409,
                     )
                 result = settings.remove_provider_key(provider)
@@ -431,7 +445,7 @@ class APIChannel(ResidentChannel):
             elif body.action == "update_key":
                 result = settings.update_provider_key(provider, body.api_key)
             else:
-                raise APIError(ErrorCode.INVALID_ACTION, "Unknown provider action.", 422)
+                raise APIError(ErrorCode.INVALID_ACTION, ErrorMessage.UNKNOWN_PROVIDER_ACTION, 422)
         return ActionResponse(
             ok=result.ok,
             message=result.message,
@@ -463,4 +477,4 @@ class APIChannel(ResidentChannel):
     @staticmethod
     def _validate_session_id(session_id: str) -> None:
         if not SESSION_ID_RE.fullmatch(session_id):
-            raise APIError(ErrorCode.INVALID_SESSION_ID, "Invalid session ID.", 422)
+            raise APIError(ErrorCode.INVALID_SESSION_ID, ErrorMessage.INVALID_SESSION_ID, 422)

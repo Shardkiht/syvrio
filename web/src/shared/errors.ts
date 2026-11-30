@@ -10,6 +10,13 @@ export const ErrorCode = {
   BACKEND_UNAVAILABLE: 'backend_unavailable',
   PENDING_CHANGED: 'pending_changed',
   EDIT_NOT_SENT: 'edit_not_sent',
+  INVALID_UPLOAD: 'invalid_upload',
+  EMPTY_MESSAGE: 'empty_message',
+  COMMAND_REQUIRED: 'command_required',
+  UPLOAD_TOO_LARGE: 'upload_too_large',
+  EDIT_CONFLICT: 'edit_conflict',
+  SESSION_MISMATCH: 'session_mismatch',
+  SESSION_NOT_FOUND: 'session_not_found',
 } as const;
 
 /**

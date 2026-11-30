@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from ...backend.api.http import error_response, guard_hosts
-from ...infra.errors import ErrorCode
+from ...infra.errors import ErrorCode, ErrorMessage
 from .assets import WebAssets
 from .http import web_hosts
 
@@ -60,11 +60,11 @@ def create_gateway(
     async def forward(request: Request, path: str):
         nonlocal upstream, token
         if path.startswith("api/resident"):
-            return error_response(ErrorCode.NOT_FOUND, "Not found.", 404)
+            return error_response(ErrorCode.NOT_FOUND, ErrorMessage.NOT_FOUND, 404)
         if path != "api" and not path.startswith("api/") and path not in _API_DOCS:
             if request.method in {"GET", "HEAD"}:
                 return assets.serve(path)
-            return error_response(ErrorCode.HTTP_ERROR, "Method Not Allowed", 405)
+            return error_response(ErrorCode.HTTP_ERROR, ErrorMessage.METHOD_NOT_ALLOWED, 405)
         route = request.scope["raw_path"]
         query = request.scope.get("query_string", b"")
         url = upstream.copy_with(raw_path=route + (b"?" + query if query else b""))
@@ -92,7 +92,9 @@ def create_gateway(
                     headers["X-Syvrio-Token"] = token
             if not endpoint or request.method not in {"GET", "HEAD"}:
                 return error_response(
-                    ErrorCode.BACKEND_UNAVAILABLE, "The resident backend is unavailable.", 503
+                    ErrorCode.BACKEND_UNAVAILABLE,
+                    ErrorMessage.THE_RESIDENT_BACKEND_IS_UNAVAILABLE,
+                    503,
                 )
             retry = client.build_request(
                 request.method, upstream.copy_with(raw_path=url.raw_path), headers=headers
@@ -101,11 +103,13 @@ def create_gateway(
                 response = await client.send(retry, stream=True)
             except httpx.HTTPError:
                 return error_response(
-                    ErrorCode.BACKEND_UNAVAILABLE, "The resident backend is unavailable.", 503
+                    ErrorCode.BACKEND_UNAVAILABLE,
+                    ErrorMessage.THE_RESIDENT_BACKEND_IS_UNAVAILABLE,
+                    503,
                 )
         except httpx.HTTPError:
             return error_response(
-                ErrorCode.BACKEND_UNAVAILABLE, "The resident backend is unavailable.", 503
+                ErrorCode.BACKEND_UNAVAILABLE, ErrorMessage.THE_RESIDENT_BACKEND_IS_UNAVAILABLE, 503
             )
         if path == "api/health" and request.method == "GET" and response.status_code == 200:
             try:
@@ -116,7 +120,7 @@ def create_gateway(
             except (httpx.HTTPError, ValueError, TypeError):
                 return error_response(
                     ErrorCode.BACKEND_UNAVAILABLE,
-                    "The resident returned an invalid health response.",
+                    ErrorMessage.THE_RESIDENT_RETURNED_AN_INVALID_HEALTH_RESPONSE,
                     503,
                 )
             finally:

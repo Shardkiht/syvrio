@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from ...infra.errors import ErrorCode
+from ...infra.errors import ErrorCode, ErrorMessage
 from .models import ApiErrorResponse, ErrorDetail
 
 STATE_MODIFYING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -44,12 +44,16 @@ def guard_hosts(app: FastAPI, host: str, extra: list[str] | None = None) -> None
     @app.middleware("http")
     async def check_request(request: Request, call_next):
         if _hostname(request.headers.get("host", "")) not in trusted:
-            return error_response(ErrorCode.UNTRUSTED_HOST, "This Host is not allowed.", 403)
+            return error_response(
+                ErrorCode.UNTRUSTED_HOST, ErrorMessage.THIS_HOST_IS_NOT_ALLOWED, 403
+            )
         origin = request.headers.get("origin")
         if (
             request.method in STATE_MODIFYING
             and origin
             and _hostname(urlsplit(origin).netloc) not in trusted
         ):
-            return error_response(ErrorCode.UNTRUSTED_ORIGIN, "Cross-site write rejected.", 403)
+            return error_response(
+                ErrorCode.UNTRUSTED_ORIGIN, ErrorMessage.CROSS_SITE_WRITE_REJECTED, 403
+            )
         return await call_next(request)
