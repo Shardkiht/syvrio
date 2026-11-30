@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, Response
 
 from ...backend.api.http import error_response
+from ...infra.errors import ErrorCode
 
 
 class WebAssets:
@@ -23,7 +24,7 @@ class WebAssets:
 
     def serve(self, full_path: str) -> Response:
         if full_path == "api" or full_path.startswith("api/"):
-            return error_response("not_found", "Not found.", 404)
+            return error_response(ErrorCode.NOT_FOUND, "Not found.", 404)
         if not self.ready:
             return error_response(
                 "assets_missing", "Web assets are not built. Run scripts/build_web.py.", 503

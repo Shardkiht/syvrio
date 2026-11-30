@@ -1,3 +1,4 @@
+import { describeError, ErrorCode } from '../../shared/errors';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, NetworkError, newRequestId, removeQueuedTurn, submitChat, type TurnReceipt } from '../../api/client';
 import { useDialogNavigation, type DeleteTarget } from '../commands/useDialogNavigation';
@@ -213,7 +214,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const currentSession = useCallback(() => chatRef.current.sessionId, []);
   const deliveryFailed = useCallback((error: unknown) => {
     if (error instanceof NetworkError) setOnline(false);
-    update(prev => ({ ...prev, error: error instanceof Error ? error.message : '发送失败' }));
+    update(prev => ({ ...prev, error: describeError(error) }));
   }, [update]);
   const onSelected = useCallback((sessionId: string | null, latest: boolean, confirmed?: ChatState) => {
     // 后端提交当前视图的新绑定后才解除原关联。
@@ -243,7 +244,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     if (selected.sessionId && !selected.messages.length && !stream.current && !navigationHistory.current) {
       loadSelectionHistory(selected.sessionId);
     }
-    update(prev => ({ ...prev, error: error instanceof Error ? error.message : '会话切换失败' }));
+    update(prev => ({ ...prev, error: describeError(error) }));
   }, [finishPreview, loadSelectionHistory, stream, update]);
   const onNavigationSettled = useCallback(() => {
     void refreshSessions();
@@ -272,7 +273,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       setPanel(current => current === opening ? next : current);
     } catch (error) {
       if (sequence !== commandSequence.current) return;
-      const loadError = error instanceof Error ? error.message : 'Unable to load the list.';
+      const loadError = describeError(error);
       setPanel(current => current === opening ? { ...opening, loading: false, loadError } : current);
     }
   }, [setPanel]);
@@ -295,7 +296,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       setPanel(current => current === opening ? { kind: 'topics', topics: next.topics } : current);
     } catch (error) {
       if (sequence !== commandSequence.current) return;
-      const loadError = error instanceof Error ? error.message : 'Unable to load the list.';
+      const loadError = describeError(error);
       setPanel(current => current === opening ? { kind: 'topics', topics: cached, loading: false, loadError } : current);
     }
   }, [setPanel]);
@@ -464,7 +465,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       if (review) throw error;
       if (isCompact && version === navigationVersion.current) setCompaction('failed');
       if (version === navigationVersion.current && sequence === commandSequence.current) {
-        const message = error instanceof Error ? error.message : 'The request failed.';
+        const message = describeError(error);
         setPanel(bare.startsWith('/rename ') ? {
           title: 'Rename session', rename: true, draft: requestLine.slice(7).trim(), message, feedback: 'error',
         } : {
@@ -604,12 +605,12 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
       if (draft.files && !code) draft = { ...draft, receiptUnknown: true };
-      if (code === 'edit_not_sent') draft = { ...draft, receiptUnknown: false };
+      if (code === ErrorCode.EDIT_NOT_SENT) draft = { ...draft, receiptUnknown: false };
       const rejected = ['edit_not_sent', 'invalid_upload', 'empty_message', 'command_required', 'upload_too_large'].includes(code ?? '');
       const stale = ['edit_conflict', 'session_mismatch', 'session_not_found'].includes(code ?? '');
       const mode = stale ? 'stale' : !draft.receiptUnknown && (!draft.files || rejected) ? 'edit' : 'retry';
       const message = error instanceof ApiError ? error.message : draft.files ? pending
-        : error instanceof Error ? error.message : 'Could not read the original attachments.';
+        : describeError(error);
       showFailedEdit(persistEdit({ sessionId, messageId, draft, error: message, mode, warning }));
     } finally {
       finishEdit();
@@ -736,7 +737,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       return true;
     } catch (error) {
       if (version === navigationVersion.current) {
-        update((prev) => ({ ...prev, error: error instanceof Error ? error.message : 'The message was not inserted.' }));
+        update((prev) => ({ ...prev, error: describeError(error) }));
       }
       return false;
     }
@@ -790,7 +791,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       }
       await refreshSessions();
     } catch (error) {
-      update(prev => ({ ...prev, error: error instanceof Error ? error.message : 'Archiving failed.' }));
+      update(prev => ({ ...prev, error: describeError(error) }));
     }
   }, [changeQueue, forget, refreshSessions, update]);
 
@@ -805,7 +806,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       preview => setDialog(current => current?.kind === 'delete' && current.target === target
         ? { kind: 'delete', target: { ...target, preview } } : current),
       error => setDialog(current => current?.kind === 'delete' && current.target === target
-        ? { kind: 'delete', target: { ...target, notice: error instanceof Error ? error.message : 'Could not load related pending items.' } }
+        ? { kind: 'delete', target: { ...target, notice: describeError(error) } }
         : current),
     );
   }, [open, setDialog]);
@@ -822,12 +823,12 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       discardFailedEdit(target.id);
       await refreshSessions();
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'pending_changed') {
+      if (error instanceof ApiError && error.code === ErrorCode.PENDING_CHANGED) {
         requestDeleteSession(target, error.message, deleting);
         return;
       }
       setDialog(current => current?.kind === 'delete' && current.target === deleting
-        ? { kind: 'delete', target: { ...target, notice: error instanceof Error ? error.message : 'Deletion failed.' } }
+        ? { kind: 'delete', target: { ...target, notice: describeError(error) } }
         : current);
     }
   }, [deleteTarget, discardFailedEdit, forget, open, refreshSessions, requestDeleteSession, setDialog]);

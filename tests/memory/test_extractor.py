@@ -42,7 +42,7 @@ def test_missing_context_does_not_add_dates_or_emotions():
     "start,end", [("2025", "2024"), ("2024-03", "2024-02"), ("2024-02-29", "2024-02-28")]
 )
 def test_context_rejects_reversed_validity(start, end):
-    with pytest.raises(ValidationError, match="结束时间"):
+    with pytest.raises(ValidationError, match="end date cannot be earlier"):
         MemoryContext(valid_from=start, valid_to=end)
 
 

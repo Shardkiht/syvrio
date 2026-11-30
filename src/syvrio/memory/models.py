@@ -47,12 +47,12 @@ class MemoryContext(BaseModel):
         if value is None:
             return None
         if not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?", value):
-            raise ValueError("事实日期须为 YYYY、YYYY-MM 或 YYYY-MM-DD")
+            raise ValueError("Fact dates must be YYYY, YYYY-MM, or YYYY-MM-DD.")
         parts = [int(part) for part in value.split("-")]
         try:
             date(parts[0], parts[1] if len(parts) > 1 else 1, parts[2] if len(parts) > 2 else 1)
         except ValueError as exc:
-            raise ValueError("事实日期不存在") from exc
+            raise ValueError("The fact date does not exist.") from exc
         return value
 
     @field_validator("location")
@@ -61,7 +61,7 @@ class MemoryContext(BaseModel):
         if value is not None:
             value = value.strip()
             if not value:
-                raise ValueError("上下文文本不能为空")
+                raise ValueError("Context text cannot be empty.")
         return value
 
     @model_validator(mode="after")
@@ -77,7 +77,7 @@ class MemoryContext(BaseModel):
             month = end_parts[1] if len(end_parts) > 1 else 12
             day = end_parts[2] if len(end_parts) > 2 else calendar.monthrange(year, month)[1]
             if start > date(year, month, day):
-                raise ValueError("事实生效结束时间不能早于开始时间")
+                raise ValueError("The fact end date cannot be earlier than its start date.")
         return self
 
 
@@ -231,7 +231,7 @@ class Inference(BaseModel):
     @classmethod
     def unique_sources(cls, values: list[str]) -> list[str]:
         if any(not value.strip() for value in values):
-            raise ValueError("推断来源 ID 不能为空")
+            raise ValueError("Inference source IDs cannot be empty.")
         return sorted({value.strip() for value in values})
 
 
@@ -245,7 +245,7 @@ class ReflectionProposal(BaseModel):
     @classmethod
     def nonempty_text(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("回顾候选不能为空。")
+            raise ValueError("Recall candidates cannot be empty.")
         return value.strip()
 
     @field_validator("source_ids")
@@ -267,7 +267,7 @@ class ProfileSummaryResponse(BaseModel):
     @classmethod
     def nonempty_summary(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("画像摘要不能为空。")
+            raise ValueError("The profile summary cannot be empty.")
         return value.strip()
 
 

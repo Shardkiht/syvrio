@@ -8,6 +8,7 @@ from typing import Callable
 from ..agent.context import CompactionPhase, ContextManager
 from ..agent.insertion import InsertionRequest, TurnInsertion
 from ..agent.runtime import AgentRuntime, TurnSettings
+from ..infra.errors import ErrorCode
 from ..infra.llm import ChatModelError, GenerationCancelled
 from ..infra.observability.diagnostics import record_event
 from ..infra.security.secrets import redact_secrets
@@ -213,7 +214,7 @@ class ConversationUseCases:
             for index, turn in enumerate(self._queue):
                 if turn.turn_id == turn_id:
                     return self._pop_queued(index)
-        raise ConversationError("inactive_turn", "This message is no longer queued.")
+        raise ConversationError(ErrorCode.INACTIVE_TURN, "This message is no longer queued.")
 
     def take_next(self) -> QueuedLine | None:
         with self._lock:
@@ -521,19 +522,19 @@ class ConversationUseCases:
     def browse(self, session_id: str) -> None:
         with self.scheduling.operation("switch"):
             if not self.session_exists(session_id):
-                raise ConversationError("session_not_found", "Session not found.")
+                raise ConversationError(ErrorCode.SESSION_NOT_FOUND, "Session not found.")
             self.runtime.browse(session_id)
 
     def navigate(self, session_id: str | None) -> SwitchResult:
         with self.scheduling.operation("new" if session_id is None else "switch"):
             if session_id is not None and not self.session_exists(session_id):
-                raise ConversationError("session_not_found", "Session not found.")
+                raise ConversationError(ErrorCode.SESSION_NOT_FOUND, "Session not found.")
             try:
                 return self.switch(session_id)
             except (KeyError, OSError, ValueError) as exc:
                 record_event("web.switch_failed", exc)
                 raise ConversationError(
-                    "session_unreadable", "Session could not be restored."
+                    ErrorCode.SESSION_UNREADABLE, "Session could not be restored."
                 ) from exc
 
     def switch(self, session_id: str | None) -> SwitchResult:
@@ -626,7 +627,8 @@ class ConversationUseCases:
                 return False
             if not confirmed:
                 raise ConversationError(
-                    "confirm_required", "Deleting a session is permanent; confirm the action first."
+                    ErrorCode.CONFIRM_REQUIRED,
+                    "Deleting a session is permanent; confirm the action first.",
                 )
             allowed, reason = self.delete_guard(session_id)
             if not allowed:

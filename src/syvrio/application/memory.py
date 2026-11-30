@@ -142,7 +142,9 @@ class MemoryUseCases:
                 raise ValueError("Provide a file count for streamed documents.")
             total_files = len(documents)
         if not total_files:
-            raise ValueError("没有找到支持导入的文件；目录只扫描当前层。")
+            raise ValueError(
+                "No supported files found for import; only the current directory level is scanned."
+            )
         total = ImportResult(apply=apply)
         for file_index, document in enumerate(documents, 1):
             file = document.name

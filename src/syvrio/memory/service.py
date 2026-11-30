@@ -234,7 +234,7 @@ class MemoryService:
     def validate_draft(self, draft: MemoryDraft) -> None:
         self.store.topic_name(draft.topic)
         if contains_secret(draft.model_dump_json(exclude_none=True)):
-            raise ValueError("检测到凭据，已拦截写入。")
+            raise ValueError("Credentials detected; the write was blocked.")
 
     def require_entry(self, entry_id: str, *, include_deprecated: bool = False) -> Entry:
         entry = self.store.find(entry_id)
@@ -340,7 +340,7 @@ class MemoryService:
         self, text: str, extractor=None, *, llm_config: LLMConfig | None = None
     ) -> tuple[tuple, list[Candidate]]:
         if not text.strip():
-            raise ValueError("导入内容为空。")
+            raise ValueError("The import content is empty.")
         if extractor is None:
             extractor = ImportExtractor(
                 llm_config or self.config.llm, topics=[item.topic for item in self.store.topics()]
@@ -512,22 +512,22 @@ class MemoryService:
         self, inference_id: str, action: str, text: str | None = None
     ) -> Inference:
         if action not in {"confirm", "reject", "correct"}:
-            raise ValueError("操作须为 confirm、reject 或 correct。")
+            raise ValueError("Action must be confirm, reject, or correct.")
         with self.work.write():
             old = self.inferences.get(inference_id)
             if old is None:
-                raise KeyError("推断不存在。")
+                raise KeyError("Inference not found.")
             target = "confirmed" if action == "confirm" else "deprecated"
             if action != "correct" and old.status == target:
                 return old
             if old.status == "deprecated":
-                raise ValueError("该推断已弃用。")
+                raise ValueError("This inference is deprecated.")
             stamp = utc_timestamp()
             updated = old.model_copy(update={"status": target, "updated_at": stamp})
             if action == "correct":
                 content = (text or "").strip()
                 if not content or contains_secret(content):
-                    raise ValueError("更正内容为空或包含凭据。")
+                    raise ValueError("The correction is empty or contains credentials.")
                 if content == old.text:
                     return old
                 if any(self.store.find(key) is None for key in old.source_ids):
@@ -641,7 +641,7 @@ class MemoryService:
             if item is None:
                 entry = self.store.find(entry_id)
                 if entry is None:
-                    raise KeyError(f"待确认项不存在：{item_id}")
+                    raise KeyError(f"Pending item not found: {item_id}")
                 if text_override is not None and text_override.strip() != entry.text:
                     raise ValueError("This pending item was already approved with different text.")
                 return entry
@@ -662,7 +662,7 @@ class MemoryService:
         with self.work.write():
             item = self.queue.resolve(item_id, "rejected")
             if item is None:
-                raise KeyError(f"待确认项不存在：{item_id}")
+                raise KeyError(f"Pending item not found: {item_id}")
             return item
 
     def topics(self) -> list[dict]:

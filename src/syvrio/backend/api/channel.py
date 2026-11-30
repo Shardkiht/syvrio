@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from ... import __version__
 from ...application.turns import ConversationTurn
-from ...infra.errors import SyvrioError
+from ...infra.errors import ErrorCode, SyvrioError
 from ...infra.llm import ModelType
 from ...infra.observability.diagnostics import record_event
 from ...infra.session import SESSION_ID_RE
@@ -15,6 +15,7 @@ from ...infra.session.errors import ConversationError, SessionDeletionChanged, S
 from ...infra.session.query import HistoryWindow
 from ..channel import ResidentChannel
 from ..ownership import BackendLease
+from .errors import CONVERSATION_DEFAULT_STATUS, CONVERSATION_STATUS
 from .models import (
     ActionResponse,
     CommandCatalogResponse,
@@ -57,23 +58,9 @@ class APIError(SyvrioError):
 
     @classmethod
     def from_conversation(cls, exc: ConversationError) -> APIError:
-        if exc.code in {
-            "invalid_request",
-            "invalid_title",
-            "invalid_session_id",
-            "empty_message",
-            "command_required",
-        }:
-            status = 422
-        elif exc.code == "session_unreadable":
-            status = 500
-        elif exc.code == "session_not_found":
-            status = 404
-        elif exc.code in {"turn_unavailable", "edit_not_sent", "shutting_down", "client_busy"}:
-            status = 503
-        else:
-            status = 409
-        return cls(exc.code, str(exc), status)
+        return cls(
+            exc.code, str(exc), CONVERSATION_STATUS.get(exc.code, CONVERSATION_DEFAULT_STATUS)
+        )
 
 
 class APIChannel(ResidentChannel):
@@ -116,7 +103,7 @@ class APIChannel(ResidentChannel):
                 try:
                     used = self._conversation.estimate_saved_usage(session_id)
                 except KeyError as exc:
-                    raise APIError("not_found", "Session not found.", 404) from exc
+                    raise APIError(ErrorCode.NOT_FOUND, "Session not found.", 404) from exc
         limits = self._conversation.context_limits(session_id)
         return ContextUsageResponse(
             session_id=session_id,
@@ -179,7 +166,9 @@ class APIChannel(ResidentChannel):
         session = self._sessions.load(session_id, include_reasoning=False)
         inputs = session.latest_turn_inputs()
         if not inputs or inputs[-1]["id"] != message_id:
-            raise APIError("stale_message", "Only the latest user message can be edited.", 409)
+            raise APIError(
+                ErrorCode.STALE_MESSAGE, "Only the latest user message can be edited.", 409
+            )
         return MessageDraft(
             text="\n\n".join(item["content"] for item in inputs),
             attachments=[
@@ -234,10 +223,12 @@ class APIChannel(ResidentChannel):
                 tool_preview=TOOL_CONTENT_LIMIT,
             )
         except KeyError as exc:
-            raise APIError("session_not_found", "Session not found.", 404) from exc
+            raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
         except (ValueError, OSError) as exc:
             record_event("web.history_unreadable", exc)
-            raise APIError("session_unreadable", "Session history could not be read.", 500) from exc
+            raise APIError(
+                ErrorCode.SESSION_UNREADABLE, "Session history could not be read.", 500
+            ) from exc
         return self.project_history(page, current=self._conversation.current_id == session_id)
 
     def tool_result(self, session_id: str, record_id: str, *, archived: bool = False) -> str:
@@ -245,9 +236,9 @@ class APIChannel(ResidentChannel):
         try:
             content = self._sessions.tool_content(session_id, record_id, archived=archived)
         except KeyError as exc:
-            raise APIError("session_not_found", "Session not found.", 404) from exc
+            raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
         if content is None:
-            raise APIError("not_found", "This tool result is no longer available.", 404)
+            raise APIError(ErrorCode.NOT_FOUND, "This tool result is no longer available.", 404)
         return content
 
     @staticmethod
@@ -350,13 +341,13 @@ class APIChannel(ResidentChannel):
         try:
             items, revision = self._conversation.deletion_preview(session_id, archived=True)
         except KeyError as exc:
-            raise APIError("session_not_found", "Session not found.", 404) from exc
+            raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
         except SessionProtectedError as exc:
-            raise APIError("session_protected", str(exc), 409) from exc
+            raise APIError(ErrorCode.SESSION_PROTECTED, str(exc), 409) from exc
         except (ValueError, OSError) as exc:
             record_event("session.delete_failed", exc)
             raise APIError(
-                "delete_failed", "The related pending items could not be read.", 500
+                ErrorCode.DELETE_FAILED, "The related pending items could not be read.", 500
             ) from exc
         return SessionDeletionPreview(
             pending=[PendingDeletionItem(id=item.id, text=item.text) for item in items],
@@ -372,15 +363,15 @@ class APIChannel(ResidentChannel):
             if not self._conversation.delete_session(
                 session_id, pending_revision, confirmed=confirmed
             ):
-                raise APIError("session_not_found", "Session not found.", 404)
+                raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404)
         except SessionProtectedError as exc:
-            raise APIError("session_protected", str(exc), 409) from exc
+            raise APIError(ErrorCode.SESSION_PROTECTED, str(exc), 409) from exc
         except SessionDeletionChanged as exc:
-            raise APIError("pending_changed", str(exc), 409) from exc
+            raise APIError(ErrorCode.PENDING_CHANGED, str(exc), 409) from exc
         except (OSError, ValueError) as exc:
             record_event("session.delete_failed", exc)
             raise APIError(
-                "delete_failed",
+                ErrorCode.DELETE_FAILED,
                 "Session could not be deleted; the file was kept.",
                 500,
             ) from exc
@@ -420,7 +411,7 @@ class APIChannel(ResidentChannel):
         """供应商凭据只保存在服务器端，接口仅返回是否已配置。"""
         settings = self._app_service.settings
         if not settings.supports_provider(provider):
-            raise APIError("unknown_provider", "Unknown provider.", 404)
+            raise APIError(ErrorCode.UNKNOWN_PROVIDER, "Unknown provider.", 404)
         with (
             self.scheduling.operation("provider", require_idle=body.action != "set_endpoint"),
             self.scheduling.settings_lock,
@@ -428,7 +419,7 @@ class APIChannel(ResidentChannel):
             if body.action == "remove_key":
                 if not body.confirmed:
                     raise APIError(
-                        "confirm_required",
+                        ErrorCode.CONFIRM_REQUIRED,
                         "Confirm deletion of the saved API key.",
                         409,
                     )
@@ -440,7 +431,7 @@ class APIChannel(ResidentChannel):
             elif body.action == "update_key":
                 result = settings.update_provider_key(provider, body.api_key)
             else:
-                raise APIError("invalid_action", "Unknown provider action.", 422)
+                raise APIError(ErrorCode.INVALID_ACTION, "Unknown provider action.", 422)
         return ActionResponse(
             ok=result.ok,
             message=result.message,
@@ -472,4 +463,4 @@ class APIChannel(ResidentChannel):
     @staticmethod
     def _validate_session_id(session_id: str) -> None:
         if not SESSION_ID_RE.fullmatch(session_id):
-            raise APIError("invalid_session_id", "Invalid session ID.", 422)
+            raise APIError(ErrorCode.INVALID_SESSION_ID, "Invalid session ID.", 422)

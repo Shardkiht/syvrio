@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import type { ActionFeedback } from '../../shared/ActionFeedback';
@@ -45,7 +46,7 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
       }
     } catch (failure) {
       if (request.signal.aborted) return;
-      const message = failure instanceof Error ? failure.message : 'Could not load models';
+      const message = describeError(failure);
       if (refresh) setFeedback({ kind: 'error', message: `Could not refresh the model list. ${message}` });
       else setError(message);
     } finally {

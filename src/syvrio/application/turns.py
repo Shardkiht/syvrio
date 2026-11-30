@@ -18,6 +18,7 @@ from weakref import WeakValueDictionary
 from pydantic import BaseModel
 
 from ..agent.runtime import ThinkingUpdate
+from ..infra.errors import ErrorCode
 from ..infra.session.attachments import AttachmentBatch
 from ..infra.session.errors import ConversationError
 from ..infra.session.receipts import ReceiptStore
@@ -222,7 +223,7 @@ class TurnRegistry:
         submit: Callable[[], ConversationTurn],
     ) -> dict:
         if not re.fullmatch(r"[a-f0-9]{32}", submission_id):
-            raise ConversationError("invalid_request", "Invalid submission ID.")
+            raise ConversationError(ErrorCode.INVALID_REQUEST, "Invalid submission ID.")
         files = [(item.name, item.sha256) for item in attachments.files] if attachments else []
         payload = json.dumps([session_id, message.strip(), files], ensure_ascii=False).encode()
         signature = hashlib.sha256(payload).hexdigest()

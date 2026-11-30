@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from threading import RLock
 from typing import Protocol
 
+from ..infra.errors import ErrorCode
 from ..infra.session import Session
 from ..infra.session.attachments import AttachmentBatch
 from ..infra.session.errors import ConversationError
@@ -40,7 +41,7 @@ class ConversationDirectory[C: ConversationOwner]:
 
     def _require_open(self) -> None:
         if self._closed:
-            raise ConversationError("shutting_down", "The service is shutting down.")
+            raise ConversationError(ErrorCode.SHUTTING_DOWN, "The service is shutting down.")
 
     def session_busy(self, session_id: str) -> bool:
         # 后台调用方已持有 Vault 锁，使用不可变的通道快照，避免反向获取导航锁。
@@ -179,7 +180,7 @@ class ConversationDirectory[C: ConversationOwner]:
             conversation = (self._bound(session_id) or self.channel(view)).conversation
             with conversation.scheduling.operation("rename", require_idle=False):
                 if not conversation.session_exists(session_id):
-                    raise ConversationError("session_not_found", "Session not found.")
+                    raise ConversationError(ErrorCode.SESSION_NOT_FOUND, "Session not found.")
                 conversation.rename_session(session_id, title)
 
     def set_archived(self, session_id: str, archived: bool) -> None:
@@ -187,7 +188,7 @@ class ConversationDirectory[C: ConversationOwner]:
             self._require_open()
             bound = self._bound(session_id)
             if bound in self._submitting:
-                raise ConversationError("busy", "A message is being submitted.")
+                raise ConversationError(ErrorCode.BUSY, "A message is being submitted.")
             (bound or self.owner).conversation.set_archived(session_id, archived)
             if bound is not None and archived:
                 for key in [key for key, channel in self._views.items() if channel is bound]:

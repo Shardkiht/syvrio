@@ -25,6 +25,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.types import Lifespan, Receive, Scope, Send
 
 from ...application.command_catalog import parse_command
+from ...infra.errors import ErrorCode
 from ...infra.llm import ModelType
 from ...infra.observability.diagnostics import record_event
 from ...infra.session.attachment_policy import ATTACHMENT_POLICY, IMAGE_TYPES
@@ -74,9 +75,11 @@ def _download_storage() -> Iterator[None]:
         yield
     except OSError as exc:
         if exc.errno == errno.ENOSPC:
-            raise APIError("download_storage_full", "Insufficient temporary storage.", 507) from exc
+            raise APIError(
+                ErrorCode.DOWNLOAD_STORAGE_FULL, "Insufficient temporary storage.", 507
+            ) from exc
         raise APIError(
-            "download_storage_error", "Temporary download storage is unavailable.", 500
+            ErrorCode.DOWNLOAD_STORAGE_ERROR, "Temporary download storage is unavailable.", 500
         ) from exc
 
 
@@ -116,7 +119,7 @@ def create_api(
             try:
                 UUID(key)
             except ValueError as exc:
-                raise APIError("invalid_view", "Invalid client view.", 422) from exc
+                raise APIError(ErrorCode.INVALID_VIEW, "Invalid client view.", 422) from exc
         return key
 
     def channel(request: Request) -> APIChannel:
@@ -142,12 +145,12 @@ def create_api(
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(request: Request, exc: RequestValidationError):
-        return error_response("invalid_request", "Invalid request payload.", 422)
+        return error_response(ErrorCode.INVALID_REQUEST, "Invalid request payload.", 422)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException):
         return error_response(
-            "not_found" if exc.status_code == 404 else "http_error",
+            ErrorCode.NOT_FOUND if exc.status_code == 404 else "http_error",
             str(exc.detail),
             exc.status_code,
         )
@@ -156,7 +159,7 @@ def create_api(
     async def _unexpected(request: Request, exc: Exception):
         # 避免将异常调用栈或聊天内容泄露给浏览器。
         record_event("web.unhandled", exc)
-        return error_response("internal_error", "Internal server error.", 500)
+        return error_response(ErrorCode.INTERNAL_ERROR, "Unknown error.", 500)
 
     if resident_token:
         from .update_admission import guard_update_writes
@@ -167,7 +170,7 @@ def create_api(
         def authenticate(request: Request) -> None:
             supplied = request.headers.get("x-syvrio-token", "")
             if not secrets.compare_digest(supplied.encode(), resident_token.encode()):
-                raise APIError("forbidden", "Local credentials required.", 403)
+                raise APIError(ErrorCode.FORBIDDEN, "Local credentials required.", 403)
 
         @app.get("/api/resident", include_in_schema=False)
         def resident_info(request: Request):
@@ -184,9 +187,11 @@ def create_api(
                 try:
                     return await asyncio.to_thread(operations.import_documents, upload, apply)
                 except ValidationError as exc:
-                    raise APIError("invalid_import", "Invalid document upload.", 422) from exc
+                    raise APIError(
+                        ErrorCode.INVALID_IMPORT, "Invalid document upload.", 422
+                    ) from exc
                 except ValueError as exc:
-                    raise APIError("invalid_import", str(exc), 422) from exc
+                    raise APIError(ErrorCode.INVALID_IMPORT, str(exc), 422) from exc
 
         @app.post("/api/resident/{operation}", include_in_schema=False)
         def local_operation(request: Request, operation: str, body: dict):
@@ -194,11 +199,13 @@ def create_api(
             if operation in {"update_drain", "update_resume"}:
                 ticket = body.get("ticket")
                 if not isinstance(ticket, str) or not re.fullmatch(r"[0-9a-f]{32}", ticket):
-                    raise APIError("invalid_request", "Invalid update ticket.", 422)
+                    raise APIError(ErrorCode.INVALID_REQUEST, "Invalid update ticket.", 422)
                 if operation == "update_drain":
                     if not owner.activity.reserve(ticket, lambda: owner.directory.busy):
                         raise APIError(
-                            "update_busy", "Wait for active work to finish before updating.", 409
+                            ErrorCode.UPDATE_BUSY,
+                            "Wait for active work to finish before updating.",
+                            409,
                         )
                 else:
                     owner.activity.release(ticket)
@@ -211,9 +218,13 @@ def create_api(
                     return mcp_writes.apply(view_key(request), **body)
                 return operations.dispatch(operation, body)
             except KeyError as exc:
-                raise APIError("not_found", str(exc), 404) from exc
+                raise APIError(ErrorCode.NOT_FOUND, "Unknown operation.", 404) from exc
             except (TypeError, ValueError, GitError) as exc:
-                raise APIError("invalid_operation", str(exc), 422) from exc
+                # 参数 ValueError 与 GitError 的 message 可读，TypeError 等技术异常不透出原文。
+                message = (
+                    "Invalid operation parameters." if isinstance(exc, TypeError) else str(exc)
+                )
+                raise APIError(ErrorCode.INVALID_OPERATION, message, 422) from exc
 
     @app.get("/api/health", response_model=HealthResponse, tags=["web"])
     async def health(request: Request):
@@ -226,7 +237,9 @@ def create_api(
             record_event("update.failed", exc)
             if exc.stage in {"unmanaged", "busy"}:
                 raise APIError(f"update_{exc.stage}", str(exc), 409) from exc
-            raise APIError("update_error", "Check the managed update configuration.", 400) from exc
+            raise APIError(
+                ErrorCode.UPDATE_ERROR, "Check the managed update configuration.", 400
+            ) from exc
         except (
             ValueError,
             KeyError,
@@ -237,7 +250,7 @@ def create_api(
         ) as exc:
             record_event("update.failed", exc)
             raise APIError(
-                "update_unavailable", "Software update service unavailable.", 503
+                ErrorCode.UPDATE_UNAVAILABLE, "Software update service unavailable.", 503
             ) from exc
 
     @app.get("/api/update", response_model=UpdateCheckResponse, tags=["updates"])
@@ -265,17 +278,19 @@ def create_api(
     @app.post("/api/update", status_code=202, response_model=UpdateJobResponse, tags=["updates"])
     def start_update(request: Request, body: UpdateRequest):
         if not resident_token:
-            raise APIError("forbidden", "A managed resident is required.", 403)
+            raise APIError(ErrorCode.FORBIDDEN, "A managed resident is required.", 403)
         authenticate(request)
         if (
             request.headers.get("content-type", "").partition(";")[0].strip().lower()
             != "application/json"
         ):
-            raise APIError("invalid_request", "Send a JSON confirmation.", 415)
+            raise APIError(ErrorCode.INVALID_REQUEST, "Send a JSON confirmation.", 415)
         if not body.confirmed or not re.fullmatch(r"\d{1,10}\.\d{1,10}\.\d{1,10}", body.version):
-            raise APIError("invalid_update", "Confirm a specific stable release.", 422)
+            raise APIError(ErrorCode.INVALID_UPDATE, "Confirm a specific stable release.", 422)
         if owner.activity.background_busy or owner.directory.busy:
-            raise APIError("update_busy", "Wait for active work to finish before updating.", 409)
+            raise APIError(
+                ErrorCode.UPDATE_BUSY, "Wait for active work to finish before updating.", 409
+            )
         return update_operation(software_update.start, body.version, owner._service.paths)
 
     @app.get("/api/context-usage", response_model=ContextUsageResponse, tags=["web"])
@@ -287,7 +302,7 @@ def create_api(
         try:
             return {"sources": owner._app_service.memory.inference_sources(item_id)}
         except KeyError as exc:
-            raise APIError("not_found", "Inference not found.", 404) from exc
+            raise APIError(ErrorCode.NOT_FOUND, "Inference not found.", 404) from exc
 
     @app.get("/api/memories", tags=["web"])
     def memories(
@@ -296,18 +311,20 @@ def create_api(
         try:
             return owner._app_service.memory.browse_memories(topic, q, after, limit)
         except ValueError as exc:
-            raise APIError("invalid_topic", "Invalid or ambiguous topic.", 422) from exc
+            raise APIError(ErrorCode.INVALID_TOPIC, "Invalid or ambiguous topic.", 422) from exc
 
     @app.post("/api/memories", tags=["web"])
     def create_memory(body: AddMemoryRequest):
         if not body.confirmed:
-            raise APIError("confirmation_required", "Confirm before adding a memory.", 409)
+            raise APIError(ErrorCode.CONFIRMATION_REQUIRED, "Confirm before adding a memory.", 409)
         try:
             entry = owner._app_service.memory.add_memory(body.topic, body.text, body.request_id)
         except ValidationError as exc:
-            raise APIError("invalid_memory", "Check the memory text and topic.", 422) from exc
+            raise APIError(
+                ErrorCode.INVALID_MEMORY, "Check the memory text and topic.", 422
+            ) from exc
         except ValueError as exc:
-            raise APIError("invalid_memory", str(exc), 422) from exc
+            raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
         return {"id": entry.id, "revision": entry.revision}
 
     @app.get("/api/memories/{entry_id}", tags=["web"])
@@ -315,24 +332,26 @@ def create_api(
         try:
             return owner._app_service.memory.read_memory(entry_id)
         except MemoryTargetError as exc:
-            raise APIError("memory_unavailable", str(exc), 404) from exc
+            raise APIError(ErrorCode.MEMORY_UNAVAILABLE, str(exc), 404) from exc
 
     @app.put("/api/memories/{entry_id}", tags=["web"])
     def edit_memory(entry_id: str, body: EditMemoryRequest):
         if not body.confirmed:
-            raise APIError("confirmation_required", "Confirm before changing a memory.", 409)
+            raise APIError(
+                ErrorCode.CONFIRMATION_REQUIRED, "Confirm before changing a memory.", 409
+            )
         try:
             entry = owner._app_service.memory.edit_memory(
                 entry_id, body.text, body.expected_revision
             )
         except MemoryRevisionConflict as exc:
-            raise APIError("memory_changed", str(exc), 409) from exc
+            raise APIError(ErrorCode.MEMORY_CHANGED, str(exc), 409) from exc
         except MemoryTargetError as exc:
-            raise APIError("memory_unavailable", str(exc), 404) from exc
+            raise APIError(ErrorCode.MEMORY_UNAVAILABLE, str(exc), 404) from exc
         except ValidationError as exc:
-            raise APIError("invalid_memory", "Check the memory text.", 422) from exc
+            raise APIError(ErrorCode.INVALID_MEMORY, "Check the memory text.", 422) from exc
         except ValueError as exc:
-            raise APIError("invalid_memory", str(exc), 422) from exc
+            raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
         return {"id": entry.id, "revision": entry.revision}
 
     @app.get("/api/maintenance", tags=["web"])
@@ -356,25 +375,27 @@ def create_api(
         try:
             return owner._service.maintenance_reviews.resolve(suggestion_id, body)
         except KeyError as exc:
-            raise APIError("not_found", "Maintenance suggestion not found.", 404) from exc
+            raise APIError(ErrorCode.NOT_FOUND, "Maintenance suggestion not found.", 404) from exc
         except ReviewConflict as exc:
-            raise APIError("maintenance_changed", str(exc), 409) from exc
+            raise APIError(ErrorCode.MAINTENANCE_CHANGED, str(exc), 409) from exc
         except ValueError as exc:
-            raise APIError("invalid_decision", str(exc), 422) from exc
+            raise APIError(ErrorCode.INVALID_DECISION, str(exc), 422) from exc
 
     @app.get("/api/pending/{item_id}/evidence", tags=["web"])
     def pending_evidence(item_id: str):
         try:
             return owner._app_service.memory.pending_evidence(item_id)
         except KeyError as exc:
-            raise APIError("not_found", "This candidate is no longer pending.", 404) from exc
+            raise APIError(
+                ErrorCode.NOT_FOUND, "This candidate is no longer pending.", 404
+            ) from exc
 
     @app.get("/api/sessions/search", tags=["web"])
     def search_chats(
         q: str = Query(min_length=1, max_length=160), limit: int = Query(20, ge=1, le=50)
     ):
         if not q.strip():
-            raise APIError("invalid_query", "Enter a keyword.", 422)
+            raise APIError(ErrorCode.INVALID_QUERY, "Enter a keyword.", 422)
         return owner._service.session_query.search_chats(q, limit)
 
     @app.get("/api/sessions/{session_id}/messages/{message_id}/context", tags=["web"])
@@ -382,7 +403,9 @@ def create_api(
         try:
             return owner._service.session_query.search_message(session_id, message_id)
         except KeyError as exc:
-            raise APIError("not_found", "This message is no longer available.", 404) from exc
+            raise APIError(
+                ErrorCode.NOT_FOUND, "This message is no longer available.", 404
+            ) from exc
 
     @app.get("/api/sessions", response_model=SessionListResponse, tags=["web"])
     async def sessions(
@@ -527,13 +550,17 @@ def create_api(
                         session_id, message_id, attachment_id, write_chunk, archived=archived
                     )
                 except KeyError as exc:
-                    raise APIError("session_not_found", "Session not found.", 404) from exc
+                    raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
                 except (DocumentError, ValueError, TypeError, OSError) as exc:
                     raise APIError(
-                        "attachment_unavailable", "Restore the matching attachment archive.", 404
+                        ErrorCode.ATTACHMENT_UNAVAILABLE,
+                        "Restore the matching attachment archive.",
+                        404,
                     ) from exc
             if original is None:
-                raise APIError("attachment_not_found", "Attachment not found in this message.", 404)
+                raise APIError(
+                    ErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found in this message.", 404
+                )
             item, stat = original
             image_format = IMAGE_TYPES.get(Path(item.filename).suffix)
             inline = (
@@ -562,7 +589,7 @@ def create_api(
     async def run_command(request: Request, body: CommandRequest):
         line = body.line
         if body.pending_text is not None and body.inference_text is not None:
-            raise APIError("invalid_request", "Supply only one edited text field.", 422)
+            raise APIError(ErrorCode.INVALID_REQUEST, "Supply only one edited text field.", 422)
         text = body.pending_text if body.pending_text is not None else body.inference_text
         if text is not None:
             command, action = (
@@ -572,15 +599,19 @@ def create_api(
             parts = argument.split()
             if name != command or len(parts) != 2 or parts[0].lower() != action:
                 raise APIError(
-                    "invalid_request", f"Edited text requires /{command} {action} <id>.", 422
+                    ErrorCode.INVALID_REQUEST,
+                    f"Edited text requires /{command} {action} <id>.",
+                    422,
                 )
             if not text.strip():
-                raise APIError("invalid_request", "Edited text cannot be blank.", 422)
+                raise APIError(ErrorCode.INVALID_REQUEST, "Edited text cannot be blank.", 422)
             line = f"/{command} {action} {parts[1]} {text}"
         if body.expected_message_id is not None and (
             parse_command(line)[0] != "undo" or not body.session_id
         ):
-            raise APIError("invalid_request", "A message target requires /undo and a session.", 422)
+            raise APIError(
+                ErrorCode.INVALID_REQUEST, "A message target requires /undo and a session.", 422
+            )
         if parse_command(line) == ("new", ""):
             return await asyncio.to_thread(views.new_command, view_key(request), body.session_id)
         return await asyncio.to_thread(
@@ -605,7 +636,7 @@ def create_api(
         replace: str | None = Query(None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$"),
     ):
         if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
-            raise APIError("invalid_upload", "Send files as multipart form data.", 415)
+            raise APIError(ErrorCode.INVALID_UPLOAD, "Send files as multipart form data.", 415)
 
         async def limited_body():
             size = 0
@@ -613,7 +644,9 @@ def create_api(
                 size += len(chunk)
                 if size > ATTACHMENT_POLICY.max_batch_bytes + 512 * 1024:
                     raise APIError(
-                        "upload_too_large", "Attachment request exceeds the batch limit.", 413
+                        ErrorCode.UPLOAD_TOO_LARGE,
+                        "Attachment request exceeds the batch limit.",
+                        413,
                     )
                 yield chunk
 
@@ -625,7 +658,7 @@ def create_api(
                 max_fields=3,
             ).parse()
         except MultiPartException as exc:
-            raise APIError("invalid_upload", "Invalid multipart upload.", 422) from exc
+            raise APIError(ErrorCode.INVALID_UPLOAD, "Invalid multipart upload.", 422) from exc
         try:
             message = form.get("message", "")
             session_id = form.get("session_id") or None
@@ -637,13 +670,13 @@ def create_api(
                 and not isinstance(session_id, str)
                 or not all(isinstance(item, UploadFile) for item in uploads)
             ):
-                raise APIError("invalid_upload", "Invalid attachment or message.", 422)
+                raise APIError(ErrorCode.INVALID_UPLOAD, "Invalid attachment or message.", 422)
             submission_id = form.get("submission_id")
             if submission_id is not None and (
                 not isinstance(submission_id, str)
                 or not re.fullmatch(r"[a-f0-9]{32}", submission_id)
             ):
-                raise APIError("invalid_request", "Invalid submission identifier.", 422)
+                raise APIError(ErrorCode.INVALID_REQUEST, "Invalid submission identifier.", 422)
             body = ChatRequest(
                 message=message.strip() or "Analyze the attached files.",
                 session_id=session_id,
@@ -656,7 +689,7 @@ def create_api(
                     [(item.filename or "", item.file) for item in uploads],
                 )
             except DocumentError as exc:
-                raise APIError("invalid_upload", str(exc), 422) from exc
+                raise APIError(ErrorCode.INVALID_UPLOAD, str(exc), 422) from exc
         finally:
             await form.close()
         try:
@@ -677,7 +710,9 @@ def create_api(
         if body.submission_id is not None:
             if replace is not None or request.query_params.get("receipt") != "1":
                 raise APIError(
-                    "invalid_request", "A submission ID requires a regular delivery receipt.", 422
+                    ErrorCode.INVALID_REQUEST,
+                    "A submission ID requires a regular delivery receipt.",
+                    422,
                 )
             receipt = await asyncio.to_thread(
                 owner.directory.submit_once,
@@ -700,7 +735,7 @@ def create_api(
             selected = channel(request)
             edit_id = request.headers.get("x-syvrio-edit")
             if edit_id is not None and not re.fullmatch(r"[a-f0-9]{32}", edit_id):
-                raise APIError("invalid_request", "Invalid edit receipt identifier.", 422)
+                raise APIError(ErrorCode.INVALID_REQUEST, "Invalid edit receipt identifier.", 422)
             # 页面重载会获得新的导航视图。凭已保存的编辑令牌、会话、目标和请求内容，
             # 仍能取回原来的回执。
             receipt_owner = f"edit:{edit_id}" if edit_id else view_key(request)
@@ -738,7 +773,7 @@ def create_api(
         turn = selected.scheduling.registry.get(turn_id, selected._conversation.current_id)
         if turn is None:
             raise APIError(
-                "turn_not_found", "This turn is unavailable. Reload session history.", 404
+                ErrorCode.TURN_NOT_FOUND, "This turn is unavailable. Reload session history.", 404
             )
         return StreamingResponse(
             selected.stream(turn, after),

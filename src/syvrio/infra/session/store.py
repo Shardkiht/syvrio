@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from threading import RLock
 from typing import Any
 
+from ..errors import ErrorCode
 from ..llm.tokens import estimate_tokens
 from ..security.secrets import redact_secrets
 from ..storage.database import encode, on_commit, transaction
@@ -316,7 +317,9 @@ class SessionStore(SessionQuery):
 
     def rename(self, session: Session, title: str) -> None:
         if not isinstance(title, str) or not (title := title.strip()) or len(title) > 80:
-            raise ConversationError("invalid_title", "Enter a session title of 1 to 80 characters.")
+            raise ConversationError(
+                ErrorCode.INVALID_TITLE, "Enter a session title of 1 to 80 characters."
+            )
         self.append(session, {"type": "title", "title": title})
 
     def set_archived(self, session_id, archived):

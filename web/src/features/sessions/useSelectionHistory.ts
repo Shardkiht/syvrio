@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useCallback, useRef, useState, type MutableRefObject } from 'react';
 import { api, ApiError, NetworkError } from '../../api/client';
 import { initialChatState, loadHistory, toggleSegment, type ChatState } from '../chat/chat';
@@ -117,7 +118,7 @@ export function useSelectionHistory(
     }).catch((error: unknown) => {
       if (current()) {
         setRetry(() => selfRef.current(id));
-        update(prev => ({ ...prev, error: error instanceof Error ? error.message : '会话历史加载失败' }));
+        update(prev => ({ ...prev, error: describeError(error) }));
       }
     }).finally(() => {
       if (history.current === loading) {

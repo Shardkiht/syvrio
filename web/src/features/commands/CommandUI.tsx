@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { searchCommands, type ResultAction, type ResultPanel, type Suggestion } from './commands';
 import { isComposing } from '../../shared/shortcuts';
@@ -209,7 +210,7 @@ export function CommandResultDialog({ panel, title, onRun, onClose, onBack }: {
     setRefreshSource(refresh ? panel : null);
     setActionError('');
     try { await onRun(line); }
-    catch (error) { setActionError(error instanceof Error ? error.message : 'The command failed. Try again.'); }
+    catch (error) { setActionError(describeError(error)); }
     finally { setWorking(null); }
   };
   const grouped = Boolean(panel.groups?.length);

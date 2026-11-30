@@ -43,7 +43,7 @@ def read_document(path: Path, *, content: bytes | None = None, filename: str | N
         )
     try:
         if (path.stat().st_size if content is None else len(content)) > MAX_DOCUMENT_BYTES:
-            raise DocumentError("文件超过 20 MiB，请拆分后导入。")
+            raise DocumentError("The file exceeds 20 MiB. Split it before importing.")
         if suffix in TEXT_SUFFIXES:
             raw = path.read_bytes() if content is None else content
             # 只凭 BOM 识别 UTF-16，避免把无 BOM 的普通文本误判成 UTF-16。
@@ -60,7 +60,7 @@ def read_document(path: Path, *, content: bytes | None = None, filename: str | N
                 except UnicodeError:
                     continue
             if text is None or "\0" in text:
-                raise DocumentError("无法解码文本，请转换为 UTF-8 后重试。")
+                raise DocumentError("Could not decode the text. Convert it to UTF-8 and retry.")
         else:
             try:
                 from markitdown import MarkItDown
@@ -81,7 +81,11 @@ def read_document(path: Path, *, content: bytes | None = None, filename: str | N
         raise
     except Exception as exc:
         # 不回显解析器异常里的文档片段或内部路径。
-        raise DocumentError("文件读取或解析失败，请检查文件是否损坏、加密或缺少解析依赖。") from exc
+        raise DocumentError(
+            "Could not read or parse the file. Check that it is not corrupted, encrypted, or missing a parser dependency."
+        ) from exc
     if not text.strip():
-        raise DocumentError("未提取到文字；扫描件或图片需先做 OCR，再导入文本。")
+        raise DocumentError(
+            "No text extracted; scanned documents or images need OCR before importing."
+        )
     return text

@@ -1,3 +1,4 @@
+import { describeError } from '../../shared/errors';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CommandDialog, moveOption } from '../commands/CommandUI';
 import { api } from '../../api/client';
@@ -243,7 +244,7 @@ export function SettingsPanel({
       const failure = [thinkResult, contextResult].find((item) => item.status === 'error');
       if (failure) setError(failure.message);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not load settings');
+      setError(describeError(failure));
     }
   }, []);
 
@@ -266,7 +267,7 @@ export function SettingsPanel({
       }
       return result;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Settings action failed');
+      setError(describeError(failure));
       return null;
     } finally {
       setBusy(false);

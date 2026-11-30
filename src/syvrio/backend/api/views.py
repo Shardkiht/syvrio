@@ -7,6 +7,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from threading import Lock
 
+from ...infra.errors import ErrorCode
 from ...infra.session.errors import SessionProtectedError
 from .channel import HISTORY_ITEM_LIMIT, TOOL_CONTENT_LIMIT, APIChannel, APIError
 from .models import (
@@ -96,9 +97,11 @@ class ClientViews:
                             if len(self._histories) > 16:
                                 self._histories.popitem(last=False)
         except KeyError as exc:
-            raise APIError("session_not_found", "Session not found.", 404) from exc
+            raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
         except (ValueError, OSError) as exc:
-            raise APIError("session_unreadable", "Session history could not be read.", 500) from exc
+            raise APIError(
+                ErrorCode.SESSION_UNREADABLE, "Session history could not be read.", 500
+            ) from exc
         return version, history if current else history.model_copy(update={"current": False})
 
     def archive(self, session_id: str, archived: bool) -> dict:
@@ -106,11 +109,13 @@ class ClientViews:
         try:
             self.owner.directory.set_archived(session_id, archived)
         except KeyError as exc:
-            raise APIError("session_not_found", "Session not found.", 404) from exc
+            raise APIError(ErrorCode.SESSION_NOT_FOUND, "Session not found.", 404) from exc
         except SessionProtectedError as exc:
-            raise APIError("session_protected", str(exc), 409) from exc
+            raise APIError(ErrorCode.SESSION_PROTECTED, str(exc), 409) from exc
         except (OSError, ValueError) as exc:
             raise APIError(
-                "archive_failed", "Could not move the conversation. The original was kept.", 409
+                ErrorCode.ARCHIVE_FAILED,
+                "Could not move the conversation. The original was kept.",
+                409,
             ) from exc
         return {"session_id": session_id, "archived": archived}

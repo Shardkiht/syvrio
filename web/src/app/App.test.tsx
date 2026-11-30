@@ -919,7 +919,7 @@ describe('Web client interactions', () => {
     send('hi');
     const row = within(screen.getByTestId('user-message'));
     expect(await row.findByRole('button', { name: 'Retry delivery' })).toBeTruthy();
-    expect(row.getByRole('status').textContent).toContain('Failed to fetch');
+    expect(row.getByRole('status').textContent).toContain('Network error');
     expect(screen.getByTestId('connection').textContent).toContain('Offline');
   });
 
