@@ -67,7 +67,13 @@ def _violations(paths, forbidden: tuple[str, ...], root: Path = ROOT) -> list[st
 def test_conversation_settings_and_model_loop_do_not_import_sqlite():
     paths = [
         p
-        for name in ("backend/service", "backend/domain/agent", "backend/api/http")
+        for name in (
+            "backend/service",
+            "backend/domain/agent",
+            "backend/api/http",
+            "backend/api/local",
+            "backend/api/mcp",
+        )
         for p in (ROOT / name).rglob("*.py")
     ]
     paths.extend(
