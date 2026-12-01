@@ -4,26 +4,19 @@ from __future__ import annotations
 
 import hashlib
 from collections import OrderedDict
-from dataclasses import dataclass
 from threading import Lock
 
-from ...infrastructure.errors import ErrorCode, ErrorMessage
-from ...infrastructure.persistence.errors import SessionProtectedError
+from ...infra.persistence.errors import SessionProtectedError
+from ...shared.errors import ErrorCode, ErrorMessage
 from .channel import HISTORY_ITEM_LIMIT, TOOL_CONTENT_LIMIT, APIChannel, APIError
 from .models import (
+    CachedHistory,
     CommandResponse,
     CreateSessionResponse,
     HistoryResponse,
     SwitchSessionHistoryResponse,
     SwitchSessionResponse,
 )
-
-
-@dataclass(frozen=True)
-class CachedHistory:
-    revision: int
-    version: str
-    history: HistoryResponse
 
 
 class ClientViews:

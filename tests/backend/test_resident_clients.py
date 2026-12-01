@@ -17,9 +17,9 @@ from syvrio.backend.api.http.channel import APIChannel as WebBackend
 from syvrio.backend.api.local.client import ResidentClient
 from syvrio.backend.api.mcp.server import build_server
 from syvrio.backend.bootstrap.endpoint import client_paths, discover, publish
-from syvrio.backend.domain.memory.models import MemoryDraft
-from syvrio.backend.domain.memory.service import MemoryService
-from syvrio.backend.infrastructure.llm import AssistantTurn
+from syvrio.backend.domain.model.llm import AssistantTurn
+from syvrio.backend.domain.model.memory import MemoryDraft
+from syvrio.backend.service.memory.service import MemoryService
 from syvrio.clients.tui.resident import ResidentChatApp
 from tests.support.resident_api import create_app
 
@@ -61,7 +61,7 @@ def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatc
     import json
 
     from syvrio.backend.bootstrap import endpoint
-    from syvrio.backend.infrastructure.config import load_config
+    from syvrio.backend.infra.config import load_config
 
     entry = tmp_path / "discovery.toml"
     vault = tmp_path / "vault"
@@ -95,7 +95,7 @@ def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatc
 def test_server_refuses_a_different_vault_after_acquiring_the_lease(headless_config, monkeypatch):
     from syvrio.backend.bootstrap import server
     from syvrio.backend.bootstrap.ownership import BackendLease
-    from syvrio.backend.infrastructure.config import ConfigError
+    from syvrio.backend.infra.config import ConfigError
 
     original = client_paths(headless_config)
     changed = headless_config.parent / "changed"
@@ -109,7 +109,7 @@ def test_server_refuses_a_different_vault_after_acquiring_the_lease(headless_con
 
 
 def test_automatic_first_start_with_missing_default_config(tmp_path, monkeypatch):
-    from syvrio.backend.infrastructure.config import default_config_path
+    from syvrio.backend.infra.config import default_config_path
 
     home = tmp_path / "clean-home"
     home.mkdir()
@@ -151,11 +151,11 @@ def test_foreground_backend_starts_without_the_web_package(headless_config):
 
 def test_stopped_deployment_reads_git_and_backup_at_the_same_path(tmp_path, headless_config):
     from syvrio.backend.bootstrap.maintenance import initialize_configured_vault
-    from syvrio.backend.domain.memory.store import MemoryStore
-    from syvrio.backend.infrastructure.config import load_config
-    from syvrio.backend.infrastructure.persistence import SessionStore
-    from syvrio.backend.infrastructure.persistence.backup import assemble
-    from syvrio.backend.infrastructure.vault.sync import GitSyncService
+    from syvrio.backend.infra.config import load_config
+    from syvrio.backend.infra.persistence import SessionStore
+    from syvrio.backend.infra.persistence.backup import assemble
+    from syvrio.backend.infra.persistence.memory.store import MemoryStore
+    from syvrio.backend.infra.vault.sync import GitSyncService
 
     initialize_configured_vault(headless_config, None)
     paths = client_paths(headless_config)
@@ -707,7 +707,7 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
     monkeypatch.setenv("SYVRIO_RUNTIME", str(tmp_path / "runtime"))
     monkeypatch.setenv("SYVRIO_VAULT", str(tmp_path / "vault"))
     cfg = configuration(tmp_path)
-    from syvrio.backend.infrastructure.config import load_config
+    from syvrio.backend.infra.config import load_config
 
     paths = client_paths(cfg)
     service = MemoryService(load_config(cfg), config_path=cfg)

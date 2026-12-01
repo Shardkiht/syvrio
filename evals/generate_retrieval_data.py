@@ -78,7 +78,7 @@ def _identifiable(text: str) -> bool:
 
 
 def llm_config():
-    from syvrio.backend.infrastructure.config import LLMConfig
+    from syvrio.backend.infra.config import LLMConfig
 
     return LLMConfig(
         provider="spark",
@@ -91,7 +91,7 @@ def llm_config():
 
 
 def _chat(cfg, prompt: str, max_tokens: int = 4000) -> str:
-    from syvrio.backend.infrastructure.llm import complete
+    from syvrio.backend.infra.llm import complete
 
     resp = complete(cfg, [{"role": "user", "content": prompt}], max_tokens=max_tokens)
     return resp.choices[0].message.content or ""
@@ -216,7 +216,7 @@ def stats(corpus: list[dict]) -> dict:
 
 
 def real_vault_stats(vault: Path) -> dict:
-    from syvrio.backend.domain.memory.store import MemoryStore
+    from syvrio.backend.infra.persistence.memory.store import MemoryStore
 
     store = MemoryStore(vault)
     return stats([{"text": e.text} for e in store.entries()])

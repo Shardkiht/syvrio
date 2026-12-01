@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .bootstrap.endpoint import client_paths
 from .bootstrap.server import serve_resident
-from .infrastructure.observability import diagnostics
+from .infra.observability import diagnostics
 
 
 def main() -> None:

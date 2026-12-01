@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.contracts import ImportDocument
-from syvrio.backend.domain.memory.extractor import StaticExtractor
-from syvrio.backend.domain.memory.models import Candidate, ExtractionResult
-from syvrio.backend.domain.memory.service import MemoryService
-from syvrio.backend.infrastructure.persistence.database import transaction
+from syvrio.backend.domain.model.app import ImportDocument
+from syvrio.backend.domain.model.memory import Candidate, ExtractionResult
+from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.service.memory import MemoryUseCases
+from syvrio.backend.service.memory.extractor import StaticExtractor
+from syvrio.backend.service.memory.service import MemoryService
 
 pytestmark = pytest.mark.memory
 
@@ -148,7 +148,7 @@ def test_profile_is_read_only_before_first_write(config, monkeypatch, text):
         }
 
     monkeypatch.setattr(
-        "syvrio.backend.infrastructure.llm.client._litellm",
+        "syvrio.backend.infra.llm.client._litellm",
         lambda: pytest.fail("Unexpected model call"),
     )
     if text:

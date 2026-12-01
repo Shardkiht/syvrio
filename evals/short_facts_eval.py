@@ -9,7 +9,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from syvrio.backend.domain.memory.service import MemoryService
+from syvrio.backend.service.memory.service import MemoryService
 
 if __name__ == "__main__" and not __package__:
     from retrieval_eval import load_data

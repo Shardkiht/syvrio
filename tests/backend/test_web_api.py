@@ -16,12 +16,9 @@ from fastapi.testclient import TestClient
 
 from syvrio.backend.api.http.channel import APIChannel as WebBackend
 from syvrio.backend.api.http.channel import APIError as WebError
-from syvrio.backend.domain.agent import runtime as agent_runtime
-from syvrio.backend.domain.memory.background import distillation
-from syvrio.backend.domain.memory.background.jobs import job_key, read_job
-from syvrio.backend.domain.memory.models import MemoryDraft
-from syvrio.backend.domain.memory.service import MemoryService
-from syvrio.backend.infrastructure.config import (
+from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
+from syvrio.backend.domain.model.memory import MemoryDraft
+from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
     GitConfig,
@@ -29,15 +26,13 @@ from syvrio.backend.infrastructure.config import (
     RetrievalConfig,
     SearchConfig,
 )
-from syvrio.backend.infrastructure.llm import (
-    AssistantTurn,
-    ChatModelError,
-    GenerationCancelled,
-    LiteLLMChatModel,
-    ToolCall,
-)
-from syvrio.backend.infrastructure.persistence.database import transaction
-from syvrio.backend.infrastructure.persistence.locking import LockTimeout
+from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLLMChatModel
+from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.infra.persistence.locking import LockTimeout
+from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job
+from syvrio.backend.service.agent import runtime as agent_runtime
+from syvrio.backend.service.memory.background import distillation
+from syvrio.backend.service.memory.service import MemoryService
 from tests.support.proposals import decision_turn
 from tests.support.resident_api import create_app
 from tests.support.storage import rows
@@ -76,7 +71,7 @@ def test_session_page_only_checks_its_own_title_jobs(service, monkeypatch):
 
 
 def test_session_page_observes_title_completion(service, monkeypatch):
-    from syvrio.backend.domain.memory.background import titles
+    from syvrio.backend.service.memory.background import titles
 
     service.initialize_files()
     channel = WebBackend(service=service)
@@ -210,7 +205,7 @@ class GatedModel(FakeModel):
 @pytest.fixture
 def backend(tmp_path, monkeypatch):
     # 并发断言只计聊天与沉淀任务；模拟模型没有厂商元数据，临时 Vault 禁用定时 Git 同步。
-    monkeypatch.setattr("syvrio.backend.infrastructure.llm.client.model_metadata", lambda _: {})
+    monkeypatch.setattr("syvrio.backend.infra.llm.client.model_metadata", lambda _: {})
     monkeypatch.setattr(distillation, "ask", lambda *args: distillation.Result(memories=[]))
     config = Config(
         vault=tmp_path / "vault",
@@ -274,7 +269,7 @@ def test_maintenance_web_queue_and_review(client, backend, monkeypatch):
             ]
         )
 
-    monkeypatch.setattr("syvrio.backend.domain.memory.background.maintenance.model.ask", compare)
+    monkeypatch.setattr("syvrio.backend.service.memory.background.maintenance.model.ask", compare)
     assert client.post("/api/maintenance/run").json()["state"] == "queued"
     assert client.get("/api/maintenance/status").json()["state"] == "queued"
     for _ in range(4):
@@ -387,7 +382,7 @@ def test_gateway_preserves_attachment_if_range(resident_backend):
     from dataclasses import asdict
     from io import BytesIO
 
-    from syvrio.backend.infrastructure.persistence.attachments import AttachmentBatch
+    from syvrio.backend.infra.persistence.attachments import AttachmentBatch
     from syvrio.clients.web.gateway import create_gateway
 
     owner, resident = resident_backend
@@ -428,8 +423,8 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     from PIL import Image
     from typer.testing import CliRunner
 
-    from syvrio.backend.infrastructure.persistence import SessionStore
-    from syvrio.backend.infrastructure.persistence.paths import SyvrioPaths
+    from syvrio.backend.domain.model.paths import SyvrioPaths
+    from syvrio.backend.infra.persistence import SessionStore
     from syvrio.clients.cli import app as cli
 
     image = BytesIO()
@@ -499,7 +494,7 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
 
     snapshot_paths = []
     original_send = AttachmentDownload.__call__
-    from syvrio.backend.infrastructure.persistence.attachment_objects import original_path
+    from syvrio.backend.infra.persistence.attachment_objects import original_path
 
     live = original_path(backend._service.paths.attachments_dir, file_id)
 
@@ -804,8 +799,8 @@ def test_context_usage_tracks_requested_session_without_switching(client, backen
 def test_context_usage_tracks_only_the_saved_active_tool_chain(client, backend, stop):
     from dataclasses import replace
 
-    from syvrio.backend.infrastructure.llm.client import _reasoning_route
-    from syvrio.backend.infrastructure.llm.tokens import estimate_tokens
+    from syvrio.backend.infra.llm.client import _reasoning_route
+    from syvrio.backend.shared.tokens import estimate_tokens
 
     runtime, store, conversation = backend._runtime, backend._sessions, backend._conversation
     config = replace(
@@ -1108,7 +1103,7 @@ def test_undo_during_tool_write_reverts_the_completed_write_and_stops_the_next(
 def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first_page(
     client, backend, monkeypatch
 ):
-    from syvrio.backend.contracts import SettingsResult
+    from syvrio.backend.domain.model.settings import SettingsResult
 
     settings = backend._app_service.settings
     catalog = {
@@ -1421,10 +1416,10 @@ def test_an_unrelated_running_turn_does_not_block_archive(backend):
 def test_archive_interlocks_with_model_call_and_discards_archived_work(
     client, backend, monkeypatch, lane
 ):
-    from syvrio.backend.domain.memory.background import context_fill, titles
-    from syvrio.backend.domain.memory.background.jobs import enqueue_context_fill
-    from syvrio.backend.domain.memory.inference import source_version
-    from syvrio.backend.domain.memory.models import MemoryContext
+    from syvrio.backend.domain.model.memory import MemoryContext
+    from syvrio.backend.infra.persistence.memory.inference import source_version
+    from syvrio.backend.infra.persistence.memory.jobs import enqueue_context_fill
+    from syvrio.backend.service.memory.background import context_fill, titles
 
     background, store, service = backend._background, backend._sessions, backend._service
     background.stop()
@@ -1461,7 +1456,7 @@ def test_archive_interlocks_with_model_call_and_discards_archived_work(
         monkeypatch.setattr(context_fill, "ask", model)
         enqueue_context_fill(service.paths, key, source_version(fact))
     path = job_key(service.paths, lane, key)
-    from syvrio.backend.domain.memory.background.jobs import save_job
+    from syvrio.backend.infra.persistence.memory.jobs import save_job
 
     original_job = read_job(path)
     with ThreadPoolExecutor(1) as pool:
@@ -1485,7 +1480,7 @@ def test_archive_tree_is_outside_recall_source_topic_and_background_inputs(
 ):
     from pathlib import Path
 
-    from syvrio.backend.domain.memory.background import dream
+    from syvrio.backend.service.memory.background import dream
 
     store, service, background = backend._sessions, backend._service, backend._background
     background.stop()
@@ -1729,8 +1724,8 @@ def test_conditional_switch_uses_committed_history_even_while_bound(client, back
             """
 import sys
 from pathlib import Path
-from syvrio.backend.infrastructure.persistence.paths import SyvrioPaths
-from syvrio.backend.infrastructure.persistence import SessionStore
+from syvrio.backend.infra.persistence.paths import SyvrioPaths
+from syvrio.backend.infra.persistence import SessionStore
 vault, runtime, sid = sys.argv[1:]
 store = SessionStore(SyvrioPaths(Path(vault), Path(runtime)))
 store.append_event_transactionally(store.load(sid), {"type":"undo","message_id":"original"},
@@ -2290,7 +2285,7 @@ def test_background_title_and_manual_rename_across_views(
 ):
     from uuid import uuid4
 
-    from syvrio.backend.domain.memory.background import titles
+    from syvrio.backend.service.memory.background import titles
 
     entered, release, finished = (threading.Event() for _ in range(3))
     original_process = titles.process
@@ -2630,7 +2625,7 @@ def test_targeted_edit_from_another_view_and_after_receipt_eviction_is_stale(cli
 def test_edit_waits_for_the_user_record_before_returning_a_receipt(
     client, backend, monkeypatch, failure
 ):
-    from syvrio.backend.infrastructure.persistence import attachments
+    from syvrio.backend.infra.persistence import attachments
 
     first = client.post(
         "/api/chat/attachments?receipt=1",

@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, Response
 
 from ...backend.api.http.http import error_response
-from ...backend.infrastructure.errors import ErrorCode, ErrorMessage
+from ...backend.shared.errors import ErrorCode, ErrorMessage
 
 
 class WebAssets:

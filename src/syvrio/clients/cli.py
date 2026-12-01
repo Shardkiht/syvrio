@@ -10,19 +10,15 @@ from typing import Annotated
 import click
 import typer
 
+from syvrio.backend.api.local.contracts import SESSION_ID_RE, SUPPORTED_SUFFIXES
+from syvrio.backend.domain.model.memory import MemoryContext, MemoryCorrection, MemoryDraft
+
 from .. import __version__
 from ..backend.api.local.client import ResidentClient
-from ..backend.api.local.contracts import (
-    SESSION_ID_RE,
-    SUPPORTED_SUFFIXES,
-    MemoryContext,
-    MemoryCorrection,
-    MemoryDraft,
-)
 from ..backend.bootstrap import maintenance
 from ..backend.bootstrap.diagnostics import start_diagnostics
-from ..backend.infrastructure.errors import ErrorMessage, SyvrioError
-from ..backend.infrastructure.observability.diagnostics import record_event, stop_diagnostics
+from ..backend.infra.observability.diagnostics import record_event, stop_diagnostics
+from ..backend.shared.errors import ErrorMessage, SyvrioError
 from .session_ui import print_sessions
 from .tui.launcher import run_chat
 from .ui import console, fail, padded, print_hits, styled_table
@@ -646,7 +642,7 @@ def web(
     config: Path | None = CONFIG_OPTION,
 ) -> None:
     """启动私有 Web 客户端，或为本机/远程实例配置本地域名映射。"""
-    from ..backend.infrastructure.system.hosts import (
+    from ..backend.infra.system.hosts import (
         ensure_hosts_mapping,
         normalize_domain,
         remove_hosts_mapping,

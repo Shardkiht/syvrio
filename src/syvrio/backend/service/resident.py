@@ -10,15 +10,15 @@ from collections.abc import Callable
 from dataclasses import asdict
 from threading import RLock
 
-from pydantic import Base64Bytes, BaseModel, ConfigDict, TypeAdapter
+from pydantic import TypeAdapter
 
-from ..contracts import ImportDocument
-from ..domain.memory.models import MemoryCorrection, MemoryDraft
-from ..infrastructure.config import WebShareConfig, update_config
-from ..infrastructure.errors import ErrorMessage, UnknownOperationError
-from ..infrastructure.persistence import SessionStore
-from ..infrastructure.search import SearchQuery, build_search_router, provider_selection_guidance
-from ..infrastructure.search.tool_request import (
+from syvrio.backend.domain.model.app import ImportDocument, UploadedImportDocument
+from syvrio.backend.domain.model.memory import MemoryCorrection, MemoryDraft
+from syvrio.backend.domain.model.search import SearchQuery
+from syvrio.backend.infra.search import build_search_router, provider_selection_guidance
+
+from ..infra.config import WebShareConfig, update_config
+from ..infra.search.tool_request import (
     SEARCH_CONTEXT_DESCRIPTION,
     SEARCH_DESCRIPTION,
     SEARCH_ENGINE_DESCRIPTION,
@@ -27,19 +27,12 @@ from ..infrastructure.search.tool_request import (
     SEARCH_STRATEGY_DESCRIPTION,
     run_tool_search,
 )
-from ..infrastructure.system.hosts import normalize_domain
-from ..infrastructure.vault.sync import GitSyncService
+from ..infra.system.hosts import normalize_domain
+from ..infra.vault.sync import GitSyncService
+from ..interfaces.session import SessionGateway
+from ..shared.errors import ErrorMessage, UnknownOperationError
 from ..utils.reflection import DreamCommandHandler
 from .memory import MemoryUseCases
-
-
-class UploadedImportDocument(BaseModel):
-    """本地导入接口的单条上传记录（NDJSON 行）。"""
-
-    model_config = ConfigDict(extra="forbid")
-    name: str
-    content: Base64Bytes = b""
-    read_error: str = ""
 
 
 class ResidentOperations:
@@ -49,7 +42,7 @@ class ResidentOperations:
         memory: MemoryUseCases,
         memory_history: Callable[[str], list[dict]],
         read_profile: Callable[[], str],
-        sessions: SessionStore,
+        sessions: SessionGateway,
         reflection: DreamCommandHandler,
         git: GitSyncService,
         settings_lock: RLock,

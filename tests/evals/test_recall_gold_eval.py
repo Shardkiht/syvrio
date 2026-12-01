@@ -6,7 +6,7 @@ import math
 import pytest
 
 from evals.recall_gold_eval import DATA, build_fixture, evaluate, score
-from syvrio.backend.domain.agent.registry import ToolRegistry
+from syvrio.backend.service.agent.registry import ToolRegistry
 
 pytestmark = pytest.mark.retrieval
 

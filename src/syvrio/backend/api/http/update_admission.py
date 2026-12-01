@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 
-from ...infrastructure.errors import ErrorCode, ErrorMessage
+from ...shared.errors import ErrorCode, ErrorMessage
 from ...updates.activity import ResidentActivity
 from .http import STATE_MODIFYING, error_response
 

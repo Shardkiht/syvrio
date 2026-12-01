@@ -13,8 +13,9 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
-from ....backend.api.local.contracts import SyncResult
-from ....backend.infrastructure.time import format_local_timestamp
+from syvrio.backend.domain.model.vault import SyncResult
+
+from ....backend.shared.time import format_local_timestamp
 
 
 def _stamp(value: str | None) -> str:

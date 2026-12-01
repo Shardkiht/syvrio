@@ -29,8 +29,8 @@ from textual.visual import RenderOptions, RichVisual
 from textual.widgets import Button, Input, Label, ListItem, ListView, Static
 
 from ...backend.api.local.contracts import SLASH_COMMANDS, slash_matches
-from ...backend.infrastructure.observability.diagnostics import record_event
-from ...backend.infrastructure.time import format_local_timestamp
+from ...backend.infra.observability.diagnostics import record_event
+from ...backend.shared.time import format_local_timestamp
 from .theme import MARKDOWN_THEME
 
 ASSISTANT_NAME = "Syvrio"

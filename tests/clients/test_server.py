@@ -102,9 +102,9 @@ async def test_mcp_correct_rechecks_reviewed_revision_before_requesting_review_a
 async def test_mcp_search_reports_quota_even_when_fallback_succeeds(resident_backend, monkeypatch):
     from unittest.mock import Mock
 
-    from syvrio.backend.infrastructure.search.base import ProviderError, SearchResult
-    from syvrio.backend.infrastructure.search.pauses import ProviderPauses
-    from syvrio.backend.infrastructure.search.router import SearchRouter
+    from syvrio.backend.domain.model.search import ProviderError, SearchResult
+    from syvrio.backend.infra.search.pauses import ProviderPauses
+    from syvrio.backend.infra.search.router import SearchRouter
 
     owner, resident = resident_backend
     owner._service.config.search.enabled = True
@@ -117,9 +117,7 @@ async def test_mcp_search_reports_quota_even_when_fallback_succeeds(resident_bac
     router = SearchRouter(
         {"exa": exhausted, "backup": backup}, provider_pauses=ProviderPauses(owner._service.paths)
     )
-    monkeypatch.setattr(
-        "syvrio.backend.api.local.operations.build_search_router", lambda *_: router
-    )
+    monkeypatch.setattr("syvrio.backend.service.resident.build_search_router", lambda *_: router)
     async with Client(build_server(client=resident)) as client:
         tools = await client.list_tools()
         assert (

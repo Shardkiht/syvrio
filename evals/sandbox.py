@@ -7,11 +7,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from syvrio.backend.domain.memory.store import MemoryStore
-from syvrio.backend.infrastructure.config import Config, EmbeddingConfig, RetrievalConfig
-from syvrio.backend.infrastructure.persistence.database import transaction
-from syvrio.backend.infrastructure.persistence.paths import SyvrioPaths
-from syvrio.backend.infrastructure.time import parse_timestamp
+from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.infra.config import Config, EmbeddingConfig, RetrievalConfig
+from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.infra.persistence.memory.store import MemoryStore
+from syvrio.backend.infra.persistence.paths import bind_runtime
+from syvrio.backend.shared.time import parse_timestamp
 
 if __package__:
     from .retrieval_fixture import MODEL
@@ -43,7 +44,7 @@ def eval_environment(root: Path) -> Iterator[Path]:
     try:
         os.environ.update({key: str(path) for key, path in paths.items()})
         layout = SyvrioPaths(paths["SYVRIO_VAULT"], paths["SYVRIO_RUNTIME"])
-        layout.bind()
+        bind_runtime(layout)
         yield paths["SYVRIO_VAULT"]
     finally:
         for key, value in previous.items():

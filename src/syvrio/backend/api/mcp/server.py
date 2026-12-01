@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from fastmcp import FastMCP
 
+from syvrio.backend.domain.model.memory import MemoryContext, MemoryCorrection, MemoryDraft
+
 from ..local.client import ResidentClient
-from ..local.contracts import MemoryContext, MemoryCorrection, MemoryDraft
 
 
 def build_server(client: ResidentClient | None = None) -> FastMCP:

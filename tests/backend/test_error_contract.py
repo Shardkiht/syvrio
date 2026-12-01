@@ -7,8 +7,8 @@ import pytest
 
 from syvrio.backend.api.http.channel import APIError
 from syvrio.backend.api.http.errors import CONVERSATION_DEFAULT_STATUS, CONVERSATION_STATUS
-from syvrio.backend.infrastructure.errors import ErrorCode, ErrorMessage
-from syvrio.backend.infrastructure.persistence.errors import ConversationError
+from syvrio.backend.infra.persistence.errors import ConversationError
+from syvrio.backend.shared.errors import ErrorCode, ErrorMessage
 
 EXPECTED_STATUS = {
     ErrorCode.INVALID_REQUEST: 422,

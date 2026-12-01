@@ -7,21 +7,21 @@ import threading
 
 import pytest
 
-from syvrio.backend.contracts import TurnCallbacks
-from syvrio.backend.domain.agent.context import ContextManager
-from syvrio.backend.domain.agent.runtime import AgentRuntime
-from syvrio.backend.domain.memory.service import MemoryService
-from syvrio.backend.infrastructure.config import ChatConfig, Config, LLMConfig, RetrievalConfig
-from syvrio.backend.infrastructure.llm import AssistantTurn
-from syvrio.backend.infrastructure.persistence import SessionStore
-from syvrio.backend.infrastructure.persistence.errors import (
+from syvrio.backend.domain.model.app import TurnCallbacks
+from syvrio.backend.domain.model.llm import AssistantTurn
+from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
+from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.infra.persistence.errors import (
     ConversationError,
     SessionProtectedError,
 )
-from syvrio.backend.infrastructure.vault.sync import GitSyncService
+from syvrio.backend.infra.vault.sync import GitSyncService
+from syvrio.backend.service.agent.context import ContextManager
+from syvrio.backend.service.agent.runtime import AgentRuntime
 from syvrio.backend.service.channels import ConversationDirectory
 from syvrio.backend.service.composition import ApplicationService
 from syvrio.backend.service.conversation import ConversationUseCases
+from syvrio.backend.service.memory.service import MemoryService
 from syvrio.backend.service.turns import ConversationTurn, TurnRegistry
 
 pytestmark = pytest.mark.agent
@@ -514,7 +514,7 @@ def test_refuses_session_delete_if_memory_was_written_during_confirmation(tmp_pa
     )
     assert conv.delete_guard(target.id) == (True, None)
     conv.archive_session(target.id)
-    from syvrio.backend.infrastructure.persistence.database import transaction
+    from syvrio.backend.infra.persistence.database import transaction
 
     original = runtime.sessions.load(target.id, archived=True).records
     with transaction(runtime.service.paths):

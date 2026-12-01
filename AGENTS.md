@@ -38,10 +38,11 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 - 新增 SQLite 读写路径时，表结构、审计字段及版本规则由负责该契约的模块解释。多个调用方需要同一规则时，从该模块提供所需的查询或结果；调用方不应各自解析底层格式。核对新增依赖时，保留调用方已有的事务或一致读视图。
 - 合表仅调整持久化布局。上传客户端、聊天编排和后台任务通过各自的存储接口访问数据；通用事务层只提供事务机制。回归需覆盖共享同一存储结构的功能，查明改动是否引入跨模块读写或依赖。
 - 按职责组织源码、测试和 Web。先为文件选择已有的归属，再考虑新增目录。一个目录开始混放几个不同功能时，按功能建立子目录；同一职责只有少数文件时直接放在一起。新增功能前先检查现有目录，避免在包根逐个平铺模块。
-- `backend/infrastructure/` 放基础服务与可复用组件。配置加载及内置默认值放在 `backend/infrastructure/config/`，供应商、模型和运行时设置由其中的 `SettingsManager` 管理；模型接入与 token 估算在 `backend/infrastructure/llm/`，搜索、抓取及供应商在 `backend/infrastructure/search/`。会话存储、检索与 Vault 归档同步分别归 `backend/infrastructure/persistence/`、`backend/infrastructure/retrieval/`、`backend/infrastructure/vault/`。文件事务、凭据、系统命令和诊断按职责分别归入子目录。
+- `backend/infra/` 放基础服务与可复用组件。配置加载及内置默认值放在 `backend/infra/config/`，供应商、模型和运行时设置由其中的 `SettingsManager` 管理；模型接入在 `backend/infra/llm/`（token 估算在 `backend/shared/tokens.py`），搜索、抓取及供应商在 `backend/infra/search/`。会话存储、检索与 Vault 归档同步分别归 `backend/infra/persistence/`、`backend/infra/retrieval/`、`backend/infra/vault/`；记忆子域的 SQLite 存取（条目、候选、队列、审计、推断、画像、来源链、撤销）在 `backend/infra/persistence/memory/`。文件事务、凭据、系统命令和诊断按职责分别归入子目录。
 - `clients/` 和仓库根的 `web/` 负责输入、展示与发请求。会话历史、记忆、候选、附件、设置、任务进度等业务数据的**读和写**都走后端公开接口。客户端只在本机读取用户主动选中的上传文件、页面资源和界面偏好，显示缓存只保存后端已返回的数据。
-- `backend/bootstrap/` 负责后端发现、依赖装配、进程独占和服务生命周期；`backend/api/` 分别通过 `http/`、`mcp/`、`local/` 提供 HTTP、FastMCP 与本地操作入口。`backend/contracts.py` 集中放应用结果、事件、客户端选项和复用 Protocol；`backend/utils/` 放命令分发、Dream 命令处理、静态目录等共享支撑工具。`backend/service/` 只保留会话、记忆、调度与组合编排；`backend/jobs/` 只放定时触发入口。首次初始化、离线核验等本机操作也由后端维护入口执行。客户端只收集参数并呈现结果。
-- `backend/domain/agent/` 管理模型循环、上下文和工具调用。正式记忆变更前通过 Recall 核验来源。`backend/domain/memory/` 管理记忆裁决、候选、推断、审计和来源链；`backend/domain/memory/background/` 负责沉淀、Context 补全、Dream 和记忆维护。业务规则归到负责它们的模块，基础服务通过明确的输入或只读接口工作。
+- `backend/bootstrap/` 负责后端发现、依赖装配、进程独占和服务生命周期；`backend/api/` 分别通过 `http/`、`mcp/`、`local/` 提供 HTTP、FastMCP 与本地操作入口。`backend/interfaces/` 单独一层放全部 `Protocol` 契约（模型、搜索、抓取、检索、记忆抽取、对话所有者），只依赖 `domain/model`；`backend/domain/model/` 放纯数据类（实体、请求与结果对象、DTO），按子域分文件，不依赖任何逻辑模块；`backend/utils/` 放命令分发、Dream 命令处理、静态目录等共享支撑工具。`backend/service/` 只保留会话、记忆、调度与组合编排；`backend/jobs/` 只放定时触发入口。首次初始化、离线核验等本机操作也由后端维护入口执行。客户端只收集参数并呈现结果。
+- 接口、数据类、基类分开存放：新增 `Protocol` 只能放 `backend/interfaces/`（含会话存储契约 `SessionGateway`），新增纯数据类只能放 `backend/domain/model/`（配置类留在 `infra/config/`，HTTP 请求/响应模型留在 `api/http/models.py`），无状态底层工具（错误文案、UTC 时间、token 估算）放 `backend/shared/`，由架构守卫钉住。service 层引用会话存储一律走契约，不 import 具体 `SessionStore`（唯一例外是后台装配点）。持有连接、缓存、索引、路径或配置默认值的运行态对象不算纯数据类，随所属层存放并登记到守卫的 `RUNTIME_DATA_CLASSES`；基类随其依赖的层存放。
+- `backend/service/agent/` 管理模型循环、上下文和工具调用。正式记忆变更前通过 Recall 核验来源。`backend/service/memory/` 管理记忆裁决与用例编排；`backend/service/memory/background/` 负责沉淀、Context 补全、Dream 和记忆维护。业务规则归到负责它们的模块，service 不直接碰 SQL（不得 import `sqlite3` 或数据库连接），落盘一律经 `backend/infra/persistence/`，后台任务可用 `transaction()` 声明跨存储操作的事务边界。
 - `tests/` 按被测职责分组，共用夹具放在最近的公共层。Web 按聊天、会话侧栏、设置、命令等功能组织，组件专用样式与测试随功能放置。跨功能使用的界面组件与工具放在共享目录。移动模块时同步更新实际入口、测试导入、打包资源及文档链接。
 - 项目自有的存储格式与接口只维护当前版本。架构升级和代码审查重点验证现行格式下的功能、稳定性与职责边界。旧数据、旧格式和旧接口的兼容性不作为默认实现要求或发布门槛。只有任务明确要求时，才单独处理历史迁移或兼容。格式变更时同步更新运行时、客户端、用例、示例和工程文档。
 
@@ -69,7 +70,7 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 
 - 实现模块开头使用 `from __future__ import annotations`；公共函数和方法写类型标注。
 - 代码标识符用英文；TUI 固定界面文案、状态、菜单与工具进度统一使用英文；用户消息、模型回答与引用内容保留原语言。CLI 帮助可使用中文。
-- 领域模型用 Pydantic，集中在 `backend/domain/memory/models.py`；轻量内部结果用 dataclass（如 `ToolOutcome`、`ToolSpec`）。
+- 领域模型用 Pydantic，集中在 `backend/domain/model/`（按子域分文件）；轻量内部结果用 dataclass（如 `ToolOutcome`、`ToolSpec`）。
 - 代码注释和开发者文档字符串使用中文，只解释非显而易见的约束和原因；TUI 布局、键位、写入裁决等重点位置保留简短注释。
 - 单个源码文件控制在 800 行以内；能放进现有模块就不新建文件，不提前抽象。
 - 只做任务要求的改动；不顺手重构，不为假想场景添加防御代码。
@@ -139,10 +140,10 @@ CI 的测试、构建、CLI 检查与发布作业统一在 Debian 13 容器中�
 
 ## 异常处理
 
-- 用户可达路径上的**故意失败**一律抛继承 `syvrio.backend.infrastructure.errors.SyvrioError` 的异常（保留原基类多重继承，旧的 `except ValueError` 等不受影响）；边界层先 `except SyvrioError` 翻译成用户可读文案，再用裸 `except Exception` 兜底并记录事件，**不得手写枚举异常类型元组**（漏一个类型就冒裸 traceback）。
+- 用户可达路径上的**故意失败**一律抛继承 `syvrio.backend.shared.errors.SyvrioError` 的异常（保留原基类多重继承，旧的 `except ValueError` 等不受影响）；边界层先 `except SyvrioError` 翻译成用户可读文案，再用裸 `except Exception` 兜底并记录事件，**不得手写枚举异常类型元组**（漏一个类型就冒裸 traceback）。
 - 异常消息按"阶段 + 可操作的解法"写，不按 errno 裸文写（参考 `UpdateError(stage, detail)` 与 `backend/updates/installer.py::_uv`）。
 - 用 `typer.Exit`/`click.Abort` 表示流程退出，不表示失败：`main()` 对它们直接放行不记录；`ui.fail(message, exc=exc)` 会在抛出退出码**之前**把原始异常记成 `cli.failed`（带 `command` 字段），调用侧拿到原始异常时必须传 `exc=`，否则诊断日志只剩退出码。
-- 降级路径（keyring 不可用、tiktoken 编码表下载失败等）静默退回默认行为时必须 `diagnostics.record_once` 记录一次，并写注释说明降级语义；`record_once` 的事件名必须加入 `_EVENTS` 白名单（`tests/backend/infrastructure/test_diagnostics.py` 的静态对齐测试会拦截脱钩）。
+- 降级路径（keyring 不可用、tiktoken 编码表下载失败等）静默退回默认行为时必须 `diagnostics.record_once` 记录一次，并写注释说明降级语义；`record_once` 的事件名必须加入 `_EVENTS` 白名单（`tests/backend/infra/test_diagnostics.py` 的静态对齐测试会拦截脱钩）。
 - `except BaseException` 只许用于"释放资源后重抛"的模式；裸 `except: pass` 只允许在探针/TOCTOU/尽力清理场景，且必须有注释。
 - 共享 HTTP 边界使用 `APIError(code, message, status)`，由 `backend/api/http/routes.py` 的处理器返回 `{"error": {"code": ..., "message": ...}}`。Web 网关沿用相同错误格式。不得把 traceback 或记忆内容带进 HTTP 响应。
 - 诊断事件名采用 `域.动作` 形式，失败类以 `.failed`/`.unreadable` 等后缀结尾。
@@ -156,7 +157,7 @@ README 面向用户，必须始终与 `src/syvrio` 的当前架构一致。以�
 - 新增或删除 CLI 子命令：更新“命令行”示例。
 - 两端会话指令或其适用范围变化时，同步更新“会话内命令”表。
 - 新增或删除 MCP 工具：同步 `backend/api/mcp/server.py` 与 README 工具列表。
-- 配置的默认值只在 `src/syvrio/backend/infrastructure/config/defaults/` 的四份 TOML 维护，本地配置只保存覆盖。配置字段或默认值变化：同步 `config.example.toml`、README 配置示例与 `backend/infrastructure/config/`。
+- 配置的默认值只在 `src/syvrio/backend/infra/config/defaults/` 的四份 TOML 维护，本地配置只保存覆盖。配置字段或默认值变化：同步 `config.example.toml`、README 配置示例与 `backend/infra/config/`。
 - 存储格式或写入规则变化：更新 README 的“写入规则”和“结构”章节。
 - README 不写会快速过期的固定数字（如测试数量），只写稳定的覆盖范围。
 - 功能待办以 GitHub Issues 为准（创建时写清现状/方案/验收标准，完成时带验收记录关闭）；README Roadmap 只留条目级摘要并指向 Issues。
@@ -172,7 +173,7 @@ README 面向用户，必须始终与 `src/syvrio` 的当前架构一致。以�
 
 ## 时间
 
-- 持久化绝对时间用 `syvrio.backend.infrastructure.time` 生成、解析和序列化为 UTC ISO 8601（`+00:00`）。运行时拒绝无时区值，禁止直接调用 `datetime.now()`、`datetime.utcnow()` 或在业务模块自行解析时间戳。纯日期、本地计划和持续时间保持原有语义。
+- 持久化绝对时间用 `syvrio.backend.shared.time` 生成、解析和序列化为 UTC ISO 8601（`+00:00`）。运行时拒绝无时区值，禁止直接调用 `datetime.now()`、`datetime.utcnow()` 或在业务模块自行解析时间戳。纯日期、本地计划和持续时间保持原有语义。
 - 展示层使用时间工具转换为本地 24 小时制。新增时间字段同步更新 `docs/storage.md` 中的时间字段清单。
 
 ## 提交

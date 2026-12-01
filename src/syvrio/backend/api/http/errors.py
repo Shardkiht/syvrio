@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ...infrastructure.errors import ErrorCode
+from ...shared.errors import ErrorCode
 
 # 会话异常（ConversationError.code）到 HTTP 状态的集中映射。
 # 会话层与 API 边界的默认状态可能不同，故会话映射单独成表；

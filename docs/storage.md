@@ -59,7 +59,7 @@ syvrio verify-attachments --vault /srv/syvrio/restored-vault
 在已安装项目及测试依赖的源码环境运行以下用例。四端联调用例启动自己的后端、Web 网关和回环假模型，在临时空库中从 CLI 与 MCP 写入，从 Web 与 TUI 发送消息，触发 Dream 并核对重启后的结果。Git 用例用本地裸仓库接收导出。
 
 ```sh
-python -m pytest -q tests/backend/infrastructure/test_sqlite_transactions.py tests/backend/infrastructure/test_attachment_objects.py
+python -m pytest -q tests/backend/infra/test_sqlite_transactions.py tests/backend/infra/test_attachment_objects.py
 python -m pytest -q tests/backend/test_sqlite_clients.py tests/backend/service/test_application_architecture.py
 python evals/recall_gold_eval.py --keyword
 ```
