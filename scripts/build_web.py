@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 DIST = WEB / "dist"
-STATIC = ROOT / "src" / "syvrio" / "app" / "web" / "static"
+STATIC = ROOT / "src" / "syvrio" / "clients" / "web" / "static"
 
 
 def run(command: str) -> None:
@@ -49,7 +49,7 @@ def verify_wheel(path: Path) -> None:
         raise SystemExit(f"Missing wheel: {path}")
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
-    prefix = "syvrio/app/web/static/"
+    prefix = "syvrio/clients/web/static/"
     if prefix + "index.html" not in names:
         raise SystemExit(f"Wheel is missing Web index.html: {path}")
     if not any(n.startswith(prefix + "assets/") and n.endswith(".js") for n in names):
