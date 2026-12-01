@@ -6,8 +6,8 @@ import threading
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
-from ..infrastructure.observability.diagnostics import record_event
-from ..infrastructure.vault.sync import GitSyncService
+from ..infra.observability.diagnostics import record_event
+from ..infra.vault.sync import GitSyncService
 
 
 class GitScheduler:

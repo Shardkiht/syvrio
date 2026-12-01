@@ -6,20 +6,22 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from ..infrastructure.config import (
+from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.infra.persistence.paths import bind_runtime, runtime_path
+
+from ..infra.config import (
     Config,
     default_config_path,
     default_vault_path,
     load_config,
 )
-from ..infrastructure.config.files import ConfigFiles
-from ..infrastructure.errors import SyvrioError
-from ..infrastructure.persistence import paths as local_paths
-from ..infrastructure.persistence.database import database_path
-from ..infrastructure.persistence.locking import LockTimeout
-from ..infrastructure.persistence.paths import SyvrioPaths, runtime_path
-from ..infrastructure.vault.files import initialize_vault as provision_vault
-from ..infrastructure.vault.sync import GitSyncService
+from ..infra.config.files import ConfigFiles
+from ..infra.persistence import paths as local_paths
+from ..infra.persistence.database import database_path
+from ..infra.persistence.locking import LockTimeout
+from ..infra.vault.files import initialize_vault as provision_vault
+from ..infra.vault.sync import GitSyncService
+from ..shared.errors import SyvrioError
 from .ownership import BackendLease, physical_vault_lock
 
 
@@ -29,14 +31,14 @@ class MaintenanceError(SyvrioError, ValueError):
 
 def prepare_vault_runtime(paths: SyvrioPaths) -> None:
     """调用方持有后端租约，在写入前核对部署目录并恢复未完成的事务。"""
-    paths.bind()
+    bind_runtime(paths)
 
 
 def initialize_owned_vault(
     config: Config, config_path: Path | None = None, *, force: bool = False
 ) -> dict:
     """调用方持有该物理 Vault 的后端租约。"""
-    from ..domain.memory.service import MemoryService
+    from ..service.memory.service import MemoryService
 
     vault = config.vault
     if (
@@ -98,7 +100,7 @@ def initialize_configured_vault(
 
 def verify_local_attachments(vault: Path) -> tuple[int, list[str]]:
     from ..api.local.client import ResidentClient
-    from ..infrastructure.persistence.query import SessionQuery
+    from ..infra.persistence.query import SessionQuery
     from .endpoint import client_paths, discover
 
     if not vault.is_dir():
@@ -138,13 +140,13 @@ def update_managed(on_progress) -> str:
 
 
 def backup_database(config_path, destination):
-    from ..infrastructure.persistence.backup import assemble
+    from ..infra.persistence.backup import assemble
 
     with configured_maintenance(config_path) as (config, _):
         return assemble(config.vault, destination)
 
 
 def restore_database(source, destination):
-    from ..infrastructure.persistence.backup import assemble
+    from ..infra.persistence.backup import assemble
 
     return assemble(source, destination, restore=True)

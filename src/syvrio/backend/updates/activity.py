@@ -6,8 +6,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Lock
 
-from ..infrastructure.persistence.locking import LockTimeout, VaultLock
-from ..infrastructure.persistence.paths import syvrio_home
+from ..infra.persistence.locking import LockTimeout, VaultLock
+from ..infra.persistence.paths import syvrio_home
 
 
 class ResidentActivity:

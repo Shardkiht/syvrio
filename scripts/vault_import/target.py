@@ -9,13 +9,13 @@ from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
 
-from syvrio.backend.infrastructure.persistence.attachment_objects import original_path
-from syvrio.backend.infrastructure.persistence.attachments import Attachment
-from syvrio.backend.infrastructure.persistence.audit import append_audit
-from syvrio.backend.infrastructure.persistence.database import encode, transaction
-from syvrio.backend.infrastructure.persistence.files import sync_directory
-from syvrio.backend.infrastructure.persistence.store import SessionStore
-from syvrio.backend.infrastructure.time import utc_timestamp
+from syvrio.backend.infra.persistence.attachment_objects import original_path
+from syvrio.backend.infra.persistence.attachments import Attachment
+from syvrio.backend.infra.persistence.audit import append_audit
+from syvrio.backend.infra.persistence.database import encode, transaction
+from syvrio.backend.infra.persistence.files import sync_directory
+from syvrio.backend.infra.persistence.store import SessionStore
+from syvrio.backend.shared.time import utc_timestamp
 
 from .snapshot import fingerprint
 

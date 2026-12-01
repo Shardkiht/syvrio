@@ -7,22 +7,22 @@ from pathlib import Path
 
 from ..api.local.operations import ResidentOperations
 from ..api.mcp.writes import MCPWrites
-from ..domain.agent.runtime import AgentRuntime
-from ..domain.memory.background import BackgroundMemory
-from ..domain.memory.service import MemoryService, get_service
-from ..infrastructure.errors import ErrorCode, ErrorMessage
-from ..infrastructure.llm import LiteLLMChatModel
-from ..infrastructure.observability.diagnostics import record_event
-from ..infrastructure.persistence import SessionStore
-from ..infrastructure.persistence.database import keep_wal_open
-from ..infrastructure.persistence.errors import ConversationError
-from ..infrastructure.persistence.locking import LockTimeout
-from ..infrastructure.vault.files import open_vault
-from ..infrastructure.vault.sync import GitSyncService
+from ..infra.llm import LiteLLMChatModel
+from ..infra.observability.diagnostics import record_event
+from ..infra.persistence import SessionStore
+from ..infra.persistence.database import keep_wal_open
+from ..infra.persistence.errors import ConversationError
+from ..infra.persistence.locking import LockTimeout
+from ..infra.vault.files import open_vault
+from ..infra.vault.sync import GitSyncService
 from ..jobs.scheduler import GitScheduler
+from ..service.agent.runtime import AgentRuntime
 from ..service.channels import ConversationDirectory
 from ..service.composition import ApplicationService
 from ..service.conversation import ConversationUseCases
+from ..service.memory.background import BackgroundMemory
+from ..service.memory.service import MemoryService, get_service
+from ..shared.errors import ErrorCode, ErrorMessage
 from ..updates.activity import ResidentActivity
 from ..utils.commands import CommandDispatcher
 from .maintenance import prepare_vault_runtime

@@ -6,14 +6,14 @@ import threading
 
 import pytest
 
-from syvrio.backend.contracts import TurnCallbacks
-from syvrio.backend.domain.agent.runtime import AgentRuntime
-from syvrio.backend.domain.memory.service import MemoryService
-from syvrio.backend.infrastructure.config import ChatConfig, Config, LLMConfig, RetrievalConfig
-from syvrio.backend.infrastructure.llm import AssistantTurn
-from syvrio.backend.infrastructure.persistence import SessionStore
+from syvrio.backend.domain.model.app import TurnCallbacks
+from syvrio.backend.domain.model.llm import AssistantTurn
+from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
+from syvrio.backend.infra.persistence import SessionStore
 from syvrio.backend.service import conversation as conversation_module
+from syvrio.backend.service.agent.runtime import AgentRuntime
 from syvrio.backend.service.conversation import ConversationUseCases
+from syvrio.backend.service.memory.service import MemoryService
 
 pytestmark = pytest.mark.agent
 
@@ -139,7 +139,7 @@ def test_session_load_failure_returns_turn_result_and_releases_on_ack(tmp_path, 
 def test_switch_cancel_and_undo_are_bound_to_original_session(tmp_path, monkeypatch, model_fails):
     from queue import Queue
 
-    from syvrio.backend.infrastructure.observability import diagnostics
+    from syvrio.backend.infra.observability import diagnostics
 
     runtime, conv = build(tmp_path, [])
     monkeypatch.setattr(diagnostics, "_queue", Queue())

@@ -18,8 +18,8 @@ from urllib.parse import urlsplit
 import httpx
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from ..infrastructure.errors import SyvrioError
-from ..infrastructure.persistence.locking import VaultLock
+from ..infra.persistence.locking import VaultLock
+from ..shared.errors import SyvrioError
 from .contracts import ProgressCallback, UpdateProgress
 
 PYPI = "https://pypi.org/pypi/syvrio/json"

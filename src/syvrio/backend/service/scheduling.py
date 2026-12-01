@@ -7,13 +7,14 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING
 
-from ..contracts import CommandResult, MessageEdit, TurnResult
-from ..domain.memory.turn_undo import TurnUndoError
-from ..infrastructure.errors import ErrorCode, ErrorMessage
-from ..infrastructure.observability.diagnostics import record_event
-from ..infrastructure.persistence import SESSION_ID_RE
-from ..infrastructure.persistence.attachments import AttachmentBatch
-from ..infrastructure.persistence.errors import ConversationError
+from syvrio.backend.domain.model.app import CommandResult, MessageEdit, TurnResult
+
+from ..infra.observability.diagnostics import record_event
+from ..infra.persistence import SESSION_ID_RE
+from ..infra.persistence.attachments import AttachmentBatch
+from ..infra.persistence.errors import ConversationError
+from ..service.memory.turn_undo import TurnUndoError
+from ..shared.errors import ErrorCode, ErrorMessage
 from ..utils.command_catalog import parse_command
 from ..utils.commands import CommandDispatcher
 from .turns import ConversationTurn, TurnEvents, TurnRegistry

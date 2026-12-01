@@ -19,7 +19,7 @@ from textual.widgets import Input
 
 from syvrio.backend.api.local.client import ResidentClient
 from syvrio.backend.bootstrap.endpoint import client_paths, discover
-from syvrio.backend.infrastructure.persistence.database import database_path
+from syvrio.backend.infra.persistence.database import database_path
 from syvrio.clients.tui.resident import ResidentChatApp
 
 

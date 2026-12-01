@@ -14,9 +14,9 @@ from vault_import.snapshot import Snapshot
 from vault_import.target import transfer
 
 from syvrio.backend.bootstrap.ownership import physical_vault_lock
-from syvrio.backend.infrastructure.persistence.backup import assemble
-from syvrio.backend.infrastructure.persistence.database import DatabaseError, require_current_schema
-from syvrio.backend.infrastructure.persistence.paths import SyvrioPaths
+from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.infra.persistence.backup import assemble
+from syvrio.backend.infra.persistence.database import DatabaseError, require_current_schema
 
 
 def main():

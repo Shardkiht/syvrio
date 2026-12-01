@@ -11,11 +11,12 @@ from uuid import uuid4
 
 import httpx
 
+from syvrio.backend.domain.model.paths import SyvrioPaths
+
 from ..bootstrap.endpoint import discover
 from ..bootstrap.ownership import BackendLease
-from ..infrastructure.config import load_config
-from ..infrastructure.observability.diagnostics import record_event
-from ..infrastructure.persistence.paths import SyvrioPaths
+from ..infra.config import load_config
+from ..infra.observability.diagnostics import record_event
 from . import installer as update
 from .service import _save
 

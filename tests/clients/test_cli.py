@@ -21,7 +21,7 @@ def resident_transport(monkeypatch):
 
     from syvrio.backend.api.http.channel import APIChannel as WebBackend
     from syvrio.backend.api.local.client import ResidentClient
-    from syvrio.backend.domain.memory.service import get_service
+    from syvrio.backend.service.memory.service import get_service
     from tests.support.resident_api import create_app
 
     with ExitStack() as instances:
@@ -75,7 +75,7 @@ def test_bare_invocation_falls_back_to_help_without_tty():
 
 @pytest.mark.parametrize("args", [[], ["run"]])
 def test_dream_cli_runs_and_reports_resident_status(args, monkeypatch):
-    from syvrio.backend.domain.memory.background import BackgroundMemory
+    from syvrio.backend.service.memory.background import BackgroundMemory
 
     monkeypatch.setattr(BackgroundMemory, "start", lambda self: None)
     before = invoke(["dream", "status"])
@@ -92,7 +92,7 @@ def test_dream_cli_rejects_removed_actions_and_overrides(args):
 
 
 def test_resident_dream_rejects_legacy_operations_and_budget_overrides(monkeypatch):
-    from syvrio.backend.domain.memory.background import BackgroundMemory
+    from syvrio.backend.service.memory.background import BackgroundMemory
     from syvrio.clients.cli import _service
 
     monkeypatch.setattr(BackgroundMemory, "start", lambda self: None)
@@ -109,7 +109,7 @@ def test_resident_dream_rejects_legacy_operations_and_budget_overrides(monkeypat
 
 
 def test_format_tokens_uses_km_units():
-    from syvrio.backend.infrastructure.formatting import format_tokens
+    from syvrio.backend.infra.formatting import format_tokens
 
     assert format_tokens(800) == "800"
     assert format_tokens(16000) == "16K"
@@ -119,7 +119,7 @@ def test_format_tokens_uses_km_units():
 
 
 def test_truncate_to_tokens_respects_limit():
-    from syvrio.backend.infrastructure.llm.tokens import estimate_tokens, truncate_to_tokens
+    from syvrio.backend.shared.tokens import estimate_tokens, truncate_to_tokens
 
     text = "清淡咖啡与手冲滤纸" * 50
     truncated = truncate_to_tokens(text, 20)
@@ -134,7 +134,7 @@ def test_truncate_to_tokens_respects_limit():
 @pytest.mark.parametrize("budget", [0, 1, 2, 5, 20])
 @pytest.mark.parametrize("text", ["清淡咖啡" * 30, "coffee and tea " * 30, "合成 coffee 茶 " * 30])
 def test_offline_token_truncation_respects_small_budgets(monkeypatch, budget, text):
-    from syvrio.backend.infrastructure.llm import tokens
+    from syvrio.backend.shared import tokens
 
     monkeypatch.setattr(tokens, "_ENCODING", False)
     truncated = tokens.truncate_to_tokens(text, budget)
@@ -219,7 +219,7 @@ def test_escape_cancels_questionary_prompt():
 
 
 def test_init_note_recall_commit(tmp_path):
-    from syvrio.backend.infrastructure.config import load_config, write_config
+    from syvrio.backend.infra.config import load_config, write_config
 
     config = tmp_path / "syvrio.toml"
     vault = tmp_path / "vault"
@@ -326,8 +326,8 @@ def test_import_without_api_key_reports_hint(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("suffix", [".md", ".txt", ".jsonl"])
 def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
-    from syvrio.backend.domain.memory import service as service_module
-    from syvrio.backend.domain.memory.models import Candidate, ExtractionResult
+    from syvrio.backend.domain.model.memory import Candidate, ExtractionResult
+    from syvrio.backend.service.memory import service as service_module
 
     class FakeImportExtractor:
         def __init__(self, config, topics=None):
@@ -350,7 +350,7 @@ def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
     assert result.exit_code == 0, result.output
     assert "dry-run" in result.output
     assert "直写 1" in result.output
-    from syvrio.backend.domain.memory.store import MemoryStore
+    from syvrio.backend.infra.persistence.memory.store import MemoryStore
 
     assert not MemoryStore(vault).entries("preferences")
 
@@ -361,8 +361,8 @@ def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
 
 
 def test_cli_correct_and_forget(tmp_path):
-    from syvrio.backend.domain.memory.service import MemoryService
-    from syvrio.backend.infrastructure.config import Config, LLMConfig, write_config
+    from syvrio.backend.infra.config import Config, LLMConfig, write_config
+    from syvrio.backend.service.memory.service import MemoryService
 
     vault = tmp_path / "vault"
     config = Config(vault=vault, llm=LLMConfig())
@@ -394,8 +394,8 @@ def test_cli_correct_and_forget(tmp_path):
 
 
 def test_cli_correct_rejects_inactive_entry(tmp_path):
-    from syvrio.backend.domain.memory.service import MemoryService
-    from syvrio.backend.infrastructure.config import Config, LLMConfig, write_config
+    from syvrio.backend.infra.config import Config, LLMConfig, write_config
+    from syvrio.backend.service.memory.service import MemoryService
 
     vault = tmp_path / "vault"
     config = Config(vault=vault, llm=LLMConfig())
@@ -432,7 +432,7 @@ def test_cli_help_with_western_pipe_encoding():
 
 
 def _update_home(tmp_path, monkeypatch, **config):
-    from syvrio.backend.infrastructure.persistence import paths
+    from syvrio.backend.infra.persistence import paths
 
     directory = tmp_path / ".syvrio" / "update"
     directory.mkdir(parents=True)
@@ -443,7 +443,7 @@ def _update_home(tmp_path, monkeypatch, **config):
 
 
 def test_update_without_configuration_exits_nonzero(tmp_path, monkeypatch):
-    from syvrio.backend.infrastructure.persistence import paths
+    from syvrio.backend.infra.persistence import paths
 
     monkeypatch.setattr(paths, "syvrio_home", lambda: tmp_path / ".syvrio")
     result = invoke(["update"])

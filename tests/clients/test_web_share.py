@@ -11,7 +11,7 @@ import uvicorn
 from fastapi import FastAPI
 from typer.testing import CliRunner
 
-from syvrio.backend.infrastructure.config import WebShareConfig, load_config
+from syvrio.backend.infra.config import WebShareConfig, load_config
 from syvrio.clients.cli import app
 from syvrio.clients.web import share
 

@@ -9,12 +9,13 @@ from __future__ import annotations
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
-from ..contracts import CommandResult, WebCommandInfo
-from ..domain.memory.turn_undo import TurnUndoError
-from ..infrastructure.config import MIN_CONTEXT_WINDOW
-from ..infrastructure.errors import ErrorCode
-from ..infrastructure.observability.diagnostics import record_event
-from ..infrastructure.persistence.errors import ConversationError
+from syvrio.backend.domain.model.app import CommandResult, WebCommandInfo
+
+from ..infra.config import MIN_CONTEXT_WINDOW
+from ..infra.observability.diagnostics import record_event
+from ..infra.persistence.errors import ConversationError
+from ..service.memory.turn_undo import TurnUndoError
+from ..shared.errors import ErrorCode
 from .command_catalog import command_names, parse_command
 from .web_commands import CLIENT, UNSUPPORTED, WEB_CAPABILITIES, web_command_catalog
 

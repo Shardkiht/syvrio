@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..infrastructure.persistence.locking import VaultLock, client_instance_lock
+from ..infra.persistence.locking import VaultLock, client_instance_lock
 
 
 def physical_vault_lock(vault: Path) -> VaultLock:

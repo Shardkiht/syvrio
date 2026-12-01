@@ -5,15 +5,17 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from ..infrastructure.config import ConfigError
-from ..infrastructure.observability import diagnostics
+from syvrio.backend.infra.persistence.paths import validate_paths
+
+from ..infra.config import ConfigError
+from ..infra.observability import diagnostics
 from .endpoint import client_paths
 
 
 def start_diagnostics(config_file: Path | None = None) -> Path | None:
     try:
         paths = client_paths(config_file)
-        paths.validate()
+        validate_paths(paths)
     except (OSError, ConfigError, ValueError):
         print("Local diagnostics unavailable: cannot open log file.", file=sys.stderr)
         return None

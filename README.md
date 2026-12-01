@@ -57,7 +57,7 @@ Syvrio 只维护 `main` 正式版，安装和更新共用 PyPI 的 `syvrio` 包�
 
 ## 配置
 
-默认入口是 `~/.syvrio/config.toml`，也可以通过 `--config` 或 `SYVRIO_CONFIG` 指定。四份内置 TOML 提供完整默认值，本地只需写要覆盖的字段。[查看内置配置](src/syvrio/backend/infrastructure/config/defaults/)
+默认入口是 `~/.syvrio/config.toml`，也可以通过 `--config` 或 `SYVRIO_CONFIG` 指定。四份内置 TOML 提供完整默认值，本地只需写要覆盖的字段。[查看内置配置](src/syvrio/backend/infra/config/defaults/)
 
 | 同目录文件 | 设置范围 |
 |---|---|
@@ -72,7 +72,7 @@ Syvrio 只维护 `main` 正式版，安装和更新共用 PyPI 的 `syvrio` 包�
 
 模型配置中的 `api_key_env` 指定凭据库里的条目名。密钥默认保存在系统钥匙串。在没有可用钥匙串的 Linux 或 WSL 上，Syvrio 可调用 `systemd-creds --user` 加密保存。密文默认放在用户数据目录下的 `syvrio/credentials/`，也可用 `SYVRIO_CREDENTIALS_DIR` 指定专用绝对路径。换机器或系统账号后需要重新添加密钥。
 
-每个条目单独保存，例如 `EXA_API_KEY.cred`。文件名可读，文件内容绑定到该名称加密。升级使用过哈希文件名的安装时，先停止凭据写入、备份凭据目录，再用新版安装环境的 Python 在原账号下运行 `python -m syvrio.backend.infrastructure.security.migrate_credential_names EXA_API_KEY`。参数可列出多个条目名，只填写名称。工具逐项验证新密文后移除旧文件，可以重复运行。系统钥匙串中的条目无需迁移。
+每个条目单独保存，例如 `EXA_API_KEY.cred`。文件名可读，文件内容绑定到该名称加密。升级使用过哈希文件名的安装时，先停止凭据写入、备份凭据目录，再用新版安装环境的 Python 在原账号下运行 `python -m syvrio.backend.infra.security.migrate_credential_names EXA_API_KEY`。参数可列出多个条目名，只填写名称。工具逐项验证新密文后移除旧文件，可以重复运行。系统钥匙串中的条目无需迁移。
 
 例如在本地 `memory.toml` 写入以下内容，可将显式检索默认返回数改为 15。聊天自动召回数量由同一文件的 `[recall].auto_recall` 单独控制。
 
@@ -288,6 +288,6 @@ uv run ruff check src tests scripts evals
 uv run pytest
 ```
 
-源码以 `src/syvrio/clients/` 和 `src/syvrio/backend/` 为顶层边界。后端分为 `bootstrap/`、`api/`、`service/`、`domain/`、`infrastructure/`、`jobs/` 与 `updates/`；存储实现集中在 `infrastructure/persistence/`。客户端通过后端请求业务数据。配置与默认值、模型接入、搜索抓取、检索、会话和 Vault 存储各自在 `src/syvrio/backend/infrastructure/` 下提供基础服务。Python 测试按职责放在 `tests/`，Web 界面与组件测试按功能放在 `web/src/features/`。
+源码以 `src/syvrio/clients/` 和 `src/syvrio/backend/` 为顶层边界。后端分为 `bootstrap/`、`api/`、`service/`、`interfaces/`、`domain/`（仅 `model/`，放纯数据类）、`infra/`、`shared/`（底层工具）、`jobs/` 与 `updates/`；存储实现集中在 `infra/persistence/`（记忆子域的 SQLite 存取在 `infra/persistence/memory/`，service 层不写 SQL）。客户端通过后端请求业务数据。配置与默认值、模型接入、搜索抓取、检索、会话和 Vault 存储各自在 `src/syvrio/backend/infra/` 下提供基础服务。Python 测试按职责放在 `tests/`，Web 界面与组件测试按功能放在 `web/src/features/`。
 
 自动化测试使用临时 Vault 和测试凭据。可选的本地向量检索通过 `uv sync --extra local-embed` 安装；模型不可用时仍可使用关键词检索。检索质量的语料、指标和局限见[评测说明](evals/README.md)。项目结构与接口边界见[架构说明](docs/architecture.md)。

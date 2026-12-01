@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..backend.infrastructure.time import format_local_timestamp
+from ..backend.shared.time import format_local_timestamp
 from .ui import console, styled_table
 
 

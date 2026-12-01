@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.infrastructure.system.hosts import (
+from syvrio.backend.infra.system.hosts import (
     DEFAULT_DOMAIN,
     LOOPBACK,
     ensure_hosts_mapping,
@@ -126,7 +126,7 @@ def test_web_rejects_an_invalid_mapping_ip():
 
 
 def test_unwritable_hosts_degrades_to_a_manual_instruction(tmp_path, monkeypatch):
-    import syvrio.backend.infrastructure.system.hosts as module
+    import syvrio.backend.infra.system.hosts as module
 
     hosts = tmp_path / "hosts"
     hosts.write_text("127.0.0.1\tlocalhost\n", encoding="utf-8")

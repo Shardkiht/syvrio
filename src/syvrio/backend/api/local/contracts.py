@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...domain.memory.models import (
+from syvrio.backend.domain.model.memory import (
     Entry,
     Inference,
     MemoryContext,
@@ -11,11 +11,12 @@ from ...domain.memory.models import (
     PendingItem,
     RecallEntry,
 )
-from ...infrastructure.config import WebShareConfig as WebShareConfig
-from ...infrastructure.persistence.attachment_policy import AttachmentPolicy
-from ...infrastructure.persistence.documents import SUPPORTED_SUFFIXES
-from ...infrastructure.persistence.paths import SESSION_ID_RE
-from ...infrastructure.vault.sync import SyncResult
+from syvrio.backend.domain.model.vault import SyncResult
+
+from ...infra.config import WebShareConfig as WebShareConfig
+from ...infra.persistence.attachment_policy import AttachmentPolicy
+from ...infra.persistence.documents import SUPPORTED_SUFFIXES
+from ...infra.persistence.paths import SESSION_ID_RE
 from ...updates.contracts import ProgressCallback, UpdateProgress
 from ...utils.command_catalog import (
     SLASH_COMMANDS,

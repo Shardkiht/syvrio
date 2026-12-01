@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, Field, StrictBool
 
-from ...contracts import ModelOption, TurnEvent
-from ...infrastructure.persistence.attachment_policy import ATTACHMENT_POLICY, AttachmentPolicy
+from syvrio.backend.domain.model.app import TurnEvent
+from syvrio.backend.domain.model.settings import ModelOption
+
+from ...infra.persistence.attachment_policy import ATTACHMENT_POLICY, AttachmentPolicy
 from ...updates.installer import UpdateProgress
 
 
@@ -263,3 +266,10 @@ def sse_frame(event: TurnEvent) -> str:
     """序列化为 UTF-8 文本，由 Starlette 编码响应正文。"""
     payload = event.model_dump_json(exclude_none=True)
     return f"id: {event.seq}\nevent: {event.type}\ndata: {payload}\n\n"
+
+
+@dataclass(frozen=True)
+class CachedHistory:
+    revision: int
+    version: str
+    history: HistoryResponse

@@ -6,17 +6,18 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from ..backend.bootstrap.setup import (
+from syvrio.backend.bootstrap.setup import (
     ANONYMOUS_SEARCH_PROVIDERS,
     PRESETS,
     SEARCH_KEY_ENVS,
     SEARCH_PROVIDER_LABELS,
-    ProviderPreset,
     SetupSession,
     local_setup,
     normalize_provider_url,
 )
-from ..backend.infrastructure.formatting import format_tokens
+from syvrio.backend.domain.model.llm import ProviderPreset
+
+from ..backend.infra.formatting import format_tokens
 from .dialogs import ask
 
 

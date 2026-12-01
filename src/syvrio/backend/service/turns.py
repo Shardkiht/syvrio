@@ -15,7 +15,8 @@ from typing import Any
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
-from ..contracts import (
+from syvrio.backend.domain.model.agent import ThinkingUpdate
+from syvrio.backend.domain.model.app import (
     MessageAttachment,
     MessageEdit,
     TurnCallbacks,
@@ -23,11 +24,11 @@ from ..contracts import (
     TurnResult,
     UndoOutcome,
 )
-from ..domain.agent.runtime import ThinkingUpdate
-from ..infrastructure.errors import ErrorCode, ErrorMessage
-from ..infrastructure.persistence.attachments import AttachmentBatch
-from ..infrastructure.persistence.errors import ConversationError
-from ..infrastructure.persistence.receipts import ReceiptStore
+
+from ..infra.persistence.attachments import AttachmentBatch
+from ..infra.persistence.errors import ConversationError
+from ..infra.persistence.receipts import ReceiptStore
+from ..shared.errors import ErrorCode, ErrorMessage
 
 _TURN_IDS = count(1)
 TOOL_PREFIX = "Calling tool: "

@@ -15,18 +15,23 @@ Web、TUI、CLI 和 MCP 共用一个持有 Vault 的常驻后端。首个客户�
 | `backend/bootstrap/` | 后端发现、进程独占权、依赖装配和资源生命周期 |
 | `backend/api/http/` | 客户端共享的 HTTP 路由、请求与响应类型、SSE 编码、本机管理接口鉴权 |
 | `backend/api/mcp/`、`backend/api/local/` | FastMCP 工具注册与写入适配；本地 CLI/MCP 协议适配（常驻操作编排见 `service/resident`） |
-| `backend/contracts.py`、`backend/utils/` | 应用结果、事件与复用接口；命令分发、Dream 命令处理和静态目录等共享支撑工具 |
+| `backend/interfaces/` | 抽象契约层：全部 `Protocol`（模型、搜索、抓取、检索、记忆抽取、会话存储、对话所有者），只依赖 `domain/model` 与 `shared`；service 依赖契约（如 `SessionGateway`）、infra 实现它 |
+| `backend/domain/model/` | 纯数据类：实体、请求与结果对象、DTO，按子域分文件；不依赖任何逻辑模块，仅可用 `shared` 的无状态工具 |
+| `backend/shared/` | 依赖图的底：错误基类与文案、UTC 时间函数、token 估算，无任何 backend 内依赖；降级遥测通过钩子由 `infra/observability` 接线 |
+| `backend/utils/` | 命令分发、Dream 命令处理和静态目录等共享支撑工具 |
 | `backend/service/` | 会话、记忆、调度与组合编排，管理视图绑定和每个会话的执行状态 |
-| `backend/domain/agent/` | 模型循环、上下文预算、会话摘要、召回与工具调用 |
-| `backend/domain/memory/`、`backend/domain/memory/background/` | 记忆裁决与来源核验，后台执行沉淀、Context 补全、Dream 和记忆维护 |
-| `backend/infrastructure/persistence/` | SQLite 连接与事务、会话事件、历史、上传附件、完整备份和文件锁 |
-| `backend/infrastructure/vault/` | Vault 归档、Git 策略和同步 |
-| `backend/infrastructure/retrieval/` | 关键词、向量索引及结果融合，只从调用者提供的只读来源取数据 |
-| `backend/infrastructure/llm/`、`backend/infrastructure/search/` | 模型协议与 token 估算，搜索与抓取路由。搜索供应商适配集中于 `providers/` |
-| `backend/infrastructure/config/` | 加载 `defaults/` 内的四份默认 TOML，合并指定字段的本地覆盖；`SettingsManager` 管理供应商、模型与运行时设置 |
-| `backend/infrastructure/security/`、`backend/infrastructure/system/`、`backend/infrastructure/observability/` | 凭据保护，系统命令，诊断与耗时记录 |
+| `backend/service/agent/` | 模型循环、上下文预算、会话摘要、召回与工具调用 |
+| `backend/service/memory/`、`backend/service/memory/background/` | 记忆裁决与用例编排，后台执行沉淀、Context 补全、Dream 和记忆维护；自身不写 SQL，通过构造/委托存储对象工作 |
+| `backend/infra/persistence/` | SQLite 连接与事务、会话事件、历史、上传附件、完整备份、文件锁；记忆子域的条目、候选、队列、审计、推断、画像、来源链与撤销 SQL 存取在 `memory/` 子目录 |
+| `backend/infra/vault/` | Vault 归档、Git 策略和同步 |
+| `backend/infra/retrieval/` | 关键词、向量索引及结果融合，只从调用者提供的只读来源取数据 |
+| `backend/infra/llm/`、`backend/infra/search/` | 模型协议与 token 估算，搜索与抓取路由。搜索供应商适配集中于 `providers/` |
+| `backend/infra/config/` | 加载 `defaults/` 内的四份默认 TOML，合并指定字段的本地覆盖；`SettingsManager` 管理供应商、模型与运行时设置 |
+| `backend/infra/security/`、`backend/infra/system/`、`backend/infra/observability/` | 凭据保护，系统命令，诊断与耗时记录 |
 | `backend/jobs/` | 定时触发入口，不承载领域处理 |
 | `backend/updates/` | 获取与验证发行包、切换服务、上报更新进度 |
+
+依赖单向：`api → service → infra + interfaces + domain/model + shared`；`infra → interfaces + domain/model + shared`；`interfaces → domain/model + shared`；`domain/model → shared`；`shared` 是叶子。service 使用会话存储时只依赖 `interfaces.SessionGateway` 契约，具体 `SessionStore` 由装配点构造。接口（`Protocol`）只在 `interfaces/` 定义，纯数据类只在 `domain/model/` 定义，业务编排与落盘解耦——service 不得 import `sqlite3` 或数据库连接，SQL 只准写在 `infra/persistence`，后台任务用 `transaction()` 声明跨存储操作的工作单元边界——三者均由架构守卫钉住。持有连接、缓存、索引、路径或配置默认值的运行态对象（如 `SessionStore`、`MemorySnapshot`、`TurnSettings`）随所属层存放，`SyvrioPaths` 是纯路径值对象（`domain/model/paths.py`），磁盘布局校验与绑定函数在 `infra/persistence/paths.py`，在守卫中按（模块，类名）逐一登记；基类 `ResidentChannel`、`SessionQuery`、`GitRepo` 分别依赖装配根或 infra，留在 `bootstrap/`、`infra/`。
 
 ## 会话调度
 

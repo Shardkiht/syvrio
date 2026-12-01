@@ -24,16 +24,18 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.types import Lifespan, Receive, Scope, Send
 
-from ...domain.memory.maintenance_review import ReviewConflict, ReviewDecision
-from ...domain.memory.service import MemoryRevisionConflict, MemoryTargetError
-from ...infrastructure.errors import ErrorCode, ErrorMessage, UnknownOperationError
-from ...infrastructure.llm import ModelType
-from ...infrastructure.observability.diagnostics import record_event
-from ...infrastructure.persistence.attachment_policy import ATTACHMENT_POLICY, IMAGE_TYPES
-from ...infrastructure.persistence.attachments import AttachmentBatch
-from ...infrastructure.persistence.documents import DocumentError
-from ...infrastructure.persistence.errors import ConversationError
-from ...infrastructure.system.gitops import GitError
+from syvrio.backend.domain.model.llm import ModelType
+from syvrio.backend.domain.model.memory import ReviewDecision
+from syvrio.backend.infra.persistence.memory.maintenance_review import ReviewConflict
+
+from ...infra.observability.diagnostics import record_event
+from ...infra.persistence.attachment_policy import ATTACHMENT_POLICY, IMAGE_TYPES
+from ...infra.persistence.attachments import AttachmentBatch
+from ...infra.persistence.documents import DocumentError
+from ...infra.persistence.errors import ConversationError
+from ...infra.system.gitops import GitError
+from ...service.memory.service import MemoryRevisionConflict, MemoryTargetError
+from ...shared.errors import ErrorCode, ErrorMessage, UnknownOperationError
 from ...updates import service as software_update
 from ...updates.installer import UpdateError
 from ...utils.command_catalog import parse_command

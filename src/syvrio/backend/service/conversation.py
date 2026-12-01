@@ -5,7 +5,8 @@ from __future__ import annotations
 from threading import Event, RLock
 from typing import Callable
 
-from ..contracts import (
+from syvrio.backend.domain.model.agent import CompactionPhase, InsertionRequest
+from syvrio.backend.domain.model.app import (
     ContextLimits,
     QueuedItem,
     QueueSnapshot,
@@ -15,19 +16,21 @@ from ..contracts import (
     TurnResult,
     UndoOutcome,
 )
-from ..domain.agent.context import CompactionPhase, ContextManager
-from ..domain.agent.insertion import InsertionRequest, TurnInsertion
-from ..domain.agent.runtime import AgentRuntime, TurnSettings
-from ..domain.memory.background.titles import rename_session
-from ..domain.memory.models import PendingItem
-from ..domain.memory.turn_undo import TurnUndoError
-from ..infrastructure.errors import ErrorCode, ErrorMessage
-from ..infrastructure.llm import ChatModelError, GenerationCancelled
-from ..infrastructure.observability.diagnostics import record_event
-from ..infrastructure.persistence import Session, SessionStore
-from ..infrastructure.persistence.attachments import AttachmentBatch
-from ..infrastructure.persistence.errors import ConversationError, SessionProtectedError
-from ..infrastructure.security.secrets import redact_secrets
+from syvrio.backend.domain.model.memory import PendingItem
+from syvrio.backend.domain.model.session import Session
+from syvrio.backend.interfaces.session import SessionGateway
+from syvrio.backend.service.agent.context import ContextManager
+from syvrio.backend.service.agent.insertion import TurnInsertion
+
+from ..infra.llm import ChatModelError, GenerationCancelled
+from ..infra.observability.diagnostics import record_event
+from ..infra.persistence.attachments import AttachmentBatch
+from ..infra.persistence.errors import ConversationError, SessionProtectedError
+from ..infra.security.secrets import redact_secrets
+from ..service.agent.runtime import AgentRuntime, TurnSettings
+from ..service.memory.background.titles import rename_session
+from ..service.memory.turn_undo import TurnUndoError
+from ..shared.errors import ErrorCode, ErrorMessage
 from .scheduling import ConversationScheduler
 from .turns import ConversationTurn, TurnRegistry
 
@@ -65,7 +68,7 @@ class ConversationUseCases:
     def __init__(
         self,
         runtime: AgentRuntime,
-        sessions: SessionStore,
+        sessions: SessionGateway,
         *,
         registry: TurnRegistry | None = None,
         settings_lock: RLock | None = None,
