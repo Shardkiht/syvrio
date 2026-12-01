@@ -7,11 +7,13 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 
 from ..infrastructure.observability.diagnostics import record_event
-from ..service.git import GitUseCases
+from ..infrastructure.vault.sync import GitSyncService
 
 
 class GitScheduler:
-    def __init__(self, git: GitUseCases, work: Callable[[], AbstractContextManager[bool]]) -> None:
+    def __init__(
+        self, git: GitSyncService, work: Callable[[], AbstractContextManager[bool]]
+    ) -> None:
         self._work_slot = work
         self.git = git
         self._stop = threading.Event()

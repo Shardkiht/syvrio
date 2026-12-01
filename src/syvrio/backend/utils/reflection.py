@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from datetime import UTC, datetime
 
+from ..contracts import CommandResult
 from ..domain.memory.background import BackgroundMemory
 from ..infrastructure.time import format_local_timestamp
-from .commands import CommandResult, is_command_form
+from .commands import is_command_form
 
 
 def _local_time(timestamp: float | None) -> str | None:
@@ -18,7 +19,7 @@ def _local_time(timestamp: float | None) -> str | None:
     )
 
 
-class ReflectionUseCases:
+class DreamCommandHandler:
     def __init__(self, background: BackgroundMemory | None):
         self.background = background
 

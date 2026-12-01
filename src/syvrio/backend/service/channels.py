@@ -6,19 +6,13 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import RLock
-from typing import Protocol
 
+from ..contracts import ConversationOwner
 from ..infrastructure.errors import ErrorCode, ErrorMessage
 from ..infrastructure.persistence import Session
 from ..infrastructure.persistence.attachments import AttachmentBatch
 from ..infrastructure.persistence.errors import ConversationError
-from .conversation import ConversationUseCases
 from .turns import ConversationTurn
-
-
-class ConversationOwner(Protocol):
-    @property
-    def conversation(self) -> ConversationUseCases: ...
 
 
 class ConversationDirectory[C: ConversationOwner]:

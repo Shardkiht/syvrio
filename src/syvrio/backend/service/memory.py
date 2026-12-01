@@ -5,12 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sized
 from pathlib import Path
 
-from ..domain.memory.extractor import split_chunks
-from ..domain.memory.models import MemoryCorrection, MemoryDraft
-from ..domain.memory.service import MemoryService
-from ..infrastructure.errors import ErrorMessage
-from ..infrastructure.persistence.documents import DocumentError, read_document
-from .contracts import (
+from ..contracts import (
     ImportChunkProgress,
     ImportDocument,
     ImportResult,
@@ -18,6 +13,11 @@ from .contracts import (
     PendingSnapshot,
     ProfileSnapshot,
 )
+from ..domain.memory.extractor import split_chunks
+from ..domain.memory.models import MemoryCorrection, MemoryDraft
+from ..domain.memory.service import MemoryService
+from ..infrastructure.errors import ErrorMessage
+from ..infrastructure.persistence.documents import DocumentError, read_document
 
 
 class MemoryUseCases:

@@ -1108,7 +1108,7 @@ def test_undo_during_tool_write_reverts_the_completed_write_and_stops_the_next(
 def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first_page(
     client, backend, monkeypatch
 ):
-    from syvrio.backend.service.contracts import SettingsResult
+    from syvrio.backend.contracts import SettingsResult
 
     settings = backend._app_service.settings
     catalog = {

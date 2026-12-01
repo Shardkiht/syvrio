@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from syvrio.backend.domain.agent.evidence import RecallContext
 from syvrio.backend.domain.memory.background import BackgroundMemory
 from syvrio.backend.service.conversation import ConversationUseCases
-from syvrio.backend.service.reflection import ReflectionUseCases
+from syvrio.backend.utils.reflection import DreamCommandHandler
 
 
 def test_read_only_actions_do_not_wait_for_an_unrelated_writer(service):
@@ -18,7 +18,7 @@ def test_read_only_actions_do_not_wait_for_an_unrelated_writer(service):
     conversation = ConversationUseCases(SimpleNamespace(service=service), background.sessions)
 
     def read_all():
-        assert ReflectionUseCases(background).command("status").status == "ok"
+        assert DreamCommandHandler(background).command("status").status == "ok"
         items, _ = conversation.deletion_preview(session.id, archived=True)
         assert not items
         result = RecallContext(service).run("add", {}, "example", lambda: None)

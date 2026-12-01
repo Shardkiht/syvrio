@@ -21,10 +21,10 @@ from ..infrastructure.vault.files import open_vault
 from ..infrastructure.vault.sync import GitSyncService
 from ..jobs.scheduler import GitScheduler
 from ..service.channels import ConversationDirectory
-from ..service.commands import CommandUseCases
 from ..service.composition import ApplicationService
 from ..service.conversation import ConversationUseCases
 from ..updates.activity import ResidentActivity
+from ..utils.commands import CommandDispatcher
 from .maintenance import prepare_vault_runtime
 from .ownership import BackendLease
 
@@ -82,7 +82,7 @@ class ResidentChannel:
             if parent
             else GitScheduler(self._app_service.git, self.activity.work)
         )
-        self._commands = CommandUseCases(self._app_service)
+        self._commands = CommandDispatcher(self._app_service)
         self._client_lock = BackendLease(self._service.paths)
         self._started = False
         self._wal_connection = None

@@ -20,8 +20,8 @@ uv run syvrio setup      # 配置模型与 API Key
 ```
 
 Python 依赖用 `uv` 管理，新增依赖写进 `pyproject.toml`。Web 依赖在 `web/` 使用 Corepack 与锁定的 pnpm；仓库不提交前端构建产物。
-全局 `syvrio` 是 editable 安装：只同步代码、**不同步依赖**。改动依赖后必须重跑
-`uv tool install --force -e '.[local-embed]'` 重建工具环境，否则全局命令启动即崩（ModuleNotFoundError）。
+本地开发使用仓库外的虚拟环境做 editable 安装：只同步代码、**不同步依赖**。改动依赖后必须在同一环境重跑
+`uv pip install -e '.[local-embed]'`，否则命令启动时可能因旧环境缺依赖而失败（ModuleNotFoundError）。
 
 ## 技术栈
 
@@ -38,9 +38,9 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 - 新增 SQLite 读写路径时，表结构、审计字段及版本规则由负责该契约的模块解释。多个调用方需要同一规则时，从该模块提供所需的查询或结果；调用方不应各自解析底层格式。核对新增依赖时，保留调用方已有的事务或一致读视图。
 - 合表仅调整持久化布局。上传客户端、聊天编排和后台任务通过各自的存储接口访问数据；通用事务层只提供事务机制。回归需覆盖共享同一存储结构的功能，查明改动是否引入跨模块读写或依赖。
 - 按职责组织源码、测试和 Web。先为文件选择已有的归属，再考虑新增目录。一个目录开始混放几个不同功能时，按功能建立子目录；同一职责只有少数文件时直接放在一起。新增功能前先检查现有目录，避免在包根逐个平铺模块。
-- `backend/infrastructure/` 放基础服务与可复用组件。配置加载及内置默认值放在 `backend/infrastructure/config/`，模型接入与 token 估算在 `backend/infrastructure/llm/`，搜索、抓取及供应商在 `backend/infrastructure/search/`。会话存储、检索与 Vault 归档同步分别归 `backend/infrastructure/persistence/`、`backend/infrastructure/retrieval/`、`backend/infrastructure/vault/`。文件事务、凭据、系统命令和诊断按职责分别归入子目录。
+- `backend/infrastructure/` 放基础服务与可复用组件。配置加载及内置默认值放在 `backend/infrastructure/config/`，供应商、模型和运行时设置由其中的 `SettingsManager` 管理；模型接入与 token 估算在 `backend/infrastructure/llm/`，搜索、抓取及供应商在 `backend/infrastructure/search/`。会话存储、检索与 Vault 归档同步分别归 `backend/infrastructure/persistence/`、`backend/infrastructure/retrieval/`、`backend/infrastructure/vault/`。文件事务、凭据、系统命令和诊断按职责分别归入子目录。
 - `clients/` 和仓库根的 `web/` 负责输入、展示与发请求。会话历史、记忆、候选、附件、设置、任务进度等业务数据的**读和写**都走后端公开接口。客户端只在本机读取用户主动选中的上传文件、页面资源和界面偏好，显示缓存只保存后端已返回的数据。
-- `backend/bootstrap/` 负责后端发现、依赖装配、进程独占和服务生命周期；`backend/api/` 分别通过 `http/`、`mcp/`、`local/` 提供 HTTP、FastMCP 与本地操作入口。`backend/service/` 编排排队、安全插入、撤回、审核和设置；`backend/jobs/` 只放定时触发入口。首次初始化、离线核验等本机操作也由后端维护入口执行。客户端只收集参数并呈现结果。
+- `backend/bootstrap/` 负责后端发现、依赖装配、进程独占和服务生命周期；`backend/api/` 分别通过 `http/`、`mcp/`、`local/` 提供 HTTP、FastMCP 与本地操作入口。`backend/contracts.py` 集中放应用结果、事件、客户端选项和复用 Protocol；`backend/utils/` 放命令分发、Dream 命令处理、静态目录等共享支撑工具。`backend/service/` 只保留会话、记忆、调度与组合编排；`backend/jobs/` 只放定时触发入口。首次初始化、离线核验等本机操作也由后端维护入口执行。客户端只收集参数并呈现结果。
 - `backend/domain/agent/` 管理模型循环、上下文和工具调用。正式记忆变更前通过 Recall 核验来源。`backend/domain/memory/` 管理记忆裁决、候选、推断、审计和来源链；`backend/domain/memory/background/` 负责沉淀、Context 补全、Dream 和记忆维护。业务规则归到负责它们的模块，基础服务通过明确的输入或只读接口工作。
 - `tests/` 按被测职责分组，共用夹具放在最近的公共层。Web 按聊天、会话侧栏、设置、命令等功能组织，组件专用样式与测试随功能放置。跨功能使用的界面组件与工具放在共享目录。移动模块时同步更新实际入口、测试导入、打包资源及文档链接。
 - 项目自有的存储格式与接口只维护当前版本。架构升级和代码审查重点验证现行格式下的功能、稳定性与职责边界。旧数据、旧格式和旧接口的兼容性不作为默认实现要求或发布门槛。只有任务明确要求时，才单独处理历史迁移或兼容。格式变更时同步更新运行时、客户端、用例、示例和工程文档。
@@ -61,7 +61,7 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 
 ## TUI 与 Web 会话指令
 
-- 两端共用 `backend/service/command_catalog.py` 的斜杠指令名称和补全，`backend/service/commands.py` 负责校验和执行。新增、修改或移除指令时，两端同步更新，保持名称、子命令、参数和操作语义一致。
+- 两端共用 `backend/utils/command_catalog.py` 的斜杠指令名称和补全，`backend/utils/commands.py` 负责校验和分发。新增、修改或移除指令时，两端同步更新，保持名称、子命令、参数和操作语义一致。
 - 只有一端因平台能力限制确实无法完成该操作时，才可在该端停用对应指令或子命令，并在共享目录中注明原因。弹窗、按钮或快捷键的差异由各端适配，指令仍然保留。
 - 指令涉及业务操作时，两端调用同一后端接口，经同一 `backend/service/` 用例完成校验、调度、执行和状态读写。客户端只适配输入、确认交互和结果展示，业务逻辑只在后端实现一次。
 

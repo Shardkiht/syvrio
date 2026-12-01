@@ -18,13 +18,13 @@ from ...infrastructure.persistence.attachment_policy import AttachmentPolicy
 from ...infrastructure.persistence.documents import SUPPORTED_SUFFIXES
 from ...infrastructure.persistence.paths import SESSION_ID_RE
 from ...infrastructure.vault.sync import SyncResult
-from ...service.command_catalog import (
+from ...updates.contracts import ProgressCallback, UpdateProgress
+from ...utils.command_catalog import (
     SLASH_COMMANDS,
     SLASH_SUBCOMMANDS,
     parse_command,
     slash_matches,
 )
-from ...updates.contracts import ProgressCallback, UpdateProgress
 
 
 class UploadedImportDocument(BaseModel):

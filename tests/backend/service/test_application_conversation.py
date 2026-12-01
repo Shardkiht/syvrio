@@ -7,6 +7,7 @@ import threading
 
 import pytest
 
+from syvrio.backend.contracts import TurnCallbacks
 from syvrio.backend.domain.agent.context import ContextManager
 from syvrio.backend.domain.agent.runtime import AgentRuntime
 from syvrio.backend.domain.memory.service import MemoryService
@@ -20,7 +21,6 @@ from syvrio.backend.infrastructure.persistence.errors import (
 from syvrio.backend.infrastructure.vault.sync import GitSyncService
 from syvrio.backend.service.channels import ConversationDirectory
 from syvrio.backend.service.composition import ApplicationService
-from syvrio.backend.service.contracts import TurnCallbacks
 from syvrio.backend.service.conversation import ConversationUseCases
 from syvrio.backend.service.turns import ConversationTurn, TurnRegistry
 

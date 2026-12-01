@@ -6,13 +6,12 @@ from threading import RLock
 
 from ..domain.agent.runtime import AgentRuntime
 from ..domain.memory.service import MemoryService
+from ..infrastructure.config.settings import SettingsManager
 from ..infrastructure.search.daemon import warm_search_daemon
 from ..infrastructure.vault.sync import GitSyncService
+from ..utils.reflection import DreamCommandHandler
 from .conversation import ConversationUseCases
-from .git import GitUseCases
 from .memory import MemoryUseCases
-from .reflection import ReflectionUseCases
-from .settings import SettingsUseCases
 from .turns import TurnRegistry
 
 
@@ -35,9 +34,9 @@ class ApplicationService:
             background_job=background.session_job if background else None,
         )
         self.memory = MemoryUseCases(service)
-        self.settings = SettingsUseCases(service.config, runtime, config_path=service.config_path)
-        self.reflection = ReflectionUseCases(background)
-        self.git = GitUseCases(git)
+        self.settings = SettingsManager(service.config, runtime, config_path=service.config_path)
+        self.reflection = DreamCommandHandler(background)
+        self.git = git
         self.config = service.config
 
     # ---------- 生命周期 ----------

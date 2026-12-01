@@ -15,14 +15,15 @@ Web、TUI、CLI 和 MCP 共用一个持有 Vault 的常驻后端。首个客户�
 | `backend/bootstrap/` | 后端发现、进程独占权、依赖装配和资源生命周期 |
 | `backend/api/http/` | 客户端共享的 HTTP 路由、请求与响应类型、SSE 编码、本机管理接口鉴权 |
 | `backend/api/mcp/`、`backend/api/local/` | FastMCP 工具注册与写入适配，本地 CLI/MCP 协议及操作入口 |
-| `backend/service/` | 协调会话、命令、设置和记忆用例，管理视图绑定与每个会话的调度 |
+| `backend/contracts.py`、`backend/utils/` | 应用结果、事件与复用接口；命令分发、Dream 命令处理和静态目录等共享支撑工具 |
+| `backend/service/` | 会话、记忆、调度与组合编排，管理视图绑定和每个会话的执行状态 |
 | `backend/domain/agent/` | 模型循环、上下文预算、会话摘要、召回与工具调用 |
 | `backend/domain/memory/`、`backend/domain/memory/background/` | 记忆裁决与来源核验，后台执行沉淀、Context 补全、Dream 和记忆维护 |
 | `backend/infrastructure/persistence/` | SQLite 连接与事务、会话事件、历史、上传附件、完整备份和文件锁 |
 | `backend/infrastructure/vault/` | Vault 归档、Git 策略和同步 |
 | `backend/infrastructure/retrieval/` | 关键词、向量索引及结果融合，只从调用者提供的只读来源取数据 |
 | `backend/infrastructure/llm/`、`backend/infrastructure/search/` | 模型协议与 token 估算，搜索与抓取路由。搜索供应商适配集中于 `providers/` |
-| `backend/infrastructure/config/` | 加载 `defaults/` 内的四份默认 TOML，合并指定字段的本地覆盖 |
+| `backend/infrastructure/config/` | 加载 `defaults/` 内的四份默认 TOML，合并指定字段的本地覆盖；`SettingsManager` 管理供应商、模型与运行时设置 |
 | `backend/infrastructure/security/`、`backend/infrastructure/system/`、`backend/infrastructure/observability/` | 凭据保护，系统命令，诊断与耗时记录 |
 | `backend/jobs/` | 定时触发入口，不承载领域处理 |
 | `backend/updates/` | 获取与验证发行包、切换服务、上报更新进度 |

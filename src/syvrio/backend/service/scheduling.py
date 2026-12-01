@@ -7,15 +7,16 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING
 
+from ..contracts import CommandResult, MessageEdit, TurnResult
 from ..domain.memory.turn_undo import TurnUndoError
 from ..infrastructure.errors import ErrorCode, ErrorMessage
 from ..infrastructure.observability.diagnostics import record_event
 from ..infrastructure.persistence import SESSION_ID_RE
 from ..infrastructure.persistence.attachments import AttachmentBatch
 from ..infrastructure.persistence.errors import ConversationError
-from .commands import CommandResult, CommandUseCases, parse_command
-from .contracts import TurnResult
-from .turns import ConversationTurn, MessageEdit, TurnEvents, TurnRegistry
+from ..utils.command_catalog import parse_command
+from ..utils.commands import CommandDispatcher
+from .turns import ConversationTurn, TurnEvents, TurnRegistry
 
 if TYPE_CHECKING:
     from .conversation import ConversationUseCases
@@ -117,7 +118,7 @@ class ConversationScheduler:
 
     def execute_command(
         self,
-        commands: CommandUseCases,
+        commands: CommandDispatcher,
         line: str,
         session_id: str | None,
         confirmed: bool,
@@ -130,7 +131,7 @@ class ConversationScheduler:
 
     def _execute_command(
         self,
-        commands: CommandUseCases,
+        commands: CommandDispatcher,
         line: str,
         session_id: str | None,
         confirmed: bool,

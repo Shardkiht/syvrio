@@ -1,4 +1,4 @@
-"""模型、供应商、推理与上下文设置用例。"""
+"""模型、供应商、推理与上下文设置的技术管理。"""
 
 from __future__ import annotations
 
@@ -7,16 +7,9 @@ from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
-from ..infrastructure.config import (
-    MIN_CONTEXT_WINDOW,
-    Config,
-    LLMConfig,
-    context_window_options,
-    read_api_key,
-    update_config,
-)
-from ..infrastructure.formatting import format_tokens
-from ..infrastructure.llm import (
+from ...contracts import ModelOption, ProviderOption, SettingsResult
+from ..formatting import format_tokens
+from ..llm import (
     ModelType,
     cached_provider_models,
     fetch_provider_models,
@@ -24,18 +17,25 @@ from ..infrastructure.llm import (
     reasoning_values,
     supported_params,
 )
-from ..infrastructure.llm.providers import (
+from ..llm.providers import (
     PRESETS,
     ProviderPreset,
     normalize_provider_url,
     provider_base_url,
     provider_label,
 )
-from ..infrastructure.security.credentials import delete_api_key, save_api_key
-from .contracts import ModelOption, ProviderOption, SettingsResult
+from ..security.credentials import delete_api_key, save_api_key
+from . import (
+    MIN_CONTEXT_WINDOW,
+    Config,
+    LLMConfig,
+    context_window_options,
+    read_api_key,
+    update_config,
+)
 
 
-class SettingsUseCases:
+class SettingsManager:
     def __init__(self, config: Config, runtime, *, config_path: Path | None = None) -> None:
         self.config = config
         self.config_path = config_path

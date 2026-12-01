@@ -34,9 +34,9 @@ from ...infrastructure.persistence.attachments import AttachmentBatch
 from ...infrastructure.persistence.documents import DocumentError
 from ...infrastructure.persistence.errors import ConversationError
 from ...infrastructure.system.gitops import GitError
-from ...service.command_catalog import parse_command
 from ...updates import service as software_update
 from ...updates.installer import UpdateError
+from ...utils.command_catalog import parse_command
 from .channel import HISTORY_ITEM_LIMIT, APIChannel, APIError
 from .http import error_response, guard_hosts
 from .models import (

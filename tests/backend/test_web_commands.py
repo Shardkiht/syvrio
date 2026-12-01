@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from syvrio.backend.api.http.channel import APIChannel as WebBackend
 from syvrio.backend.api.local.contracts import SLASH_COMMANDS, slash_matches
+from syvrio.backend.contracts import ModelOption, SettingsResult
 from syvrio.backend.domain.agent.context import ContextManager
 from syvrio.backend.domain.memory.models import PendingItem
 from syvrio.backend.domain.memory.service import MemoryService
@@ -27,19 +28,18 @@ from syvrio.backend.infrastructure.config import (
     RetrievalConfig,
     SearchConfig,
 )
+from syvrio.backend.infrastructure.config.settings import SettingsManager
 from syvrio.backend.infrastructure.llm import AssistantTurn, LiteLLMChatModel, ToolCall
 from syvrio.backend.infrastructure.time import utc_timestamp
-from syvrio.backend.service.commands import (
+from syvrio.backend.service.conversation import SAFE_COMMANDS
+from syvrio.backend.utils.command_catalog import command_names
+from syvrio.backend.utils.commands import CommandDispatcher
+from syvrio.backend.utils.web_commands import (
     CLIENT,
     SERVER,
     UNSUPPORTED,
-    CommandUseCases,
-    command_names,
     web_command_catalog,
 )
-from syvrio.backend.service.contracts import ModelOption, SettingsResult
-from syvrio.backend.service.conversation import SAFE_COMMANDS
-from syvrio.backend.service.settings import SettingsUseCases
 from tests.support.resident_api import create_app
 
 pytestmark = pytest.mark.web
@@ -62,7 +62,7 @@ def backend(tmp_path, monkeypatch):
     # /model 会遍历供应商预设，通常会查询系统凭据存储。测试中须隔离此访问。
     monkeypatch.setattr(keyring, "get_password", lambda *args, **kwargs: None)
     monkeypatch.setattr(
-        SettingsUseCases,
+        SettingsManager,
         "model_options",
         lambda self, *args, **kwargs: [ModelOption("custom", "fake", "Fake model", current=True)],
     )
@@ -124,8 +124,8 @@ def test_every_command_has_a_capability_marker(client):
 def test_web_busy_policy_stays_within_tui_safe_commands():
     safe = {name.lstrip("/") for name in SAFE_COMMANDS}
     # 网页端专门补充了 /undo，用于同时取消当前回合。
-    assert CommandUseCases.busy_safe() - {"undo"} <= safe
-    assert "undo" in CommandUseCases.busy_safe()
+    assert CommandDispatcher.busy_safe() - {"undo"} <= safe
+    assert "undo" in CommandDispatcher.busy_safe()
 
 
 # 路由与安全
@@ -638,9 +638,12 @@ def test_running_tool_turn_keeps_settings_and_queued_and_new_sessions_pick_up_ch
     config.chat.reserve_output_tokens = 6000
     config.chat.compact_threshold = 0.8
     backend._runtime.reload_llm(config)
-    monkeypatch.setattr("syvrio.backend.service.settings.model_metadata", lambda _: {})
     monkeypatch.setattr(
-        "syvrio.backend.service.settings.reasoning_values", lambda _: ("enabled", "disabled")
+        "syvrio.backend.infrastructure.config.settings.model_metadata", lambda _: {}
+    )
+    monkeypatch.setattr(
+        "syvrio.backend.infrastructure.config.settings.reasoning_values",
+        lambda _: ("enabled", "disabled"),
     )
     entered, release = Event(), Event()
     calls, budgets = [], {}
@@ -758,15 +761,15 @@ def test_busy_blocks_mutating_forms_of_otherwise_safe_names(backend):
 
 
 def test_is_mutating_distinguishes_command_forms():
-    assert CommandUseCases.is_mutating("dream", "run") is True
-    assert CommandUseCases.is_mutating("dream", "status") is False
-    assert CommandUseCases.is_mutating("git", "sync") is True
-    assert CommandUseCases.is_mutating("git", "") is False
-    assert CommandUseCases.is_mutating("pending", "approve x") is True
-    assert CommandUseCases.is_mutating("pending", "") is False
-    assert CommandUseCases.is_mutating("model", "refresh") is True
-    assert CommandUseCases.is_mutating("model", "") is False
-    assert CommandUseCases.is_mutating("undo", "") is True
+    assert CommandDispatcher.is_mutating("dream", "run") is True
+    assert CommandDispatcher.is_mutating("dream", "status") is False
+    assert CommandDispatcher.is_mutating("git", "sync") is True
+    assert CommandDispatcher.is_mutating("git", "") is False
+    assert CommandDispatcher.is_mutating("pending", "approve x") is True
+    assert CommandDispatcher.is_mutating("pending", "") is False
+    assert CommandDispatcher.is_mutating("model", "refresh") is True
+    assert CommandDispatcher.is_mutating("model", "") is False
+    assert CommandDispatcher.is_mutating("undo", "") is True
 
 
 # 选项面板
@@ -787,7 +790,7 @@ def test_listing_produces_options_but_applying_does_not(client):
 
 def test_empty_model_catalog_still_lists_the_current_model(client, monkeypatch):
     # 过去进程缓存为空或供应商没有 /models 时，只会显示空的模型列表和选择提示，缺少解释。
-    monkeypatch.setattr(SettingsUseCases, "model_options", lambda self, *a, **k: [])
+    monkeypatch.setattr(SettingsManager, "model_options", lambda self, *a, **k: [])
     body = run(client, "/model").json()
     assert body["status"] == "ok"
     assert "Current model: custom/fake" in body["message"]
@@ -802,8 +805,8 @@ def test_empty_model_catalog_still_lists_the_current_model(client, monkeypatch):
 
 
 def test_model_refresh_reports_an_empty_provider_catalog(client, monkeypatch):
-    monkeypatch.setattr(SettingsUseCases, "model_catalog", lambda self, *a, **k: {"custom": []})
-    monkeypatch.setattr(SettingsUseCases, "model_options", lambda self, *a, **k: [])
+    monkeypatch.setattr(SettingsManager, "model_catalog", lambda self, *a, **k: {"custom": []})
+    monkeypatch.setattr(SettingsManager, "model_options", lambda self, *a, **k: [])
     body = run(client, "/model refresh").json()
     assert body["status"] == "ok"
     assert "local terminal" not in body["message"]
@@ -813,9 +816,9 @@ def test_model_refresh_reports_an_empty_provider_catalog(client, monkeypatch):
 
 
 def test_explicit_model_id_is_switchable_without_a_catalog(client, monkeypatch):
-    monkeypatch.setattr(SettingsUseCases, "model_options", lambda self, *a, **k: [])
+    monkeypatch.setattr(SettingsManager, "model_options", lambda self, *a, **k: [])
     monkeypatch.setattr(
-        SettingsUseCases,
+        SettingsManager,
         "apply_model",
         lambda self, provider, model: SettingsResult(True, f"Model switched: {provider}/{model}"),
     )

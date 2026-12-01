@@ -1,4 +1,4 @@
-"""Application Settings 用例：不访问真实 Keyring/API。"""
+"""SettingsManager：不访问真实 Keyring/API。"""
 
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ import pytest
 
 from syvrio.backend.domain.memory.service import MemoryService
 from syvrio.backend.infrastructure.config import Config, LLMConfig, RetrievalConfig, load_config
+from syvrio.backend.infrastructure.config import settings as settings_module
+from syvrio.backend.infrastructure.config.settings import SettingsManager
 from syvrio.backend.infrastructure.llm import fetch_provider_models
 from syvrio.backend.infrastructure.llm.client import effective_context_window
 from syvrio.backend.infrastructure.llm.providers import PRESETS
-from syvrio.backend.service import settings as settings_module
-from syvrio.backend.service.settings import SettingsUseCases
 
 pytestmark = pytest.mark.config
 
@@ -48,7 +48,7 @@ def build(tmp_path):
     return (
         service,
         runtime,
-        SettingsUseCases(service.config, runtime, config_path=service.config_path),
+        SettingsManager(service.config, runtime, config_path=service.config_path),
     )
 
 
@@ -710,7 +710,7 @@ def test_apply_model_updates_config_and_runtime(tmp_path, service):
     runtime = AgentRuntime(
         service, LiteLLMChatModel(service.config.llm), SessionStore(service.paths)
     )
-    settings = SettingsUseCases(service.config, runtime, config_path=service.config_path)
+    settings = SettingsManager(service.config, runtime, config_path=service.config_path)
     config_path = tmp_path / "syvrio.toml"
     service.config_path = settings.config_path = config_path
 
@@ -724,7 +724,7 @@ def test_apply_model_updates_config_and_runtime(tmp_path, service):
 
 
 def test_model_options_lists_current_first_when_api_returns_it(service):
-    options = SettingsUseCases(service.config, None, config_path=service.config_path).model_options(
+    options = SettingsManager(service.config, None, config_path=service.config_path).model_options(
         ["future-model", "deepseek-flash"]
     )
     assert [option.model for option in options] == ["deepseek-flash", "future-model"]
@@ -732,7 +732,7 @@ def test_model_options_lists_current_first_when_api_returns_it(service):
 
 
 def test_model_options_do_not_inject_unlisted_current_model(service):
-    options = SettingsUseCases(service.config, None, config_path=service.config_path).model_options(
+    options = SettingsManager(service.config, None, config_path=service.config_path).model_options(
         ["future-model"]
     )
     assert [(option.model, option.current) for option in options] == [("future-model", False)]
@@ -746,7 +746,7 @@ def test_model_options_can_skip_metadata_for_fast_open(service, monkeypatch):
         settings_module, "supported_params", lambda *_: pytest.fail("快速开屏不应读取模型能力")
     )
 
-    options = SettingsUseCases(service.config, None, config_path=service.config_path).model_options(
+    options = SettingsManager(service.config, None, config_path=service.config_path).model_options(
         ["deepseek-flash"], capabilities=False
     )
 
@@ -755,7 +755,7 @@ def test_model_options_can_skip_metadata_for_fast_open(service, monkeypatch):
 
 
 def test_provider_options_mark_current_and_unconfigured(service):
-    options = SettingsUseCases(
+    options = SettingsManager(
         service.config, None, config_path=service.config_path
     ).provider_options()
     by_key = {option.key: option for option in options}
@@ -859,7 +859,7 @@ def test_apply_reasoning_updates_config_hot(tmp_path, monkeypatch, service):
         lambda model: ("reasoning_effort",),
     )
 
-    settings = SettingsUseCases(service.config, None, config_path=service.config_path)
+    settings = SettingsManager(service.config, None, config_path=service.config_path)
     assert settings.reasoning_options()
     result = settings.apply_reasoning("high")
     assert result.ok
@@ -876,7 +876,7 @@ def test_reasoning_options_empty_when_unsupported(service, monkeypatch):
         "syvrio.backend.infrastructure.llm.client.supported_params", lambda model: ()
     )
     assert (
-        SettingsUseCases(service.config, None, config_path=service.config_path).reasoning_options()
+        SettingsManager(service.config, None, config_path=service.config_path).reasoning_options()
         == []
     )
 
@@ -886,7 +886,7 @@ def test_context_options_and_apply(tmp_path, monkeypatch, service):
     service.config_path = config_path
 
     monkeypatch.setattr(settings_module, "model_metadata", lambda *_: {})
-    settings = SettingsUseCases(service.config, None, config_path=service.config_path)
+    settings = SettingsManager(service.config, None, config_path=service.config_path)
     options = settings.context_options()
     assert options == [50_000, 100_000, 200_000, 400_000, 600_000]
     assert "60K" in settings.apply_context(60000).message
@@ -913,12 +913,14 @@ def test_model_change_preserves_same_provider_endpoint_and_credentials(
     service = MemoryService(config, config_path=config_path)
     reloaded = []
     runtime = SimpleNamespace(reload_llm=reloaded.append, model_label=f"{provider}/synthetic-new")
-    monkeypatch.setattr("syvrio.backend.service.settings.model_metadata", lambda model: {})
+    monkeypatch.setattr(
+        "syvrio.backend.infrastructure.config.settings.model_metadata", lambda model: {}
+    )
     monkeypatch.setattr(
         "syvrio.backend.infrastructure.llm.client.supported_params", lambda model: ()
     )
     assert (
-        SettingsUseCases(service.config, runtime, config_path=service.config_path)
+        SettingsManager(service.config, runtime, config_path=service.config_path)
         .apply_model(provider, "synthetic-new")
         .ok
     )

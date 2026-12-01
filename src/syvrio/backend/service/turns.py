@@ -11,18 +11,23 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from itertools import count
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
-from pydantic import BaseModel
-
+from ..contracts import (
+    MessageAttachment,
+    MessageEdit,
+    TurnCallbacks,
+    TurnEvent,
+    TurnResult,
+    UndoOutcome,
+)
 from ..domain.agent.runtime import ThinkingUpdate
 from ..infrastructure.errors import ErrorCode, ErrorMessage
 from ..infrastructure.persistence.attachments import AttachmentBatch
 from ..infrastructure.persistence.errors import ConversationError
 from ..infrastructure.persistence.receipts import ReceiptStore
-from .contracts import TurnCallbacks, TurnResult, UndoOutcome
 
 _TURN_IDS = count(1)
 TOOL_PREFIX = "Calling tool: "
@@ -31,61 +36,6 @@ MODEL_PHASES = frozenset({"Waiting for model", "Generating final answer"})
 
 def next_turn_id() -> int:
     return next(_TURN_IDS)
-
-
-EventType = Literal[
-    "start",
-    "message_saved",
-    "message_inserted",
-    "reasoning_delta",
-    "reasoning_end",
-    "content_delta",
-    "tool_start",
-    "tool_end",
-    "event",
-    "progress",
-    "compaction",
-    "done",
-    "cancelled",
-    "failed",
-]
-
-
-class MessageAttachment(BaseModel):
-    id: str
-    name: str
-    media_type: str
-    size: int
-
-
-class TurnEvent(BaseModel):
-    """与供应商无关的对话事件，序号在各回合内独立递增。"""
-
-    seq: int
-    type: EventType
-    turn_id: int | None = None
-    session_id: str | None = None
-    message_id: str | None = None
-    attachments: list[MessageAttachment] | None = None
-    # 短暂保留的正文和思考增量、工具展示信息及错误消息。
-    text: str = ""
-    name: str | None = None
-    seconds: float | None = None
-    # 每个模型请求独占一个阶段，避免混入其他工具轮次的思考内容。
-    phase: int | None = None
-    steps: int | None = None
-    estimated_tokens: int | None = None
-    message: str | None = None
-    # tool_end 携带的结果中，False 表示失败，None 表示未知。
-    ok: bool | None = None
-
-
-@dataclass(frozen=True)
-class MessageEdit:
-    owner: str
-    message_id: str
-    text: str
-    files: tuple[tuple[str, str], ...]
 
 
 @dataclass

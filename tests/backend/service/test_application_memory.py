@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from syvrio.backend.contracts import ImportDocument
 from syvrio.backend.domain.memory.extractor import StaticExtractor
 from syvrio.backend.domain.memory.models import Candidate, ExtractionResult
 from syvrio.backend.domain.memory.service import MemoryService
 from syvrio.backend.infrastructure.persistence.database import transaction
-from syvrio.backend.service.contracts import ImportDocument
 from syvrio.backend.service.memory import MemoryUseCases
 
 pytestmark = pytest.mark.memory

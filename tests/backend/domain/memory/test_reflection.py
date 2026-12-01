@@ -20,7 +20,7 @@ from syvrio.backend.domain.memory.models import (
 )
 from syvrio.backend.infrastructure.config import QIANWEN_BASE_URL, LLMConfig
 from syvrio.backend.infrastructure.llm.tokens import estimate_tokens
-from syvrio.backend.service.reflection import ReflectionUseCases
+from syvrio.backend.utils.reflection import DreamCommandHandler
 
 pytestmark = pytest.mark.memory
 
@@ -216,7 +216,7 @@ def test_live_dream_status_only_marks_the_current_request_as_running(
     service.config.chat.auto_reflect = False
     service.config.chat.default_budget = 1
     owner = BackgroundMemory(service)
-    commands = ReflectionUseCases(owner)
+    commands = DreamCommandHandler(owner)
     entered, release = Event(), Event()
 
     def generate(_service, _prompt, _payload, schema):

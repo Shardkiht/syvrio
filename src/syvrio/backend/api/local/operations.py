@@ -9,6 +9,7 @@ from threading import RLock
 
 from pydantic import TypeAdapter
 
+from ...contracts import ImportDocument
 from ...domain.memory.models import MemoryCorrection, MemoryDraft
 from ...infrastructure.config import WebShareConfig, update_config
 from ...infrastructure.errors import ErrorMessage, UnknownOperationError
@@ -25,9 +26,8 @@ from ...infrastructure.search.tool_request import (
 )
 from ...infrastructure.system.hosts import normalize_domain
 from ...infrastructure.vault.sync import GitSyncService
-from ...service.contracts import ImportDocument
 from ...service.memory import MemoryUseCases
-from ...service.reflection import ReflectionUseCases
+from ...utils.reflection import DreamCommandHandler
 from .contracts import UploadedImportDocument
 
 
@@ -39,7 +39,7 @@ class ResidentOperations:
         memory_history: Callable[[str], list[dict]],
         read_profile: Callable[[], str],
         sessions: SessionStore,
-        reflection: ReflectionUseCases,
+        reflection: DreamCommandHandler,
         git: GitSyncService,
         settings_lock: RLock,
     ) -> None:

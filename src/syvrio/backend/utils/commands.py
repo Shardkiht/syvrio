@@ -1,25 +1,25 @@
-"""共享的斜杠命令目录和独立于前端的命令分发。
+"""共享的斜杠命令校验和独立于前端的命令分发。
 
 此模块独立于 Textual、Rich、HTTP 和网页框架。两个客户端共用命令名称、用法与能力标记，
-各自负责呈现。CommandUseCases 复用应用层已有用例，
-智能体、记忆和会话逻辑由各自模块负责。
+各自负责呈现。CommandDispatcher 调用组合入口提供的会话、记忆和设置能力。
 """
 
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..contracts import CommandResult, WebCommandInfo
 from ..domain.memory.turn_undo import TurnUndoError
 from ..infrastructure.config import MIN_CONTEXT_WINDOW
 from ..infrastructure.errors import ErrorCode
 from ..infrastructure.observability.diagnostics import record_event
 from ..infrastructure.persistence.errors import ConversationError
-from .command_catalog import SLASH_COMMANDS, SLASH_SUBCOMMANDS, command_names, parse_command
+from .command_catalog import command_names, parse_command
+from .web_commands import CLIENT, UNSUPPORTED, WEB_CAPABILITIES, web_command_catalog
 
 if TYPE_CHECKING:
-    from .composition import ApplicationService
+    from ..service.composition import ApplicationService
 
 REVIEW_ACTIONS = {
     "pending": frozenset({"approve", "reject", "edit"}),
@@ -53,127 +53,8 @@ def is_command_form(name: str, argument: str) -> bool:
     return False
 
 
-# 网页端能力标记
-# support 为 server 时由后端执行，client 表示仅由浏览器处理，
-# unsupported 必须向用户说明原因。
-# 需要确认的操作先由浏览器询问用户，后端在产生任何副作用前再次独立核验确认标记。
-
-SERVER = "server"
-CLIENT = "client"
-UNSUPPORTED = "unsupported"
-
-
-@dataclass(frozen=True)
-class WebCapability:
-    support: str
-    intent: str = ""
-    confirm: bool = False
-    note: str = ""
-    shortcut: str = ""
-
-
-WEB_CAPABILITIES: dict[str, WebCapability] = {
-    "new": WebCapability(SERVER, "new_session"),
-    "sessions": WebCapability(CLIENT, "open_sessions", shortcut="Ctrl+B / Alt+B"),
-    "compact": WebCapability(SERVER, "compact"),
-    "undo": WebCapability(
-        SERVER, "undo", note="Stops generation and restores the last turn for editing."
-    ),
-    "summary": WebCapability(SERVER, "summary"),
-    "status": WebCapability(SERVER, "status"),
-    "git": WebCapability(
-        SERVER, "git_status", note="Status by default; /git sync runs a sync after confirmation."
-    ),
-    "model": WebCapability(SERVER, "model", shortcut="Alt+M"),
-    "think": WebCapability(SERVER, "think"),
-    "context": WebCapability(SERVER, "context"),
-    "setup": WebCapability(
-        CLIENT,
-        "open_settings",
-        note="Opens the Web settings panel for providers, keys and endpoints.",
-    ),
-    "rename": WebCapability(SERVER, "rename"),
-    "update": WebCapability(CLIENT, "open_update"),
-    "import": WebCapability(CLIENT, "pick_attachments", note="Choose files on this device."),
-    "pending": WebCapability(
-        SERVER, "pending", note="List, approve or reject: /pending approve|reject|edit <id>."
-    ),
-    "inferences": WebCapability(
-        SERVER,
-        "inferences",
-        note="List, confirm or reject: /inferences confirm|reject|correct <id>.",
-    ),
-    "profile": WebCapability(
-        SERVER,
-        "profile",
-        note="View the latest generated profile. Use /dream to request regeneration.",
-    ),
-    "dream": WebCapability(SERVER, "dream", note="Run Dream or check its status."),
-    "topics": WebCapability(SERVER, "topics"),
-    "help": WebCapability(SERVER, "help", shortcut="Ctrl+Shift+P / Alt+P"),
-    "exit": WebCapability(
-        CLIENT, "leave", note="Returns to the Web entry view; never stops the background server."
-    ),
-    "quit": WebCapability(
-        CLIENT, "leave", note="Returns to the Web entry view; never stops the background server."
-    ),
-}
-
-
-@dataclass(frozen=True)
-class WebCommandInfo:
-    name: str
-    usage: str
-    description: str
-    support: str
-    intent: str
-    confirm: bool
-    note: str
-    shortcut: str
-    subcommands: tuple[tuple[str, str], ...]
-
-
-def web_command_catalog() -> tuple[WebCommandInfo, ...]:
-    """补全、命令面板与 /help 共用的命令目录。"""
-    rows: list[WebCommandInfo] = []
-    for name, usage, description in SLASH_COMMANDS:
-        capability = WEB_CAPABILITIES[name]
-        rows.append(
-            WebCommandInfo(
-                name=name,
-                usage=usage,
-                description=description,
-                support=capability.support,
-                intent=capability.intent,
-                confirm=capability.confirm,
-                note=capability.note,
-                shortcut=capability.shortcut,
-                subcommands=SLASH_SUBCOMMANDS.get(name, ()),
-            )
-        )
-    return tuple(rows)
-
-
 MAX_TEXT = 2000
 MODEL_TEXT_ROWS = 20
-
-
-@dataclass(frozen=True)
-class CommandResult:
-    """返回值结构固定，由客户端决定如何展示。"""
-
-    status: str  # 结果状态可取 ok、client、unsupported、unknown、busy、confirm_required 或 error。
-    command: str
-    intent: str = ""
-    message: str = ""
-    data: dict[str, Any] | None = None
-    session_id: str | None = None
-    refresh_sessions: bool = False
-    refresh_history: bool = False
-
-    @classmethod
-    def invalid(cls, name: str) -> CommandResult:
-        return cls("unknown", name, message="Invalid command.")
 
 
 def _inference_data(items) -> dict[str, Any]:
@@ -207,7 +88,7 @@ def _pending_data(items) -> dict[str, Any]:
     }
 
 
-class CommandUseCases:
+class CommandDispatcher:
     """使用应用层已有用例分发斜杠命令。"""
 
     def __init__(self, application: ApplicationService) -> None:

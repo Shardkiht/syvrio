@@ -6,13 +6,13 @@ import threading
 
 import pytest
 
+from syvrio.backend.contracts import TurnCallbacks
 from syvrio.backend.domain.agent.runtime import AgentRuntime
 from syvrio.backend.domain.memory.service import MemoryService
 from syvrio.backend.infrastructure.config import ChatConfig, Config, LLMConfig, RetrievalConfig
 from syvrio.backend.infrastructure.llm import AssistantTurn
 from syvrio.backend.infrastructure.persistence import SessionStore
 from syvrio.backend.service import conversation as conversation_module
-from syvrio.backend.service.contracts import TurnCallbacks
 from syvrio.backend.service.conversation import ConversationUseCases
 
 pytestmark = pytest.mark.agent

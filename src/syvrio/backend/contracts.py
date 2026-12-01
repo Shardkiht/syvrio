@@ -1,14 +1,41 @@
-"""应用层稳定数据契约：不依赖 Textual/Rich，也不重复领域模型。"""
+"""后端应用数据契约：请求结果、事件和客户端选项，不包含业务编排。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import TYPE_CHECKING, Any, Callable, Literal, Protocol
 
-from ..domain.agent.context import CompactionPhase
-from ..domain.agent.runtime import AgentReply, ThinkingUpdate
-from ..domain.memory.models import Inference, PendingItem
-from ..infrastructure.persistence import Session
+from pydantic import BaseModel
+
+from .domain.agent.context import CompactionPhase
+from .domain.agent.runtime import AgentReply, ThinkingUpdate
+from .domain.memory.models import Inference, PendingItem
+from .infrastructure.persistence import Session
+
+if TYPE_CHECKING:
+    from .service.conversation import ConversationUseCases
+
+EventType = Literal[
+    "start",
+    "message_saved",
+    "message_inserted",
+    "reasoning_delta",
+    "reasoning_end",
+    "content_delta",
+    "tool_start",
+    "tool_end",
+    "event",
+    "progress",
+    "compaction",
+    "done",
+    "cancelled",
+    "failed",
+]
+
+
+class ConversationOwner(Protocol):
+    @property
+    def conversation(self) -> ConversationUseCases: ...
 
 
 @dataclass(frozen=True)
@@ -26,6 +53,43 @@ class ContextLimits:
     window: int
     compact_threshold: float
     trigger_tokens: int
+
+
+class MessageAttachment(BaseModel):
+    id: str
+    name: str
+    media_type: str
+    size: int
+
+
+class TurnEvent(BaseModel):
+    """与供应商无关的对话事件，序号在各回合内独立递增。"""
+
+    seq: int
+    type: EventType
+    turn_id: int | None = None
+    session_id: str | None = None
+    message_id: str | None = None
+    attachments: list[MessageAttachment] | None = None
+    # 短暂保留的正文和思考增量、工具展示信息及错误消息。
+    text: str = ""
+    name: str | None = None
+    seconds: float | None = None
+    # 每个模型请求独占一个阶段，避免混入其他工具轮次的思考内容。
+    phase: int | None = None
+    steps: int | None = None
+    estimated_tokens: int | None = None
+    message: str | None = None
+    # tool_end 携带的结果中，False 表示失败，None 表示未知。
+    ok: bool | None = None
+
+
+@dataclass(frozen=True)
+class MessageEdit:
+    owner: str
+    message_id: str
+    text: str
+    files: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True)
@@ -53,6 +117,46 @@ class Submission:
     session_id: str | None = None
     item: QueuedItem | None = None
     message: str | None = None
+
+
+@dataclass(frozen=True)
+class WebCapability:
+    support: str
+    intent: str = ""
+    confirm: bool = False
+    note: str = ""
+    shortcut: str = ""
+
+
+@dataclass(frozen=True)
+class WebCommandInfo:
+    name: str
+    usage: str
+    description: str
+    support: str
+    intent: str
+    confirm: bool
+    note: str
+    shortcut: str
+    subcommands: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    """返回值结构固定，由客户端决定如何展示。"""
+
+    status: str  # 结果状态可取 ok、client、unsupported、unknown、busy、confirm_required 或 error。
+    command: str
+    intent: str = ""
+    message: str = ""
+    data: dict[str, Any] | None = None
+    session_id: str | None = None
+    refresh_sessions: bool = False
+    refresh_history: bool = False
+
+    @classmethod
+    def invalid(cls, name: str) -> CommandResult:
+        return cls("unknown", name, message="Invalid command.")
 
 
 @dataclass

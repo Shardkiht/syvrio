@@ -144,13 +144,13 @@ FastAPI 自动提供 `/openapi.json` 与 `/docs`。
 
 ### 单一命令目录
 
-`src/syvrio/backend/service/command_catalog.py` 定义命令名称、用法、说明、子命令和文本拆分规则。TUI 使用这一协议提供补全。Web 通过 `GET /api/commands` 取得同一份目录及能力信息，供输入框、命令面板和 `/help` 使用。`src/syvrio/backend/service/commands.py` 负责校验命令、检查当前状态并调用相应的应用用例。
+`src/syvrio/backend/utils/command_catalog.py` 定义命令名称、用法、说明、子命令和文本拆分规则。TUI 使用这一协议提供补全。Web 通过 `GET /api/commands` 取得同一份目录及能力信息，供输入框、命令面板和 `/help` 使用。`src/syvrio/backend/utils/commands.py` 负责校验命令、检查当前状态并调用相应的应用用例。
 
-`WEB_CAPABILITIES` 用能力标记说明每个命令在 Web 的语义：
+`src/syvrio/backend/utils/web_commands.py` 中的 `WEB_CAPABILITIES` 用能力标记说明每个命令在 Web 的语义：
 
 | `support` | 含义 | 例子 |
 | --- | --- | --- |
-| `server` | Web 后端通过 `CommandUseCases` 执行，复用 `ConversationUseCases` / `SettingsUseCases` / `MemoryUseCases` 等 | `/new`、`/model`、`/status`、`/undo` |
+| `server` | Web 后端通过 `CommandDispatcher` 分发，调用 `ConversationUseCases` / `SettingsManager` / `MemoryUseCases` 等 | `/new`、`/model`、`/status`、`/undo` |
 | `client` | 纯浏览器交互 | `/sessions` 展开会话栏；`/setup` 打开设置面板；`/exit`、`/quit` 返回入口视图，**不会关闭后台 Web Server** |
 
 - **会话图片布局**。Markdown 正文图片与已发送图片附件共用 4:3 缩略图框，桌面上限 192 × 144 CSS 像素，视口宽度不超过 767 像素时为 144 × 108。容器更窄时继续等比缩小。缩略图完整显示原图并保留长宽比，小图保持原始尺寸，多张附件自动换行。点图先按视口缩放，选择 **Actual size** 可按原始尺寸滚动查看细节，**Fit to screen** 恢复全图。Esc、关闭按钮或点背景均可退出。带跳转链接的 Markdown 图片保留原链接目标。草稿图片采用 44 × 44 的方形缩略图，便于同时核对多张附件。

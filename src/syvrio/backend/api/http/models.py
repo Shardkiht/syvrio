@@ -6,9 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, StrictBool
 
+from ...contracts import ModelOption, TurnEvent
 from ...infrastructure.persistence.attachment_policy import ATTACHMENT_POLICY, AttachmentPolicy
-from ...service.contracts import ModelOption
-from ...service.turns import TurnEvent
 from ...updates.installer import UpdateProgress
 
 

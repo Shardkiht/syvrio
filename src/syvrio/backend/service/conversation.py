@@ -5,6 +5,16 @@ from __future__ import annotations
 from threading import Event, RLock
 from typing import Callable
 
+from ..contracts import (
+    ContextLimits,
+    QueuedItem,
+    QueueSnapshot,
+    Submission,
+    SwitchResult,
+    TurnCallbacks,
+    TurnResult,
+    UndoOutcome,
+)
 from ..domain.agent.context import CompactionPhase, ContextManager
 from ..domain.agent.insertion import InsertionRequest, TurnInsertion
 from ..domain.agent.runtime import AgentRuntime, TurnSettings
@@ -18,16 +28,6 @@ from ..infrastructure.persistence import Session, SessionStore
 from ..infrastructure.persistence.attachments import AttachmentBatch
 from ..infrastructure.persistence.errors import ConversationError, SessionProtectedError
 from ..infrastructure.security.secrets import redact_secrets
-from .contracts import (
-    ContextLimits,
-    QueuedItem,
-    QueueSnapshot,
-    Submission,
-    SwitchResult,
-    TurnCallbacks,
-    TurnResult,
-    UndoOutcome,
-)
 from .scheduling import ConversationScheduler
 from .turns import ConversationTurn, TurnRegistry
 

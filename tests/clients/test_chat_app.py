@@ -1991,7 +1991,7 @@ async def test_pending_saved_decision_with_truncated_receipt_and_failed_reload(
     service, resident_backend, monkeypatch
 ):
     from syvrio.backend.domain.memory.models import MemoryDraft
-    from syvrio.backend.service import commands
+    from syvrio.backend.utils import commands
     from syvrio.clients.tui.resident import ResidentChatApp
 
     _, client = resident_backend
@@ -2431,7 +2431,7 @@ async def test_session_picker_rename_current_updates_runtime(resident_backend):
 
 
 async def test_terminal_confirms_dream_through_the_shared_command(resident_backend, monkeypatch):
-    from syvrio.backend.service.commands import CommandResult
+    from syvrio.backend.contracts import CommandResult
     from syvrio.clients.tui.widgets import PickScreen
 
     owner, client = resident_backend

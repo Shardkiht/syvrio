@@ -80,13 +80,21 @@ def test_conversation_settings_and_model_loop_do_not_import_sqlite():
     )
     assert not _violations(paths, ("sqlite3", "syvrio.backend.infrastructure.persistence.database"))
     assert not _violations(
-        [ROOT / "backend/service/settings.py", ROOT / "backend/domain/agent/network_tools.py"],
+        [
+            ROOT / "backend/infrastructure/config/settings.py",
+            ROOT / "backend/domain/agent/network_tools.py",
+        ],
         ("syvrio.backend.domain.memory",),
     )
 
 
 def test_application_does_not_import_frontends():
-    violations = _violations((ROOT / "backend/service").rglob("*.py"), FORBIDDEN_APP + BACKEND_HOST)
+    paths = [
+        path
+        for name in ("backend/service", "backend/utils")
+        for path in (ROOT / name).rglob("*.py")
+    ]
+    violations = _violations(paths, FORBIDDEN_APP + BACKEND_HOST)
     assert not violations, violations
 
 
@@ -155,7 +163,7 @@ def test_relative_import_detection_handles_levels(tmp_path):
         "backend/service/mod.py": "from ...clients.tui.widgets import ChatReply\n",
         "backend/service/sub/mod.py": "from ....clients.tui.widgets import ChatReply\n",
         "backend/service/legal.py": (
-            "from ..domain.memory.models import Entry\nimport os\nfrom .contracts import TurnResult\n"
+            "from ..domain.memory.models import Entry\nimport os\nfrom ..contracts import TurnResult\n"
         ),
         "backend/domain/agent/back.py": (
             "from ...service.conversation import ConversationUseCases\n"
@@ -217,7 +225,7 @@ def check_import(name, globals=None, locals=None, fromlist=(), level=0):
 original_import = builtins.__import__
 builtins.__import__ = check_import
 sys.meta_path.insert(0, BlockInteractiveImports())
-import syvrio.backend.service.settings
+import syvrio.backend.infrastructure.config.settings
 """,
         ],
         check=True,
@@ -232,9 +240,12 @@ def test_application_imports_without_textual_or_app():
         "syvrio.backend.service",
         "syvrio.backend.service.conversation",
         "syvrio.backend.service.memory",
-        "syvrio.backend.service.settings",
-        "syvrio.backend.service.reflection",
-        "syvrio.backend.service.git",
+        "syvrio.backend.infrastructure.config.settings",
+        "syvrio.backend.utils.reflection",
+        "syvrio.backend.contracts",
+        "syvrio.backend.utils.command_catalog",
+        "syvrio.backend.utils.web_commands",
+        "syvrio.backend.utils.commands",
         "syvrio.backend.service.composition",
     ):
         importlib.import_module(name)
@@ -248,7 +259,7 @@ def test_client_command_catalog_does_not_initialize_agent_runtime():
             """
 import sys
 from syvrio.backend.api.local.contracts import SLASH_COMMANDS
-from syvrio.backend.service import SLASH_SUBCOMMANDS
+from syvrio.backend.utils.command_catalog import SLASH_SUBCOMMANDS
 assert SLASH_COMMANDS and SLASH_SUBCOMMANDS and "syvrio.backend.domain.agent.runtime" not in sys.modules
 from syvrio.backend.service import ApplicationService
 assert ApplicationService.__name__ == "ApplicationService"
