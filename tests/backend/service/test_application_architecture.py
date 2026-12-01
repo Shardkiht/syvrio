@@ -152,6 +152,28 @@ def test_infrastructure_does_not_reach_into_business_or_client_modules():
     )
 
 
+def test_local_api_does_not_orchestrate_business_modules():
+    """api.local 只做协议适配与契约转换：编排一律走 service（见 service/resident）。"""
+    allowed = (
+        "syvrio.backend.contracts",
+        "syvrio.backend.service",
+        "syvrio.backend.api.local",
+        "syvrio.backend.bootstrap.endpoint",  # 本地客户端的端点发现
+        "syvrio.backend.infrastructure.errors",  # 客户端错误码映射
+        "syvrio.backend.infrastructure.persistence.documents",  # 上传大小上限常量
+    )
+    violations = []
+    for path in (ROOT / "backend/api/local").rglob("*.py"):
+        if path.name == "contracts.py":  # 契约转换允许引用数据定义
+            continue
+        violations.extend(
+            f"{path.relative_to(ROOT)}: {name}"
+            for name in _imports(path)
+            if name.startswith("syvrio.") and not _matches(name, allowed)
+        )
+    assert not violations, violations
+
+
 def test_memory_does_not_manage_vault_git():
     forbidden = (
         "syvrio.backend.infrastructure.vault.git",
@@ -253,6 +275,7 @@ def test_application_imports_without_textual_or_app():
         "syvrio.backend.utils.web_commands",
         "syvrio.backend.utils.commands",
         "syvrio.backend.service.composition",
+        "syvrio.backend.service.resident",
     ):
         importlib.import_module(name)
 
