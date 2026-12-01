@@ -51,7 +51,7 @@ documents = [
 ]
 
 [project.scripts]
-syvrio = "syvrio.app.cli:main"
+syvrio = "syvrio.clients.cli:main"
 
 [dependency-groups]
 dev = [
@@ -79,7 +79,7 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "src/syvrio/__init__.py" }]
 packages = ["src/syvrio"]
 # 网页资源由 scripts/build_web.py 构建，Git 会忽略构建目录。
 # artifacts 将资源打入 wheel，通过 PyPI 安装后即可使用，无需 Node.js。
-artifacts = ["src/syvrio/app/web/static/**"]
+artifacts = ["src/syvrio/clients/web/static/**"]
 
 [tool.hatch.build.targets.sdist]
 # 仅打包可分发的项目内容，本机临时脚本不得随包发布。
@@ -95,7 +95,7 @@ exclude = ["/web/node_modules", "/web/dist"]
 # uv build 从源码包构建 wheel，如果源码包缺少网页资源，
 # 仅配置 wheel 的 artifacts 也无法补齐。
 [tool.hatch.build.targets.sdist.force-include]
-"src/syvrio/app/web/static" = "src/syvrio/app/web/static"
+"src/syvrio/clients/web/static" = "src/syvrio/clients/web/static"
 
 [tool.pytest.ini_options]
 cache_dir = ".cache/pytest"

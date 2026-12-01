@@ -15,8 +15,21 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from syvrio.agent.context import ContextManager
-from syvrio.application.commands import (
+from syvrio.backend.api.http.channel import APIChannel as WebBackend
+from syvrio.backend.api.local.contracts import SLASH_COMMANDS, slash_matches
+from syvrio.backend.domain.agent.context import ContextManager
+from syvrio.backend.domain.memory.models import PendingItem
+from syvrio.backend.domain.memory.service import MemoryService
+from syvrio.backend.infrastructure.config import (
+    ChatConfig,
+    Config,
+    LLMConfig,
+    RetrievalConfig,
+    SearchConfig,
+)
+from syvrio.backend.infrastructure.llm import AssistantTurn, LiteLLMChatModel, ToolCall
+from syvrio.backend.infrastructure.time import utc_timestamp
+from syvrio.backend.service.commands import (
     CLIENT,
     SERVER,
     UNSUPPORTED,
@@ -24,22 +37,9 @@ from syvrio.application.commands import (
     command_names,
     web_command_catalog,
 )
-from syvrio.application.contracts import ModelOption, SettingsResult
-from syvrio.application.conversation import SAFE_COMMANDS
-from syvrio.application.settings import SettingsUseCases
-from syvrio.backend.api.channel import APIChannel as WebBackend
-from syvrio.backend.client_contracts import SLASH_COMMANDS, slash_matches
-from syvrio.infra.config import (
-    ChatConfig,
-    Config,
-    LLMConfig,
-    RetrievalConfig,
-    SearchConfig,
-)
-from syvrio.infra.llm import AssistantTurn, LiteLLMChatModel, ToolCall
-from syvrio.infra.time import utc_timestamp
-from syvrio.memory.models import PendingItem
-from syvrio.memory.service import MemoryService
+from syvrio.backend.service.contracts import ModelOption, SettingsResult
+from syvrio.backend.service.conversation import SAFE_COMMANDS
+from syvrio.backend.service.settings import SettingsUseCases
 from tests.support.resident_api import create_app
 
 pytestmark = pytest.mark.web
@@ -245,7 +245,7 @@ def test_invalid_command_forms_are_rejected_before_confirmation_or_work(client, 
 def test_manual_dream_retries_one_checkpoint_while_worker_applies_normal_backoff(
     client, backend, monkeypatch
 ):
-    from syvrio.memory.background import dream
+    from syvrio.backend.domain.memory.background import dream
 
     background = backend._background
     background.service.config.chat.default_budget = 5
@@ -412,7 +412,7 @@ def test_pending_review_preserves_full_text_and_requires_confirmation(client, ba
 
 
 def test_review_covers_candidates_and_inferences_beyond_twenty(client, backend):
-    from syvrio.memory.models import MemoryDraft
+    from syvrio.backend.domain.memory.models import MemoryDraft
 
     service = backend._app_service.memory.service
     source = service.add(MemoryDraft(text="Synthetic evidence", topic="review"))
@@ -431,7 +431,7 @@ def test_review_covers_candidates_and_inferences_beyond_twenty(client, backend):
 
 @pytest.mark.parametrize("kind", ["pending", "inferences"])
 def test_review_receipt_failure_preserves_decision_for_retry(client, backend, monkeypatch, kind):
-    from syvrio.memory.models import MemoryDraft
+    from syvrio.backend.domain.memory.models import MemoryDraft
 
     memory = backend._app_service.memory
     service = memory.service
@@ -501,7 +501,7 @@ def test_inference_command_edit_keeps_full_text_and_requires_confirmation(client
 
 
 def test_review_actions_reject_extra_text_except_when_editing(client, backend):
-    from syvrio.memory.models import MemoryDraft
+    from syvrio.backend.domain.memory.models import MemoryDraft
 
     service = backend._app_service.memory.service
     candidate = service.create_pending(
@@ -638,9 +638,9 @@ def test_running_tool_turn_keeps_settings_and_queued_and_new_sessions_pick_up_ch
     config.chat.reserve_output_tokens = 6000
     config.chat.compact_threshold = 0.8
     backend._runtime.reload_llm(config)
-    monkeypatch.setattr("syvrio.application.settings.model_metadata", lambda _: {})
+    monkeypatch.setattr("syvrio.backend.service.settings.model_metadata", lambda _: {})
     monkeypatch.setattr(
-        "syvrio.application.settings.reasoning_values", lambda _: ("enabled", "disabled")
+        "syvrio.backend.service.settings.reasoning_values", lambda _: ("enabled", "disabled")
     )
     entered, release = Event(), Event()
     calls, budgets = [], {}

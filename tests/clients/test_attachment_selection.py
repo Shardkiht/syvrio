@@ -4,11 +4,11 @@ from io import BytesIO
 
 import pytest
 
-from syvrio.app.tui.screens.attachments import AttachmentScreen
-from syvrio.backend.api.models import HealthResponse
-from syvrio.infra.session.attachment_policy import ATTACHMENT_POLICY
-from syvrio.infra.session.attachments import AttachmentBatch
-from syvrio.infra.storage.documents import DocumentError
+from syvrio.backend.api.http.models import HealthResponse
+from syvrio.backend.infrastructure.persistence.attachment_policy import ATTACHMENT_POLICY
+from syvrio.backend.infrastructure.persistence.attachments import AttachmentBatch
+from syvrio.backend.infrastructure.persistence.documents import DocumentError
+from syvrio.clients.tui.screens.attachments import AttachmentScreen
 
 pytestmark = pytest.mark.ui
 

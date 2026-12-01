@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from syvrio.infra.config import Config, RetrievalConfig
-from syvrio.memory.extractor import StaticExtractor, parse_extraction
-from syvrio.memory.service import MemoryService
+from syvrio.backend.domain.memory.extractor import StaticExtractor, parse_extraction
+from syvrio.backend.domain.memory.service import MemoryService
+from syvrio.backend.infrastructure.config import Config, RetrievalConfig
 
 if __name__ == "__main__" and not __package__:
     from sandbox import eval_environment
@@ -139,7 +139,7 @@ def run_contextual_eval(root: Path) -> dict:
 
 
 def _check_filters(service: MemoryService) -> dict:
-    from syvrio.memory.models import MemoryContext, MemoryDraft
+    from syvrio.backend.domain.memory.models import MemoryContext, MemoryDraft
 
     old = service.store.append(
         "preferences", "合成偏好早期状态", context=MemoryContext(valid_from="2020-01-01")

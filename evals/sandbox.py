@@ -7,11 +7,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from syvrio.infra.config import Config, EmbeddingConfig, RetrievalConfig
-from syvrio.infra.storage.database import transaction
-from syvrio.infra.storage.paths import SyvrioPaths
-from syvrio.infra.time import parse_timestamp
-from syvrio.memory.store import MemoryStore
+from syvrio.backend.domain.memory.store import MemoryStore
+from syvrio.backend.infrastructure.config import Config, EmbeddingConfig, RetrievalConfig
+from syvrio.backend.infrastructure.persistence.database import transaction
+from syvrio.backend.infrastructure.persistence.paths import SyvrioPaths
+from syvrio.backend.infrastructure.time import parse_timestamp
 
 if __package__:
     from .retrieval_fixture import MODEL

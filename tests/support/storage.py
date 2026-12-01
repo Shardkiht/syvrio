@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from syvrio.infra.storage.database import transaction
+from syvrio.backend.infrastructure.persistence.database import transaction
 
 
 def rows(paths, table):

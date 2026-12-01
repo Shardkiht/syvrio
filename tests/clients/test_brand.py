@@ -5,8 +5,8 @@ from importlib import metadata
 from pathlib import Path
 
 import syvrio
-from syvrio.app.tui.widgets import ASSISTANT_NAME
-from syvrio.infra.config import (
+from syvrio.backend.domain.memory.service import MemoryService
+from syvrio.backend.infrastructure.config import (
     CONFIG_FILENAME,
     KEYRING_SERVICE,
     Config,
@@ -15,12 +15,12 @@ from syvrio.infra.config import (
     default_config_path,
     default_vault_path,
 )
-from syvrio.memory.service import MemoryService
+from syvrio.clients.tui.widgets import ASSISTANT_NAME
 
 
 def test_only_syvrio_console_script():
     scripts = {entry.name: entry.value for entry in metadata.entry_points(group="console_scripts")}
-    assert scripts["syvrio"] == "syvrio.app.cli:main"
+    assert scripts["syvrio"] == "syvrio.clients.cli:main"
 
 
 def test_version_and_assistant_branding():
@@ -57,7 +57,7 @@ def test_default_paths_are_syvrio(monkeypatch, tmp_path: Path):
 
 
 def test_setup_defaults_to_config_directory(monkeypatch, tmp_path: Path):
-    from syvrio.infra.config import resolve_config_path
+    from syvrio.backend.infrastructure.config import resolve_config_path
 
     monkeypatch.delenv("SYVRIO_CONFIG", raising=False)
     _isolate_config_dir(monkeypatch, tmp_path)
@@ -77,7 +77,7 @@ def test_runtime_metadata_uses_syvrio_directory(tmp_path: Path):
         retrieval=RetrievalConfig(method="keyword"),
     )
     service = MemoryService(config)
-    from syvrio.backend.maintenance import initialize_vault
+    from syvrio.backend.bootstrap.maintenance import initialize_vault
 
     initialize_vault(config)
     assert service.paths.state_dir.is_dir()
