@@ -18,8 +18,8 @@ from urllib.parse import urlsplit
 import httpx
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from ...infra.errors import SyvrioError
-from ...infra.storage.locking import VaultLock
+from ..infrastructure.errors import SyvrioError
+from ..infrastructure.persistence.locking import VaultLock
 from .contracts import ProgressCallback, UpdateProgress
 
 PYPI = "https://pypi.org/pypi/syvrio/json"
@@ -367,7 +367,7 @@ def _install(
                 str(venv_python),
                 "-c",
                 "from importlib.resources import files; "
-                "assert files('syvrio.app.web').joinpath('static', 'index.html').is_file()",
+                "assert files('syvrio.clients.web').joinpath('static', 'index.html').is_file()",
             )
         except subprocess.TimeoutExpired as error:
             raise UpdateError(

@@ -13,9 +13,9 @@ from pathlib import Path
 import httpx
 
 from ... import __version__
-from ...infra.storage.files import atomic_write
-from ...infra.storage.locking import VaultLock
-from ...infra.storage.paths import SyvrioPaths, syvrio_home
+from ..infrastructure.persistence.files import atomic_write
+from ..infrastructure.persistence.locking import VaultLock
+from ..infrastructure.persistence.paths import SyvrioPaths, syvrio_home
 from . import installer as update
 
 UNIT = "syvrio-software-update.service"

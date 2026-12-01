@@ -4,24 +4,28 @@
 
 ## 分层与运行入口
 
-Web、TUI、CLI 和 MCP 共用一个持有 Vault 的常驻后端。首个客户端通过 `backend/endpoint.py` 发现或启动后端，后续客户端复用同一进程。`syvrio backend run` 和自动启动都进入 `backend/server.py`，由它打开本地监听并装配共享 API。Web 网关提供页面资源、转发 API 请求和事件流。终端和 MCP 直接连接后端。多个客户端可以同时打开同一会话。
+Web、TUI、CLI 和 MCP 共用一个持有 Vault 的常驻后端。首个客户端通过 `backend/bootstrap/endpoint.py` 发现或启动后端，后续客户端复用同一进程。`syvrio backend run` 和自动启动都进入 `backend/bootstrap/server.py`，由它打开本地监听并装配共享 API。Web 网关提供页面资源、转发 API 请求和事件流。终端和 MCP 直接连接后端。多个客户端可以同时打开同一会话。
 
 一个部署固定一个 Vault 和配对的 Runtime，所有客户端通过入口配置发现后端。后端负责加载分组配置和恢复未完成的配置事务。CLI 的 `syvrio import` 读取用户选定的本机文件，经认证通道上传内容。后端校验整个上传后执行解析、分块、预览或写入，并逐文件返回失败情况。MCP 写入、复核、召回与搜索也通过该通道。离线初始化与附件核验由本机后端维护入口持有 Vault 租约执行。目标 Vault 已在运行时，由该常驻后端核验附件。
 
 | 位置 | 职责 |
 | --- | --- |
-| `web/`、`app/web/` | React 页面、静态资源、浏览器 Host/Origin 校验、API 与事件流转发 |
-| `app/cli.py`、`app/tui/resident.py`、`app/server.py` | Typer 命令、Textual 界面、FastMCP 工具注册 |
-| `backend/` | 后端发现、进程独占权、服务装配和资源生命周期 |
-| `backend/api/` | 客户端共享的 HTTP 路由、请求与响应类型、SSE 编码、本机管理接口鉴权 |
-| `application/` | 协调会话、命令、设置和记忆用例，管理视图绑定与每个会话的调度 |
-| `agent/` | 模型循环、上下文预算、会话摘要、召回与工具调用 |
-| `memory/`、`memory/background/` | 记忆裁决与来源核验，后台执行沉淀、Context 补全、Dream 和记忆维护 |
-| `infra/session/`、`infra/vault/` | 会话事件、历史、上传附件，Vault 归档、Git 策略和同步 |
-| `infra/retrieval/` | 关键词、向量索引及结果融合，只从调用者提供的只读来源取数据 |
-| `infra/llm/`、`infra/search/` | 模型协议与 token 估算，搜索与抓取路由。搜索供应商适配集中于 `providers/` |
-| `infra/config/` | 加载 `defaults/` 内的四份默认 TOML，合并指定字段的本地覆盖 |
-| `infra/storage/`、`infra/security/`、`infra/system/`、`infra/observability/` | SQLite 连接、业务事务、完整备份、文件与部署锁，凭据保护，系统命令，诊断与耗时记录 |
+| `web/`、`clients/web/` | React 页面、静态资源、浏览器 Host/Origin 校验、API 与事件流转发 |
+| `clients/cli.py`、`clients/tui/resident.py` | Typer 命令与 Textual 界面 |
+| `backend/bootstrap/` | 后端发现、进程独占权、依赖装配和资源生命周期 |
+| `backend/api/http/` | 客户端共享的 HTTP 路由、请求与响应类型、SSE 编码、本机管理接口鉴权 |
+| `backend/api/mcp/`、`backend/api/local/` | FastMCP 工具注册与写入适配，本地 CLI/MCP 协议及操作入口 |
+| `backend/contracts.py`、`backend/utils/` | 应用结果、事件与复用接口；命令分发、Dream 命令处理和静态目录等共享支撑工具 |
+| `backend/service/` | 会话、记忆、调度与组合编排，管理视图绑定和每个会话的执行状态 |
+| `backend/domain/agent/` | 模型循环、上下文预算、会话摘要、召回与工具调用 |
+| `backend/domain/memory/`、`backend/domain/memory/background/` | 记忆裁决与来源核验，后台执行沉淀、Context 补全、Dream 和记忆维护 |
+| `backend/infrastructure/persistence/` | SQLite 连接与事务、会话事件、历史、上传附件、完整备份和文件锁 |
+| `backend/infrastructure/vault/` | Vault 归档、Git 策略和同步 |
+| `backend/infrastructure/retrieval/` | 关键词、向量索引及结果融合，只从调用者提供的只读来源取数据 |
+| `backend/infrastructure/llm/`、`backend/infrastructure/search/` | 模型协议与 token 估算，搜索与抓取路由。搜索供应商适配集中于 `providers/` |
+| `backend/infrastructure/config/` | 加载 `defaults/` 内的四份默认 TOML，合并指定字段的本地覆盖；`SettingsManager` 管理供应商、模型与运行时设置 |
+| `backend/infrastructure/security/`、`backend/infrastructure/system/`、`backend/infrastructure/observability/` | 凭据保护，系统命令，诊断与耗时记录 |
+| `backend/jobs/` | 定时触发入口，不承载领域处理 |
 | `backend/updates/` | 获取与验证发行包、切换服务、上报更新进度 |
 
 ## 会话调度

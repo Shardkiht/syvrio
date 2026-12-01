@@ -8,13 +8,13 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.application.turns import ConversationTurn
-from syvrio.backend.api.channel import APIChannel
-from syvrio.backend.api.routes import create_api
-from syvrio.infra.session.errors import ConversationError
-from syvrio.infra.storage.locking import VaultLock
-from syvrio.memory.background import titles
-from syvrio.memory.background.jobs import job_key
+from syvrio.backend.api.http.channel import APIChannel
+from syvrio.backend.api.http.routes import create_api
+from syvrio.backend.domain.memory.background import titles
+from syvrio.backend.domain.memory.background.jobs import job_key
+from syvrio.backend.infrastructure.persistence.errors import ConversationError
+from syvrio.backend.infrastructure.persistence.locking import VaultLock
+from syvrio.backend.service.turns import ConversationTurn
 
 pytestmark = pytest.mark.web
 
@@ -26,7 +26,7 @@ def test_manual_maintenance_wakes_resident_and_allows_writes_during_comparison(
 
     from typer.testing import CliRunner
 
-    from syvrio.app import cli
+    from syvrio.clients import cli
 
     _, client = resident_backend
     service.note("The lab supplies station tea")
@@ -46,7 +46,7 @@ def test_manual_maintenance_wakes_resident_and_allows_writes_during_comparison(
             ]
         )
 
-    monkeypatch.setattr("syvrio.memory.background.maintenance.model.ask", compare)
+    monkeypatch.setattr("syvrio.backend.domain.memory.background.maintenance.model.ask", compare)
     monkeypatch.setattr(cli, "_service", lambda config: client)
     runner = CliRunner()
     try:

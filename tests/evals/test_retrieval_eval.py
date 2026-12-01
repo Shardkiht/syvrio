@@ -9,7 +9,7 @@ import pytest
 
 from evals import retrieval_eval
 from evals.retrieval_metrics import RankedResults, paired_evaluation, validate_data
-from syvrio.infra.retrieval import LocalEmbedder
+from syvrio.backend.infrastructure.retrieval import LocalEmbedder
 
 pytestmark = pytest.mark.retrieval
 
@@ -77,7 +77,7 @@ def test_keyword_recall_tool_runs_against_frozen_synthetic_data(tmp_path, monkey
     corpus = [{"category": "items", "text": f"合成编号清单项目 {i} 的记录。"} for i in range(12)]
     cases = [{"category": "items", "query": "合成编号清单", "target": 0}]
     freeze(tmp_path, monkeypatch, corpus, cases)
-    from syvrio.agent.registry import ToolRegistry
+    from syvrio.backend.domain.agent.registry import ToolRegistry
 
     original = ToolRegistry.execute
     calls = []

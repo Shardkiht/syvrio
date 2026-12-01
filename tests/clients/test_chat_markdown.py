@@ -10,9 +10,9 @@ from textual.containers import VerticalScroll
 from textual.selection import SELECT_ALL
 from textual.widgets import Static
 
-from syvrio.app.tui.theme import MARKDOWN_THEME
-from syvrio.app.tui.widgets import ChatReply, _ReplyMarkdown
-from syvrio.infra.session import SessionStore
+from syvrio.backend.infrastructure.persistence import SessionStore
+from syvrio.clients.tui.theme import MARKDOWN_THEME
+from syvrio.clients.tui.widgets import ChatReply, _ReplyMarkdown
 
 pytestmark = pytest.mark.ui
 

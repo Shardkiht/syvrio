@@ -11,9 +11,9 @@ import uvicorn
 from fastapi import FastAPI
 from typer.testing import CliRunner
 
-from syvrio.app.cli import app
-from syvrio.app.web import share
-from syvrio.infra.config import WebShareConfig, load_config
+from syvrio.backend.infrastructure.config import WebShareConfig, load_config
+from syvrio.clients.cli import app
+from syvrio.clients.web import share
 
 pytestmark = pytest.mark.web
 
@@ -42,7 +42,9 @@ def test_share_confirmation_settings_and_private_default(monkeypatch, tmp_path):
     assert calls[0] == calls[1]
     assert calls[0][0] == ("127.0.0.1", 9432)
     assert calls[0][1]["domains"] == ["demo.ngrok-free.dev"]
-    monkeypatch.setattr("syvrio.app.web.server.run_server", lambda *a, **kw: calls.append((a, kw)))
+    monkeypatch.setattr(
+        "syvrio.clients.web.server.run_server", lambda *a, **kw: calls.append((a, kw))
+    )
     assert runner.invoke(app, ["web", "--config", str(entry)]).exit_code == 0
     assert calls[-1][1]["domains"] == [] and "share" not in calls[-1][1]
 

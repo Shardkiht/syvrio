@@ -57,7 +57,7 @@ Enter `/update` in the Web app or TUI to check for stable releases on PyPI. In t
 
 ## Configuration
 
-The default entry is `~/.syvrio/config.toml`. Select another entry with `--config` or `SYVRIO_CONFIG`. Local files override individual fields from the [packaged defaults](src/syvrio/infra/config/defaults/).
+The default entry is `~/.syvrio/config.toml`. Select another entry with `--config` or `SYVRIO_CONFIG`. Local files override individual fields from the [packaged defaults](src/syvrio/backend/infrastructure/config/defaults/).
 
 | File beside the entry | Settings |
 |---|---|
@@ -70,7 +70,7 @@ Save model API keys in Settings → Providers or `syvrio setup`. Manage search a
 
 The `api_key_env` model setting names an entry in the credential store. Keys are saved in the system keyring by default. On Linux or WSL without a keyring backend, Syvrio can encrypt keys with `systemd-creds --user`. Encrypted credentials are stored under `syvrio/credentials/` in the user data directory. Set `SYVRIO_CREDENTIALS_DIR` to use a dedicated absolute path. Add your keys again when moving to another machine or OS account.
 
-Each entry has its own file, such as `EXA_API_KEY.cred`. Its name is readable and its encrypted value is bound to that name. To upgrade an installation with hashed filenames, stop credential writes, back up the directory and run `python -m syvrio.infra.security.migrate_credential_names EXA_API_KEY` under the original account using the upgraded Python environment. Pass one or more entry names. The tool verifies each new file before removing its predecessor and can be run again. System keyring entries need no migration.
+Each entry has its own file, such as `EXA_API_KEY.cred`. Its name is readable and its encrypted value is bound to that name. To upgrade an installation with hashed filenames, stop credential writes, back up the directory and run `python -m syvrio.backend.infrastructure.security.migrate_credential_names EXA_API_KEY` under the original account using the upgraded Python environment. Pass one or more entry names. The tool verifies each new file before removing its predecessor and can be run again. System keyring entries need no migration.
 
 For example, set `default_limit = 15` under `[retrieval]` in `memory.toml` to request up to 15 results by default. Chat prefetch uses `[recall].auto_recall` independently.
 
@@ -281,6 +281,6 @@ uv run ruff check src tests scripts evals
 uv run pytest
 ```
 
-Clients request application data from the backend. Configuration and defaults, model access, web search, retrieval, session storage, and Vault services have separate packages under `src/syvrio/infra/`. Python tests are grouped by responsibility under `tests/`. Web features and their component tests live together under `web/src/features/`.
+The source tree separates `src/syvrio/clients/` from `src/syvrio/backend/`. The backend is organized into `bootstrap/`, `api/`, `service/`, `domain/`, `infrastructure/`, `jobs/`, and `updates/`, with storage implementations under `infrastructure/persistence/`. Clients request application data from the backend. Configuration and defaults, model access, web search, retrieval, session storage, and Vault services have separate packages under `src/syvrio/backend/infrastructure/`. Python tests are grouped by responsibility under `tests/`. Web features and their component tests live together under `web/src/features/`.
 
 Automated tests use temporary Vaults and test credentials. Install optional local vector retrieval with `uv sync --extra local-embed`; keyword retrieval is available when the vector model is unavailable. The evaluation guide describes the retrieval corpus, metrics and limitations. [Evaluation guide](evals/README.md) · [Architecture](docs/architecture.md)

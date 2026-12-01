@@ -45,7 +45,7 @@ uv run syvrio web --domain syvrio.local --port 80
 - 只有 `--port 80` 才能省略端口号；Windows 绑定 80 通常无需提权，Linux / WSL 需要 root 或 `CAP_NET_BIND_SERVICE`。
 - 写 hosts 需要管理员 / root 权限。权限不足时命令不会失败，而是打印需要手动添加的那一行；`--no-hosts` 只打印不写文件。
 - 额外域名（Tailscale / 局域网主机名等）用 `SYVRIO_WEB_ALLOWED_HOSTS=host1,host2`；也可只靠环境变量、不写 hosts。
-- 撤销映射可调用 `src/syvrio/backend/hosts.py` 的 `remove_hosts_mapping()`，或手动删除 hosts 中对应行；备份保留在 hosts 同目录。
+- 撤销映射可调用 `src/syvrio/backend/infrastructure/system/hosts.py` 的 `remove_hosts_mapping()`，或手动删除 hosts 中对应行；备份保留在 hosts 同目录。
 - 域名必须是纯主机名（如 `syvrio.local`），拒绝 URL、端口、路径、通配和 IP 字面量，避免把任意字符串放进 Host 白名单。
 
 ### 生产构建与 PyPI 打包
@@ -57,11 +57,11 @@ uv build --clear
 uv run python scripts/build_web.py --wheel dist/*.whl  # 校验实际 wheel 内含静态资源
 ```
 
-`scripts/build_web.py` 把 `web/dist` 复制进 `src/syvrio/app/web/static/`（该目录被 Git 忽略，不提交），并校验 `index.html` 确实引用了 JS/CSS 产物；构建失败或产物不完整会非零退出。`--wheel` 进一步检查打好的 wheel 里确实存在 `index.html` 和 JS/CSS 产物。
+`scripts/build_web.py` 把 `web/dist` 复制进 `src/syvrio/clients/web/static/`（该目录被 Git 忽略，不提交），并校验 `index.html` 确实引用了 JS/CSS 产物；构建失败或产物不完整会非零退出。`--wheel` 进一步检查打好的 wheel 里确实存在 `index.html` 和 JS/CSS 产物。
 
 `pyproject.toml` 有两处配合，缺一不可：
 
-- wheel 的 `artifacts = ["src/syvrio/app/web/static/**"]` 把产物打进 wheel；
+- wheel 的 `artifacts = ["src/syvrio/clients/web/static/**"]` 把产物打进 wheel；
 - sdist 的 `force-include` 把同一个目录打进 sdist。**`uv build` 默认从 sdist 构建 wheel**，而 `static/` 被 `.gitignore` 忽略，普通 `include` 会被 hatchling 的 VCS 规则过滤掉；只配 `artifacts` 会静默产出不含 Web 资源的 wheel。`force-include` 同时保证：未先执行 `scripts/build_web.py` 时 `uv build` 直接报 `Forced include not found` 而非发布半成品。
 
 通过 PyPI 安装后静态资源已在包内，运行时不需要 Node.js。CI 与手动发布流程都按「`scripts/build_web.py` → `--check` → 前端 lint 与测试 → `uv build` → `--wheel`」顺序执行，最后一步在发布前拦截缺资源的包。
@@ -144,13 +144,13 @@ FastAPI 自动提供 `/openapi.json` 与 `/docs`。
 
 ### 单一命令目录
 
-`src/syvrio/application/command_catalog.py` 定义命令名称、用法、说明、子命令和文本拆分规则。TUI 使用这一协议提供补全。Web 通过 `GET /api/commands` 取得同一份目录及能力信息，供输入框、命令面板和 `/help` 使用。`src/syvrio/application/commands.py` 负责校验命令、检查当前状态并调用相应的应用用例。
+`src/syvrio/backend/utils/command_catalog.py` 定义命令名称、用法、说明、子命令和文本拆分规则。TUI 使用这一协议提供补全。Web 通过 `GET /api/commands` 取得同一份目录及能力信息，供输入框、命令面板和 `/help` 使用。`src/syvrio/backend/utils/commands.py` 负责校验命令、检查当前状态并调用相应的应用用例。
 
-`WEB_CAPABILITIES` 用能力标记说明每个命令在 Web 的语义：
+`src/syvrio/backend/utils/web_commands.py` 中的 `WEB_CAPABILITIES` 用能力标记说明每个命令在 Web 的语义：
 
 | `support` | 含义 | 例子 |
 | --- | --- | --- |
-| `server` | Web 后端通过 `CommandUseCases` 执行，复用 `ConversationUseCases` / `SettingsUseCases` / `MemoryUseCases` 等 | `/new`、`/model`、`/status`、`/undo` |
+| `server` | Web 后端通过 `CommandDispatcher` 分发，调用 `ConversationUseCases` / `SettingsManager` / `MemoryUseCases` 等 | `/new`、`/model`、`/status`、`/undo` |
 | `client` | 纯浏览器交互 | `/sessions` 展开会话栏；`/setup` 打开设置面板；`/exit`、`/quit` 返回入口视图，**不会关闭后台 Web Server** |
 
 - **会话图片布局**。Markdown 正文图片与已发送图片附件共用 4:3 缩略图框，桌面上限 192 × 144 CSS 像素，视口宽度不超过 767 像素时为 144 × 108。容器更窄时继续等比缩小。缩略图完整显示原图并保留长宽比，小图保持原始尺寸，多张附件自动换行。点图先按视口缩放，选择 **Actual size** 可按原始尺寸滚动查看细节，**Fit to screen** 恢复全图。Esc、关闭按钮或点背景均可退出。带跳转链接的 Markdown 图片保留原链接目标。草稿图片采用 44 × 44 的方形缩略图，便于同时核对多张附件。
@@ -185,7 +185,7 @@ Web 空闲时每 10 秒检查队列状态，有排队或正在回复时每秒检
 - `/model`、`/think`、`/context` 打开选项弹窗。选择后在弹窗显示设置结果，模型变更后刷新顶栏。
 - `/inferences` 在文档阅读窗口默认打开 Pending 分类，可切换至 Confirmed 或 Deprecated。搜索在当前分类内生效。审核按钮与键盘操作触发相同的确认流程。`/git` 可通过弹窗请求同步。
 - 推断与 Pending 面板会立即打开，首次读取显示加载状态，再次打开先展示本标签页最近一次取得的列表并后台刷新。读取失败可在面板内重试，加载期间可关闭面板。
-- 模型目录缓存在常驻后端的 `infra/llm/client.py` 中。后端刚启动或供应商未提供 `/models` 时，目录可能为空。此时 `/model` 仍列出当前配置模型并明确提示，不会输出空白列表；`/model refresh` 会真正向已配置供应商发起一次有界拉取（单供应商 5 秒超时），拉不到时说明原因而不是谎称「需要本地终端」。缓存为空时仍可用 `/model <当前provider>/<模型ID>` 按 ID 切换，未知供应商仍拒绝。
+- 模型目录缓存在常驻后端的 `backend/infrastructure/llm/client.py` 中。后端刚启动或供应商未提供 `/models` 时，目录可能为空。此时 `/model` 仍列出当前配置模型并明确提示，不会输出空白列表；`/model refresh` 会真正向已配置供应商发起一次有界拉取（单供应商 5 秒超时），拉不到时说明原因而不是谎称「需要本地终端」。缓存为空时仍可用 `/model <当前provider>/<模型ID>` 按 ID 切换，未知供应商仍拒绝。
 - 用顶栏 `Commands`、`Ctrl+Shift+P` 或 `Alt+P` 打开命令面板。输入关键词搜索，用方向键选择，按 Enter 执行。Escape 关闭面板并恢复输入框焦点。快捷键列表位于右上角的 **Settings → Shortcuts**。
 
 ### 设置面板
@@ -224,7 +224,7 @@ Web 空闲时每 10 秒检查队列状态，有排队或正在回复时每秒检
 
 ### 快捷键与浏览器冲突
 
-TUI 快捷键见 `src/syvrio/app/tui/resident.py`（`Ctrl+P` 在模型面板管理供应商、`Ctrl+B` 会话栏、`Ctrl+Q` 退出、`Escape` 关闭/取消）。映射集中在 `web/src/shared/shortcuts.ts`：
+TUI 快捷键见 `src/syvrio/clients/tui/resident.py`（`Ctrl+P` 在模型面板管理供应商、`Ctrl+B` 会话栏、`Ctrl+Q` 退出、`Escape` 关闭/取消）。映射集中在 `web/src/shared/shortcuts.ts`：
 
 | TUI | Web | 说明 |
 | --- | --- | --- |
@@ -447,7 +447,7 @@ uv pip install --python ~/.syvrio/update/versions/<新版本>/bin/python "syvrio
 # 2. 切换前校验（旧服务仍在运行）
 ~/.syvrio/update/versions/<新版本>/bin/syvrio --version
 ~/.syvrio/update/versions/<新版本>/bin/python -c \
-  "from importlib.resources import files; assert files('syvrio.app.web').joinpath('static', 'index.html').is_file()"
+  "from importlib.resources import files; assert files('syvrio.clients.web').joinpath('static', 'index.html').is_file()"
 
 # 3. 停旧服务 → 原子切换（临时链接 + mv -T，等价 os.replace）→ 启动 → 健康检查
 systemctl --user stop syvrio-web.service

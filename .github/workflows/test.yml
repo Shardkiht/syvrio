@@ -53,7 +53,7 @@ jobs:
       - run: uv run syvrio --help
       - run: uv run syvrio --version
       - run: uv run python -m syvrio --version
-      - run: uv run python -c "import syvrio; from syvrio.app.cli import app"
+      - run: uv run python -c "import syvrio; from syvrio.clients.cli import app"
       - name: Test packaged wheel
         run: |
           uv venv /tmp/syvrio-wheel
@@ -61,4 +61,4 @@ jobs:
           /tmp/syvrio-wheel/bin/syvrio --help
           /tmp/syvrio-wheel/bin/syvrio --version
           /tmp/syvrio-wheel/bin/python -m syvrio --version
-          /tmp/syvrio-wheel/bin/python -c "from pathlib import Path; import syvrio.app.web as w; root = Path(w.__file__).parent / 'static'; assert (root / 'index.html').is_file(); assert list((root / 'assets').glob('*.js')); assert list((root / 'assets').glob('*.css'))"
+          /tmp/syvrio-wheel/bin/python -c "from pathlib import Path; import syvrio.clients.web as w; root = Path(w.__file__).parent / 'static'; assert (root / 'index.html').is_file(); assert list((root / 'assets').glob('*.js')); assert list((root / 'assets').glob('*.css'))"

@@ -5,9 +5,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..infra.observability import diagnostics
-from .endpoint import client_paths
-from .server import serve_resident
+from .bootstrap.endpoint import client_paths
+from .bootstrap.server import serve_resident
+from .infrastructure.observability import diagnostics
 
 
 def main() -> None:

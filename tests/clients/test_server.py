@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from fastmcp import Client
 
-from syvrio.app.server import build_server
+from syvrio.backend.api.mcp.server import build_server
 
 pytestmark = pytest.mark.mcp
 
@@ -102,9 +102,9 @@ async def test_mcp_correct_rechecks_reviewed_revision_before_requesting_review_a
 async def test_mcp_search_reports_quota_even_when_fallback_succeeds(resident_backend, monkeypatch):
     from unittest.mock import Mock
 
-    from syvrio.infra.search.base import ProviderError, SearchResult
-    from syvrio.infra.search.pauses import ProviderPauses
-    from syvrio.infra.search.router import SearchRouter
+    from syvrio.backend.infrastructure.search.base import ProviderError, SearchResult
+    from syvrio.backend.infrastructure.search.pauses import ProviderPauses
+    from syvrio.backend.infrastructure.search.router import SearchRouter
 
     owner, resident = resident_backend
     owner._service.config.search.enabled = True
@@ -117,7 +117,9 @@ async def test_mcp_search_reports_quota_even_when_fallback_succeeds(resident_bac
     router = SearchRouter(
         {"exa": exhausted, "backup": backup}, provider_pauses=ProviderPauses(owner._service.paths)
     )
-    monkeypatch.setattr("syvrio.backend.operations.build_search_router", lambda *_: router)
+    monkeypatch.setattr(
+        "syvrio.backend.api.local.operations.build_search_router", lambda *_: router
+    )
     async with Client(build_server(client=resident)) as client:
         tools = await client.list_tools()
         assert (

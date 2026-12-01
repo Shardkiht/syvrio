@@ -9,10 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from syvrio.infra.config import Config, LLMConfig, RetrievalConfig
-from syvrio.memory.extractor import StaticExtractor
-from syvrio.memory.models import Candidate, ExtractionResult
-from syvrio.memory.service import MemoryService
+from syvrio.backend.domain.memory.extractor import StaticExtractor
+from syvrio.backend.domain.memory.models import Candidate, ExtractionResult
+from syvrio.backend.domain.memory.service import MemoryService
+from syvrio.backend.infrastructure.config import Config, LLMConfig, RetrievalConfig
 
 
 def _pipe_loop_factory() -> asyncio.AbstractEventLoop:
@@ -150,8 +150,8 @@ def resident_backend(service):
 
     import uvicorn
 
-    from syvrio.backend.api.channel import APIChannel as WebBackend
-    from syvrio.backend.client import ResidentClient
+    from syvrio.backend.api.http.channel import APIChannel as WebBackend
+    from syvrio.backend.api.local.client import ResidentClient
     from tests.support.resident_api import create_app
 
     service.config.search.auto_start = False
@@ -190,8 +190,8 @@ def extractor(*candidates: Candidate) -> StaticExtractor:
 
 @pytest.fixture
 def layout_app():
-    from syvrio.app.tui.resident import ResidentChatApp
-    from syvrio.backend.api.models import HealthResponse
+    from syvrio.backend.api.http.models import HealthResponse
+    from syvrio.clients.tui.resident import ResidentChatApp
 
     # 布局、焦点及快捷键用例只需一个空白视图；任何业务请求都必须在集成夹具中显式验证。
     class LayoutClient:

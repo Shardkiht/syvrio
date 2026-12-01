@@ -1,4 +1,4 @@
-/** 与 src/syvrio/backend/api/models.py 的协议结构保持一致。 */
+/** 与 src/syvrio/backend/api/http/models.py 的协议结构保持一致。 */
 
 export interface MaintenanceJob {
   state: 'idle' | 'queued' | 'failed' | 'completed';
