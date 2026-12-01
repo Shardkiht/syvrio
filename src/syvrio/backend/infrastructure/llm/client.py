@@ -378,6 +378,19 @@ def provider_reasoning_levels(
     return levels
 
 
+def cached_reasoning_levels(
+    config: LLMConfig, *, api_key: str | None = None
+) -> tuple[str, ...] | None:
+    """只在已有目录缓存时返回档位，绝不发起网络请求。"""
+    if api_key is None:
+        api_key = config.api_key()
+    cached = _MODEL_CACHE.get(_model_cache_key(config, api_key))
+    if not cached or not cached[1]:
+        return None
+    entry = cached[1].get(config.model)
+    return entry.levels if entry else None
+
+
 def reasoning_values(config: LLMConfig, *, api_key: str | None = None) -> tuple[str, ...]:
     """各入口共用厂商声明、协议预设和展示顺序。"""
     levels = provider_reasoning_levels(config, api_key=api_key)

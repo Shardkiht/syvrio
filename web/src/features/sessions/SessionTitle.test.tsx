@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../../types';
-import { sessionPreviewTitle } from './SessionTitle';
+import { UNTITLED_SESSION, sessionPreviewTitle } from './SessionTitle';
 
 function session(title: string): SessionInfo {
   return {
@@ -10,7 +10,7 @@ function session(title: string): SessionInfo {
 
 describe('sessionPreviewTitle', () => {
   it('uses the first user message while the conversation is unnamed', () => {
-    expect(sessionPreviewTitle(session('未命名会话'), '0123456789abcdefghijkl'))
+    expect(sessionPreviewTitle(session(UNTITLED_SESSION), '0123456789abcdefghijkl'))
       .toBe('0123456789abcde');
   });
 
@@ -20,6 +20,16 @@ describe('sessionPreviewTitle', () => {
   });
 
   it('keeps the unnamed placeholder when no message is available', () => {
-    expect(sessionPreviewTitle(session('未命名会话'))).toBe('未命名会话');
+    expect(sessionPreviewTitle(session(UNTITLED_SESSION))).toBe(UNTITLED_SESSION);
+  });
+
+  it('treats an empty title as unnamed', () => {
+    expect(sessionPreviewTitle(session(''), 'first question')).toBe('first question');
+    expect(sessionPreviewTitle(session(''))).toBe(UNTITLED_SESSION);
+  });
+
+  it('counts preview characters instead of UTF-16 units', () => {
+    expect(sessionPreviewTitle(session(UNTITLED_SESSION), '😀'.repeat(16)))
+      .toBe('😀'.repeat(15));
   });
 });
