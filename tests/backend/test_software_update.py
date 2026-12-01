@@ -13,12 +13,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.app.web.gateway import create_gateway
+from syvrio.backend.infrastructure.persistence.locking import VaultLock
+from syvrio.backend.infrastructure.persistence.paths import SyvrioPaths
 from syvrio.backend.updates import installer as update
 from syvrio.backend.updates import service as jobs
 from syvrio.backend.updates import worker as update_worker
-from syvrio.infra.storage.locking import VaultLock
-from syvrio.infra.storage.paths import SyvrioPaths
+from syvrio.clients.web.gateway import create_gateway
 
 
 def link_current(root, target, monkeypatch):

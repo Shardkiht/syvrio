@@ -4,7 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 
-from syvrio.infra.storage.database import encode
+from syvrio.backend.infrastructure.persistence.database import encode
 
 
 def fingerprint(value):

@@ -5,7 +5,7 @@ import sys
 import pytest
 from typer.testing import CliRunner
 
-from syvrio.app.cli import app
+from syvrio.clients.cli import app
 
 pytestmark = pytest.mark.cli
 
@@ -19,9 +19,9 @@ def resident_transport(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from syvrio.backend.api.channel import APIChannel as WebBackend
-    from syvrio.backend.client import ResidentClient
-    from syvrio.memory.service import get_service
+    from syvrio.backend.api.http.channel import APIChannel as WebBackend
+    from syvrio.backend.api.local.client import ResidentClient
+    from syvrio.backend.domain.memory.service import get_service
     from tests.support.resident_api import create_app
 
     with ExitStack() as instances:
@@ -48,7 +48,7 @@ def resident_transport(monkeypatch):
                 clients[config] = LocalClient(config)
             return clients[config]
 
-        monkeypatch.setattr("syvrio.app.cli._service", use)
+        monkeypatch.setattr("syvrio.clients.cli._service", use)
         yield
 
 
@@ -75,7 +75,7 @@ def test_bare_invocation_falls_back_to_help_without_tty():
 
 @pytest.mark.parametrize("args", [[], ["run"]])
 def test_dream_cli_runs_and_reports_resident_status(args, monkeypatch):
-    from syvrio.memory.background import BackgroundMemory
+    from syvrio.backend.domain.memory.background import BackgroundMemory
 
     monkeypatch.setattr(BackgroundMemory, "start", lambda self: None)
     before = invoke(["dream", "status"])
@@ -92,8 +92,8 @@ def test_dream_cli_rejects_removed_actions_and_overrides(args):
 
 
 def test_resident_dream_rejects_legacy_operations_and_budget_overrides(monkeypatch):
-    from syvrio.app.cli import _service
-    from syvrio.memory.background import BackgroundMemory
+    from syvrio.backend.domain.memory.background import BackgroundMemory
+    from syvrio.clients.cli import _service
 
     monkeypatch.setattr(BackgroundMemory, "start", lambda self: None)
     api = _service(None).transport
@@ -109,7 +109,7 @@ def test_resident_dream_rejects_legacy_operations_and_budget_overrides(monkeypat
 
 
 def test_format_tokens_uses_km_units():
-    from syvrio.infra.formatting import format_tokens
+    from syvrio.backend.infrastructure.formatting import format_tokens
 
     assert format_tokens(800) == "800"
     assert format_tokens(16000) == "16K"
@@ -119,7 +119,7 @@ def test_format_tokens_uses_km_units():
 
 
 def test_truncate_to_tokens_respects_limit():
-    from syvrio.infra.llm.tokens import estimate_tokens, truncate_to_tokens
+    from syvrio.backend.infrastructure.llm.tokens import estimate_tokens, truncate_to_tokens
 
     text = "清淡咖啡与手冲滤纸" * 50
     truncated = truncate_to_tokens(text, 20)
@@ -134,7 +134,7 @@ def test_truncate_to_tokens_respects_limit():
 @pytest.mark.parametrize("budget", [0, 1, 2, 5, 20])
 @pytest.mark.parametrize("text", ["清淡咖啡" * 30, "coffee and tea " * 30, "合成 coffee 茶 " * 30])
 def test_offline_token_truncation_respects_small_budgets(monkeypatch, budget, text):
-    from syvrio.infra.llm import tokens
+    from syvrio.backend.infrastructure.llm import tokens
 
     monkeypatch.setattr(tokens, "_ENCODING", False)
     truncated = tokens.truncate_to_tokens(text, budget)
@@ -177,7 +177,7 @@ def test_init_pins_default_vault_in_an_existing_configuration(tmp_path, monkeypa
 
 
 def test_layout_widths_wide_left():
-    from syvrio.app.ui import layout_widths
+    from syvrio.clients.ui import layout_widths
 
     for cols in (80, 120, 200):
         left, width, right = layout_widths(cols)
@@ -193,7 +193,7 @@ def test_padded_leaves_right_slack():
     from rich.console import Console
     from rich.text import Text
 
-    from syvrio.app.ui import padded
+    from syvrio.clients.ui import padded
 
     console = Console(width=100)
     with console.capture() as capture:
@@ -210,7 +210,7 @@ def test_escape_cancels_questionary_prompt():
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
 
-    from syvrio.app.dialogs import ask
+    from syvrio.clients.dialogs import ask
 
     with create_pipe_input() as inp:
         question = questionary.text("name", input=inp, output=DummyOutput())
@@ -219,7 +219,7 @@ def test_escape_cancels_questionary_prompt():
 
 
 def test_init_note_recall_commit(tmp_path):
-    from syvrio.infra.config import load_config, write_config
+    from syvrio.backend.infrastructure.config import load_config, write_config
 
     config = tmp_path / "syvrio.toml"
     vault = tmp_path / "vault"
@@ -295,8 +295,8 @@ def test_explicit_memorize_works_without_model_key(tmp_path, monkeypatch):
 
 
 def test_import_checks_all_upload_records_before_mutation(monkeypatch):
-    from syvrio.app.cli import _service
-    from syvrio.application.memory import MemoryUseCases
+    from syvrio.backend.service.memory import MemoryUseCases
+    from syvrio.clients.cli import _service
 
     called = []
     monkeypatch.setattr(
@@ -326,8 +326,8 @@ def test_import_without_api_key_reports_hint(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("suffix", [".md", ".txt", ".jsonl"])
 def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
-    from syvrio.memory import service as service_module
-    from syvrio.memory.models import Candidate, ExtractionResult
+    from syvrio.backend.domain.memory import service as service_module
+    from syvrio.backend.domain.memory.models import Candidate, ExtractionResult
 
     class FakeImportExtractor:
         def __init__(self, config, topics=None):
@@ -350,7 +350,7 @@ def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
     assert result.exit_code == 0, result.output
     assert "dry-run" in result.output
     assert "直写 1" in result.output
-    from syvrio.memory.store import MemoryStore
+    from syvrio.backend.domain.memory.store import MemoryStore
 
     assert not MemoryStore(vault).entries("preferences")
 
@@ -361,8 +361,8 @@ def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
 
 
 def test_cli_correct_and_forget(tmp_path):
-    from syvrio.infra.config import Config, LLMConfig, write_config
-    from syvrio.memory.service import MemoryService
+    from syvrio.backend.domain.memory.service import MemoryService
+    from syvrio.backend.infrastructure.config import Config, LLMConfig, write_config
 
     vault = tmp_path / "vault"
     config = Config(vault=vault, llm=LLMConfig())
@@ -394,8 +394,8 @@ def test_cli_correct_and_forget(tmp_path):
 
 
 def test_cli_correct_rejects_inactive_entry(tmp_path):
-    from syvrio.infra.config import Config, LLMConfig, write_config
-    from syvrio.memory.service import MemoryService
+    from syvrio.backend.domain.memory.service import MemoryService
+    from syvrio.backend.infrastructure.config import Config, LLMConfig, write_config
 
     vault = tmp_path / "vault"
     config = Config(vault=vault, llm=LLMConfig())
@@ -421,7 +421,10 @@ def test_cli_help_with_western_pipe_encoding():
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "cp1252:strict"
     result = subprocess.run(
-        [sys.executable, "-m", "syvrio.app.cli", "--help"], capture_output=True, env=env, timeout=30
+        [sys.executable, "-m", "syvrio.clients.cli", "--help"],
+        capture_output=True,
+        env=env,
+        timeout=30,
     )
     assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
     assert "Usage:" in result.stdout.decode("utf-8")
@@ -429,7 +432,7 @@ def test_cli_help_with_western_pipe_encoding():
 
 
 def _update_home(tmp_path, monkeypatch, **config):
-    from syvrio.infra.storage import paths
+    from syvrio.backend.infrastructure.persistence import paths
 
     directory = tmp_path / ".syvrio" / "update"
     directory.mkdir(parents=True)
@@ -440,7 +443,7 @@ def _update_home(tmp_path, monkeypatch, **config):
 
 
 def test_update_without_configuration_exits_nonzero(tmp_path, monkeypatch):
-    from syvrio.infra.storage import paths
+    from syvrio.backend.infrastructure.persistence import paths
 
     monkeypatch.setattr(paths, "syvrio_home", lambda: tmp_path / ".syvrio")
     result = invoke(["update"])
@@ -512,8 +515,8 @@ def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
 
 def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):
     """fail() 把异常换成 typer.Exit 后原始原因会丢，失败必须在退出前先落诊断事件。"""
-    from syvrio.app import cli as cli_module
     from syvrio.backend.updates import installer as update_module
+    from syvrio.clients import cli as cli_module
 
     _update_home(tmp_path, monkeypatch, channel="stable", service="syvrio-web.service")
     recorded: list[tuple[str, object]] = []
@@ -537,8 +540,8 @@ def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):
 def test_update_continues_when_progress_reader_closes(tmp_path, monkeypatch):
     import io
 
-    from syvrio.app import ui
     from syvrio.backend.updates import installer as update_module
+    from syvrio.clients import ui
 
     class ClosedPipe(io.StringIO):
         def write(self, text):

@@ -1,0 +1,541 @@
+"""Application Conversation 用例：不启动 Textual。"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+
+import pytest
+
+from syvrio.backend.contracts import TurnCallbacks
+from syvrio.backend.domain.agent.context import ContextManager
+from syvrio.backend.domain.agent.runtime import AgentRuntime
+from syvrio.backend.domain.memory.service import MemoryService
+from syvrio.backend.infrastructure.config import ChatConfig, Config, LLMConfig, RetrievalConfig
+from syvrio.backend.infrastructure.llm import AssistantTurn
+from syvrio.backend.infrastructure.persistence import SessionStore
+from syvrio.backend.infrastructure.persistence.errors import (
+    ConversationError,
+    SessionProtectedError,
+)
+from syvrio.backend.infrastructure.vault.sync import GitSyncService
+from syvrio.backend.service.channels import ConversationDirectory
+from syvrio.backend.service.composition import ApplicationService
+from syvrio.backend.service.conversation import ConversationUseCases
+from syvrio.backend.service.turns import ConversationTurn, TurnRegistry
+
+pytestmark = pytest.mark.agent
+
+
+class FakeModel:
+    def __init__(self, turns):
+        self.turns = list(turns)
+        self.calls = 0
+
+    def chat(self, messages, tools, on_delta=None):
+        self.calls += 1
+        turn = self.turns.pop(0)
+        if isinstance(turn, Exception):
+            raise turn
+        if on_delta is not None and turn.content:
+            half = max(1, len(turn.content) // 2)
+            on_delta(turn.content[:half])
+            on_delta(turn.content[half:])
+        return turn
+
+
+class GatedModel(FakeModel):
+    def __init__(self, turns):
+        super().__init__(turns)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def chat(self, messages, tools, on_delta=None):
+        self.entered.set()
+        self.release.wait(5)
+        return super().chat(messages, tools, on_delta)
+
+
+class FakeSummarizer:
+    def summarize(self, previous, transcript, max_chars=1200):
+        return "summary"
+
+
+def build(tmp_path, turns):
+    config = Config(
+        vault=tmp_path / "vault",
+        llm=LLMConfig(),
+        chat=ChatConfig(context_window=32000, auto_recall=0, recall_rewrite=False),
+        retrieval=RetrievalConfig(method="keyword"),
+    )
+    service = MemoryService(config)
+    service.initialize_files()
+    runtime = AgentRuntime(
+        service,
+        FakeModel(turns),
+        SessionStore(config.vault),
+        summarizer=FakeSummarizer(),
+        config=config.chat,
+    )
+    runtime.start()
+    return runtime, ConversationUseCases(runtime, runtime.sessions)
+
+
+def test_turn_streams_in_order_and_binds_session(tmp_path):
+    runtime, conv = build(tmp_path, [AssistantTurn(content="abcdef")])
+    session = runtime.ensure_session()
+    deltas: list[str] = []
+    events: list[str] = []
+    token = conv.begin_turn(None)
+    result = conv.run_turn(
+        "hello",
+        TurnCallbacks(on_delta=deltas.append, on_event=events.append),
+        token,
+    )
+
+    assert result.status == "ok"
+    assert result.content == "abcdef"
+    assert result.session_id == session.id
+    assert deltas == ["abc", "def"]
+    assert conv.ask_active is True  # UI 终态确认前仍占用请求槽
+    assert conv.end_turn(result.turn_id) is True
+    assert conv.ask_active is False
+    assert runtime.sessions.load(session.id).user_texts() == ["hello"]
+
+
+@pytest.mark.parametrize("fail_queued_start", [False, True])
+def test_application_owns_admitted_turns_across_views(tmp_path, monkeypatch, fail_queued_start):
+    runtime, _ = build(tmp_path, [])
+    runtime.model = GatedModel([AssistantTurn(content="answer") for _ in range(3)])
+    git = GitSyncService(runtime.service.config, runtime.service.paths)
+    owner = ApplicationService(runtime, runtime.service, git=git)
+    scheduling = owner.conversation.scheduling
+
+    def new_channel():
+        sibling = AgentRuntime(runtime.service, runtime.model, runtime.sessions)
+        sibling.start()
+        return ApplicationService(
+            sibling,
+            runtime.service,
+            git=git,
+            registry=scheduling.registry,
+            settings_lock=scheduling.settings_lock,
+        )
+
+    directory = ConversationDirectory(owner, new_channel)
+    channel, first = directory.submit("alice", "first", None)
+    sid = first.session_id
+    try:
+        assert runtime.model.entered.wait(5)
+        assert directory.select("bob", sid) is channel
+        assert directory.channel("bob") is channel is owner
+        assert channel.conversation.current_id == sid
+        _, second = directory.submit("bob", "second", sid)
+        _, third = directory.submit("alice", "third", sid)
+        assert owner.conversation.active_turn is first
+        assert scheduling.registry.get(second.turn_id, sid) is second
+        assert [row["turn_id"] for row in scheduling.queue_state()["waiting"]] == [
+            second.turn_id,
+            third.turn_id,
+        ]
+        assert [item.line for item in owner.conversation.queue_snapshot().items] == [
+            "second",
+            "third",
+        ]
+        assert not scheduling.cancel(second.turn_id)
+        directory.disconnect("alice")
+        assert directory.queue_state("bob")["active"]["turn_id"] == first.turn_id
+        if fail_queued_start:
+            start = threading.Thread.start
+
+            def fail_second(thread):
+                if thread.name == f"syvrio-turn-{second.turn_id}":
+                    raise RuntimeError("synthetic startup failure")
+                start(thread)
+
+            monkeypatch.setattr(threading.Thread, "start", fail_second)
+    finally:
+        runtime.model.release.set()
+    assert third.finished.wait(5)
+    assert scheduling.activity() == (False, None)
+    assert owner.conversation.queue_snapshot().count == 0
+
+    async def replay(turn):
+        return [event async for event in turn.events() if event is not None]
+
+    events = asyncio.run(replay(second))
+    assert [event.seq for event in events] == list(range(1, len(events) + 1))
+    assert events[-1].type == ("failed" if fail_queued_start else "done")
+    expected = ["first", "third"] if fail_queued_start else ["first", "second", "third"]
+    assert runtime.sessions.load(sid).user_texts() == expected
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_submission_id_is_visible_before_admission_returns(tmp_path, monkeypatch, queued):
+    runtime, conv = build(tmp_path, [])
+    runtime.model = GatedModel([AssistantTurn(content="answer") for _ in range(2)])
+    scheduler = conv.scheduling
+    sid = runtime.ensure_session().id
+    if queued:
+        scheduler.submit("first", sid)
+    submit = scheduler.submit
+    observed = []
+
+    def observe(*args, **kwargs):
+        turn = submit(*args, **kwargs)
+        state = scheduler.queue_state()
+        observed.append(state["waiting"][0] if queued else state["active"])
+        return turn
+
+    monkeypatch.setattr(scheduler, "submit", observe)
+    key = "ab" * 16
+    try:
+        receipt = scheduler.submit_once(key, "next", sid)
+        assert observed[0]["turn_id"] == receipt["turn_id"]
+        assert observed[0].get("submission_id") == key
+    finally:
+        runtime.model.release.set()
+        scheduler.shutdown()
+
+
+def test_evicted_unsaved_submission_is_not_reported_in_history(tmp_path, monkeypatch):
+    runtime, conv = build(tmp_path, [])
+    runtime.model = GatedModel([AssistantTurn(content="answer") for _ in range(12)])
+    scheduler = conv.scheduling
+    sid = runtime.ensure_session().id
+    saved_key, failed_key = "ab" * 16, "cd" * 16
+    first = scheduler.submit_once(saved_key, "first", sid)
+    try:
+        assert runtime.model.entered.wait(5)
+        second = scheduler.submit_once(failed_key, "queued", sid)
+        queued = scheduler.registry.get(second["turn_id"], sid)
+        assert queued is not None
+        assert scheduler.submit_once(failed_key, "queued", sid) == second
+        assert len(scheduler.queue_state()["waiting"]) == 1
+        start = threading.Thread.start
+
+        def fail_queued(thread):
+            if thread.name == f"syvrio-turn-{queued.turn_id}":
+                raise RuntimeError("synthetic worker startup failure")
+            start(thread)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(threading.Thread, "start", fail_queued)
+            runtime.model.release.set()
+            assert queued.finished.wait(5)
+        assert queued.message_id is None
+        with pytest.raises(ConversationError) as failed:
+            scheduler.submit_once(failed_key, "queued", sid)
+        assert failed.value.code == "delivery_unknown"
+        for index in range(10):
+            assert scheduler.submit(f"later {index}", sid).finished.wait(5)
+        assert scheduler.registry.get(first["turn_id"], sid) is None
+        assert scheduler.registry.get(second["turn_id"], sid) is None
+        assert scheduler.submit_once(saved_key, "first", sid)["history_only"]
+        with pytest.raises(ConversationError) as unknown:
+            scheduler.submit_once(failed_key, "queued", sid)
+        assert unknown.value.code == "delivery_unknown"
+        assert runtime.sessions.load(sid).user_texts() == [
+            "first",
+            *(f"later {i}" for i in range(10)),
+        ]
+    finally:
+        runtime.model.release.set()
+        scheduler.shutdown()
+
+
+def test_redelivery_after_restart_uses_only_confirmed_history(tmp_path):
+    runtime, conv = build(tmp_path, [AssistantTurn(content="answer")])
+    sid = runtime.ensure_session().id
+    scheduler = conv.scheduling
+    saved_key, reserved_key = "bc" * 16, "de" * 16
+    receipt = scheduler.submit_once(saved_key, "first", sid)
+    turn = scheduler.registry.get(receipt["turn_id"], sid)
+    assert turn is not None and turn.finished.wait(5)
+    assert turn.message_id is not None
+    scheduler.shutdown()
+
+    restarted = TurnRegistry()
+    receipts = runtime.sessions.receipts
+
+    def should_not_submit():
+        pytest.fail("a retry must not start another turn")
+
+    saved = receipts.reserve(saved_key, "", "unused")
+    assert saved is not None
+    assert receipts.reserve(reserved_key, saved.request_digest, saved.instance) is None
+    assert restarted.submit_once(receipts, saved_key, "first", sid, None, should_not_submit) == {
+        "session_id": sid,
+        "submission_id": saved_key,
+        "turn_id": receipt["turn_id"],
+        "text": "first",
+        "history_only": True,
+    }
+    with pytest.raises(ConversationError) as unknown:
+        restarted.submit_once(receipts, reserved_key, "first", sid, None, should_not_submit)
+    assert unknown.value.code == "delivery_unknown"
+    assert runtime.sessions.load(sid).user_texts() == ["first"]
+
+
+def test_delivery_receipt_survives_restart_before_the_reply_finishes(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    runtime.model = GatedModel([AssistantTurn(content="answer")])
+    scheduler = conv.scheduling
+    sid = runtime.ensure_session().id
+    key = "e1" * 16
+    accepted = scheduler.submit_once(key, "Hello", sid)
+    turn = scheduler.registry.get(accepted["turn_id"], sid)
+
+    def should_not_submit():
+        pytest.fail("Recovery must not resubmit a saved user message.")
+
+    try:
+        assert turn is not None and turn.saved_or_closed.wait(5)
+        assert runtime.model.entered.wait(5) and not turn.finished.is_set()
+        assert turn.message_id is not None
+        assert runtime.sessions.load(sid).user_texts() == ["Hello"]
+        recovered = TurnRegistry().submit_once(
+            runtime.sessions.receipts, key, "Hello", sid, None, should_not_submit
+        )
+        assert recovered == {
+            "session_id": sid,
+            "submission_id": key,
+            "turn_id": accepted["turn_id"],
+            "text": "Hello",
+            "history_only": True,
+        }
+    finally:
+        runtime.model.release.set()
+        scheduler.shutdown()
+
+
+def test_failed_receipt_write_rolls_back_message_and_does_not_report_delivery(
+    tmp_path, monkeypatch
+):
+    runtime, conv = build(tmp_path, [])
+    scheduler = conv.scheduling
+    session = runtime.ensure_session()
+    key = "ef" * 16
+
+    def fail_receipt_write(*args):
+        raise OSError("synthetic receipt write failure")
+
+    monkeypatch.setattr(runtime.sessions.receipts, "complete", fail_receipt_write)
+    try:
+        receipt = scheduler.submit_once(key, "Hello", session.id)
+        turn = scheduler.registry.get(receipt["turn_id"], session.id)
+        assert turn is not None and turn.finished.wait(5)
+        assert turn.message_id is None
+        assert runtime.model.calls == 0
+        assert session.user_texts() == []
+        assert runtime.sessions.load(session.id).user_texts() == []
+        held = runtime.sessions.receipts.reserve(key, "", "read-only")
+        assert held is not None and held.session_id is None and held.turn_id is None
+        with pytest.raises(ConversationError) as unknown:
+            scheduler.submit_once(key, "Hello", session.id)
+        assert unknown.value.code == "delivery_unknown"
+    finally:
+        scheduler.shutdown()
+
+
+def test_turn_settings_are_fixed_before_the_worker_starts(tmp_path, monkeypatch):
+    runtime, conv = build(tmp_path, [AssistantTurn(content="original model")])
+    budgets = []
+    prepare = ContextManager.prepare
+
+    def record_budget(manager, *args, **kwargs):
+        budgets.append(manager.config.context_window)
+        return prepare(manager, *args, **kwargs)
+
+    monkeypatch.setattr(ContextManager, "prepare", record_budget)
+    first = conv.begin_turn()
+    runtime.model = FakeModel([AssistantTurn(content="new model")])
+    runtime.config.context_window = 16000
+    original = conv.run_turn("first", TurnCallbacks(), first)
+    assert original.content == "original model"
+    assert conv.end_turn(original.turn_id)
+
+    second = conv.begin_turn()
+    updated = conv.run_turn("second", TurnCallbacks(), second)
+    assert updated.content == "new model"
+    assert conv.end_turn(updated.turn_id)
+    assert budgets == [32000, 16000]
+
+
+def test_fifo_queue_keeps_submit_order_and_session(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    first = runtime.ensure_session()
+    second = runtime.sessions.create()
+    runtime.resume(second.id, close_current=False)
+    conv.begin_turn(second.id)
+    a = conv.submit_during_ask("first")
+    b = conv.submit_during_ask("second")
+    safe = conv.submit_during_ask("/status")
+    undo = conv.submit_during_ask("/undo")
+
+    assert a.kind == b.kind == "queued"
+    assert [item.line for item in conv.queue_snapshot().items] == ["first", "second"]
+    assert {item.session_id for item in conv.queue_snapshot().items} == {second.id}
+    assert safe.kind == "command"
+    assert undo.kind == "undo"
+    assert conv.undo_requested is True
+    assert [item.line for item in conv.queue_snapshot().items] == ["first", "second"]
+    assert conv.cancel_event is not None and conv.cancel_event.is_set()
+    assert first.id != second.id
+
+
+def test_generation_stays_bound_to_original_session_after_switch(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    model = GatedModel([AssistantTurn(content="reply for A")])
+    runtime.model = model
+    a = runtime.ensure_session()
+    runtime.sessions.append(a, {"type": "message", "id": "a0", "role": "user", "content": "old"})
+    b = runtime.sessions.create()
+    token = conv.begin_turn(a.id)
+
+    outcome = {}
+    thread = threading.Thread(
+        target=lambda: outcome.setdefault(
+            "result",
+            conv.run_turn("question A", TurnCallbacks(), token, a.id),
+        ),
+        daemon=True,
+    )
+    thread.start()
+    assert model.entered.wait(5)
+    conv.switch(b.id)
+    model.release.set()
+    thread.join(10)
+
+    assert outcome["result"].status == "ok"
+    assert conv.current_id == b.id
+    loaded_a = runtime.sessions.load(a.id)
+    assert "question A" in loaded_a.user_texts()
+    assert loaded_a.title() != ""
+    assert [
+        record["content"] for record in loaded_a.records if record.get("type") == "assistant"
+    ] == ["reply for A"]
+    assert runtime.sessions.load(b.id).user_texts() == []
+
+
+def test_undo_targets_only_bound_user_message(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    session = runtime.ensure_session()
+    runtime.sessions.append(
+        session, {"type": "message", "id": "u0", "role": "user", "content": "earlier"}
+    )
+    runtime.sessions.append(
+        session, {"type": "message", "id": "u1", "role": "user", "content": "current"}
+    )
+    conv.begin_turn(session.id)
+    conv.bind_user_message("u1")
+
+    outcome = conv.perform_undo(session.id, "u1")
+
+    assert outcome.restored == "current"
+    assert runtime.sessions.load(session.id).user_texts() == ["earlier"]
+    assert not conv.undo_requested
+
+
+def test_undo_without_bound_message_keeps_earlier_turn(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    session = runtime.ensure_session()
+    runtime.sessions.append(
+        session, {"type": "message", "id": "u0", "role": "user", "content": "earlier"}
+    )
+    conv.begin_turn(session.id)
+
+    outcome = conv.perform_undo(session.id, None)
+
+    assert outcome.restored is None
+    assert runtime.sessions.load(session.id).user_texts() == ["earlier"]
+
+
+def test_removing_paused_turns_resumes_only_when_the_last_one_leaves(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    sid = runtime.ensure_session().id
+    first, second = (ConversationTurn(sid, text) for text in ("first", "second"))
+    for turn in (first, second):
+        conv.enqueue_turn(turn)
+    conv.pause_after_undo(True)
+
+    conv.scheduling.remove_queued(first.turn_id)
+    assert first.finished.is_set()
+    assert conv.queue_snapshot().paused
+    assert [item.line for item in conv.queue_snapshot().items] == ["second"]
+    conv.scheduling.remove_queued(second.turn_id)
+    assert second.finished.is_set()
+    assert not conv.queue_snapshot().paused
+    assert not conv.has_queued
+
+
+def test_queue_pauses_after_successful_undo(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    session = runtime.ensure_session()
+    runtime.sessions.append(
+        session, {"type": "message", "id": "u1", "role": "user", "content": "current"}
+    )
+    conv.begin_turn(session.id)
+    conv.enqueue(session.id, "queued")
+    conv.bind_user_message("u1")
+
+    outcome = conv.perform_undo(session.id, "u1")
+
+    assert outcome.restored == "current"
+    assert outcome.paused is True
+    assert conv.queue_paused_after_undo is True
+    conv.resume_after_undo()
+    assert conv.queue_paused_after_undo is False
+
+
+def test_delete_guard_protects_current_and_queued_sessions(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    current = runtime.ensure_session()
+    other = runtime.sessions.create()
+
+    allowed, reason = conv.delete_guard(current.id)
+    assert not allowed and "Archive" in reason
+    assert conv.archive_guard(current.id) == (True, None)
+    allowed, reason = conv.delete_guard(other.id)
+    assert allowed
+
+    conv.enqueue(other.id, "queued")
+    allowed, reason = conv.delete_guard(other.id)
+    assert not allowed and "queued" in reason
+
+
+@pytest.mark.parametrize("status", ["active", "deprecated"])
+def test_refuses_session_delete_if_memory_was_written_during_confirmation(tmp_path, status):
+    runtime, conv = build(tmp_path, [])
+    target = runtime.sessions.create()
+    runtime.sessions.append(
+        target,
+        {"type": "message", "id": "m-source", "role": "user", "content": "The original source"},
+    )
+    assert conv.delete_guard(target.id) == (True, None)
+    conv.archive_session(target.id)
+    from syvrio.backend.infrastructure.persistence.database import transaction
+
+    original = runtime.sessions.load(target.id, archived=True).records
+    with transaction(runtime.service.paths):
+        fact = runtime.service.store.append(
+            "personal", "Saved fact", extra={"session_id": target.id, "message_id": "m-source"}
+        )
+        runtime.service.store.set_status(fact.id, status)
+    with pytest.raises(SessionProtectedError, match=fact.id):
+        conv.delete_session(target.id, confirmed=True)
+    assert runtime.sessions.load(target.id, archived=True).records == original
+
+
+def test_session_switch_new_resume_and_rename(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    first = runtime.ensure_session()
+    conv.rename_current("First title")
+    second = runtime.sessions.create()
+    switched = conv.switch(second.id)
+    assert switched.session.id == second.id
+    conv.rename_session(second.id, "Second title")
+    assert runtime.sessions.load(second.id).title() == "Second title"
+    new_view = conv.switch(None)
+    assert new_view.session is None and not conv.has_session
+    assert first.id != second.id

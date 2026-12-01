@@ -7,10 +7,10 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from syvrio.app.web.assets import WebAssets
-from syvrio.app.web.http import web_hosts
-from syvrio.app.web.server import DEFAULT_HOST
-from syvrio.backend.api.channel import APIChannel
+from syvrio.backend.api.http.channel import APIChannel
+from syvrio.clients.web.assets import WebAssets
+from syvrio.clients.web.http import web_hosts
+from syvrio.clients.web.server import DEFAULT_HOST
 
 
 def create_app(
@@ -23,7 +23,7 @@ def create_app(
     resident_token: str | None = None,
 ) -> FastAPI:
     """组合临时后端和静态资源以测试路由。"""
-    from syvrio.backend.api.routes import create_api
+    from syvrio.backend.api.http.routes import create_api
 
     owner = backend
     assets = WebAssets(static_dir)

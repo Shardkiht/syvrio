@@ -9,10 +9,10 @@ import pytest
 from textual.geometry import Offset
 from textual.widgets import Button, Input, Static
 
-from syvrio.app.tui.input import BarInput
-from syvrio.app.tui.resident import ResidentChatApp
-from syvrio.app.tui.screens.git import GitConfirmScreen, GitScreen
-from syvrio.app.tui.thinking import ThinkingPanel, ThinkingText
+from syvrio.clients.tui.input import BarInput
+from syvrio.clients.tui.resident import ResidentChatApp
+from syvrio.clients.tui.screens.git import GitConfirmScreen, GitScreen
+from syvrio.clients.tui.thinking import ThinkingPanel, ThinkingText
 
 pytestmark = pytest.mark.ui
 
@@ -118,7 +118,7 @@ async def test_native_input_caret_follows_horizontal_scroll(layout_app, monkeypa
 async def test_home_has_full_project_wordmark(layout_app, size):
     from rich.cells import cell_len
 
-    from syvrio.app.tui.widgets import HomePanel
+    from syvrio.clients.tui.widgets import HomePanel
 
     app = layout_app
     async with app.run_test(size=size) as pilot:
@@ -267,7 +267,7 @@ async def test_automatic_follow_ignores_stale_scroll_animation_target(layout_app
 
 
 async def test_thinking_focus_preserves_transcript_follow(layout_app, monkeypatch):
-    from syvrio.app.tui.thinking import ThinkingPanel, ThinkingText
+    from syvrio.clients.tui.thinking import ThinkingPanel, ThinkingText
 
     app = layout_app
     async with app.run_test(size=(80, 24)) as pilot:
@@ -375,7 +375,7 @@ async def test_wheel_pauses_stream_layout_until_bottom(layout_app, monkeypatch):
 
 
 async def test_git_requires_confirmation_and_completes_through_resident(resident_backend, tmp_path):
-    from tests.infra.test_git_sync import add_remote, remote_log
+    from tests.backend.infrastructure.test_git_sync import add_remote, remote_log
 
     owner, client = resident_backend
     service = owner._service
@@ -420,7 +420,7 @@ async def test_conversation_caps_wide_prose_and_wraps_cjk_after_resize(layout_ap
     from rich.cells import cell_len
     from textual.selection import SELECT_ALL
 
-    from syvrio.app.tui.widgets import ChatReply
+    from syvrio.clients.tui.widgets import ChatReply
 
     content = "这是一段用于检查中文长句换行的合成回复。" * 10
     app = layout_app
@@ -510,7 +510,7 @@ async def test_git_sync_without_remote_shows_reason_and_preserves_commit(residen
 async def test_closing_git_screen_does_not_cancel_sync(resident_backend, tmp_path, monkeypatch):
     from threading import Event
 
-    from tests.infra.test_git_sync import add_remote, remote_log
+    from tests.backend.infrastructure.test_git_sync import add_remote, remote_log
 
     owner, client = resident_backend
     service = owner._service
@@ -550,8 +550,8 @@ async def test_completing_stream_preserves_selected_reply(resident_backend):
 
     from textual.selection import SELECT_ALL
 
-    from syvrio.app.tui.widgets import ChatReply
-    from syvrio.infra.llm import AssistantTurn
+    from syvrio.backend.infrastructure.llm import AssistantTurn
+    from syvrio.clients.tui.widgets import ChatReply
 
     owner, client = resident_backend
     release = Event()

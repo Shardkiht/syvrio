@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.hosts import (
+from syvrio.backend.infrastructure.system.hosts import (
     DEFAULT_DOMAIN,
     LOOPBACK,
     ensure_hosts_mapping,
@@ -84,7 +84,7 @@ def test_mapping_can_be_removed_without_touching_other_entries(tmp_path):
 def test_web_map_only_prints_remote_url_without_starting_a_server(monkeypatch, port_args, expected):
     from typer.testing import CliRunner
 
-    from syvrio.app.cli import app
+    from syvrio.clients.cli import app
 
     monkeypatch.setenv("SYVRIO_WEB_PORT", "8746")
     result = CliRunner().invoke(
@@ -108,7 +108,7 @@ def test_web_map_only_prints_remote_url_without_starting_a_server(monkeypatch, p
 def test_web_rejects_an_invalid_mapping_ip():
     from typer.testing import CliRunner
 
-    from syvrio.app.cli import app
+    from syvrio.clients.cli import app
 
     result = CliRunner().invoke(
         app,
@@ -126,7 +126,7 @@ def test_web_rejects_an_invalid_mapping_ip():
 
 
 def test_unwritable_hosts_degrades_to_a_manual_instruction(tmp_path, monkeypatch):
-    import syvrio.backend.hosts as module
+    import syvrio.backend.infrastructure.system.hosts as module
 
     hosts = tmp_path / "hosts"
     hosts.write_text("127.0.0.1\tlocalhost\n", encoding="utf-8")

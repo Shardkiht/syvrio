@@ -13,14 +13,14 @@ from threading import Event, Thread
 import httpx
 import pytest
 
-from syvrio.app.server import build_server
-from syvrio.app.tui.resident import ResidentChatApp
-from syvrio.backend.api.channel import APIChannel as WebBackend
-from syvrio.backend.client import ResidentClient
-from syvrio.backend.endpoint import client_paths, discover, publish
-from syvrio.infra.llm import AssistantTurn
-from syvrio.memory.models import MemoryDraft
-from syvrio.memory.service import MemoryService
+from syvrio.backend.api.http.channel import APIChannel as WebBackend
+from syvrio.backend.api.local.client import ResidentClient
+from syvrio.backend.api.mcp.server import build_server
+from syvrio.backend.bootstrap.endpoint import client_paths, discover, publish
+from syvrio.backend.domain.memory.models import MemoryDraft
+from syvrio.backend.domain.memory.service import MemoryService
+from syvrio.backend.infrastructure.llm import AssistantTurn
+from syvrio.clients.tui.resident import ResidentChatApp
 from tests.support.resident_api import create_app
 
 
@@ -49,7 +49,7 @@ def headless_config(tmp_path, monkeypatch):
     guard = tmp_path / "headless"
     guard.mkdir()
     (guard / "sitecustomize.py").write_text(
-        'import sys\nsys.modules["syvrio.app.web"] = None\n', encoding="utf-8"
+        'import sys\nsys.modules["syvrio.clients.web"] = None\n', encoding="utf-8"
     )
     monkeypatch.setenv("PYTHONPATH", str(guard), prepend=os.pathsep)
     monkeypatch.setenv("SYVRIO_RUNTIME", str(tmp_path / "runtime"))
@@ -60,8 +60,8 @@ def headless_config(tmp_path, monkeypatch):
 def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatch):
     import json
 
-    from syvrio.backend import endpoint
-    from syvrio.infra.config import load_config
+    from syvrio.backend.bootstrap import endpoint
+    from syvrio.backend.infrastructure.config import load_config
 
     entry = tmp_path / "discovery.toml"
     vault = tmp_path / "vault"
@@ -93,9 +93,9 @@ def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatc
 
 
 def test_server_refuses_a_different_vault_after_acquiring_the_lease(headless_config, monkeypatch):
-    from syvrio.backend import server
-    from syvrio.backend.ownership import BackendLease
-    from syvrio.infra.config import ConfigError
+    from syvrio.backend.bootstrap import server
+    from syvrio.backend.bootstrap.ownership import BackendLease
+    from syvrio.backend.infrastructure.config import ConfigError
 
     original = client_paths(headless_config)
     changed = headless_config.parent / "changed"
@@ -109,7 +109,7 @@ def test_server_refuses_a_different_vault_after_acquiring_the_lease(headless_con
 
 
 def test_automatic_first_start_with_missing_default_config(tmp_path, monkeypatch):
-    from syvrio.infra.config import default_config_path
+    from syvrio.backend.infrastructure.config import default_config_path
 
     home = tmp_path / "clean-home"
     home.mkdir()
@@ -150,12 +150,12 @@ def test_foreground_backend_starts_without_the_web_package(headless_config):
 
 
 def test_stopped_deployment_reads_git_and_backup_at_the_same_path(tmp_path, headless_config):
-    from syvrio.backend.maintenance import initialize_configured_vault
-    from syvrio.infra.config import load_config
-    from syvrio.infra.session import SessionStore
-    from syvrio.infra.storage.backup import assemble
-    from syvrio.infra.vault.sync import GitSyncService
-    from syvrio.memory.store import MemoryStore
+    from syvrio.backend.bootstrap.maintenance import initialize_configured_vault
+    from syvrio.backend.domain.memory.store import MemoryStore
+    from syvrio.backend.infrastructure.config import load_config
+    from syvrio.backend.infrastructure.persistence import SessionStore
+    from syvrio.backend.infrastructure.persistence.backup import assemble
+    from syvrio.backend.infrastructure.vault.sync import GitSyncService
 
     initialize_configured_vault(headless_config, None)
     paths = client_paths(headless_config)
@@ -205,7 +205,7 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
     try:
         second = ResidentClient(config)
         assert first.base == second.base and first.view != second.view
-        from syvrio.backend.maintenance import verify_local_attachments
+        from syvrio.backend.bootstrap.maintenance import verify_local_attachments
 
         vault = client_paths(config).vault_dir
         assert verify_local_attachments(vault) == tuple(first.call("verify_attachments"))
@@ -226,7 +226,7 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
             assert http.get(first.base + "/api/health").json()["static_ready"] is False
         from fastapi.testclient import TestClient
 
-        from syvrio.app.web.gateway import create_gateway
+        from syvrio.clients.web.gateway import create_gateway
 
         assets = tmp_path / "static"
         assets.mkdir()
@@ -277,7 +277,7 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
             [
                 sys.executable,
                 "-c",
-                "from syvrio.backend.endpoint import client_paths; from syvrio.backend.ownership import BackendLease;"
+                "from syvrio.backend.bootstrap.endpoint import client_paths; from syvrio.backend.bootstrap.ownership import BackendLease;"
                 "from pathlib import Path; import sys; p=client_paths(Path(sys.argv[1])); BackendLease(p).acquire()",
                 str(config),
             ],
@@ -311,8 +311,8 @@ def test_terminal_update_requires_confirmation_for_the_checked_version(
 ):
     from textual.widgets import Button, ListView, Static
 
-    from syvrio.app.tui.screens.update import UpdateScreen
-    from syvrio.app.tui.widgets import PickScreen
+    from syvrio.clients.tui.screens.update import UpdateScreen
+    from syvrio.clients.tui.widgets import PickScreen
 
     _, client = resident_backend
     original = client.request
@@ -610,7 +610,7 @@ async def test_second_blank_view_delivery_recovers_first_receipt_without_changin
 async def test_terminal_expands_saved_tool_result(resident_backend):
     from textual.widgets import Static
 
-    from syvrio.app.tui.resident import HistoryToolResult
+    from syvrio.clients.tui.resident import HistoryToolResult
 
     owner, client = resident_backend
     session = owner._sessions.create()
@@ -707,7 +707,7 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
     monkeypatch.setenv("SYVRIO_RUNTIME", str(tmp_path / "runtime"))
     monkeypatch.setenv("SYVRIO_VAULT", str(tmp_path / "vault"))
     cfg = configuration(tmp_path)
-    from syvrio.infra.config import load_config
+    from syvrio.backend.infrastructure.config import load_config
 
     paths = client_paths(cfg)
     service = MemoryService(load_config(cfg), config_path=cfg)
@@ -819,7 +819,7 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
                 assert ui.query_one("#input", Input).value == "third"
                 ui.query_one("#input", Input).value = "/import"
                 await pilot.press("enter")
-                from syvrio.app.tui.screens.attachments import AttachmentScreen
+                from syvrio.clients.tui.screens.attachments import AttachmentScreen
 
                 for _ in range(50):
                     await pilot.pause(0.05)

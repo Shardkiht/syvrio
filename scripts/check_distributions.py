@@ -57,7 +57,7 @@ def verify_distributions(directory: Path, version: str) -> None:
         parser.optionxform = str
         parser.read_string(archive.read(entry_point).decode("utf-8"))
         if not parser.has_section("console_scripts") or dict(parser.items("console_scripts")) != {
-            "syvrio": "syvrio.app.cli:main"
+            "syvrio": "syvrio.clients.cli:main"
         }:
             raise ValueError("Wheel must expose only the syvrio console script")
 

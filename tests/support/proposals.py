@@ -2,7 +2,7 @@
 
 import json
 
-from syvrio.infra.llm import AssistantTurn, ToolCall
+from syvrio.backend.infrastructure.llm import AssistantTurn, ToolCall
 
 
 def decision_turn(call_id, *, before=(), after=(), content=""):
