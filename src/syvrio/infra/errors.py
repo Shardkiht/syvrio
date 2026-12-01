@@ -369,6 +369,10 @@ class SyvrioError(Exception):
     """Syvrio 在用户可达路径主动报告的失败所共用的基类。"""
 
 
+class UnknownOperationError(SyvrioError):
+    """请求的后端操作名不存在；与操作内部的领域性 KeyError（未命中）区分。"""
+
+
 class ErrorCode:
     """前后端共享的错误码常量。"""
 

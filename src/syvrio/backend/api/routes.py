@@ -25,7 +25,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.types import Lifespan, Receive, Scope, Send
 
 from ...application.command_catalog import parse_command
-from ...infra.errors import ErrorCode, ErrorMessage
+from ...infra.errors import ErrorCode, ErrorMessage, UnknownOperationError
 from ...infra.llm import ModelType
 from ...infra.observability.diagnostics import record_event
 from ...infra.session.attachment_policy import ATTACHMENT_POLICY, IMAGE_TYPES
@@ -223,8 +223,17 @@ def create_api(
                 if operation == "mcp_write":
                     return mcp_writes.apply(view_key(request), **body)
                 return operations.dispatch(operation, body)
-            except KeyError as exc:
+            except UnknownOperationError as exc:
                 raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.UNKNOWN_OPERATION, 404) from exc
+            except KeyError as exc:
+                # 操作内部的领域性未命中（如 Inference not found.）透出可读原文，
+                # 与「操作名不存在」区分；CLI 远程模式依赖该文案定位问题。
+                detail = (
+                    exc.args[0]
+                    if exc.args and isinstance(exc.args[0], str)
+                    else ErrorMessage.UNKNOWN_OPERATION
+                )
+                raise APIError(ErrorCode.NOT_FOUND, detail, 404) from exc
             except (TypeError, ValueError, GitError) as exc:
                 # 参数 ValueError 与 GitError 的 message 可读，TypeError 等技术异常不透出原文。
                 message = (
