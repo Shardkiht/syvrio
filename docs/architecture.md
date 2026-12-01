@@ -14,7 +14,7 @@ Web、TUI、CLI 和 MCP 共用一个持有 Vault 的常驻后端。首个客户�
 | `clients/cli.py`、`clients/tui/resident.py` | Typer 命令与 Textual 界面 |
 | `backend/bootstrap/` | 后端发现、进程独占权、依赖装配和资源生命周期 |
 | `backend/api/http/` | 客户端共享的 HTTP 路由、请求与响应类型、SSE 编码、本机管理接口鉴权 |
-| `backend/api/mcp/`、`backend/api/local/` | FastMCP 工具注册与写入适配，本地 CLI/MCP 协议及操作入口 |
+| `backend/api/mcp/`、`backend/api/local/` | FastMCP 工具注册与写入适配；本地 CLI/MCP 协议适配（常驻操作编排见 `service/resident`） |
 | `backend/contracts.py`、`backend/utils/` | 应用结果、事件与复用接口；命令分发、Dream 命令处理和静态目录等共享支撑工具 |
 | `backend/service/` | 会话、记忆、调度与组合编排，管理视图绑定和每个会话的执行状态 |
 | `backend/domain/agent/` | 模型循环、上下文预算、会话摘要、召回与工具调用 |

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pydantic import Base64Bytes, BaseModel, ConfigDict
-
 from ...domain.memory.models import (
     Entry,
     Inference,
@@ -26,14 +24,6 @@ from ...utils.command_catalog import (
     slash_matches,
 )
 
-
-class UploadedImportDocument(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    name: str
-    content: Base64Bytes = b""
-    read_error: str = ""
-
-
 __all__ = [
     "SLASH_COMMANDS",
     "SLASH_SUBCOMMANDS",
@@ -51,6 +41,5 @@ __all__ = [
     "MemoryDraft",
     "PendingItem",
     "RecallEntry",
-    "UploadedImportDocument",
     "SyncResult",
 ]
