@@ -12,11 +12,13 @@ from pydantic import BaseModel
 from ....infrastructure.config import Config
 from ....infrastructure.errors import SyvrioError
 from ....infrastructure.llm.client import (
+    cached_reasoning_levels,
     complete,
     effective_context_window,
     limit_output_tokens,
     model_metadata,
     provider_reasoning_levels,
+    supported_params,
 )
 from ....infrastructure.llm.tokens import estimate_tokens
 from ....infrastructure.security.secrets import contains_secret
@@ -93,6 +95,20 @@ def dream_output_ceiling(config) -> int:
     return limit_output_tokens(metadata, MAX_DREAM_OUTPUT_TOKENS)
 
 
+FAST_REASONING_LEVELS = ("none", "disabled", "minimal", "low")
+
+
+def fast_reasoning_effort(config) -> str:
+    """后台短任务不需要思考：已知档位时取最省的，未知时按参数支持情况决定。"""
+    if config.is_spark:
+        # 星火由 spark_thinking 控制思考，reasoning_effort 会被适配层丢弃。
+        return ""
+    levels = cached_reasoning_levels(config)
+    if levels is not None:
+        return next((level for level in FAST_REASONING_LEVELS if level in levels), "")
+    return "none" if "reasoning_effort" in supported_params(config.litellm_model()) else ""
+
+
 class DreamOutputTruncated(SyvrioError):
     def __init__(self, used_limit: int, next_limit: int):
         super().__init__("The model reached its output limit before finishing this Dream batch.")
@@ -140,8 +156,8 @@ def ask(
 ):
     config = replace(settings.llm, num_retries=0)
     if fast:
-        # 当前适配层分别用 reasoning_effort 与 spark_thinking 控制两类思考。
-        config.reasoning_effort = "none"
+        # 适配层分别用 reasoning_effort 与 spark_thinking 控制两类思考。
+        config.reasoning_effort = fast_reasoning_effort(config)
         config.spark_thinking = "disabled"
     content = encode_payload(payload)
     limits = RequestBudget.for_task(settings, schema)

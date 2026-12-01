@@ -143,6 +143,8 @@ def test_title_generation_disables_thinking_and_bounds_output(service, monkeypat
 
     monkeypatch.setattr(model, "complete", complete)
     monkeypatch.setattr(titles, "request_api_key", lambda _: "local")
+    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: None)
+    monkeypatch.setattr(model, "supported_params", lambda _: ("reasoning_effort",))
 
     assert titles.generate(service, "question", "answer") == "Quick title"
     config = captured["config"]
@@ -151,6 +153,27 @@ def test_title_generation_disables_thinking_and_bounds_output(service, monkeypat
     assert captured["kwargs"]["max_tokens"] == 256
     assert service.config.llm.reasoning_effort == "max"
     assert service.config.llm.spark_thinking == "enabled"
+
+
+def test_fast_reasoning_effort_follows_declared_levels(service, monkeypatch):
+    from syvrio.backend.domain.memory.background import model
+
+    llm = service.config.llm
+    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: ("none", "high"))
+    assert model.fast_reasoning_effort(llm) == "none"
+
+    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: ("low", "high", "max"))
+    assert model.fast_reasoning_effort(llm) == "low"
+
+    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: ("high", "max"))
+    assert model.fast_reasoning_effort(llm) == ""
+
+    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: None)
+    monkeypatch.setattr(model, "supported_params", lambda _: ())
+    assert model.fast_reasoning_effort(llm) == ""
+
+    monkeypatch.setattr(model, "supported_params", lambda _: ("reasoning_effort",))
+    assert model.fast_reasoning_effort(llm) == "none"
 
 
 def test_missing_title_credentials_leave_history_readable(service, monkeypatch):

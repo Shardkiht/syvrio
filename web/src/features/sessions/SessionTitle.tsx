@@ -6,9 +6,13 @@ import { EditIcon } from '../../shared/Icons';
 
 type TitleEdit = { value: string; saving?: boolean; error?: string };
 
+export const UNTITLED_SESSION = '未命名会话';
+const PREVIEW_LENGTH = 15;
+
 export function sessionPreviewTitle(session: SessionInfo, firstMessage?: string): string {
-  if (session.title !== '未命名会话') return session.title;
-  return (firstMessage || '').slice(0, 15) || session.title;
+  if (session.title && session.title !== UNTITLED_SESSION) return session.title;
+  const preview = Array.from(firstMessage ?? '').slice(0, PREVIEW_LENGTH).join('');
+  return preview || session.title || UNTITLED_SESSION;
 }
 
 export function useSessionTitleEdits(rename: (id: string, title: string) => Promise<void>) {

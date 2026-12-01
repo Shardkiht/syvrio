@@ -74,7 +74,7 @@ export function Sidebar({
                   onClick={() => onSelect(session.id)}
                   data-testid={`session-${session.id}`}
                   aria-current={session.id === currentId ? 'page' : undefined}
-                  title={`${session.title} · ${session.messages} messages`}
+                  title={`${previewTitle(session)} · ${session.messages} messages`}
                 >
                   {replyingSessionIds.has(session.id) && (
                     <span className="session-reply-dot" role="img" aria-label="Generating a reply" title="Generating a reply" />
