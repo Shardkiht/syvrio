@@ -126,6 +126,33 @@ def test_generated_title_only_reads_title_evidence(service, monkeypatch):
     assert not store.untitled_exchange(session.id)
 
 
+def test_title_generation_disables_thinking_and_bounds_output(service, monkeypatch):
+    from types import SimpleNamespace
+
+    from syvrio.backend.domain.memory.background import model, titles
+
+    service.config.llm.reasoning_effort = "max"
+    service.config.llm.spark_thinking = "enabled"
+    captured = {}
+
+    def complete(config, messages, **kwargs):
+        captured["config"] = config
+        captured["kwargs"] = kwargs
+        message = SimpleNamespace(content='{"title":"Quick title"}')
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    monkeypatch.setattr(model, "complete", complete)
+    monkeypatch.setattr(titles, "request_api_key", lambda _: "local")
+
+    assert titles.generate(service, "question", "answer") == "Quick title"
+    config = captured["config"]
+    assert config.reasoning_effort == "none"
+    assert config.spark_thinking == "disabled"
+    assert captured["kwargs"]["max_tokens"] == 256
+    assert service.config.llm.reasoning_effort == "max"
+    assert service.config.llm.spark_thinking == "enabled"
+
+
 def test_missing_title_credentials_leave_history_readable(service, monkeypatch):
     from threading import Event
 

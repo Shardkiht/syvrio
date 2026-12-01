@@ -66,7 +66,15 @@ def generate(service, user: str, answer: str) -> str:
         "question": truncate_to_tokens(user, budget),
         "answer": truncate_to_tokens(answer, budget),
     }
-    result = ask(service.config, PROMPT, payload, Title, api_key=api_key)
+    result = ask(
+        service.config,
+        PROMPT,
+        payload,
+        Title,
+        api_key=api_key,
+        output_limit=256,
+        fast=True,
+    )
     return " ".join(result.title.split())
 
 
