@@ -11,7 +11,7 @@ from textual.strip import Strip
 from textual.widgets import Input
 from textual.widgets.input import Selection
 
-from ...backend.infrastructure.observability.diagnostics import record_event
+from ...backend.infra.observability.diagnostics import record_event
 
 
 class BarInput(Input):

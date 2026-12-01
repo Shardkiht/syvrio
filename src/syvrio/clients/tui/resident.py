@@ -19,7 +19,7 @@ from textual.widgets import Collapsible, Input, ListView, Static
 
 from ...backend.api.local.client import ResidentClient
 from ...backend.api.local.contracts import AttachmentPolicy
-from ...backend.infrastructure.time import format_local_timestamp
+from ...backend.shared.time import format_local_timestamp
 from .commands import ResidentCommands
 from .input import BarInput
 from .screens.attachments import AttachmentScreen

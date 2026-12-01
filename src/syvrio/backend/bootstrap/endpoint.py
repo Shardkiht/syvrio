@@ -13,10 +13,12 @@ from pathlib import Path
 
 import httpx
 
-from ..infrastructure.config import default_config_path, default_vault_path
-from ..infrastructure.config.files import ConfigFiles
-from ..infrastructure.persistence.locking import VaultLock
-from ..infrastructure.persistence.paths import SyvrioPaths, runtime_path
+from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.infra.persistence.paths import runtime_path
+
+from ..infra.config import default_config_path, default_vault_path
+from ..infra.config.files import ConfigFiles
+from ..infra.persistence.locking import VaultLock
 
 
 def client_paths(config: Path | None) -> SyvrioPaths:

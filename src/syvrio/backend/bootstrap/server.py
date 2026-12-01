@@ -9,8 +9,8 @@ from pathlib import Path
 
 from ..api.http.channel import APIChannel
 from ..api.http.routes import create_api
-from ..domain.memory.service import MemoryService
-from ..infrastructure.config import ConfigError, load_config
+from ..infra.config import ConfigError, load_config
+from ..service.memory.service import MemoryService
 from .endpoint import client_paths, publish
 from .ownership import BackendLease
 

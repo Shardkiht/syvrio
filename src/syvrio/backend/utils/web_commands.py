@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ..contracts import WebCapability, WebCommandInfo
+from syvrio.backend.domain.model.app import WebCapability, WebCommandInfo
+
 from .command_catalog import SLASH_COMMANDS, SLASH_SUBCOMMANDS
 
 # support 为 server 时由后端执行，client 表示仅由浏览器处理，

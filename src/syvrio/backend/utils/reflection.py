@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from datetime import UTC, datetime
 
-from ..contracts import CommandResult
-from ..domain.memory.background import BackgroundMemory
-from ..infrastructure.time import format_local_timestamp
+from syvrio.backend.domain.model.app import CommandResult
+
+from ..service.memory.background import BackgroundMemory
+from ..shared.time import format_local_timestamp
 from .commands import is_command_form
 
 

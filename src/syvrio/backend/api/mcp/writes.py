@@ -4,8 +4,9 @@ import secrets
 import threading
 from collections import OrderedDict
 
-from ...domain.agent.evidence import RecallContext
-from ...domain.memory.models import MemoryCorrection, MemoryDraft
+from syvrio.backend.domain.model.memory import MemoryCorrection, MemoryDraft
+
+from ...service.agent.evidence import RecallContext
 
 
 class MCPWrites:

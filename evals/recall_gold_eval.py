@@ -11,10 +11,10 @@ from pathlib import Path
 from statistics import mean
 from tempfile import TemporaryDirectory
 
-from syvrio.backend.domain.agent.tools import build_tools
-from syvrio.backend.domain.memory.service import MemoryService
-from syvrio.backend.infrastructure.config import Config, EmbeddingConfig, RetrievalConfig
-from syvrio.backend.infrastructure.persistence import SessionStore
+from syvrio.backend.infra.config import Config, EmbeddingConfig, RetrievalConfig
+from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.service.agent.tools import build_tools
+from syvrio.backend.service.memory.service import MemoryService
 
 if __package__:
     from .retrieval_fixture import MODEL, guard_vector, run_metadata, seed, tool_search

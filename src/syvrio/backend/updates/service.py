@@ -12,10 +12,12 @@ from pathlib import Path
 
 import httpx
 
+from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.infra.persistence.paths import syvrio_home
+
 from ... import __version__
-from ..infrastructure.persistence.files import atomic_write
-from ..infrastructure.persistence.locking import VaultLock
-from ..infrastructure.persistence.paths import SyvrioPaths, syvrio_home
+from ..infra.persistence.files import atomic_write
+from ..infra.persistence.locking import VaultLock
 from . import installer as update
 
 UNIT = "syvrio-software-update.service"

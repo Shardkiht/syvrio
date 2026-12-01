@@ -375,7 +375,7 @@ async def test_wheel_pauses_stream_layout_until_bottom(layout_app, monkeypatch):
 
 
 async def test_git_requires_confirmation_and_completes_through_resident(resident_backend, tmp_path):
-    from tests.backend.infrastructure.test_git_sync import add_remote, remote_log
+    from tests.backend.infra.test_git_sync import add_remote, remote_log
 
     owner, client = resident_backend
     service = owner._service
@@ -510,7 +510,7 @@ async def test_git_sync_without_remote_shows_reason_and_preserves_commit(residen
 async def test_closing_git_screen_does_not_cancel_sync(resident_backend, tmp_path, monkeypatch):
     from threading import Event
 
-    from tests.backend.infrastructure.test_git_sync import add_remote, remote_log
+    from tests.backend.infra.test_git_sync import add_remote, remote_log
 
     owner, client = resident_backend
     service = owner._service
@@ -550,7 +550,7 @@ async def test_completing_stream_preserves_selected_reply(resident_backend):
 
     from textual.selection import SELECT_ALL
 
-    from syvrio.backend.infrastructure.llm import AssistantTurn
+    from syvrio.backend.domain.model.llm import AssistantTurn
     from syvrio.clients.tui.widgets import ChatReply
 
     owner, client = resident_backend

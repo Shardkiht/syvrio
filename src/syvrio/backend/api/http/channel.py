@@ -4,21 +4,22 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from syvrio.backend.domain.model.llm import ModelType
+from syvrio.backend.domain.model.session import HistoryWindow
+
 from .... import __version__
 from ...bootstrap.channel import ResidentChannel
 from ...bootstrap.ownership import BackendLease
-from ...infrastructure.errors import ErrorCode, ErrorMessage, SyvrioError
-from ...infrastructure.llm import ModelType
-from ...infrastructure.observability.diagnostics import record_event
-from ...infrastructure.persistence import SESSION_ID_RE
-from ...infrastructure.persistence.attachments import AttachmentBatch
-from ...infrastructure.persistence.errors import (
+from ...infra.observability.diagnostics import record_event
+from ...infra.persistence import SESSION_ID_RE
+from ...infra.persistence.attachments import AttachmentBatch
+from ...infra.persistence.errors import (
     ConversationError,
     SessionDeletionChanged,
     SessionProtectedError,
 )
-from ...infrastructure.persistence.query import HistoryWindow
 from ...service.turns import ConversationTurn
+from ...shared.errors import ErrorCode, ErrorMessage, SyvrioError
 from .errors import CONVERSATION_DEFAULT_STATUS, CONVERSATION_STATUS
 from .models import (
     ActionResponse,

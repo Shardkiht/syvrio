@@ -12,10 +12,17 @@ from uuid import uuid4
 
 import httpx
 
+from syvrio.backend.domain.model.memory import (
+    Entry,
+    Inference,
+    MemoryDraft,
+    PendingItem,
+    RecallEntry,
+)
+
 from ...bootstrap.endpoint import client_paths, connect
-from ...infrastructure.errors import ErrorCode, ErrorMessage, SyvrioError
-from ...infrastructure.persistence.documents import MAX_DOCUMENT_BYTES
-from .contracts import Entry, Inference, MemoryDraft, PendingItem, RecallEntry
+from ...infra.persistence.documents import MAX_DOCUMENT_BYTES
+from ...shared.errors import ErrorCode, ErrorMessage, SyvrioError
 
 
 class ResidentRequestError(SyvrioError, ValueError):

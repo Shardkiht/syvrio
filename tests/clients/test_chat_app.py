@@ -9,13 +9,13 @@ import pytest
 from textual.widgets import Button, Input, Static
 
 from syvrio.backend.api.local.contracts import SLASH_COMMANDS
-from syvrio.backend.infrastructure.config import (
+from syvrio.backend.domain.model.llm import AssistantTurn
+from syvrio.backend.infra.config import (
     GitConfig,
     SearchConfig,
 )
-from syvrio.backend.infrastructure.llm import AssistantTurn
-from syvrio.backend.infrastructure.persistence import SessionStore, new_message_id
-from syvrio.backend.infrastructure.vault.files import initialize_vault
+from syvrio.backend.infra.persistence import SessionStore, new_message_id
+from syvrio.backend.infra.vault.files import initialize_vault
 from syvrio.clients.tui.input import BarInput
 from syvrio.clients.tui.resident import ResidentChatApp
 from syvrio.clients.tui.widgets import ModelPickerScreen, SidebarToggle
@@ -220,7 +220,7 @@ async def test_inference_edit_failure_preserves_draft_and_retries(
 
 
 async def test_inference_screen_filters_and_readonly_states(resident_backend):
-    from syvrio.backend.domain.memory.models import MemoryDraft
+    from syvrio.backend.domain.model.memory import MemoryDraft
 
     owner, client = resident_backend
     app = ResidentChatApp(client)
@@ -269,7 +269,7 @@ async def test_inference_screen_filters_and_readonly_states(resident_backend):
 
 
 async def test_inference_screen_long_text_and_long_source_ids(resident_backend):
-    from syvrio.backend.domain.memory.models import Inference
+    from syvrio.backend.domain.model.memory import Inference
     from syvrio.clients.tui.screens.inferences import InferenceScreen
 
     owner, client = resident_backend
@@ -515,7 +515,7 @@ async def test_inference_sync_updates_options_in_place(resident_backend):
 async def test_dream_background_continues_after_switching_sessions(
     resident_backend, service, monkeypatch
 ):
-    from syvrio.backend.domain.memory.background import dream
+    from syvrio.backend.service.memory.background import dream
 
     owner, client = resident_backend
     service.config.chat.default_budget = 1
@@ -548,7 +548,7 @@ async def test_dream_background_continues_after_switching_sessions(
 
 
 async def test_profile_view_does_not_invoke_model(resident_backend, service, monkeypatch):
-    from syvrio.backend.domain.memory.background import dream
+    from syvrio.backend.service.memory.background import dream
     from syvrio.clients.tui.widgets import ProfileScreen
 
     owner, client = resident_backend
@@ -618,7 +618,7 @@ async def test_profile_view_keeps_published_summary_until_dream_runs(resident_ba
 
 async def test_profile_view_reports_read_failure(resident_backend, service, monkeypatch):
     _, client = resident_backend
-    from syvrio.backend.infrastructure.persistence.database import transaction
+    from syvrio.backend.infra.persistence.database import transaction
 
     with transaction(service.paths) as db:
         db.execute("INSERT INTO profile VALUES(1, 'fixture', 'invalid JSON')")
@@ -674,7 +674,7 @@ async def test_profile_long_mixed_text_scrolls_and_resizes(resident_backend, ser
 
 
 async def test_dream_publishes_profile_in_background(resident_backend, service, monkeypatch):
-    from syvrio.backend.domain.memory.background import dream
+    from syvrio.backend.service.memory.background import dream
 
     owner, client = resident_backend
     service.config.chat.default_budget = 1
@@ -696,7 +696,7 @@ async def test_dream_publishes_profile_in_background(resident_backend, service, 
 
 
 async def test_profile_remains_readable_while_dream_runs(resident_backend, service, monkeypatch):
-    from syvrio.backend.domain.memory.background import dream
+    from syvrio.backend.service.memory.background import dream
 
     _, client = resident_backend
     service.config.chat.default_budget = 1
@@ -1323,7 +1323,7 @@ async def test_sidebar_rows_align_with_new_session(resident_backend):
 
 
 async def test_sidebar_items_are_compact_and_clickable(resident_backend):
-    from syvrio.backend.infrastructure.persistence import new_message_id
+    from syvrio.backend.infra.persistence import new_message_id
     from syvrio.clients.tui.widgets import SessionItem
 
     owner, client = resident_backend
@@ -1699,7 +1699,7 @@ def test_auto_start_warms_search_in_background(service, monkeypatch):
 
     service.config.search = SearchConfig(enabled=True, auto_start=True)
     service.config.git.auto_sync = False
-    monkeypatch.setattr("syvrio.backend.infrastructure.search.daemon.ensure_daemon", warm)
+    monkeypatch.setattr("syvrio.backend.infra.search.daemon.ensure_daemon", warm)
     owner = WebBackend(service=service)
     owner.startup()
     try:
@@ -1744,7 +1744,7 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
 
 async def test_startup_catchup_advances_crashed_session_cursor(service, monkeypatch):
     from syvrio.backend.api.http.channel import APIChannel as WebBackend
-    from syvrio.backend.domain.memory.background import distillation
+    from syvrio.backend.service.memory.background import distillation
 
     service.config.git.auto_sync = False
     service.config.search.auto_start = False
@@ -1762,7 +1762,7 @@ async def test_startup_catchup_advances_crashed_session_cursor(service, monkeypa
         return distillation.Result(memories=[])
 
     monkeypatch.setattr(
-        "syvrio.backend.infrastructure.llm.client.model_metadata",
+        "syvrio.backend.infra.llm.client.model_metadata",
         lambda _: {"max_input_tokens": 32_000},
     )
     monkeypatch.setattr(distillation, "ask", extract)
@@ -1795,7 +1795,7 @@ async def test_pending_direct_edit_opens_full_text_and_confirms_unchanged(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.domain.memory.models import MemoryDraft
+    from syvrio.backend.domain.model.memory import MemoryDraft
     from syvrio.clients.tui.widgets import PickScreen
 
     app = ResidentChatApp(resident_backend[1])
@@ -1864,7 +1864,7 @@ async def test_resident_redelivery_preserves_next_draft_and_sends_once(
 async def test_pending_decision_keeps_tui_responsive(
     service, resident_backend, monkeypatch, action
 ):
-    from syvrio.backend.domain.memory.models import MemoryDraft
+    from syvrio.backend.domain.model.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.widgets import PickScreen
 
@@ -1942,7 +1942,7 @@ async def test_pending_reopen_waits_for_decision_and_preserves_next_draft(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.domain.memory.models import MemoryDraft
+    from syvrio.backend.domain.model.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.screens.pending import PendingScreen
 
@@ -1990,7 +1990,7 @@ async def test_pending_reopen_waits_for_decision_and_preserves_next_draft(
 async def test_pending_saved_decision_with_truncated_receipt_and_failed_reload(
     service, resident_backend, monkeypatch
 ):
-    from syvrio.backend.domain.memory.models import MemoryDraft
+    from syvrio.backend.domain.model.memory import MemoryDraft
     from syvrio.backend.utils import commands
     from syvrio.clients.tui.resident import ResidentChatApp
 
@@ -2033,7 +2033,7 @@ async def test_pending_interactive_edit_approves_only_final_text(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.domain.memory.models import MemoryDraft
+    from syvrio.backend.domain.model.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
 
     _, client = resident_backend
@@ -2098,7 +2098,7 @@ async def test_pending_interactive_edit_approves_only_final_text(
 
 
 async def test_topics_command_lists_and_drills(resident_backend, service):
-    from syvrio.backend.domain.memory.models import MemoryDraft
+    from syvrio.backend.domain.model.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.widgets import PickScreen
 
@@ -2148,8 +2148,8 @@ async def test_reading_diagnostics_records_state_transitions_without_content(
 async def test_switch_defers_distill_then_catches_up_in_background(resident_backend, monkeypatch):
     import asyncio
 
-    from syvrio.backend.domain.memory.background import distillation
-    from syvrio.backend.domain.memory.models import MemoryDraft
+    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.service.memory.background import distillation
 
     owner, client = resident_backend
     entered, release = threading.Event(), threading.Event()
@@ -2161,7 +2161,7 @@ async def test_switch_defers_distill_then_catches_up_in_background(resident_back
 
     # 后台模型是合成替身，固定其容量，避免把 LiteLLM 首次加载模型目录的时间算入切换时限。
     monkeypatch.setattr(
-        "syvrio.backend.infrastructure.llm.client.model_metadata",
+        "syvrio.backend.infra.llm.client.model_metadata",
         lambda _: {"max_input_tokens": 32_000},
     )
     monkeypatch.setattr(distillation, "ask", extract)
@@ -2188,7 +2188,7 @@ async def test_switch_defers_distill_then_catches_up_in_background(resident_back
 
 async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
     from syvrio.backend.api.http.channel import APIChannel as WebBackend
-    from syvrio.backend.domain.memory.background import distillation
+    from syvrio.backend.service.memory.background import distillation
 
     service.config.search.auto_start = False
     service.config.git.auto_sync = False
@@ -2207,7 +2207,7 @@ async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
         return distillation.Result(memories=[])
 
     monkeypatch.setattr(
-        "syvrio.backend.infrastructure.llm.client.model_metadata",
+        "syvrio.backend.infra.llm.client.model_metadata",
         lambda _: {"max_input_tokens": 32_000},
     )
     monkeypatch.setattr(distillation, "ask", slow_extract)
@@ -2231,7 +2231,7 @@ async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
 async def test_transcript_replays_tool_events(resident_backend):
     # 回归：旧会话不仅回放问答正文，也要能看到当时的工具事件。
 
-    from syvrio.backend.domain.agent.network_tools import SEARCH_NOTICE
+    from syvrio.backend.service.agent.network_tools import SEARCH_NOTICE
 
     owner, client = resident_backend
     app = ResidentChatApp(client)
@@ -2431,7 +2431,7 @@ async def test_session_picker_rename_current_updates_runtime(resident_backend):
 
 
 async def test_terminal_confirms_dream_through_the_shared_command(resident_backend, monkeypatch):
-    from syvrio.backend.contracts import CommandResult
+    from syvrio.backend.domain.model.app import CommandResult
     from syvrio.clients.tui.widgets import PickScreen
 
     owner, client = resident_backend
@@ -2679,7 +2679,7 @@ async def test_startup_compensation_runs_missed_daily_sync(service):
 async def test_reflection_status_shows_pending_inference_batch(
     resident_backend, service, monkeypatch
 ):
-    from syvrio.backend.domain.memory.background import dream
+    from syvrio.backend.service.memory.background import dream
     from syvrio.clients.tui.widgets import PickScreen
 
     owner, client = resident_backend

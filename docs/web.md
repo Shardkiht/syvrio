@@ -45,7 +45,7 @@ uv run syvrio web --domain syvrio.local --port 80
 - 只有 `--port 80` 才能省略端口号；Windows 绑定 80 通常无需提权，Linux / WSL 需要 root 或 `CAP_NET_BIND_SERVICE`。
 - 写 hosts 需要管理员 / root 权限。权限不足时命令不会失败，而是打印需要手动添加的那一行；`--no-hosts` 只打印不写文件。
 - 额外域名（Tailscale / 局域网主机名等）用 `SYVRIO_WEB_ALLOWED_HOSTS=host1,host2`；也可只靠环境变量、不写 hosts。
-- 撤销映射可调用 `src/syvrio/backend/infrastructure/system/hosts.py` 的 `remove_hosts_mapping()`，或手动删除 hosts 中对应行；备份保留在 hosts 同目录。
+- 撤销映射可调用 `src/syvrio/backend/infra/system/hosts.py` 的 `remove_hosts_mapping()`，或手动删除 hosts 中对应行；备份保留在 hosts 同目录。
 - 域名必须是纯主机名（如 `syvrio.local`），拒绝 URL、端口、路径、通配和 IP 字面量，避免把任意字符串放进 Host 白名单。
 
 ### 生产构建与 PyPI 打包
@@ -185,7 +185,7 @@ Web 空闲时每 10 秒检查队列状态，有排队或正在回复时每秒检
 - `/model`、`/think`、`/context` 打开选项弹窗。选择后在弹窗显示设置结果，模型变更后刷新顶栏。
 - `/inferences` 在文档阅读窗口默认打开 Pending 分类，可切换至 Confirmed 或 Deprecated。搜索在当前分类内生效。审核按钮与键盘操作触发相同的确认流程。`/git` 可通过弹窗请求同步。
 - 推断与 Pending 面板会立即打开，首次读取显示加载状态，再次打开先展示本标签页最近一次取得的列表并后台刷新。读取失败可在面板内重试，加载期间可关闭面板。
-- 模型目录缓存在常驻后端的 `backend/infrastructure/llm/client.py` 中。后端刚启动或供应商未提供 `/models` 时，目录可能为空。此时 `/model` 仍列出当前配置模型并明确提示，不会输出空白列表；`/model refresh` 会真正向已配置供应商发起一次有界拉取（单供应商 5 秒超时），拉不到时说明原因而不是谎称「需要本地终端」。缓存为空时仍可用 `/model <当前provider>/<模型ID>` 按 ID 切换，未知供应商仍拒绝。
+- 模型目录缓存在常驻后端的 `backend/infra/llm/client.py` 中。后端刚启动或供应商未提供 `/models` 时，目录可能为空。此时 `/model` 仍列出当前配置模型并明确提示，不会输出空白列表；`/model refresh` 会真正向已配置供应商发起一次有界拉取（单供应商 5 秒超时），拉不到时说明原因而不是谎称「需要本地终端」。缓存为空时仍可用 `/model <当前provider>/<模型ID>` 按 ID 切换，未知供应商仍拒绝。
 - 用顶栏 `Commands`、`Ctrl+Shift+P` 或 `Alt+P` 打开命令面板。输入关键词搜索，用方向键选择，按 Enter 执行。Escape 关闭面板并恢复输入框焦点。快捷键列表位于右上角的 **Settings → Shortcuts**。
 
 ### 设置面板

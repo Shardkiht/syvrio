@@ -15,18 +15,18 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from syvrio.backend.domain.agent.runtime import AgentRuntime
-from syvrio.backend.domain.agent.tools import build_tools
-from syvrio.backend.domain.memory.service import MemoryService
-from syvrio.backend.infrastructure.config import (
+from syvrio.backend.domain.model.llm import AssistantTurn
+from syvrio.backend.infra.config import (
     Config,
     EmbeddingConfig,
     LLMConfig,
     RetrievalConfig,
     SearchConfig,
 )
-from syvrio.backend.infrastructure.llm import AssistantTurn
-from syvrio.backend.infrastructure.persistence import SessionStore
+from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.service.agent.runtime import AgentRuntime
+from syvrio.backend.service.agent.tools import build_tools
+from syvrio.backend.service.memory.service import MemoryService
 
 if __package__:
     from .retrieval_fixture import MODEL, evidence_ids, guard_vector, tool_search

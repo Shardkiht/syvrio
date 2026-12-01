@@ -7,21 +7,23 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from ..infrastructure.config import (
+from syvrio.backend.domain.model.llm import ProviderPreset as ProviderPreset
+from syvrio.backend.domain.model.search import ProviderPause
+from syvrio.backend.infra.search.pauses import ProviderPauses
+
+from ..infra.config import (
     Config,
     LLMConfig,
     context_window_options,
     read_api_key,
     write_config,
 )
-from ..infrastructure.llm.providers import PRESETS as PRESETS
-from ..infrastructure.llm.providers import ProviderPreset as ProviderPreset
-from ..infrastructure.llm.providers import normalize_provider_url as normalize_provider_url
-from ..infrastructure.llm.providers import provider_base_url as provider_base_url
-from ..infrastructure.search.pauses import ProviderPause, ProviderPauses
-from ..infrastructure.search.providers.catalog import PROVIDERS, supports_fetch
-from ..infrastructure.search.providers.searxng import normalize_base_url
-from ..infrastructure.security.credentials import delete_api_key, save_api_key
+from ..infra.llm.providers import PRESETS as PRESETS
+from ..infra.llm.providers import normalize_provider_url as normalize_provider_url
+from ..infra.llm.providers import provider_base_url as provider_base_url
+from ..infra.search.providers.catalog import PROVIDERS, supports_fetch
+from ..infra.search.providers.searxng import normalize_base_url
+from ..infra.security.credentials import delete_api_key, save_api_key
 from .maintenance import configured_maintenance, prepare_vault_runtime
 
 SEARCH_PROVIDER_LABELS = {name: spec.label for name, spec in PROVIDERS.items()}
@@ -34,7 +36,7 @@ def test_connection(llm: LLMConfig) -> tuple[bool, str]:
     if not api_key:
         return False, "没有可用的 API Key"
     try:
-        from ..infrastructure.llm import complete
+        from ..infra.llm import complete
 
         complete(
             llm,
@@ -150,13 +152,13 @@ class SetupSession:
 
     def model_list(self, provider: str, base_url: str, env_name: str, key: str) -> list[str]:
         source = self._model(provider, base_url, env_name)
-        from ..infrastructure.llm import fetch_provider_models
+        from ..infra.llm import fetch_provider_models
 
         return fetch_provider_models(source, refresh=True, api_key=key.strip() or None)
 
     def model_limits(self, provider: str, base_url: str, env_name: str, model: str, key: str):
         source = self._model(provider, base_url, env_name, model)
-        from ..infrastructure.llm import model_metadata, reasoning_values
+        from ..infra.llm import model_metadata, reasoning_values
 
         try:
             maximum = (

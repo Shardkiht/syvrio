@@ -11,8 +11,9 @@ import pytest
 from evals import field_lookup_eval, memory_eval, short_facts_eval
 from evals.retrieval_eval import load_data
 from evals.sandbox import eval_environment
-from syvrio.backend.domain.memory.store import MemoryStore
-from syvrio.backend.infrastructure.persistence.paths import SyvrioPaths
+from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.infra.persistence.memory.store import MemoryStore
+from syvrio.backend.infra.persistence.paths import bind_runtime
 
 pytestmark = pytest.mark.memory
 
@@ -31,7 +32,7 @@ def test_contextual_recall_synthetic_comparison(tmp_path):
 
 def test_evaluation_preserves_inherited_runtime_and_vault(tmp_path, monkeypatch):
     outside = SyvrioPaths(tmp_path / "existing-vault", tmp_path / "existing-runtime")
-    outside.bind()
+    bind_runtime(outside)
     existing = {
         "SYVRIO_VAULT": outside.vault_dir,
         "SYVRIO_RUNTIME": outside.runtime_dir,

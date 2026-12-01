@@ -7,11 +7,12 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import RLock
 
-from ..contracts import ConversationOwner
-from ..infrastructure.errors import ErrorCode, ErrorMessage
-from ..infrastructure.persistence import Session
-from ..infrastructure.persistence.attachments import AttachmentBatch
-from ..infrastructure.persistence.errors import ConversationError
+from syvrio.backend.domain.model.session import Session
+from syvrio.backend.interfaces.app import ConversationOwner
+
+from ..infra.persistence.attachments import AttachmentBatch
+from ..infra.persistence.errors import ConversationError
+from ..shared.errors import ErrorCode, ErrorMessage
 from .turns import ConversationTurn
 
 

@@ -15,7 +15,7 @@ from fastapi import FastAPI
 
 from ...backend.api.local.client import ResidentClient
 from ...backend.api.local.contracts import WebShareConfig
-from ...backend.infrastructure.errors import SyvrioError
+from ...backend.shared.errors import SyvrioError
 from .server import DEFAULT_HOST, run_server
 
 

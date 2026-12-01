@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from threading import RLock
 
-from ..domain.agent.runtime import AgentRuntime
-from ..domain.memory.service import MemoryService
-from ..infrastructure.config.settings import SettingsManager
-from ..infrastructure.search.daemon import warm_search_daemon
-from ..infrastructure.vault.sync import GitSyncService
+from ..infra.config.settings import SettingsManager
+from ..infra.search.daemon import warm_search_daemon
+from ..infra.vault.sync import GitSyncService
+from ..service.agent.runtime import AgentRuntime
+from ..service.memory.service import MemoryService
 from ..utils.reflection import DreamCommandHandler
 from .conversation import ConversationUseCases
 from .memory import MemoryUseCases

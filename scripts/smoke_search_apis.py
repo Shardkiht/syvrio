@@ -23,16 +23,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from syvrio.backend.infrastructure.config import load_config, read_api_key  # noqa: E402
-from syvrio.backend.infrastructure.search.base import (  # noqa: E402
-    FetchQuery,
-    ProviderError,
-    SearchQuery,
-    assert_public_fetch_url,
-)
-from syvrio.backend.infrastructure.search.fetch_router import build_fetch_registry  # noqa: E402
-from syvrio.backend.infrastructure.search.providers.catalog import PROVIDERS, supports_fetch  # noqa: E402
-from syvrio.backend.infrastructure.search.router import build_registry  # noqa: E402
+from syvrio.backend.domain.model.search import FetchQuery, ProviderError, SearchQuery
+from syvrio.backend.infra.config import load_config, read_api_key  # noqa: E402
+from syvrio.backend.infra.search.base import assert_public_fetch_url
+from syvrio.backend.infra.search.fetch_router import build_fetch_registry  # noqa: E402
+from syvrio.backend.infra.search.providers.catalog import PROVIDERS, supports_fetch  # noqa: E402
+from syvrio.backend.infra.search.router import build_registry  # noqa: E402
 
 # 冒烟用中性查询与公开页面，不含任何个人数据。
 SMOKE_QUERY = "OpenAI"

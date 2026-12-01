@@ -5,8 +5,7 @@ from importlib import metadata
 from pathlib import Path
 
 import syvrio
-from syvrio.backend.domain.memory.service import MemoryService
-from syvrio.backend.infrastructure.config import (
+from syvrio.backend.infra.config import (
     CONFIG_FILENAME,
     KEYRING_SERVICE,
     Config,
@@ -15,6 +14,7 @@ from syvrio.backend.infrastructure.config import (
     default_config_path,
     default_vault_path,
 )
+from syvrio.backend.service.memory.service import MemoryService
 from syvrio.clients.tui.widgets import ASSISTANT_NAME
 
 
@@ -57,7 +57,7 @@ def test_default_paths_are_syvrio(monkeypatch, tmp_path: Path):
 
 
 def test_setup_defaults_to_config_directory(monkeypatch, tmp_path: Path):
-    from syvrio.backend.infrastructure.config import resolve_config_path
+    from syvrio.backend.infra.config import resolve_config_path
 
     monkeypatch.delenv("SYVRIO_CONFIG", raising=False)
     _isolate_config_dir(monkeypatch, tmp_path)

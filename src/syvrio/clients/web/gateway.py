@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from ...backend.api.http.http import error_response, guard_hosts
-from ...backend.infrastructure.errors import ErrorCode, ErrorMessage
+from ...backend.shared.errors import ErrorCode, ErrorMessage
 from .assets import WebAssets
 from .http import web_hosts
 
