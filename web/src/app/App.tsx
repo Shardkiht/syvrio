@@ -11,7 +11,7 @@ import { PendingReview } from '../features/commands/PendingReview';
 import { SettingsPanel } from '../features/settings/SettingsPanel';
 import { SurfacePresence } from '../shared/SurfacePresence';
 import { Sidebar } from '../features/sessions/Sidebar';
-import { SessionTitle, useSessionTitleEdits } from '../features/sessions/SessionTitle';
+import { SessionTitle, sessionPreviewTitle, useSessionTitleEdits } from '../features/sessions/SessionTitle';
 import { ArchivePanel } from '../features/sessions/ArchivePanel';
 import { DreamPanel } from '../features/commands/DreamPanel';
 import { TopicBrowser } from '../features/commands/TopicBrowser';
@@ -153,6 +153,13 @@ export default function App() {
   const currentSession = sessions.find(session => session.id === chat.sessionId);
   const title = currentSession?.title || 'New chat';
   const titleEditor = useSessionTitleEdits(renameSession);
+  const [titlePreviews, setTitlePreviews] = useState<Record<string, string>>({});
+  const firstMessage = chat.messages.find(message => message.role === 'user')?.content ?? outgoing[0]?.text;
+  useEffect(() => {
+    const id = chat.sessionId;
+    if (!id || !firstMessage) return;
+    setTitlePreviews(current => current[id] === firstMessage ? current : { ...current, [id]: firstMessage });
+  }, [chat.sessionId, firstMessage]);
 
   const [theme, setTheme] = useState<ThemeMode>(readTheme);
   const themeBooted = useRef(false);
@@ -224,7 +231,7 @@ export default function App() {
           sessions={sessions}
           previewTitle={session => {
             const edit = titleEditor.edits[session.id];
-            return (!edit?.error && edit?.value.trim()) || session.title;
+            return (!edit?.error && edit?.value.trim()) || sessionPreviewTitle(session, titlePreviews[session.id]);
           }}
           replyingSessionIds={replyingSessionIds}
           currentId={chat.sessionId}

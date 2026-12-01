@@ -136,8 +136,13 @@ def ask(
     *,
     output_limit: int | None = None,
     api_key: str | None = None,
+    fast: bool = False,
 ):
     config = replace(settings.llm, num_retries=0)
+    if fast:
+        # 当前适配层分别用 reasoning_effort 与 spark_thinking 控制两类思考。
+        config.reasoning_effort = "none"
+        config.spark_thinking = "disabled"
     content = encode_payload(payload)
     limits = RequestBudget.for_task(settings, schema)
     dream = schema in (ProfileSummaryResponse, ReflectionResponse)
