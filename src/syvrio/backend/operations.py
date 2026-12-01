@@ -13,7 +13,7 @@ from ..application.contracts import ImportDocument
 from ..application.memory import MemoryUseCases
 from ..application.reflection import ReflectionUseCases
 from ..infra.config import WebShareConfig, update_config
-from ..infra.errors import ErrorMessage
+from ..infra.errors import ErrorMessage, UnknownOperationError
 from ..infra.search import SearchQuery, build_search_router, provider_selection_guidance
 from ..infra.search.tool_request import (
     SEARCH_CONTEXT_DESCRIPTION,
@@ -91,7 +91,7 @@ class ResidentOperations:
             "tool_search": self.tool_search,
         }
         if name not in operations:
-            raise KeyError(ErrorMessage.UNKNOWN_BACKEND_OPERATION)
+            raise UnknownOperationError(ErrorMessage.UNKNOWN_BACKEND_OPERATION)
         return operations[name](**data)
 
     def web_share(self, domain: str, github_id: str | None, save: bool = False) -> dict:

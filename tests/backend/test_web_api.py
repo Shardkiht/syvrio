@@ -238,6 +238,26 @@ def client(backend):
     return TestClient(create_app(backend, autostart=False), base_url=BASE_URL)
 
 
+def test_local_operation_distinguishes_unknown_operation_from_domain_error(backend):
+    # 「操作名不存在」固定为 Unknown operation.；操作内部的领域性 KeyError（如
+    # review_inference 的 Inference not found.）必须透出真实文案，供 CLI 远程模式定位。
+    token = uuid4().hex
+    client = TestClient(
+        create_app(backend, resident_token=token, autostart=False), base_url=BASE_URL
+    )
+    headers = {"X-Syvrio-Token": token}
+    unknown = client.post("/api/resident/no_such_operation", json={}, headers=headers)
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["message"] == "Unknown operation."
+    review = client.post(
+        "/api/resident/review_inference",
+        json={"inference_id": "inf-missing", "action": "confirm"},
+        headers=headers,
+    )
+    assert review.status_code == 404
+    assert review.json()["error"]["message"] == "Inference not found."
+
+
 def test_maintenance_web_queue_and_review(client, backend, monkeypatch):
     task = backend._background.maintenance
     a = backend._service.note("Station coffee is free")
