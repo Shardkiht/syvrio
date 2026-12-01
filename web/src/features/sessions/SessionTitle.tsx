@@ -6,6 +6,11 @@ import { EditIcon } from '../../shared/Icons';
 
 type TitleEdit = { value: string; saving?: boolean; error?: string };
 
+export function sessionPreviewTitle(session: SessionInfo, firstMessage?: string): string {
+  if (session.title !== '未命名会话') return session.title;
+  return (firstMessage || '').slice(0, 15) || session.title;
+}
+
 export function useSessionTitleEdits(rename: (id: string, title: string) => Promise<void>) {
   const [edits, setEdits] = useState<Record<string, TitleEdit>>({});
   const pending = useRef(new Set<string>());
