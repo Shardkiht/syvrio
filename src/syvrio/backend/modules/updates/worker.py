@@ -13,10 +13,9 @@ import httpx
 
 from syvrio.backend.domain.model.paths import SyvrioPaths
 
-from ...bootstrap.lifecycle.endpoint import discover
-from ...bootstrap.lifecycle.ownership import BackendLease
 from ...infra.config import load_config
 from ...infra.observability.diagnostics import record_event
+from ...infra.system.lease import BackendLease, discover
 from . import installer as update
 from .service import _save
 

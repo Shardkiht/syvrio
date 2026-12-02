@@ -10,7 +10,7 @@ from syvrio.backend.modules.memory import MemoryService, MemoryUseCases
 from syvrio.backend.modules.search import warm_search_daemon
 from syvrio.backend.modules.vault import GitSyncService
 
-from ...infra.config.settings import SettingsManager
+from ...infra.llm.settings import SettingsManager
 from ..conversation.conversation import ConversationUseCases
 from ..conversation.turns import TurnRegistry
 

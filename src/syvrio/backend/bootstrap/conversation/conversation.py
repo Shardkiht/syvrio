@@ -5,15 +5,17 @@ from __future__ import annotations
 from threading import Event, RLock
 from typing import Callable
 
+from syvrio.backend.bootstrap.conversation.models import (
+    SwitchResult,
+    TurnCallbacks,
+    TurnResult,
+    UndoOutcome,
+)
 from syvrio.backend.domain.model.app import (
     ContextLimits,
     QueuedItem,
     QueueSnapshot,
     Submission,
-    SwitchResult,
-    TurnCallbacks,
-    TurnResult,
-    UndoOutcome,
 )
 from syvrio.backend.modules.agent import (
     AgentRuntime,

@@ -2,9 +2,32 @@
 
 from __future__ import annotations
 
-from syvrio.backend.domain.model.app import WebCapability, WebCommandInfo
+from dataclasses import dataclass
 
 from .command_catalog import SLASH_COMMANDS, SLASH_SUBCOMMANDS
+
+
+@dataclass(frozen=True)
+class WebCapability:
+    support: str
+    intent: str = ""
+    confirm: bool = False
+    note: str = ""
+    shortcut: str = ""
+
+
+@dataclass(frozen=True)
+class WebCommandInfo:
+    name: str
+    usage: str
+    description: str
+    support: str
+    intent: str
+    confirm: bool
+    note: str
+    shortcut: str
+    subcommands: tuple[tuple[str, str], ...]
+
 
 # support 为 server 时由后端执行，client 表示仅由浏览器处理，
 # unsupported 必须向用户说明原因。

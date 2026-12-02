@@ -10,7 +10,6 @@ from syvrio.backend.bootstrap.assembly.resident import ResidentOperations
 from syvrio.backend.bootstrap.commands.commands import CommandDispatcher
 from syvrio.backend.bootstrap.conversation.channels import ConversationDirectory
 from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
-from syvrio.backend.entries.mcp.writes import MCPWrites
 from syvrio.backend.modules.agent import AgentRuntime
 from syvrio.backend.modules.jobs import GitScheduler
 from syvrio.backend.modules.memory import BackgroundMemory, MemoryService, get_service
@@ -23,9 +22,9 @@ from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.database import keep_wal_open
 from ...infra.persistence.errors import ConversationError
 from ...infra.persistence.locking import LockTimeout
+from ...infra.system.lease import BackendLease
 from ...shared.errors import ErrorCode, ErrorMessage
 from ..lifecycle.maintenance import prepare_vault_runtime
-from ..lifecycle.ownership import BackendLease
 
 
 class ResidentChannel:
@@ -91,7 +90,7 @@ class ResidentChannel:
     def conversation(self) -> ConversationUseCases:
         return self._conversation
 
-    def local_operations(self) -> tuple[ResidentOperations, MCPWrites]:
+    def local_operations(self) -> tuple[ResidentOperations, MemoryService]:
         return ResidentOperations(
             memory=self._app_service.memory,
             memory_history=self._service.store.version_history,
@@ -100,7 +99,7 @@ class ResidentChannel:
             reflection=self._app_service.reflection,
             git=self.git,
             settings_lock=self.scheduling.settings_lock,
-        ), MCPWrites(self._service)
+        ), self._service
 
     # 生命周期
 

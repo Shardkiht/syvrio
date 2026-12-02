@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -21,8 +21,8 @@ from ...infra.config.files import ConfigFiles
 from ...infra.persistence import paths as local_paths
 from ...infra.persistence.database import database_path
 from ...infra.persistence.locking import LockTimeout
+from ...infra.system.lease import BackendLease, physical_vault_lock
 from ...shared.errors import SyvrioError
-from .ownership import BackendLease, physical_vault_lock
 
 
 class MaintenanceError(SyvrioError, ValueError):
@@ -98,11 +98,13 @@ def initialize_configured_vault(
     return {**result, "config_path": str(path)}
 
 
-def verify_local_attachments(vault: Path) -> tuple[int, list[str]]:
-    from syvrio.backend.entries.local.client import ResidentClient
+def verify_local_attachments(
+    vault: Path, *, remote_verify: Callable[[tuple[str, str]], tuple[int, list[str]]]
+) -> tuple[int, list[str]]:
     from syvrio.backend.modules.sessions import SessionQuery
 
-    from .endpoint import client_paths, discover
+    from ...infra.system.lease import discover
+    from .endpoint import client_paths
 
     if not vault.is_dir():
         raise MaintenanceError(f"未找到待核验的 Vault 目录：{vault}")
@@ -117,8 +119,7 @@ def verify_local_attachments(vault: Path) -> tuple[int, list[str]]:
             raise MaintenanceError(
                 "该 Vault 正被另一个后端使用，请在其配置下核验或先关闭服务。"
             ) from None
-        client = ResidentClient.from_endpoint(endpoint)
-        checked, errors = client.call("verify_attachments")
+        checked, errors = remote_verify(endpoint)
         return checked, errors
     try:
         return SessionQuery(vault).verify_attachments()

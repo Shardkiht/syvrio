@@ -9,8 +9,9 @@ from __future__ import annotations
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
-from syvrio.backend.domain.model.app import CommandResult, WebCommandInfo
+from syvrio.backend.domain.model.app import CommandResult
 from syvrio.backend.modules.memory import TurnUndoError
+from syvrio.backend.shared.web_commands import WebCommandInfo
 
 from ...infra.config import MIN_CONTEXT_WINDOW
 from ...infra.observability.diagnostics import record_event

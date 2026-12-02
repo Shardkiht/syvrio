@@ -30,6 +30,7 @@ __all__ = [
     "ExtractionResult",
     "Inference",
     "InferenceStatus",
+    "InferenceReview",
     "JobKind",
     "MemoryContext",
     "MemoryContextPatch",
@@ -40,6 +41,7 @@ __all__ = [
     "MemoryUpdate",
     "PairSuggestion",
     "PendingItem",
+    "PendingSnapshot",
     "ProfileSummaryResponse",
     "ProfileSummaryView",
     "RecallEntry",
@@ -390,6 +392,20 @@ class PendingItem(MemoryDraft):
         if (self.session_id is None) != (self.message_id is None):
             raise ValueError(ErrorMessage.A_SESSION_SOURCE_NEEDS_BOTH_A_SESSION_AND_A_MESSAGE)
         return self
+
+
+@dataclass
+class InferenceReview:
+    items: list[Inference]
+    sources: dict[str, str]
+    action: str | None = None
+    updated_id: str | None = None
+    feedback: str | None = None
+
+
+@dataclass
+class PendingSnapshot:
+    items: list[PendingItem]
 
 
 class Result(BaseModel):

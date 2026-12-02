@@ -1,4 +1,4 @@
-"""依赖边界：接口只在 interfaces，数据类只在 domain.model（及显式例外），核心层不反向依赖业务。"""
+"""依赖边界：协议与所属层同住（protocols.py），数据类只在 domain.model（及显式例外），核心层不反向依赖业务。"""
 
 from __future__ import annotations
 
@@ -32,6 +32,8 @@ DATA_HOME_FILES = (
     "backend/modules/updates/contracts.py",
     "backend/modules/updates/api.py",
     "backend/entries/http/models.py",
+    "backend/bootstrap/conversation/models.py",
+    "backend/shared/web_commands.py",
 )
 # 运行态对象：虽以 @dataclass 声明，但持有连接、缓存、索引、路径或配置默认值，随其所属层存放。
 RUNTIME_DATA_CLASSES = {
@@ -55,6 +57,8 @@ RUNTIME_DATA_CLASSES = {
 }
 # 依赖图的底：无状态工具（错误基类与文案、UTC 时间、token 估算），不依赖 backend 内任何其他模块。
 SHARED = "syvrio.backend.shared"
+# 整图已知环检测放行清单，当前为空：出现新环一律视为违规。
+ALLOWED_CYCLES: frozenset[tuple[str, ...]] = frozenset()
 
 
 def _is_storage(path: Path) -> bool:
@@ -109,7 +113,7 @@ def _imports(path: Path, root: Path = ROOT) -> set[str]:
 
 
 def _typed_imports(path: Path, root: Path = ROOT) -> tuple[set[str], set[str]]:
-    """返回（运行时导入, 仅类型检查导入）。"""
+    """返回（运行时导入, 仅类型检查导入），函数内延迟导入也计入运行时。"""
     module, is_package = _module_name(path, root)
     tree = ast.parse(path.read_text(encoding="utf-8"))
     runtime: set[str] = set()
@@ -124,17 +128,21 @@ def _typed_imports(path: Path, root: Path = ROOT) -> tuple[set[str], set[str]]:
             target.add(resolved)
             target.update(f"{resolved}.{alias.name}" for alias in node.names)
 
-    for node in tree.body:
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            collect(node, runtime)
-        elif (
+    typing_nodes: set[ast.AST] = set()
+    for node in ast.walk(tree):
+        if (
             isinstance(node, ast.If)
             and isinstance(node.test, ast.Name)
             and node.test.id == "TYPE_CHECKING"
         ):
-            for sub in node.body:
-                if isinstance(sub, (ast.Import, ast.ImportFrom)):
-                    collect(sub, typing)
+            for statement in node.body:
+                for sub in ast.walk(statement):
+                    if isinstance(sub, (ast.Import, ast.ImportFrom)):
+                        typing_nodes.add(sub)
+                        collect(sub, typing)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)) and node not in typing_nodes:
+            collect(node, runtime)
     return runtime, typing
 
 
@@ -151,6 +159,56 @@ def _runtime_violations(paths, forbidden: tuple[str, ...], root: Path = ROOT) ->
 
 def _matches(name: str, prefixes: tuple[str, ...]) -> bool:
     return any(name == prefix or name.startswith(prefix + ".") for prefix in prefixes)
+
+
+def _import_group(name: str) -> str | None:
+    """把导入名按最长前缀映射到架构组；返回 None 表示不参与组图。
+
+    跳过：backend 之外的导入（syvrio.clients、标准库等）、裸包 syvrio.backend
+    本身，以及映射之外的残留名（如 backend/__main__ 这类不入组的入口文件）。
+    """
+    if name == "syvrio.backend":
+        return None
+    if not name.startswith("syvrio.backend"):
+        return None
+    if name == "syvrio.backend.modules" or name.startswith("syvrio.backend.modules."):
+        parts = name.split(".")
+        return "modules." + parts[3] if len(parts) > 3 else "modules"
+    for prefix, group in (
+        ("syvrio.backend.domain.model", "domain.model"),
+        ("syvrio.backend.domain", "domain"),
+        ("syvrio.backend.infra.config", "infra.config"),
+        ("syvrio.backend.infra.llm", "infra.llm"),
+        ("syvrio.backend.infra", "infra"),
+        ("syvrio.backend.bootstrap", "bootstrap"),
+        ("syvrio.backend.entries", "entries"),
+        ("syvrio.backend.main", "main"),
+        ("syvrio.backend.shared", "shared"),
+    ):
+        if name == prefix or name.startswith(prefix + "."):
+            return group
+    return None
+
+
+def _collect_cycles(graph: dict[str, set[str]]) -> set[tuple[str, ...]]:
+    """枚举组图里的全部简单环，规范化为从最小组名开始的元组以便去重。"""
+    found: set[tuple[str, ...]] = set()
+
+    def normalize(cycle: tuple[str, ...]) -> tuple[str, ...]:
+        i = cycle.index(min(cycle))
+        return cycle[i:] + cycle[:i]
+
+    for start in graph:
+        stack = [(start, (start,), frozenset({start}))]
+        while stack:
+            node, path, seen = stack.pop()
+            for nxt in sorted(graph.get(node, ())):
+                if nxt == start:
+                    if len(path) > 1:
+                        found.add(normalize(path))
+                elif nxt not in seen:
+                    stack.append((nxt, (*path, nxt), seen | {nxt}))
+    return found
 
 
 def _violations(paths, forbidden: tuple[str, ...], root: Path = ROOT) -> list[str]:
@@ -232,7 +290,7 @@ def test_conversation_settings_and_model_loop_do_not_import_sqlite():
     )
     assert not _runtime_violations(paths, ("sqlite3", "syvrio.backend.infra.persistence.database"))
     assert not _violations(
-        [ROOT / "backend/infra/config/settings.py"],
+        [ROOT / "backend/infra/llm/settings.py"],
         ("syvrio.backend.modules.memory",),
     )
 
@@ -280,6 +338,23 @@ def test_application_does_not_import_frontends():
 def test_resident_backend_does_not_import_frontends():
     violations = _violations((ROOT / "backend").rglob("*.py"), ("syvrio.clients",))
     assert not violations, violations
+
+
+def test_backend_import_graph_is_acyclic():
+    """组级导入图不得成环：唯一放行口是 ALLOWED_CYCLES，出现新环一律视为违规。"""
+    graph: dict[str, set[str]] = {}
+    for path in (ROOT / "backend").rglob("*.py"):
+        source = _import_group(_module_name(path, ROOT)[0])
+        if source is None:
+            continue
+        runtime, _ = _typed_imports(path)
+        for name in runtime:
+            target = _import_group(name)
+            if target is None or target == source:
+                continue  # 组内互引与不参与组图的导入不成边。
+            graph.setdefault(source, set()).add(target)
+    offenders = [cycle for cycle in _collect_cycles(graph) if cycle not in ALLOWED_CYCLES]
+    assert not offenders, [" -> ".join(cycle) for cycle in offenders]
 
 
 def test_shared_is_a_leaf():
@@ -339,17 +414,12 @@ def test_domain_model_is_a_leaf():
                 name,
                 (
                     "syvrio.backend.domain.model",
-                    "syvrio.backend.modules.memory",
-                    "syvrio.backend.modules.agent",
-                    "syvrio.backend.modules.sessions",
                     SHARED,
                 ),
             )
         )
         found.extend(
-            f"{rel}: {name}"
-            for name in typing
-            if _foreign(name, ("syvrio.backend.domain.model",))
+            f"{rel}: {name}" for name in typing if _foreign(name, ("syvrio.backend.domain.model",))
         )
     assert not found, found
 
@@ -512,12 +582,20 @@ def test_modules_export_through_the_facade():
     for path in sorted((ROOT / "backend").rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
         module, is_package = _module_name(path, ROOT)
+        deep: list[tuple[int, str]] = []
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.ImportFrom):
-                continue
-            resolved = _resolve_from(node, module, is_package)
-            if not resolved.startswith("syvrio.backend.modules."):
-                continue
+            if isinstance(node, ast.ImportFrom):
+                resolved = _resolve_from(node, module, is_package)
+                if resolved.startswith("syvrio.backend.modules."):
+                    deep.append((node.lineno, resolved))
+            elif isinstance(node, ast.Import):
+                # `import syvrio.backend.modules.<m>.<深层>` 与 From 形式同规。
+                deep.extend(
+                    (node.lineno, alias.name)
+                    for alias in node.names
+                    if alias.name.startswith("syvrio.backend.modules.")
+                )
+        for lineno, resolved in deep:
             parts = resolved.split(".")
             if len(parts) <= 4:
                 continue
@@ -528,7 +606,7 @@ def test_modules_export_through_the_facade():
                 continue
             if rel.startswith("backend/bootstrap/"):
                 continue  # bootstrap 是装配层，需要触达模块的具体组件（如更新器）。
-            found.append(f"{rel}:{node.lineno} {resolved}")
+            found.append(f"{rel}:{lineno} {resolved}")
     assert not found, found
 
 
@@ -609,11 +687,14 @@ def test_typed_imports_split_runtime_and_type_checking(tmp_path):
         "from typing import TYPE_CHECKING\n"
         "if TYPE_CHECKING:\n"
         "    from ...modules.retrieval.protocols import SearchRecord\n"
-        "from ...shared.time import utc_timestamp\n",
+        "from ...shared.time import utc_timestamp\n"
+        "def load():\n"
+        "    from ...infra.system.lease import discover\n",
         encoding="utf-8",
     )
     runtime, typing = _typed_imports(path, root)
     assert "syvrio.backend.shared.time" in runtime
+    assert "syvrio.backend.infra.system.lease" in runtime
     assert "syvrio.backend.modules.retrieval.protocols" in typing
     assert "syvrio.backend.modules.retrieval.protocols" not in runtime
 
@@ -653,7 +734,7 @@ def check_import(name, globals=None, locals=None, fromlist=(), level=0):
 original_import = builtins.__import__
 builtins.__import__ = check_import
 sys.meta_path.insert(0, BlockInteractiveImports())
-import syvrio.backend.infra.config.settings
+import syvrio.backend.infra.llm.settings
 """,
         ],
         check=True,
@@ -670,7 +751,7 @@ def test_application_imports_without_textual_or_app():
         "syvrio.backend.modules.memory",
         "syvrio.backend.modules.memory.service",
         "syvrio.backend.modules.agent.service.runtime",
-        "syvrio.backend.infra.config.settings",
+        "syvrio.backend.infra.llm.settings",
         "syvrio.backend.bootstrap.commands.reflection",
         "syvrio.backend.domain.model.app",
         "syvrio.backend.bootstrap.assembly.owner",

@@ -13,11 +13,12 @@ from threading import Event, Thread
 import httpx
 import pytest
 
-from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths, discover, publish
+from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths, publish
 from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 from syvrio.backend.entries.local.client import ResidentClient
 from syvrio.backend.entries.mcp.server import build_server
+from syvrio.backend.infra.system.lease import discover
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.clients.tui.resident import ResidentChatApp
@@ -94,15 +95,20 @@ def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatc
 
 def test_server_refuses_a_different_vault_after_acquiring_the_lease(headless_config, monkeypatch):
     from syvrio.backend.bootstrap.lifecycle import server
-    from syvrio.backend.bootstrap.lifecycle.ownership import BackendLease
     from syvrio.backend.infra.config import ConfigError
+    from syvrio.backend.infra.system.lease import BackendLease
+    from syvrio.backend.main import APIChannel, create_api
 
     original = client_paths(headless_config)
     changed = headless_config.parent / "changed"
     monkeypatch.setattr(server, "client_paths", lambda _: original)
     headless_config.write_text(f'vault = "{changed.as_posix()}"', encoding="utf-8")
     with pytest.raises(ConfigError, match="Vault 或 Runtime"):
-        server.serve_resident(headless_config)
+        server.serve_resident(
+            headless_config,
+            channel_factory=lambda service: APIChannel(service=service),
+            app_factory=create_api,
+        )
     assert not changed.exists()
     with BackendLease(original):
         assert not (original.state_dir / "backend.json").exists()
@@ -208,7 +214,12 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
         from syvrio.backend.bootstrap.lifecycle.maintenance import verify_local_attachments
 
         vault = client_paths(config).vault_dir
-        assert verify_local_attachments(vault) == tuple(first.call("verify_attachments"))
+        assert verify_local_attachments(
+            vault,
+            remote_verify=lambda endpoint: ResidentClient.from_endpoint(endpoint).call(
+                "verify_attachments"
+            ),
+        ) == tuple(first.call("verify_attachments"))
         value = first.memorize(MemoryDraft(text="Local test prefers tea", topic="habits"))
         assert second.read_topic("habits")["entries"][0]["id"] == value.id
         cli = subprocess.run(
@@ -277,7 +288,7 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
             [
                 sys.executable,
                 "-c",
-                "from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths; from syvrio.backend.bootstrap.lifecycle.ownership import BackendLease;"
+                "from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths; from syvrio.backend.infra.system.lease import BackendLease;"
                 "from pathlib import Path; import sys; p=client_paths(Path(sys.argv[1])); BackendLease(p).acquire()",
                 str(config),
             ],
