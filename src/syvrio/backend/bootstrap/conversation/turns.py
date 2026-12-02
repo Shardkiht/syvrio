@@ -15,14 +15,8 @@ from typing import Any
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
-from syvrio.backend.domain.model.app import (
-    MessageAttachment,
-    MessageEdit,
-    TurnCallbacks,
-    TurnEvent,
-    TurnResult,
-    UndoOutcome,
-)
+from syvrio.backend.bootstrap.conversation.models import TurnCallbacks, TurnResult, UndoOutcome
+from syvrio.backend.domain.model.app import MessageAttachment, MessageEdit, TurnEvent
 from syvrio.backend.modules.agent import ThinkingUpdate
 from syvrio.backend.modules.sessions import ReceiptStore
 

@@ -13,10 +13,10 @@ from vault_import.records import Records
 from vault_import.snapshot import Snapshot
 from vault_import.target import transfer
 
-from syvrio.backend.bootstrap.lifecycle.ownership import physical_vault_lock
 from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.backup import assemble
 from syvrio.backend.infra.persistence.database import DatabaseError, require_current_schema
+from syvrio.backend.infra.system.lease import physical_vault_lock
 
 
 def main():

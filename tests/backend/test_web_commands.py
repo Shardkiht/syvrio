@@ -28,8 +28,8 @@ from syvrio.backend.infra.config import (
     RetrievalConfig,
     SearchConfig,
 )
-from syvrio.backend.infra.config.settings import SettingsManager
 from syvrio.backend.infra.llm import LiteLLMChatModel
+from syvrio.backend.infra.llm.settings import SettingsManager
 from syvrio.backend.modules.agent.service.context import ContextManager
 from syvrio.backend.modules.memory.models import PendingItem
 from syvrio.backend.modules.memory.service.core import MemoryService
@@ -639,9 +639,9 @@ def test_running_tool_turn_keeps_settings_and_queued_and_new_sessions_pick_up_ch
     config.chat.reserve_output_tokens = 6000
     config.chat.compact_threshold = 0.8
     backend._runtime.reload_llm(config)
-    monkeypatch.setattr("syvrio.backend.infra.config.settings.model_metadata", lambda _: {})
+    monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda _: {})
     monkeypatch.setattr(
-        "syvrio.backend.infra.config.settings.reasoning_values",
+        "syvrio.backend.infra.llm.reasoning_values",
         lambda _: ("enabled", "disabled"),
     )
     entered, release = Event(), Event()

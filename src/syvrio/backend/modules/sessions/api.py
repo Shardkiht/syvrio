@@ -9,7 +9,6 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
-from uuid import UUID
 
 import anyio
 from fastapi import FastAPI, Query, Request, Response
@@ -17,8 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.types import Receive, Scope, Send
 
-from syvrio.backend.entries.http.channel import HISTORY_ITEM_LIMIT, APIError
-from syvrio.backend.entries.http.views import ClientViews
+from syvrio.backend.shared.http_contracts import HISTORY_ITEM_LIMIT, APIError, view_key
 
 from ...infra.persistence.attachment_policy import IMAGE_TYPES
 from ...infra.persistence.documents import DocumentError
@@ -26,6 +24,7 @@ from ...shared.errors import ErrorCode, ErrorMessage
 
 if TYPE_CHECKING:
     from syvrio.backend.entries.http.channel import APIChannel
+    from syvrio.backend.entries.http.views import ClientViews
 
 
 class SessionInfo(BaseModel):
@@ -159,21 +158,8 @@ class AttachmentDownload(FileResponse):
                 await anyio.to_thread.run_sync(self._directory.cleanup)
 
 
-def register_sessions_routes(app: FastAPI, owner: APIChannel) -> None:
-    """注册会话端点；owner 是常驻装配通道。"""
-
-    views = ClientViews(owner)
-
-    def view_key(request: Request) -> str:
-        key = request.headers.get("x-syvrio-view", "")
-        if key:
-            try:
-                UUID(key)
-            except ValueError as exc:
-                raise APIError(
-                    ErrorCode.INVALID_VIEW, ErrorMessage.INVALID_CLIENT_VIEW, 422
-                ) from exc
-        return key
+def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews) -> None:
+    """注册会话端点；owner 是常驻装配通道，views 由 entries 构造后注入。"""
 
     def channel(request: Request) -> APIChannel:
         return owner.directory.channel(view_key(request))
@@ -184,12 +170,12 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel) -> None:
     ):
         if not q.strip():
             raise APIError(ErrorCode.INVALID_QUERY, ErrorMessage.ENTER_A_KEYWORD, 422)
-        return owner._service.session_query.search_chats(q, limit)
+        return owner.service.session_query.search_chats(q, limit)
 
     @app.get("/api/sessions/{session_id}/messages/{message_id}/context", tags=["web"])
     def search_message(session_id: str, message_id: str):
         try:
-            return owner._service.session_query.search_message(session_id, message_id)
+            return owner.service.session_query.search_message(session_id, message_id)
         except KeyError as exc:
             raise APIError(
                 ErrorCode.NOT_FOUND, ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_AVAILABLE, 404
@@ -231,7 +217,7 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel) -> None:
 
     @app.put("/api/sessions/{session_id}/title", status_code=204, tags=["sessions"])
     def rename_session(request: Request, session_id: str, body: dict):
-        owner._validate_session_id(session_id)
+        owner.validate_session_id(session_id)
         owner.directory.rename(view_key(request), session_id, body.get("title"))
 
     @app.post("/api/sessions/{session_id}/archive", tags=["sessions"])
@@ -310,7 +296,7 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel) -> None:
         archived: bool = False,
         preview: bool = False,
     ):
-        owner._validate_session_id(session_id)
+        owner.validate_session_id(session_id)
         with _download_storage(), ExitStack() as pending:
             directory = tempfile.TemporaryDirectory(prefix="syvrio-download-")
             pending.callback(directory.cleanup)
@@ -321,7 +307,7 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel) -> None:
                         destination.write(chunk)
 
                 try:
-                    original = owner._sessions.copy_message_attachment(
+                    original = owner.sessions.copy_message_attachment(
                         session_id, message_id, attachment_id, write_chunk, archived=archived
                     )
                 except KeyError as exc:

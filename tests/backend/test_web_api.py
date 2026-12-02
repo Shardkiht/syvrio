@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 
 from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
 from syvrio.backend.entries.http.channel import APIChannel as WebBackend
-from syvrio.backend.entries.http.channel import APIError as WebError
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
@@ -33,6 +32,7 @@ from syvrio.backend.modules.memory.background import distillation as distillatio
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.shared.http_contracts import APIError as WebError
 from tests.support.proposals import decision_turn
 from tests.support.resident_api import create_app
 from tests.support.storage import rows

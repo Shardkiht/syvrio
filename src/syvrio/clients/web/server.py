@@ -22,7 +22,8 @@ def create_app(
     static_dir: Path | None = None,
 ) -> FastAPI:
     """通过常驻后端提供 API，并由网关提供静态页面。"""
-    from ...backend.bootstrap.lifecycle.endpoint import client_paths, connect, discover
+    from ...backend.bootstrap.lifecycle.endpoint import client_paths, connect
+    from ...backend.infra.system.lease import discover
     from .gateway import create_gateway
 
     paths = client_paths(config_path)

@@ -9,23 +9,10 @@ from pathlib import Path
 
 from syvrio.backend.domain.model.llm import ModelType, ProviderPreset
 from syvrio.backend.domain.model.settings import ModelOption, ProviderOption, SettingsResult
-from syvrio.backend.infra.llm import (
-    cached_provider_models,
-    fetch_provider_models,
-    model_metadata,
-    reasoning_values,
-    supported_params,
-)
-from syvrio.backend.infra.llm.providers import (
-    PRESETS,
-    normalize_provider_url,
-    provider_base_url,
-    provider_label,
-)
 
 from ..formatting import format_tokens
 from ..security.credentials import delete_api_key, save_api_key
-from . import (
+from ..config import (
     MIN_CONTEXT_WINDOW,
     Config,
     LLMConfig,
@@ -44,6 +31,8 @@ class SettingsManager:
     # ---------- 查询 ----------
 
     def _model_sources(self) -> dict[str, tuple[LLMConfig, str]]:
+        from syvrio.backend.infra.llm.providers import PRESETS, provider_base_url
+
         current = self.config.llm
         read_key = cache(read_api_key)
         sources = {}
@@ -74,6 +63,8 @@ class SettingsManager:
         include_all: bool = False,
         model_type: ModelType | None = None,
     ) -> dict[str, list[str]]:
+        from syvrio.backend.infra.llm import cached_provider_models, fetch_provider_models
+
         sources = self._model_sources()
         if cached_only:
             return {
@@ -106,6 +97,9 @@ class SettingsManager:
         *,
         include_all: bool = False,
     ) -> list[ModelOption]:
+        from syvrio.backend.infra.llm import model_metadata, supported_params
+        from syvrio.backend.infra.llm.providers import provider_label
+
         current = self.config.llm
         catalog = {current.provider: fetched} if isinstance(fetched, list) else fetched
         if catalog is None:
@@ -162,6 +156,8 @@ class SettingsManager:
         include_all: bool = False,
         model_type: ModelType | None = None,
     ) -> tuple[list[ModelOption], list[str]]:
+        from syvrio.backend.infra.llm import cached_provider_models
+
         type_filter = {} if model_type is None else {"model_type": model_type}
         catalog = self.model_catalog(refresh=refresh, include_all=include_all, **type_filter)
         options = (
@@ -195,6 +191,8 @@ class SettingsManager:
         return current.api_key_env if preset.key == current.provider else preset.api_key_env
 
     def provider_options(self) -> list[ProviderOption]:
+        from syvrio.backend.infra.llm.providers import PRESETS, provider_label
+
         current = self.config.llm
         options = []
         for preset in PRESETS:
@@ -220,6 +218,8 @@ class SettingsManager:
         return bool(self.reasoning_options())
 
     def reasoning_options(self) -> list[tuple[str, str]]:
+        from syvrio.backend.infra.llm import reasoning_values
+
         return [(value, value or "default") for value in reasoning_values(self.config.llm)]
 
     def reasoning_selection(self) -> tuple[str, str]:
@@ -248,6 +248,8 @@ class SettingsManager:
         return self._save_provider_key(provider, api_key, updating=True)
 
     def _save_provider_key(self, provider: str, api_key: str, *, updating: bool) -> SettingsResult:
+        from syvrio.backend.infra.llm.providers import provider_label
+
         preset = self._preset(provider)
         if preset is None:
             return SettingsResult(False, f"Unknown provider: {provider}")
@@ -264,6 +266,8 @@ class SettingsManager:
         )
 
     def provider_endpoint(self, provider: str) -> str:
+        from syvrio.backend.infra.llm.providers import provider_base_url
+
         current = self.config.llm
         preset = self._preset(provider)
         return (
@@ -273,6 +277,8 @@ class SettingsManager:
         )
 
     def set_provider_endpoint(self, provider: str, endpoint: str) -> SettingsResult:
+        from syvrio.backend.infra.llm.providers import normalize_provider_url, provider_label
+
         current = self.config.llm
         if provider != current.provider and self._preset(provider) is None:
             return SettingsResult(False, f"Unknown provider: {provider}")
@@ -296,6 +302,8 @@ class SettingsManager:
         return SettingsResult(True, message, True)
 
     def remove_provider_key(self, provider: str) -> SettingsResult:
+        from syvrio.backend.infra.llm.providers import provider_label
+
         preset = self._preset(provider)
         if preset is None:
             return SettingsResult(False, f"Unknown provider: {provider}")
@@ -314,6 +322,8 @@ class SettingsManager:
         return SettingsResult(True, f"{label} API key deleted.")
 
     def apply_model(self, provider: str, model: str) -> SettingsResult:
+        from syvrio.backend.infra.llm import reasoning_values
+
         current = self.config.llm
         preset = self._preset(provider)
         new_llm = replace(
@@ -356,6 +366,8 @@ class SettingsManager:
         )
 
     def apply_reasoning(self, value: str) -> SettingsResult:
+        from syvrio.backend.infra.llm import reasoning_values
+
         llm = self.config.llm
         choices = reasoning_values(llm)
         if value not in choices:
@@ -400,10 +412,14 @@ class SettingsManager:
             self.runtime.reload_llm(config)
 
     def _preset(self, provider: str):
+        from syvrio.backend.infra.llm.providers import PRESETS
+
         preset = next((item for item in PRESETS if item.key == provider), None)
         return None if preset is None or preset.key == "custom" else preset
 
     def _max_input(self) -> int | None:
+        from syvrio.backend.infra.llm import model_metadata
+
         max_input = model_metadata(self.config.llm.litellm_model()).get("max_input_tokens")
         try:
             return int(max_input) if max_input else None

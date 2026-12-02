@@ -13,11 +13,11 @@ import httpx
 import pytest
 
 from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig, load_config
-from syvrio.backend.infra.config import settings as settings_module
-from syvrio.backend.infra.config.settings import SettingsManager
 from syvrio.backend.infra.llm import fetch_provider_models
+from syvrio.backend.infra.llm import settings as settings_module
 from syvrio.backend.infra.llm.client import effective_context_window
 from syvrio.backend.infra.llm.providers import PRESETS
+from syvrio.backend.infra.llm.settings import SettingsManager
 from syvrio.backend.modules.memory.service.core import MemoryService
 
 pytestmark = pytest.mark.config
@@ -223,7 +223,7 @@ def test_discover_models_for_inactive_provider_at_saved_endpoint(
         seen[source.provider] = (source.base_url, source.api_key_env, refresh)
         return ["deepseek-v4.1-flash-1017"] if source.provider == "dashscope" else []
 
-    monkeypatch.setattr(settings_module, "fetch_provider_models", fetch)
+    monkeypatch.setattr("syvrio.backend.infra.llm.fetch_provider_models", fetch)
     options = settings.model_options(settings.model_catalog(refresh=True), capabilities=False)
     assert seen["dashscope"] == (endpoint, "DASHSCOPE_API_KEY", True)
     assert set(seen) == {"deepseek", "dashscope"}
@@ -374,7 +374,7 @@ def test_failed_save_keeps_the_current_model_and_context(tmp_path, monkeypatch):
     service.config_path = settings.config_path = tmp_path / "config.toml"
     current = service.config.llm
     window = service.config.chat.context_window
-    monkeypatch.setattr(settings_module, "model_metadata", lambda *_: {})
+    monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda *_: {})
 
     def fail_write(path, config):
         raise OSError("write failed")
@@ -405,7 +405,7 @@ def test_switch_model_preserves_chat_configuration(tmp_path, monkeypatch):
         dream_auto_interval_hours=25,
     )
     service.config.chat = chat
-    monkeypatch.setattr(settings_module, "model_metadata", lambda *_: {})
+    monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda *_: {})
     assert settings.apply_model("deepseek", "synthetic-model").ok
     saved = load_config(service.config_path)
     assert saved.chat == chat
@@ -461,7 +461,9 @@ def test_apply_model_without_key_does_not_switch(tmp_path):
 def test_switching_to_a_small_model_preserves_preferred_context(tmp_path, monkeypatch):
     service, runtime, settings = build(tmp_path)
     service.config.chat.context_window = 64_000
-    monkeypatch.setattr(settings_module, "model_metadata", lambda *_: {"max_input_tokens": 8000})
+    monkeypatch.setattr(
+        "syvrio.backend.infra.llm.model_metadata", lambda *_: {"max_input_tokens": 8000}
+    )
     monkeypatch.setattr(
         "syvrio.backend.infra.llm.client.model_metadata",
         lambda *_: {"max_input_tokens": 8000},
@@ -476,7 +478,9 @@ def test_switching_to_a_small_model_preserves_preferred_context(tmp_path, monkey
 
 def test_context_options_and_apply_limits(tmp_path, monkeypatch):
     service, runtime, settings = build(tmp_path)
-    monkeypatch.setattr(settings_module, "model_metadata", lambda *_: {"max_input_tokens": 32_000})
+    monkeypatch.setattr(
+        "syvrio.backend.infra.llm.model_metadata", lambda *_: {"max_input_tokens": 32_000}
+    )
     assert settings.context_options() == [50_000]
 
     invalid = settings.apply_context(49_999)
@@ -492,9 +496,11 @@ def test_context_options_and_apply_limits(tmp_path, monkeypatch):
 def test_context_presets_skip_model_overflow_without_promoting_custom_values(tmp_path, monkeypatch):
     service, runtime, settings = build(tmp_path)
     service.config.chat.context_window = 250_000
-    monkeypatch.setattr(settings_module, "model_metadata", lambda *_: {"max_input_tokens": 500_000})
+    monkeypatch.setattr(
+        "syvrio.backend.infra.llm.model_metadata", lambda *_: {"max_input_tokens": 500_000}
+    )
     assert settings.context_options() == [50_000, 100_000, 200_000, 400_000]
-    monkeypatch.setattr(settings_module, "model_metadata", lambda *_: {})
+    monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda *_: {})
     assert settings.context_options() == [50_000, 100_000, 200_000, 400_000, 600_000]
 
 
@@ -738,10 +744,12 @@ def test_model_options_do_not_inject_unlisted_current_model(service):
 
 def test_model_options_can_skip_metadata_for_fast_open(service, monkeypatch):
     monkeypatch.setattr(
-        settings_module, "model_metadata", lambda *_: pytest.fail("快速开屏不应读取模型元数据")
+        "syvrio.backend.infra.llm.model_metadata",
+        lambda *_: pytest.fail("快速开屏不应读取模型元数据"),
     )
     monkeypatch.setattr(
-        settings_module, "supported_params", lambda *_: pytest.fail("快速开屏不应读取模型能力")
+        "syvrio.backend.infra.llm.supported_params",
+        lambda *_: pytest.fail("快速开屏不应读取模型能力"),
     )
 
     options = SettingsManager(service.config, None, config_path=service.config_path).model_options(
@@ -881,7 +889,7 @@ def test_context_options_and_apply(tmp_path, monkeypatch, service):
     config_path = tmp_path / "syvrio.toml"
     service.config_path = config_path
 
-    monkeypatch.setattr(settings_module, "model_metadata", lambda *_: {})
+    monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda *_: {})
     settings = SettingsManager(service.config, None, config_path=service.config_path)
     options = settings.context_options()
     assert options == [50_000, 100_000, 200_000, 400_000, 600_000]
@@ -909,7 +917,7 @@ def test_model_change_preserves_same_provider_endpoint_and_credentials(
     service = MemoryService(config, config_path=config_path)
     reloaded = []
     runtime = SimpleNamespace(reload_llm=reloaded.append, model_label=f"{provider}/synthetic-new")
-    monkeypatch.setattr("syvrio.backend.infra.config.settings.model_metadata", lambda model: {})
+    monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda model: {})
     monkeypatch.setattr("syvrio.backend.infra.llm.client.supported_params", lambda model: ())
     assert (
         SettingsManager(service.config, runtime, config_path=service.config_path)

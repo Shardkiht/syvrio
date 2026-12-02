@@ -8,10 +8,11 @@ from pathlib import Path
 
 from .bootstrap.lifecycle.endpoint import client_paths
 from .bootstrap.lifecycle.server import serve_resident
+from .entries.http.channel import APIChannel
 from .entries.http.routes import create_api
 from .infra.observability import diagnostics
 
-__all__ = ["create_api", "serve_resident", "main"]
+__all__ = ["APIChannel", "create_api", "serve_resident", "main"]
 
 
 def main() -> None:
@@ -22,7 +23,11 @@ def main() -> None:
     # 常驻后端独立启动，与客户端使用不同日志，避免多个进程轮转同一文件。
     diagnostics.start_diagnostics(paths.log_dir / "backend.log", latency_name="backend-latency.log")
     try:
-        serve_resident(args.config)
+        serve_resident(
+            args.config,
+            channel_factory=lambda service: APIChannel(service=service),
+            app_factory=create_api,
+        )
     finally:
         diagnostics.stop_diagnostics()
 

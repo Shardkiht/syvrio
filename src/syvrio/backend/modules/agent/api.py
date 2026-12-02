@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import re
 from typing import TYPE_CHECKING
-from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -13,7 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from syvrio.backend.entries.http.channel import APIError
+from syvrio.backend.shared.http_contracts import APIError, view_key
 
 from ...infra.persistence.attachment_policy import ATTACHMENT_POLICY
 from ...infra.persistence.attachments import AttachmentBatch
@@ -46,17 +45,6 @@ class CancelResponse(BaseModel):
 
 def register_agent_routes(app: FastAPI, owner: APIChannel) -> None:
     """注册对话与回合调度端点；owner 是常驻装配通道。"""
-
-    def view_key(request: Request) -> str:
-        key = request.headers.get("x-syvrio-view", "")
-        if key:
-            try:
-                UUID(key)
-            except ValueError as exc:
-                raise APIError(
-                    ErrorCode.INVALID_VIEW, ErrorMessage.INVALID_CLIENT_VIEW, 422
-                ) from exc
-        return key
 
     def channel(request: Request) -> APIChannel:
         return owner.directory.channel(view_key(request))
@@ -130,7 +118,7 @@ def register_agent_routes(app: FastAPI, owner: APIChannel) -> None:
             try:
                 batch = await asyncio.to_thread(
                     AttachmentBatch.stage,
-                    owner._service.paths.attachments_dir,
+                    owner.service.paths.attachments_dir,
                     [(item.filename or "", item.file) for item in uploads],
                 )
             except DocumentError as exc:
