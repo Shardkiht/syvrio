@@ -4,7 +4,7 @@
 
 ## 分层与运行入口
 
-Web、TUI、CLI 和 MCP 共用一个持有 Vault 的常驻后端。首个客户端通过 `backend/bootstrap/endpoint.py` 发现或启动后端，后续客户端复用同一进程。`syvrio backend run` 和自动启动都进入 `backend/bootstrap/server.py`，由它打开本地监听并装配共享 API。Web 网关提供页面资源、转发 API 请求和事件流。终端和 MCP 直接连接后端。多个客户端可以同时打开同一会话。
+Web、TUI、CLI 和 MCP 共用一个持有 Vault 的常驻后端。首个客户端通过 `backend/bootstrap/lifecycle/endpoint.py` 发现或启动后端，后续客户端复用同一进程。`syvrio backend run` 和自动启动都进入 `backend/bootstrap/lifecycle/server.py`，由它打开本地监听并装配共享 API；组装入口收敛在 `backend/main.py`。Web 网关提供页面资源、转发 API 请求和事件流。终端和 MCP 直接连接后端。多个客户端可以同时打开同一会话。
 
 一个部署固定一个 Vault 和配对的 Runtime，所有客户端通过入口配置发现后端。后端负责加载分组配置和恢复未完成的配置事务。CLI 的 `syvrio import` 读取用户选定的本机文件，经认证通道上传内容。后端校验整个上传后执行解析、分块、预览或写入，并逐文件返回失败情况。MCP 写入、复核、召回与搜索也通过该通道。离线初始化与附件核验由本机后端维护入口持有 Vault 租约执行。目标 Vault 已在运行时，由该常驻后端核验附件。
 
@@ -12,26 +12,17 @@ Web、TUI、CLI 和 MCP 共用一个持有 Vault 的常驻后端。首个客户�
 | --- | --- |
 | `web/`、`clients/web/` | React 页面、静态资源、浏览器 Host/Origin 校验、API 与事件流转发 |
 | `clients/cli.py`、`clients/tui/resident.py` | Typer 命令与 Textual 界面 |
-| `backend/bootstrap/` | 后端发现、进程独占权、依赖装配和资源生命周期 |
-| `backend/api/http/` | 客户端共享的 HTTP 路由、请求与响应类型、SSE 编码、本机管理接口鉴权 |
-| `backend/api/mcp/`、`backend/api/local/` | FastMCP 工具注册与写入适配；本地 CLI/MCP 协议适配（常驻操作编排见 `service/resident`） |
-| `backend/interfaces/` | 抽象契约层：全部 `Protocol`（模型、搜索、抓取、检索、记忆抽取、会话存储、对话所有者），只依赖 `domain/model` 与 `shared`；service 依赖契约（如 `SessionGateway`）、infra 实现它 |
-| `backend/domain/model/` | 纯数据类：实体、请求与结果对象、DTO，按子域分文件；不依赖任何逻辑模块，仅可用 `shared` 的无状态工具 |
-| `backend/shared/` | 依赖图的底：错误基类与文案、UTC 时间函数、token 估算，无任何 backend 内依赖；降级遥测通过钩子由 `infra/observability` 接线 |
-| `backend/utils/` | 命令分发、Dream 命令处理和静态目录等共享支撑工具 |
-| `backend/service/` | 会话、记忆、调度与组合编排，管理视图绑定和每个会话的执行状态 |
-| `backend/service/agent/` | 模型循环、上下文预算、会话摘要、召回与工具调用 |
-| `backend/service/memory/`、`backend/service/memory/background/` | 记忆裁决与用例编排，后台执行沉淀、Context 补全、Dream 和记忆维护；自身不写 SQL，通过构造/委托存储对象工作 |
-| `backend/infra/persistence/` | SQLite 连接与事务、会话事件、历史、上传附件、完整备份、文件锁；记忆子域的条目、候选、队列、审计、推断、画像、来源链与撤销 SQL 存取在 `memory/` 子目录 |
-| `backend/infra/vault/` | Vault 归档、Git 策略和同步 |
-| `backend/infra/retrieval/` | 关键词、向量索引及结果融合，只从调用者提供的只读来源取数据 |
-| `backend/infra/llm/`、`backend/infra/search/` | 模型协议与 token 估算，搜索与抓取路由。搜索供应商适配集中于 `providers/` |
-| `backend/infra/config/` | 加载 `defaults/` 内的四份默认 TOML，合并指定字段的本地覆盖；`SettingsManager` 管理供应商、模型与运行时设置 |
+| `backend/main.py` | 唯一组装入口：`create_api` 与 `serve_resident` 在此汇合 |
+| `backend/bootstrap/` | 组装与编排层，内部分四层：`lifecycle/`（后端发现、进程独占、启动、设置向导、诊断、维护）；`conversation/`（会话通道与编排：`channel.py`、`channels.py`、`conversation.py`、`scheduling.py`、`turns.py`）；`commands/`（命令分发 `commands.py` 与 Dream 命令处理 `reflection.py`）；`assembly/`（组合根 `composition.py`、常驻操作 `resident.py`、所有者协议 `owner.py`） |
+| `backend/entries/` | API 协议转换层，绝不承载业务逻辑：`http/` 共享 HTTP 路由、请求与响应类型、SSE 编码、本机管理接口鉴权；`mcp/` FastMCP 工具注册与写入适配；`local/` 本地 CLI/MCP 协议适配与常驻客户端 |
+| `backend/modules/<feature>/` | 业务垂直切片：`__init__` 门面（模块间只走门面根）、`models.py` 充血模型、`service/` 业务服务、`repo/` 存储契约与实现、`api.py` HTTP 路由与 DTO。当前切片：memory、agent、sessions、search、retrieval、vault、updates、jobs；agent 的模型循环与工具调用在 `modules/agent/service/`，记忆裁决、后台沉淀与 SQL 存取在 `modules/memory/{service,background,repo}/`，搜索与抓取路由及供应商在 `modules/search/service/`，检索融合在 `modules/retrieval/repo/`，Vault 归档与 Git 同步在 `modules/vault/`，更新流程在 `modules/updates/` |
+| `backend/domain/model/` | 跨模块纯数据契约：实体、请求与结果对象，按子域分文件；不依赖任何逻辑模块，仅可用 `shared` 的无状态工具 |
+| `backend/shared/` | 依赖图的底：错误基类与文案、UTC 时间函数、token 估算、命令目录（`command_catalog.py`）等无状态工具；降级遥测通过钩子由 `infra/observability` 接线 |
+| `backend/infra/persistence/` | SQLite 连接与事务、会话索引、上传附件、完整备份、文件锁；记忆子域的 SQL 存取已随切片移入 `modules/memory/repo/` |
+| `backend/infra/llm/`、`backend/infra/config/` | 模型协议（`infra/llm/protocols.py`）与接入；加载 `defaults/` 内的四份默认 TOML，合并指定字段的本地覆盖，`SettingsManager` 管理供应商、模型与运行时设置 |
 | `backend/infra/security/`、`backend/infra/system/`、`backend/infra/observability/` | 凭据保护，系统命令，诊断与耗时记录 |
-| `backend/jobs/` | 定时触发入口，不承载领域处理 |
-| `backend/updates/` | 获取与验证发行包、切换服务、上报更新进度 |
 
-依赖单向：`api → service → infra + interfaces + domain/model + shared`；`infra → interfaces + domain/model + shared`；`interfaces → domain/model + shared`；`domain/model → shared`；`shared` 是叶子。service 使用会话存储时只依赖 `interfaces.SessionGateway` 契约，具体 `SessionStore` 由装配点构造。接口（`Protocol`）只在 `interfaces/` 定义，纯数据类只在 `domain/model/` 定义，业务编排与落盘解耦——service 不得 import `sqlite3` 或数据库连接，SQL 只准写在 `infra/persistence`，后台任务用 `transaction()` 声明跨存储操作的工作单元边界——三者均由架构守卫钉住。持有连接、缓存、索引、路径或配置默认值的运行态对象（如 `SessionStore`、`MemorySnapshot`、`TurnSettings`）随所属层存放，`SyvrioPaths` 是纯路径值对象（`domain/model/paths.py`），磁盘布局校验与绑定函数在 `infra/persistence/paths.py`，在守卫中按（模块，类名）逐一登记；基类 `ResidentChannel`、`SessionQuery`、`GitRepo` 分别依赖装配根或 infra，留在 `bootstrap/`、`infra/`。
+依赖单向：`entries → modules（门面根与 `<m>.api`）+ bootstrap`；`bootstrap → modules + infra + shared`；模块之间只走 `modules.<m>` 门面根，模块内可用 `modules.infra`、`modules.shared` 与 `domain/model`；`infra → shared + domain/model`；`domain/model → shared`；`shared` 是叶子。tests 与 evals 允许直接走模块深层路径。bootstrap 是唯一构造具体 `SessionStore` 的装配点，其余一律走模块门面导出的契约。协议（`Protocol`）与实现或消费者同住：模块内 `repo/protocols.py`、`infra/llm/protocols.py`、`bootstrap/owner.py`；纯数据类只进 `domain/model/`（模块充血模型 `models.py` 与 entries 的 HTTP DTO 除外）。业务编排与落盘解耦——模块不得 import `sqlite3` 或数据库连接，SQL 只准写在 `infra/persistence` 与各模块 `repo/`，后台任务用 `transaction()` 声明跨存储操作的工作单元边界——均由架构守卫钉住。持有连接、缓存、索引、路径或配置默认值的运行态对象（如 `SessionStore`、`MemorySnapshot`、`TurnSettings`）随所属切片存放，`SyvrioPaths` 是纯路径值对象（`domain/model/paths.py`），磁盘布局校验与绑定函数在 `infra/persistence/paths.py`，在守卫中按（模块，类名）逐一登记；基类 `ResidentChannel`、`SessionQuery`、`GitRepo` 分别依赖装配根、模块门面或 infra，留在 `bootstrap/`、对应模块或 `infra/`。
 
 ## 会话调度
 

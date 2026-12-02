@@ -4,9 +4,9 @@
 
 `main` 使用 SQLite 持久化。功能与修复从 `main` 建立短期分支，经 PR 和 CI 合入。
 
-验证读写边界可运行 `tests/backend/service/test_read_views.py`、`tests/backend/infra/test_chat_search.py` 和 `tests/backend/infra/test_export.py`。依赖测试还会检查模型循环、命令和 HTTP 视图是否直接依赖数据库。回执位于 `backend/infra/persistence/receipts.py`，用户消息和送达确认在同一事务提交，回复独立写入。撤销持久化位于 `backend/service/memory/undo_store.py`。
+验证读写边界可运行 `tests/backend/service/test_read_views.py`、`tests/backend/infra/test_chat_search.py` 和 `tests/backend/infra/test_export.py`。依赖测试还会检查模型循环、命令和 HTTP 视图是否直接依赖数据库。回执位于 `backend/modules/sessions/repo/receipts.py`，用户消息和送达确认在同一事务提交，回复独立写入。撤销持久化位于 `backend/modules/memory/repo/undo_store.py`。
 
-业务读写统一经后端。查会话、召回记忆、查看候选和更改设置时，先看 `backend/api/http/` 与 `backend/service/`；离线初始化、诊断启动和附件核验在 `backend/bootstrap/`。会话、检索、配置、模型适配与搜索的实现见 `backend/infra/` 对应子目录，后台记忆任务在 `backend/service/memory/background/`。依赖边界测试在 `tests/backend/service/test_application_architecture.py`。Web 组件与对应的交互测试同放在 `web/src/features/` 下。
+业务读写统一经后端。查会话、召回记忆、查看候选和更改设置时，先看 `backend/entries/http/`（路由与 DTO）与 `backend/modules/`（各业务切片）；离线初始化、诊断启动和附件核验在 `backend/bootstrap/`。会话存储在 `backend/infra/persistence/`，检索在 `backend/modules/retrieval/`，模型适配在 `backend/infra/llm/`，搜索在 `backend/modules/search/`，后台记忆任务在 `backend/modules/memory/background/`。依赖边界测试在 `tests/backend/service/test_application_architecture.py`。Web 组件与对应的交互测试同放在 `web/src/features/` 下。
 
 斜杠命令目录归应用层，TUI 读取后端公开的客户端契约，Web 读取命令 API。聊天与 MCP 共用搜索模块的请求解析，供应商选择和策略校验归搜索路由。常驻服务按实际启用的搜索和抓取供应商预热 open-websearch。搜索与抓取共用供应商暂停状态。普通请求只读此状态，识别到供应商额度耗尽时记录暂停原因。常驻后端把本次遇到或跳过的额度耗尽供应商写入 Runtime/logs/backend.log 的 search.quota_exhausted 事件。聊天与 MCP 的 `correct` 共用记忆服务的修正预览。预览核对目标和预期版本，合并并校验修改；正式提交在写事务内再次核对。状态演化在召回复核前也会检查目标仍然有效。
 
@@ -58,7 +58,7 @@ Dream 状态包含暂停原因、当前能否手动运行及操作提示。状�
 
 应用层的 `ConversationDirectory` 管理客户端到会话的绑定，`ConversationUseCases` 保存活动回合和队列，`ConversationScheduler` 统一处理提交、取消、撤销、编辑重发和启动下一条。排查两端顺序不一致时，先比对会话 ID、回合 ID 和等待队列。
 
-自动启动和手动运行都进入 `backend/bootstrap/server.py`。它持有本地监听和 Vault 所有权，委托 `backend/bootstrap/channel.py` 管理会话及后台资源。`backend/api/http/` 定义共享 HTTP 路由和 SSE 编码。`clients/web/gateway.py` 提供网页、转发 API，网页健康检查中的 `static_ready` 表示网关本机的静态资源已就绪。
+自动启动和手动运行都进入 `backend/bootstrap/lifecycle/server.py`。它持有本地监听和 Vault 所有权，委托 `backend/bootstrap/conversation/channel.py` 管理会话及后台资源。`backend/entries/http/` 定义共享 HTTP 路由和 SSE 编码，业务端点分别由 `backend/modules/*/api.py` 注册。`clients/web/gateway.py` 提供网页、转发 API，网页健康检查中的 `static_ready` 表示网关本机的静态资源已就绪。
 
 - 模型、当前供应商的 Base URL、思考档位和上下文窗口可在生成中修改。Web 与终端共用设置，每个会话在回合开始时固定一份。附件提取和工具续请求沿用原设置，排队消息和其他会话的新回合在实际开始时取最新设置。TUI 和 Web 的模型选择使用完整的后端目录。
 - 模型、向量、搜索和抓取的 API Key 统一经后端从凭据库读写。Web 和 TUI 根据后端的 `can_remove_key` 展示删除入口。`remove_key` 删除指定凭据，设置页继续显示供应商。当前模型正在使用的凭据受保护，包括自定义模型与其他供应商共用的条目。Linux 无钥匙串后端时，共享凭据层用 `systemd-creds --user` 将值加密至独立的 `<条目名>.cred` 文件。旧密文按 README 的离线步骤重新绑定名称。已有钥匙串锁定时会提示保存失败。搜索与抓取在同一次工具注册内共用凭据读取，模型目录在每次查询内复用已解析的值；下一次操作会重新读取，以便换钥立即生效。
@@ -103,7 +103,7 @@ Dream 的画像和推断共用 `memory.toml` 的 `[dream].context_window`，默�
 
 Web 和 TUI 的 `/update` 共用常驻后端的版本检查、安装确认和任务状态接口。两端输入指令都会检查新版，手动打开 Web 设置的 About 时由用户点击检查。安装须另行确认目标版本。后台通过独立的 systemd 用户任务复用 CLI 的 PyPI 更新器，端到端验证需区分开发源码环境与受管理的安装。
 
-更新阶段和下载字节数由 `backend/updates/installer.py` 在实际操作处上报。CLI 将阶段写入标准错误。Web 和 TUI 发起的更新由独立任务把最新进度原子写入 `job.json`，两端通过 `/api/update/status` 读取。任务完成或失败后，状态文件保存最终结果。Web 以当前页面构建时的包版本与后端运行版本判断是否需要刷新。打开 About 时，只在本次面板跟进的更新完成后显示成功消息。
+更新阶段和下载字节数由 `backend/modules/updates/installer.py` 在实际操作处上报。CLI 将阶段写入标准错误。Web 和 TUI 发起的更新由独立任务把最新进度原子写入 `job.json`，两端通过 `/api/update/status` 读取。任务完成或失败后，状态文件保存最终结果。Web 以当前页面构建时的包版本与后端运行版本判断是否需要刷新。打开 About 时，只在本次面板跟进的更新完成后显示成功消息。
 
 后台任务的目标约定见 [项目规范](../AGENTS.md#后台任务的不可变读视图)。Dream 整轮共用启动时的输入，结果和游标原子提交。已确认推断保留其地位与原始来源版本。验收 Git 同步时，在取完视图后修改业务数据，核对本次提交的差异、说明和内容都属于原视图，新写入在下一轮可见。
 
