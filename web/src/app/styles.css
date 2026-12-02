@@ -1601,6 +1601,28 @@ button.fold-summary:hover {
 
 .model-choices, .setting-options { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .model-choices > .empty, .model-choices > .settings-hint { flex-basis: 100%; }
+.model-group {
+  flex-basis: 100%;
+  display: grid;
+  gap: 8px;
+}
+.model-group + .model-group {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 2px solid color-mix(in srgb, var(--muted) 35%, var(--border-strong));
+}
+.model-group-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--muted);
+}
+.model-group-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
 .model-choice, .setting-choice {
   display: inline-flex;
   align-items: center;

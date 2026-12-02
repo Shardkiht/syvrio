@@ -444,6 +444,13 @@ def test_recent_models_survive_reload_and_prioritize_matching_catalog_entries(
         ("deepseek", "shared", True, False),
         ("deepseek", "oldest", False, False),
     ]
+    fallback = settings.model_choices({"dashscope": ["shared"]})
+    assert (fallback[0].provider, fallback[0].model, fallback[0].current, fallback[0].recent) == (
+        "deepseek",
+        "two",
+        True,
+        True,
+    )
 
 
 def test_apply_model_without_key_does_not_switch(tmp_path):
