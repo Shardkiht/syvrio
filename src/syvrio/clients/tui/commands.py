@@ -9,7 +9,7 @@ from urllib.parse import quote
 from textual.widgets import Input
 
 from syvrio.backend.api.local.contracts import SLASH_COMMANDS, parse_command
-from syvrio.backend.domain.model.memory import Inference, PendingItem
+from syvrio.backend.modules.memory import Inference, PendingItem
 
 from .screens.git import GitScreen
 from .screens.inferences import InferenceScreen

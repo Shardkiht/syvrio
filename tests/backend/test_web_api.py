@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 from syvrio.backend.api.http.channel import APIChannel as WebBackend
 from syvrio.backend.api.http.channel import APIError as WebError
 from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
-from syvrio.backend.domain.model.memory import MemoryDraft
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
@@ -29,10 +28,11 @@ from syvrio.backend.infra.config import (
 from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLLMChatModel
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.infra.persistence.locking import LockTimeout
-from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job
+from syvrio.backend.modules.memory.background import distillation as distillation
+from syvrio.backend.modules.memory.models import MemoryDraft
+from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
+from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.service.agent import runtime as agent_runtime
-from syvrio.backend.service.memory.background import distillation
-from syvrio.backend.service.memory.service import MemoryService
 from tests.support.proposals import decision_turn
 from tests.support.resident_api import create_app
 from tests.support.storage import rows
@@ -71,7 +71,7 @@ def test_session_page_only_checks_its_own_title_jobs(service, monkeypatch):
 
 
 def test_session_page_observes_title_completion(service, monkeypatch):
-    from syvrio.backend.service.memory.background import titles
+    from syvrio.backend.modules.memory.background import titles as titles
 
     service.initialize_files()
     channel = WebBackend(service=service)
@@ -269,7 +269,7 @@ def test_maintenance_web_queue_and_review(client, backend, monkeypatch):
             ]
         )
 
-    monkeypatch.setattr("syvrio.backend.service.memory.background.maintenance.model.ask", compare)
+    monkeypatch.setattr("syvrio.backend.modules.memory.background.maintenance.model.ask", compare)
     assert client.post("/api/maintenance/run").json()["state"] == "queued"
     assert client.get("/api/maintenance/status").json()["state"] == "queued"
     for _ in range(4):
@@ -1416,10 +1416,11 @@ def test_an_unrelated_running_turn_does_not_block_archive(backend):
 def test_archive_interlocks_with_model_call_and_discards_archived_work(
     client, backend, monkeypatch, lane
 ):
-    from syvrio.backend.domain.model.memory import MemoryContext
-    from syvrio.backend.infra.persistence.memory.inference import source_version
-    from syvrio.backend.infra.persistence.memory.jobs import enqueue_context_fill
-    from syvrio.backend.service.memory.background import context_fill, titles
+    from syvrio.backend.modules.memory.background import context_fill as context_fill
+    from syvrio.backend.modules.memory.background import titles as titles
+    from syvrio.backend.modules.memory.models import MemoryContext
+    from syvrio.backend.modules.memory.repo.inference import source_version
+    from syvrio.backend.modules.memory.repo.jobs import enqueue_context_fill
 
     background, store, service = backend._background, backend._sessions, backend._service
     background.stop()
@@ -1456,7 +1457,7 @@ def test_archive_interlocks_with_model_call_and_discards_archived_work(
         monkeypatch.setattr(context_fill, "ask", model)
         enqueue_context_fill(service.paths, key, source_version(fact))
     path = job_key(service.paths, lane, key)
-    from syvrio.backend.infra.persistence.memory.jobs import save_job
+    from syvrio.backend.modules.memory.repo.jobs import save_job
 
     original_job = read_job(path)
     with ThreadPoolExecutor(1) as pool:
@@ -1480,7 +1481,7 @@ def test_archive_tree_is_outside_recall_source_topic_and_background_inputs(
 ):
     from pathlib import Path
 
-    from syvrio.backend.service.memory.background import dream
+    from syvrio.backend.modules.memory.background import dream as dream
 
     store, service, background = backend._sessions, backend._service, backend._background
     background.stop()
@@ -2285,7 +2286,7 @@ def test_background_title_and_manual_rename_across_views(
 ):
     from uuid import uuid4
 
-    from syvrio.backend.service.memory.background import titles
+    from syvrio.backend.modules.memory.background import titles as titles
 
     entered, release, finished = (threading.Event() for _ in range(3))
     original_process = titles.process

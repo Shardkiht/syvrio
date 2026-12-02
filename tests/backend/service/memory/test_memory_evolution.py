@@ -5,9 +5,9 @@ from datetime import date
 import pytest
 from typer.testing import CliRunner
 
-from syvrio.backend.domain.model.memory import MemoryContext, MemoryDraft
 from syvrio.backend.infra.persistence import now_iso
-from syvrio.backend.service.memory.temporal import matches_context, resolve_relative
+from syvrio.backend.modules.memory.models import MemoryContext, MemoryDraft
+from syvrio.backend.modules.memory.service.temporal import matches_context, resolve_relative
 from syvrio.clients.cli import app
 from tests.support.storage import rows
 

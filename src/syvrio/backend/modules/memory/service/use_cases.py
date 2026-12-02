@@ -13,12 +13,12 @@ from syvrio.backend.domain.model.app import (
     PendingSnapshot,
     ProfileSnapshot,
 )
-from syvrio.backend.domain.model.memory import MemoryCorrection, MemoryDraft
+from syvrio.backend.modules.memory.models import MemoryCorrection, MemoryDraft
 
-from ...infra.persistence.documents import DocumentError, read_document
-from ...shared.errors import ErrorMessage
+from ....infra.persistence.documents import DocumentError, read_document
+from ....shared.errors import ErrorMessage
+from .core import MemoryService
 from .extractor import split_chunks
-from .service import MemoryService
 
 
 class MemoryUseCases:

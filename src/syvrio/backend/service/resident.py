@@ -13,9 +13,9 @@ from threading import RLock
 from pydantic import TypeAdapter
 
 from syvrio.backend.domain.model.app import ImportDocument, UploadedImportDocument
-from syvrio.backend.domain.model.memory import MemoryCorrection, MemoryDraft
 from syvrio.backend.domain.model.search import SearchQuery
 from syvrio.backend.infra.search import build_search_router, provider_selection_guidance
+from syvrio.backend.modules.memory import MemoryCorrection, MemoryDraft, MemoryUseCases
 
 from ..infra.config import WebShareConfig, update_config
 from ..infra.search.tool_request import (
@@ -32,7 +32,6 @@ from ..infra.vault.sync import GitSyncService
 from ..interfaces.session import SessionGateway
 from ..shared.errors import ErrorMessage, UnknownOperationError
 from ..utils.reflection import DreamCommandHandler
-from .memory import MemoryUseCases
 
 
 class ResidentOperations:

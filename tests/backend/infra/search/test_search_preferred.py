@@ -17,8 +17,8 @@ from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.infra.search.cache import SearchCache
 from syvrio.backend.infra.search.pauses import ProviderPauses
 from syvrio.backend.infra.search.router import SearchRouter, _dedupe_failures
+from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.service.agent.tools import build_tools
-from syvrio.backend.service.memory.service import MemoryService
 
 pytestmark = pytest.mark.search
 

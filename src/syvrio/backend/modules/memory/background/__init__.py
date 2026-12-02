@@ -7,15 +7,10 @@ import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 
-from syvrio.backend.domain.model.memory import JobKey
 from syvrio.backend.domain.model.session import Session
 from syvrio.backend.infra.persistence import SessionStore
-from syvrio.backend.infra.persistence.memory.jobs import (
-    list_jobs,
-    pending_title_ids,
-    read_job,
-    save_job,
-)
+from syvrio.backend.modules.memory.models import JobKey
+from syvrio.backend.modules.memory.repo.jobs import list_jobs, pending_title_ids, read_job, save_job
 
 from ....infra.observability.diagnostics import record_event
 from ....infra.persistence.database import transaction

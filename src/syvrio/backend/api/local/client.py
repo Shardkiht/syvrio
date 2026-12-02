@@ -12,13 +12,7 @@ from uuid import uuid4
 
 import httpx
 
-from syvrio.backend.domain.model.memory import (
-    Entry,
-    Inference,
-    MemoryDraft,
-    PendingItem,
-    RecallEntry,
-)
+from syvrio.backend.modules.memory import Entry, Inference, MemoryDraft, PendingItem, RecallEntry
 
 from ...bootstrap.endpoint import client_paths, connect
 from ...infra.persistence.documents import MAX_DOCUMENT_BYTES

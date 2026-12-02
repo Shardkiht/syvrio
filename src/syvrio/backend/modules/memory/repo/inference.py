@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from syvrio.backend.domain.model.memory import Entry, Inference
 from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import vault_paths
+from syvrio.backend.modules.memory.models import Entry, Inference
 
-from .. import evidence_versions
-from ..database import transaction
+from ....infra.persistence import evidence_versions
+from ....infra.persistence.database import transaction
 from .undo_store import image, track
 
 

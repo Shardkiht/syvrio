@@ -13,7 +13,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
-from syvrio.backend.domain.model.memory import PendingItem
+from syvrio.backend.modules.memory import PendingItem
 
 from ..widgets import PickScreen
 

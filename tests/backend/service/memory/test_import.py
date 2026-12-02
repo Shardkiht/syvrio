@@ -4,15 +4,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from syvrio.backend.domain.model.memory import Candidate, ExtractionResult, MemoryDraft
 from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig
-from syvrio.backend.service.memory.extractor import (
+from syvrio.backend.modules.memory.models import Candidate, ExtractionResult, MemoryDraft
+from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory.service.extractor import (
     ExtractorError,
     ImportExtractor,
     parse_import,
     split_chunks,
 )
-from syvrio.backend.service.memory.service import MemoryService
 
 pytestmark = pytest.mark.memory
 
@@ -166,7 +166,7 @@ def test_split_chunks_respects_boundaries():
 
 class _StaticResult:
     def __init__(self, memories: list[Candidate]):
-        from syvrio.backend.domain.model.memory import ExtractionResult
+        from syvrio.backend.modules.memory.models import ExtractionResult
 
         self.result = ExtractionResult(memories=memories)
 
@@ -204,7 +204,7 @@ def test_import_extractor_injects_existing_topics(monkeypatch):
 
 def test_import_text_passes_store_topics_to_extractor(tmp_path, monkeypatch):
     # 回归：service 注入路径要把 store.topics() 的主题名传给 ImportExtractor。
-    import syvrio.backend.service.memory.service as service_module
+    import syvrio.backend.modules.memory.service.core as service_module
 
     captured = {}
 

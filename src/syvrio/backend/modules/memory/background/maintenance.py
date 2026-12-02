@@ -5,12 +5,13 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from math import log1p
 
-from syvrio.backend.domain.model.memory import MAX_CANDIDATES, Assessment, Shortlist
+from syvrio.backend.modules.memory.models import MAX_CANDIDATES, Assessment, Shortlist
 
 from ....infra.observability.diagnostics import record_event
 from ....infra.persistence import audit
 from ....infra.persistence.database import transaction
-from ....infra.persistence.memory.jobs import (
+from ....infra.retrieval.keyword import KeywordRetriever, tokenize
+from ..repo.jobs import (
     defer_maintenance,
     finish_maintenance_recheck,
     job_key,
@@ -18,8 +19,7 @@ from ....infra.persistence.memory.jobs import (
     read_job,
     save_job,
 )
-from ....infra.retrieval.keyword import KeywordRetriever, tokenize
-from ..temporal import date_bounds
+from ..service.temporal import date_bounds
 from . import model
 
 INTERVAL = 24 * 3600

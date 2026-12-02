@@ -10,11 +10,11 @@ from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from syvrio.backend.domain.model.app import CommandResult, WebCommandInfo
+from syvrio.backend.modules.memory import TurnUndoError
 
 from ..infra.config import MIN_CONTEXT_WINDOW
 from ..infra.observability.diagnostics import record_event
 from ..infra.persistence.errors import ConversationError
-from ..service.memory.turn_undo import TurnUndoError
 from ..shared.errors import ErrorCode
 from .command_catalog import command_names, parse_command
 from .web_commands import CLIENT, UNSUPPORTED, WEB_CAPABILITIES, web_command_catalog

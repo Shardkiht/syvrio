@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from syvrio.backend.domain.model.memory import JobKey, MemoryDraft
 from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.backup import assemble
 from syvrio.backend.infra.persistence.database import (
@@ -18,10 +17,11 @@ from syvrio.backend.infra.persistence.database import (
     database_path,
     transaction,
 )
-from syvrio.backend.infra.persistence.memory.jobs import read_job
-from syvrio.backend.infra.persistence.memory.store import MemoryStore
 from syvrio.backend.infra.persistence.store import SessionStore
-from syvrio.backend.service.memory.turn_undo import TurnJournal, TurnUndoError
+from syvrio.backend.modules.memory.models import JobKey, MemoryDraft
+from syvrio.backend.modules.memory.repo.jobs import read_job
+from syvrio.backend.modules.memory.repo.store import MemoryStore
+from syvrio.backend.modules.memory.service.turn_undo import TurnJournal, TurnUndoError
 
 
 def test_schema_empty_reopen_and_refuse_foreign_database(tmp_path):
@@ -107,7 +107,7 @@ def test_process_exit_and_restart(service):
     row = service.note("keep")
     program = """import sys,os
 from pathlib import Path
-from syvrio.backend.infra.persistence.memory.store import MemoryStore
+from syvrio.backend.modules.memory.repo.store import MemoryStore
 from syvrio.backend.infra.persistence.database import transaction
 s=MemoryStore(Path(sys.argv[1]))
 with transaction(s.paths):
@@ -144,14 +144,14 @@ def test_backup_restores_profile_jobs_and_session(service, tmp_path):
     session = SessionStore(service.paths).create()
     source = service.note("preserved")
     service.profile.publish("profile", {"fact_count": 1})
-    from syvrio.backend.infra.persistence.memory.jobs import save_job
+    from syvrio.backend.modules.memory.repo.jobs import save_job
 
     save_job(JobKey(service.paths, "title", session.id), {"id": session.id})
     backup = assemble(service.paths.vault_dir, tmp_path / "backup")
     restore = assemble(backup, tmp_path / "restored", restore=True)
     paths = SyvrioPaths(restore, tmp_path / "fresh-runtime")
     assert MemoryStore(paths).find(source.id) == source
-    from syvrio.backend.infra.persistence.memory.reflection import ProfileReader
+    from syvrio.backend.modules.memory.repo.reflection import ProfileReader
 
     assert ProfileReader(paths).read_text() == "profile"
     assert SessionStore(paths).exists(session.id)

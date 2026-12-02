@@ -5,15 +5,15 @@ import json
 import pytest
 
 from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
-from syvrio.backend.domain.model.memory import Candidate, ExtractionResult
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig
 from syvrio.backend.infra.llm import ChatModelError
 from syvrio.backend.infra.persistence import SessionStore
 from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.modules.memory.models import Candidate, ExtractionResult
+from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory.service.extractor import StaticExtractor
+from syvrio.backend.modules.memory.service.turn_undo import TurnUndoError
 from syvrio.backend.service.agent.runtime import AgentRuntime
-from syvrio.backend.service.memory.extractor import StaticExtractor
-from syvrio.backend.service.memory.service import MemoryService
-from syvrio.backend.service.memory.turn_undo import TurnUndoError
 from tests.support.proposals import decision_turn
 from tests.support.storage import rows
 
@@ -303,7 +303,7 @@ def test_file_import_uses_model_selected_at_turn_start(tmp_path, monkeypatch):
         calls.append(config)
         return StaticExtractor(ExtractionResult(memories=[]))
 
-    monkeypatch.setattr("syvrio.backend.service.memory.service.ImportExtractor", extractor)
+    monkeypatch.setattr("syvrio.backend.modules.memory.service.core.ImportExtractor", extractor)
 
     def switch(phase):
         if phase == "Preparing context":
@@ -324,7 +324,7 @@ def test_turn_undo_restores_vault_files_after_resume(tmp_path, monkeypatch):
     source.write_text("合成进口资料", encoding="utf-8")
     proposal = Candidate(text="合成进口资料", topic="imported")
     monkeypatch.setattr(
-        "syvrio.backend.service.memory.service.ImportExtractor",
+        "syvrio.backend.modules.memory.service.core.ImportExtractor",
         lambda *a, **kw: StaticExtractor(ExtractionResult(memories=[proposal])),
     )
     actions = [
@@ -433,7 +433,7 @@ def test_memorize_tool_writes_with_session_provenance(tmp_path):
     "change", ["same_batch", "arguments", "concurrent_fact", "pending", "compression"]
 )
 def test_writes_wait_for_the_model_to_review_current_evidence(service, change):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
     from syvrio.backend.service.agent.evidence import RecallContext
     from syvrio.backend.service.agent.tools import build_tools
 
@@ -666,8 +666,8 @@ def test_auto_recall_uses_recent_context_for_followup(tmp_path, monkeypatch):
 def test_attribute_question_rewrites_with_synonyms(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    from syvrio.backend.infra.persistence.memory.store import MemoryStore
     from syvrio.backend.infra.retrieval.keyword import KeywordRetriever
+    from syvrio.backend.modules.memory.repo.store import MemoryStore
     from syvrio.backend.service.agent.recall import RecallQueryBuilder
 
     monkeypatch.setattr(LLMConfig, "api_key", lambda self: "test-key")
@@ -756,8 +756,8 @@ def test_auto_recall_skips_rewrite_only_for_direct_unique_current_field(
     tmp_path, monkeypatch, question, scenario, fast
 ):
     from syvrio.backend.domain.model.agent import RecallQuery
-    from syvrio.backend.domain.model.memory import MemoryContext
     from syvrio.backend.infra.retrieval import HybridRetriever, KeywordRetriever
+    from syvrio.backend.modules.memory.models import MemoryContext
 
     rewritten = []
     vector_calls = []
@@ -916,8 +916,8 @@ def _config_with_vault(tmp_path_factory=None):
 def test_recall_tool_guides_query_with_synonyms():
     """身份类查询召回：自然问句还要带常见同义词/字段名，避免“名字”漏掉“姓名”。"""
     from syvrio.backend.infra.persistence import SessionStore
+    from syvrio.backend.modules.memory.service.core import MemoryService
     from syvrio.backend.service.agent.tools import build_tools
-    from syvrio.backend.service.memory.service import MemoryService
 
     config = _config_with_vault()
     service = MemoryService(config)
@@ -932,7 +932,7 @@ def test_recall_tool_guides_query_with_synonyms():
 
 def test_import_prompt_forbids_section_prefix():
     """身份类查询召回缺口的修复之二：导入条目不带小节前缀，超短条目正文即事实。"""
-    from syvrio.backend.service.memory.extractor import IMPORT_PROMPT
+    from syvrio.backend.modules.memory.service.extractor import IMPORT_PROMPT
 
     assert "小节编号或标题前缀" in IMPORT_PROMPT
     assert "超短条目" in IMPORT_PROMPT
@@ -999,8 +999,9 @@ def test_init_vault_seeds_default_soul(tmp_path):
 
 
 def _resident_for_test(runtime, service, monkeypatch, call=None):
-    from syvrio.backend.domain.model.memory import MemoryDraft
-    from syvrio.backend.service.memory.background import BackgroundMemory, distillation
+    from syvrio.backend.modules.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory.background import distillation as distillation
+    from syvrio.backend.modules.memory.models import MemoryDraft
 
     owner = BackgroundMemory(service)
     runtime.on_distillation = owner.request_distillation
@@ -1021,8 +1022,8 @@ def _user(sessions, session, mid, text):
 def _drain(owner, session_id):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job
-    from syvrio.backend.service.memory.background import distillation
+    from syvrio.backend.modules.memory.background import distillation as distillation
+    from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 
     path = job_key(owner.service.paths, "distillation", session_id)
     for _ in range(50):
@@ -1085,7 +1086,7 @@ def test_background_distills_every_chunk_of_a_long_source(tmp_path, monkeypatch)
 def test_backend_does_not_enqueue_session_without_user_messages(tmp_path, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import list_jobs
+    from syvrio.backend.modules.memory.repo.jobs import list_jobs
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]), extract_on_exit=True)
     owner = _resident_for_test(runtime, service, monkeypatch)
@@ -1098,7 +1099,7 @@ def test_backend_does_not_enqueue_session_without_user_messages(tmp_path, monkey
 def test_close_respects_extract_on_exit_but_allows_background_recovery(tmp_path, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job
+    from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]), extract_on_exit=False)
     owner = _resident_for_test(runtime, service, monkeypatch)
@@ -1169,7 +1170,7 @@ def test_streaming_failure_does_not_retry_or_duplicate(tmp_path):
 
 
 def test_fast_switch_registers_same_durable_job_as_close(tmp_path, monkeypatch):
-    from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job
+    from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]))
     owner = _resident_for_test(runtime, service, monkeypatch)
@@ -1508,8 +1509,8 @@ def test_wrapup_only_charges_for_messages_when_no_tools_are_sent(tmp_path, monke
 def test_resident_defers_distillation_until_the_generating_session_is_idle(tmp_path, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job
-    from syvrio.backend.service.memory.background import distillation
+    from syvrio.backend.modules.memory.background import distillation as distillation
+    from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]))
     owner = _resident_for_test(runtime, service, monkeypatch)
@@ -1526,8 +1527,8 @@ def test_resident_defers_distillation_until_the_generating_session_is_idle(tmp_p
 def test_failed_compaction_extraction_can_be_resumed_without_losing_progress(tmp_path, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job
-    from syvrio.backend.service.memory.background import distillation
+    from syvrio.backend.modules.memory.background import distillation as distillation
+    from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]), extract_on_exit=True)
     owner = _resident_for_test(runtime, service, monkeypatch)
@@ -1560,7 +1561,7 @@ def test_failed_compaction_extraction_can_be_resumed_without_losing_progress(tmp
 def test_startup_discovers_all_sessions_without_starving_older_ones(tmp_path, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import list_jobs
+    from syvrio.backend.modules.memory.repo.jobs import list_jobs
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]))
     owner = _resident_for_test(runtime, service, monkeypatch)
@@ -1771,7 +1772,7 @@ def test_startup_consolidation_excludes_archived_session(tmp_path, caplog, monke
 
 
 def test_chat_correct_rejects_stale_revision_before_evidence_review(service):
-    from syvrio.backend.domain.model.memory import MemoryCorrection
+    from syvrio.backend.modules.memory.models import MemoryCorrection
     from syvrio.backend.service.agent.tools import build_tools
 
     sessions = SessionStore(service.paths)

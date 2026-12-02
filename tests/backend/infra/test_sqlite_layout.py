@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from syvrio.backend.domain.model.memory import MemoryContext
 from syvrio.backend.domain.model.paths import SyvrioPaths
-from syvrio.backend.infra.persistence.memory.store import MemoryStore
 from syvrio.backend.infra.persistence.paths import RuntimeBindingError, bind_runtime, validate_paths
+from syvrio.backend.modules.memory.models import MemoryContext
+from syvrio.backend.modules.memory.repo.store import MemoryStore
 
 
 def test_index_inputs_and_pending_are_independent(service):
@@ -24,7 +24,7 @@ def test_index_inputs_and_pending_are_independent(service):
     assert entry.embedding_text == entry.text
     for query in ("exhibit", "Harbor", "delighted", "nostalgic"):
         assert service.recall(query)[0].id == entry.id
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
 
     before = service.store.revision()
     service.create_pending(MemoryDraft(topic="events", text="unreviewed"), "Confirm?", [])

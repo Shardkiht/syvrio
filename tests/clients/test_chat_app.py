@@ -220,7 +220,7 @@ async def test_inference_edit_failure_preserves_draft_and_retries(
 
 
 async def test_inference_screen_filters_and_readonly_states(resident_backend):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
 
     owner, client = resident_backend
     app = ResidentChatApp(client)
@@ -269,7 +269,7 @@ async def test_inference_screen_filters_and_readonly_states(resident_backend):
 
 
 async def test_inference_screen_long_text_and_long_source_ids(resident_backend):
-    from syvrio.backend.domain.model.memory import Inference
+    from syvrio.backend.modules.memory.models import Inference
     from syvrio.clients.tui.screens.inferences import InferenceScreen
 
     owner, client = resident_backend
@@ -515,7 +515,7 @@ async def test_inference_sync_updates_options_in_place(resident_backend):
 async def test_dream_background_continues_after_switching_sessions(
     resident_backend, service, monkeypatch
 ):
-    from syvrio.backend.service.memory.background import dream
+    from syvrio.backend.modules.memory.background import dream as dream
 
     owner, client = resident_backend
     service.config.chat.default_budget = 1
@@ -548,7 +548,7 @@ async def test_dream_background_continues_after_switching_sessions(
 
 
 async def test_profile_view_does_not_invoke_model(resident_backend, service, monkeypatch):
-    from syvrio.backend.service.memory.background import dream
+    from syvrio.backend.modules.memory.background import dream as dream
     from syvrio.clients.tui.widgets import ProfileScreen
 
     owner, client = resident_backend
@@ -674,7 +674,7 @@ async def test_profile_long_mixed_text_scrolls_and_resizes(resident_backend, ser
 
 
 async def test_dream_publishes_profile_in_background(resident_backend, service, monkeypatch):
-    from syvrio.backend.service.memory.background import dream
+    from syvrio.backend.modules.memory.background import dream as dream
 
     owner, client = resident_backend
     service.config.chat.default_budget = 1
@@ -696,7 +696,7 @@ async def test_dream_publishes_profile_in_background(resident_backend, service, 
 
 
 async def test_profile_remains_readable_while_dream_runs(resident_backend, service, monkeypatch):
-    from syvrio.backend.service.memory.background import dream
+    from syvrio.backend.modules.memory.background import dream as dream
 
     _, client = resident_backend
     service.config.chat.default_budget = 1
@@ -1744,7 +1744,7 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
 
 async def test_startup_catchup_advances_crashed_session_cursor(service, monkeypatch):
     from syvrio.backend.api.http.channel import APIChannel as WebBackend
-    from syvrio.backend.service.memory.background import distillation
+    from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.git.auto_sync = False
     service.config.search.auto_start = False
@@ -1795,7 +1795,7 @@ async def test_pending_direct_edit_opens_full_text_and_confirms_unchanged(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
     from syvrio.clients.tui.widgets import PickScreen
 
     app = ResidentChatApp(resident_backend[1])
@@ -1864,7 +1864,7 @@ async def test_resident_redelivery_preserves_next_draft_and_sends_once(
 async def test_pending_decision_keeps_tui_responsive(
     service, resident_backend, monkeypatch, action
 ):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.widgets import PickScreen
 
@@ -1942,7 +1942,7 @@ async def test_pending_reopen_waits_for_decision_and_preserves_next_draft(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.screens.pending import PendingScreen
 
@@ -1990,7 +1990,7 @@ async def test_pending_reopen_waits_for_decision_and_preserves_next_draft(
 async def test_pending_saved_decision_with_truncated_receipt_and_failed_reload(
     service, resident_backend, monkeypatch
 ):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
     from syvrio.backend.utils import commands
     from syvrio.clients.tui.resident import ResidentChatApp
 
@@ -2033,7 +2033,7 @@ async def test_pending_interactive_edit_approves_only_final_text(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
 
     _, client = resident_backend
@@ -2098,7 +2098,7 @@ async def test_pending_interactive_edit_approves_only_final_text(
 
 
 async def test_topics_command_lists_and_drills(resident_backend, service):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.widgets import PickScreen
 
@@ -2148,8 +2148,8 @@ async def test_reading_diagnostics_records_state_transitions_without_content(
 async def test_switch_defers_distill_then_catches_up_in_background(resident_backend, monkeypatch):
     import asyncio
 
-    from syvrio.backend.domain.model.memory import MemoryDraft
-    from syvrio.backend.service.memory.background import distillation
+    from syvrio.backend.modules.memory.background import distillation as distillation
+    from syvrio.backend.modules.memory.models import MemoryDraft
 
     owner, client = resident_backend
     entered, release = threading.Event(), threading.Event()
@@ -2188,7 +2188,7 @@ async def test_switch_defers_distill_then_catches_up_in_background(resident_back
 
 async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
     from syvrio.backend.api.http.channel import APIChannel as WebBackend
-    from syvrio.backend.service.memory.background import distillation
+    from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.search.auto_start = False
     service.config.git.auto_sync = False
@@ -2679,7 +2679,7 @@ async def test_startup_compensation_runs_missed_daily_sync(service):
 async def test_reflection_status_shows_pending_inference_batch(
     resident_backend, service, monkeypatch
 ):
-    from syvrio.backend.service.memory.background import dream
+    from syvrio.backend.modules.memory.background import dream as dream
     from syvrio.clients.tui.widgets import PickScreen
 
     owner, client = resident_backend

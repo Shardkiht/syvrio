@@ -5,20 +5,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from syvrio.backend.domain.model.memory import (
+from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.infra.persistence.database import transaction, transaction_mode
+from syvrio.backend.modules.memory.background import BackgroundMemory
+from syvrio.backend.modules.memory.background import maintenance as scanner
+from syvrio.backend.modules.memory.models import (
     Entry,
     MemoryContext,
     MemoryCorrection,
     MemoryDraft,
     ReviewDecision,
 )
-from syvrio.backend.infra.persistence import SessionStore
-from syvrio.backend.infra.persistence.database import transaction, transaction_mode
-from syvrio.backend.infra.persistence.memory.jobs import list_jobs
-from syvrio.backend.infra.persistence.memory.maintenance_review import ReviewConflict
-from syvrio.backend.service.memory.background import BackgroundMemory
-from syvrio.backend.service.memory.background import maintenance as scanner
-from syvrio.backend.service.memory.turn_undo import TurnJournal
+from syvrio.backend.modules.memory.repo.jobs import list_jobs
+from syvrio.backend.modules.memory.repo.maintenance_review import ReviewConflict
+from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
 
 
 def drain(task):

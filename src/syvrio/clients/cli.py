@@ -11,7 +11,7 @@ import click
 import typer
 
 from syvrio.backend.api.local.contracts import SESSION_ID_RE, SUPPORTED_SUFFIXES
-from syvrio.backend.domain.model.memory import MemoryContext, MemoryCorrection, MemoryDraft
+from syvrio.backend.modules.memory import MemoryContext, MemoryCorrection, MemoryDraft
 
 from .. import __version__
 from ..backend.api.local.client import ResidentClient

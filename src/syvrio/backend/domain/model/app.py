@@ -8,8 +8,8 @@ from typing import Any, Callable, Literal
 from pydantic import Base64Bytes, BaseModel, ConfigDict
 
 from syvrio.backend.domain.model.agent import AgentReply, CompactionPhase, ThinkingUpdate
-from syvrio.backend.domain.model.memory import Inference, PendingItem
 from syvrio.backend.domain.model.session import Session
+from syvrio.backend.modules.memory import Inference, PendingItem
 
 __all__ = [
     "CommandResult",

@@ -12,7 +12,7 @@ from typing import Callable
 from unicodedata import normalize
 
 from syvrio.backend.domain.model.agent import RecallQuery
-from syvrio.backend.domain.model.memory import RecallEntry
+from syvrio.backend.modules.memory import RecallEntry
 
 from ...infra.config import DEFAULTS, LLMConfig
 from ...infra.llm.client import complete

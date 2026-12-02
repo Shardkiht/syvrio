@@ -38,7 +38,7 @@ def initialize_owned_vault(
     config: Config, config_path: Path | None = None, *, force: bool = False
 ) -> dict:
     """调用方持有该物理 Vault 的后端租约。"""
-    from ..service.memory.service import MemoryService
+    from syvrio.backend.modules.memory import MemoryService
 
     vault = config.vault
     if (

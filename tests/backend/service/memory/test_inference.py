@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.service.memory.service import MemoryService
+from syvrio.backend.modules.memory.service.core import MemoryService
 
 pytestmark = pytest.mark.memory
 

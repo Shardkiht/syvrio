@@ -6,7 +6,7 @@ import hashlib
 import re
 from urllib.parse import unquote
 
-from syvrio.backend.domain.model.memory import Entry
+from syvrio.backend.modules.memory.models import Entry
 
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.S)
 ENTRY_LINE_RE = re.compile(r"^- (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}) — (.*)$")

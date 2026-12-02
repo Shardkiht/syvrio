@@ -6,13 +6,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from syvrio.backend.domain.model.memory import MemoryContext, MemoryDraft, MemoryUpdate
 from syvrio.backend.infra.config import ChatConfig
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.persistence.memory.inference import source_version
-from syvrio.backend.infra.persistence.memory.jobs import enqueue_context_fill, job_key, read_job
+from syvrio.backend.modules.memory.background import BackgroundMemory
+from syvrio.backend.modules.memory.background import context_fill as context_fill
+from syvrio.backend.modules.memory.background import distillation as distillation
+from syvrio.backend.modules.memory.models import MemoryContext, MemoryDraft, MemoryUpdate
+from syvrio.backend.modules.memory.repo.inference import source_version
+from syvrio.backend.modules.memory.repo.jobs import enqueue_context_fill, job_key, read_job
 from syvrio.backend.service.agent.context import ContextManager
-from syvrio.backend.service.memory.background import BackgroundMemory, context_fill, distillation
 
 pytestmark = pytest.mark.memory
 
@@ -92,8 +94,8 @@ def test_distillation_commits_each_original_source_and_empty_decision(service, m
 def test_distillation_checks_all_evidence_within_model_window_and_advances(service, monkeypatch):
     from types import SimpleNamespace
 
-    from syvrio.backend.domain.model.memory import RecallEntry
-    from syvrio.backend.service.memory.background import model
+    from syvrio.backend.modules.memory.background import model as model
+    from syvrio.backend.modules.memory.models import RecallEntry
     from syvrio.backend.shared.tokens import estimate_tokens
 
     owner = BackgroundMemory(service)

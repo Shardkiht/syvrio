@@ -21,19 +21,20 @@ from syvrio.backend.domain.model.agent import (
     Topic,
     Transition,
 )
-from syvrio.backend.domain.model.memory import (
+from syvrio.backend.domain.model.session import Session
+from syvrio.backend.modules.memory import (
     MemoryContext,
     MemoryCorrection,
     MemoryDraft,
+    MemoryService,
     TimeRange,
+    grounded_context,
+    pending_view,
 )
-from syvrio.backend.domain.model.session import Session
 from syvrio.backend.service.agent.evidence import ProposalError, RecallContext, emotion_sources
 from syvrio.backend.service.agent.registry import ToolRegistry
 
 from ...infra.config import DEFAULTS
-from ..memory.extractor import grounded_context
-from ..memory.service import MemoryService, pending_view
 
 
 class Recall(Arguments):

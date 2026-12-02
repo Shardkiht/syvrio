@@ -18,7 +18,6 @@ from pydantic import ValidationError
 from syvrio.backend.api.http.channel import APIChannel as WebBackend
 from syvrio.backend.api.local.contracts import SLASH_COMMANDS, slash_matches
 from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
-from syvrio.backend.domain.model.memory import PendingItem
 from syvrio.backend.domain.model.settings import ModelOption, SettingsResult
 from syvrio.backend.infra.config import (
     ChatConfig,
@@ -29,9 +28,10 @@ from syvrio.backend.infra.config import (
 )
 from syvrio.backend.infra.config.settings import SettingsManager
 from syvrio.backend.infra.llm import LiteLLMChatModel
+from syvrio.backend.modules.memory.models import PendingItem
+from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.service.agent.context import ContextManager
 from syvrio.backend.service.conversation import SAFE_COMMANDS
-from syvrio.backend.service.memory.service import MemoryService
 from syvrio.backend.shared.time import utc_timestamp
 from syvrio.backend.utils.command_catalog import command_names
 from syvrio.backend.utils.commands import CommandDispatcher
@@ -246,7 +246,7 @@ def test_invalid_command_forms_are_rejected_before_confirmation_or_work(client, 
 def test_manual_dream_retries_one_checkpoint_while_worker_applies_normal_backoff(
     client, backend, monkeypatch
 ):
-    from syvrio.backend.service.memory.background import dream
+    from syvrio.backend.modules.memory.background import dream as dream
 
     background = backend._background
     background.service.config.chat.default_budget = 5
@@ -413,7 +413,7 @@ def test_pending_review_preserves_full_text_and_requires_confirmation(client, ba
 
 
 def test_review_covers_candidates_and_inferences_beyond_twenty(client, backend):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
 
     service = backend._app_service.memory.service
     source = service.add(MemoryDraft(text="Synthetic evidence", topic="review"))
@@ -432,7 +432,7 @@ def test_review_covers_candidates_and_inferences_beyond_twenty(client, backend):
 
 @pytest.mark.parametrize("kind", ["pending", "inferences"])
 def test_review_receipt_failure_preserves_decision_for_retry(client, backend, monkeypatch, kind):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
 
     memory = backend._app_service.memory
     service = memory.service
@@ -502,7 +502,7 @@ def test_inference_command_edit_keeps_full_text_and_requires_confirmation(client
 
 
 def test_review_actions_reject_extra_text_except_when_editing(client, backend):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
 
     service = backend._app_service.memory.service
     candidate = service.create_pending(
