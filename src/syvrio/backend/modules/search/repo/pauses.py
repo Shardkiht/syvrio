@@ -13,7 +13,7 @@ from syvrio.backend.modules.search.models import (
     SearchFailure,
 )
 
-from .providers.catalog import PROVIDERS
+from ..service.providers.catalog import PROVIDERS
 
 
 class ProviderPauses:

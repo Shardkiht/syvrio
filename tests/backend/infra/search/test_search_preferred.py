@@ -15,8 +15,8 @@ from syvrio.backend.modules.search.models import (
     SearchQuery,
     SearchResult,
 )
-from syvrio.backend.modules.search.service.cache import SearchCache
-from syvrio.backend.modules.search.service.pauses import ProviderPauses
+from syvrio.backend.modules.search.repo.cache import SearchCache
+from syvrio.backend.modules.search.repo.pauses import ProviderPauses
 from syvrio.backend.modules.search.service.router import SearchRouter, _dedupe_failures
 from syvrio.backend.modules.sessions import SessionStore
 

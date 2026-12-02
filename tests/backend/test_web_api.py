@@ -27,7 +27,7 @@ from syvrio.backend.infra.config import (
 from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLLMChatModel
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.infra.persistence.locking import LockTimeout
-from syvrio.backend.modules.agent.service import runtime as agent_runtime
+from syvrio.backend.modules.agent.service import turn_runner as agent_turn_runner
 from syvrio.backend.modules.memory.background import distillation as distillation
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
@@ -205,7 +205,7 @@ class GatedModel(FakeModel):
 @pytest.fixture
 def backend(tmp_path, monkeypatch):
     # 并发断言只计聊天与沉淀任务；模拟模型没有厂商元数据，临时 Vault 禁用定时 Git 同步。
-    monkeypatch.setattr("syvrio.backend.infra.llm.client.model_metadata", lambda _: {})
+    monkeypatch.setattr("syvrio.backend.infra.llm.catalog.model_metadata", lambda _: {})
     monkeypatch.setattr(distillation, "ask", lambda *args: distillation.Result(memories=[]))
     config = Config(
         vault=tmp_path / "vault",
@@ -799,7 +799,7 @@ def test_context_usage_tracks_requested_session_without_switching(client, backen
 def test_context_usage_tracks_only_the_saved_active_tool_chain(client, backend, stop):
     from dataclasses import replace
 
-    from syvrio.backend.infra.llm.client import _reasoning_route
+    from syvrio.backend.infra.llm.stream import _reasoning_route
     from syvrio.backend.shared.tokens import estimate_tokens
 
     runtime, store, conversation = backend._runtime, backend._sessions, backend._conversation
@@ -929,7 +929,7 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
     tool_entered = threading.Event()
     release_tool = threading.Event()
     original_offer = backend._conversation.insert_message
-    original_results = agent_runtime._tool_results
+    original_results = agent_turn_runner._tool_results
 
     def offer(*args):
         result = original_offer(*args)
@@ -943,7 +943,7 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
         return original_results(*args, **kwargs)
 
     monkeypatch.setattr(backend._conversation, "insert_message", offer)
-    monkeypatch.setattr(agent_runtime, "_tool_results", gated_tools)
+    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_tools)
     with ThreadPoolExecutor(max_workers=2) as pool:
         stream = pool.submit(collect, client, "original")
         try:

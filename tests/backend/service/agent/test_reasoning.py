@@ -7,8 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
+from syvrio.backend.domain.model.llm import ToolCall
 from syvrio.backend.infra.config import ChatConfig, LLMConfig
-from syvrio.backend.infra.llm import client
+from syvrio.backend.infra.llm import client, stream
 from syvrio.backend.infra.security.credentials import save_api_key
 from syvrio.backend.modules.agent.service.context import ContextManager, records_to_messages
 from tests.backend.service.agent.test_agent import FakeSummarizer, build_runtime
@@ -71,7 +72,7 @@ def test_nonstream_reasoning_and_opaque_fields_are_separate(monkeypatch):
     turn = model.chat([{"role": "user", "content": "synthetic"}], [{"type": "function"}])
     assert turn.content == "visible answer" and turn.reasoning_content == "actual thought"
     assert turn.reasoning_fragments == [{"reasoning": [{"summary": "opaque payload"}]}]
-    assert turn.tool_calls == [client.ToolCall("a", "recall", {})]
+    assert turn.tool_calls == [ToolCall("a", "recall", {})]
     assert turn.reasoning_source
     assert requests[0]["messages"] == [{"role": "user", "content": "synthetic"}]
     message["tool_calls"][0]["function"]["arguments"] = "{"
@@ -176,7 +177,7 @@ def test_stream_multi_tool_reasoning_survives_session_reload(tmp_path, monkeypat
 )
 def test_reasoning_replay_respects_route_and_turn(monkeypatch, provider, model_id, base, expected):
     model = _model(provider, model=model_id, base_url=base)
-    origin = client._reasoning_route(model.config)[0] or "different-model-or-endpoint"
+    origin = stream._reasoning_route(model.config)[0] or "different-model-or-endpoint"
     messages = [
         {
             "role": "assistant",
@@ -229,7 +230,7 @@ def test_history_budget_matches_wire_after_switch_and_tool_calls(tmp_path, monke
     runtime, _ = build_runtime(tmp_path, model)
     runtime.config.auto_recall = 0
     session = runtime.ensure_session()
-    source = client._reasoning_route(model.config)[0]
+    source = stream._reasoning_route(model.config)[0]
     runtime.sessions.append(
         session, {"type": "message", "role": "user", "id": "u-prior", "content": "prior"}
     )

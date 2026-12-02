@@ -244,7 +244,7 @@ def test_spark_streaming_preserves_deltas_and_usage(monkeypatch, isolate_llm_cre
 
 
 def test_streaming_tool_arguments_keep_identity_and_explicit_index_order():
-    from syvrio.backend.infra.llm.client import _StreamAccumulator
+    from syvrio.backend.infra.llm.stream import _StreamAccumulator
 
     parser = _StreamAccumulator(lambda _: None, None)
     parser.feed(
@@ -292,7 +292,7 @@ def test_streaming_tool_arguments_keep_identity_and_explicit_index_order():
 
 @pytest.mark.parametrize("arguments", ["{", "[]", "null"])
 def test_streaming_rejects_invalid_tool_arguments(arguments):
-    from syvrio.backend.infra.llm.client import ChatModelError, _StreamAccumulator
+    from syvrio.backend.infra.llm.stream import ChatModelError, _StreamAccumulator
 
     parser = _StreamAccumulator(lambda _: None, None)
     parser.feed(
@@ -316,7 +316,7 @@ def test_streaming_rejects_invalid_tool_arguments(arguments):
 
 
 def test_spark_does_not_offer_openai_reasoning_effort():
-    from syvrio.backend.infra.llm.client import supported_params
+    from syvrio.backend.infra.llm.catalog import supported_params
 
     assert "reasoning_effort" not in supported_params("openai/spark-x2.6")
     assert "tools" in supported_params("openai/spark-x2.6")
@@ -589,52 +589,52 @@ def test_openai_compatible_model_does_not_claim_openai_params():
 
 
 def test_provider_model_list_cache(monkeypatch):
-    from syvrio.backend.infra.llm import client
+    from syvrio.backend.infra.llm import catalog as llm_catalog
 
     config = LLMConfig()
     calls = []
     monkeypatch.setattr(LLMConfig, "api_key", lambda self: "test-key")
     monkeypatch.setattr(
-        client,
+        llm_catalog,
         "_fetch_provider_models_uncached",
-        lambda cfg, timeout, api_key: calls.append(1) or {"model-a": client.CatalogModel()},
+        lambda cfg, timeout, api_key: calls.append(1) or {"model-a": llm_catalog.CatalogModel()},
     )
-    client.clear_model_cache()
+    llm_catalog.clear_model_cache()
     try:
-        assert client.fetch_provider_models(config) == ["model-a"]
-        assert client.fetch_provider_models(config) == ["model-a"]
+        assert llm_catalog.fetch_provider_models(config) == ["model-a"]
+        assert llm_catalog.fetch_provider_models(config) == ["model-a"]
         assert len(calls) == 1
 
-        assert client.fetch_provider_models(config, refresh=True) == ["model-a"]
+        assert llm_catalog.fetch_provider_models(config, refresh=True) == ["model-a"]
         assert len(calls) == 2
 
         monkeypatch.setattr(LLMConfig, "api_key", lambda self: "different-workspace-key")
-        assert client.cached_provider_models(config) is None
-        assert client.fetch_provider_models(config) == ["model-a"]
+        assert llm_catalog.cached_provider_models(config) is None
+        assert llm_catalog.fetch_provider_models(config) == ["model-a"]
         assert len(calls) == 3
     finally:
-        client.clear_model_cache()
+        llm_catalog.clear_model_cache()
 
 
 def test_cached_provider_models_reads_cache_only(monkeypatch):
-    from syvrio.backend.infra.llm import client
+    from syvrio.backend.infra.llm import catalog as llm_catalog
 
     config = LLMConfig()
     calls = []
     monkeypatch.setattr(LLMConfig, "api_key", lambda self: "test-key")
     monkeypatch.setattr(
-        client,
+        llm_catalog,
         "_fetch_provider_models_uncached",
-        lambda cfg, timeout, api_key: calls.append(1) or {"model-a": client.CatalogModel()},
+        lambda cfg, timeout, api_key: calls.append(1) or {"model-a": llm_catalog.CatalogModel()},
     )
-    client.clear_model_cache()
+    llm_catalog.clear_model_cache()
     try:
-        assert client.cached_provider_models(config) is None
-        assert client.fetch_provider_models(config) == ["model-a"]
-        assert client.cached_provider_models(config) == ["model-a"]
+        assert llm_catalog.cached_provider_models(config) is None
+        assert llm_catalog.fetch_provider_models(config) == ["model-a"]
+        assert llm_catalog.cached_provider_models(config) == ["model-a"]
         assert len(calls) == 1
     finally:
-        client.clear_model_cache()
+        llm_catalog.clear_model_cache()
 
 
 @pytest.mark.parametrize("before_first", [True, False])
@@ -1064,7 +1064,7 @@ def test_llm_setup_discovers_models_using_the_entered_workspace_and_key(
         calls.append(source.provider)
         return {model: CatalogModel((selected,))}
 
-    monkeypatch.setattr("syvrio.backend.infra.llm.client._fetch_provider_models_uncached", fetch)
+    monkeypatch.setattr("syvrio.backend.infra.llm.catalog._fetch_provider_models_uncached", fetch)
     choose = providers._choose_reasoning
 
     def check_options(values, current):
@@ -1108,7 +1108,7 @@ def test_setup_uses_only_entered_or_saved_credentials(tmp_path, monkeypatch, cap
     def complete(source, *args, **kwargs):
         keys.append(source.api_key())
 
-    monkeypatch.setattr("syvrio.backend.infra.llm.client._fetch_provider_models_uncached", catalog)
+    monkeypatch.setattr("syvrio.backend.infra.llm.catalog._fetch_provider_models_uncached", catalog)
     monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda _: {})
     monkeypatch.setattr("syvrio.backend.infra.llm.complete", complete)
     setup = SetupSession(Config(vault=vault), path)
@@ -1413,7 +1413,7 @@ def test_llm_setup_can_enter_a_model_manually_when_api_discovery_is_unavailable(
             False,  # 不初始化记忆库
         ],
     )
-    monkeypatch.setattr("syvrio.backend.infra.llm.client.supported_params", lambda _: ())
+    monkeypatch.setattr("syvrio.backend.infra.llm.catalog.supported_params", lambda _: ())
     monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda _: {})
 
     result = providers_module.run_setup(config_path)
@@ -1427,7 +1427,7 @@ def test_llm_setup_can_enter_a_model_manually_when_api_discovery_is_unavailable(
 def test_search_pause_menu_lists_only_paused_providers_and_resumes(tmp_path, monkeypatch, capsys):
     from syvrio.backend.infra.config import Config
     from syvrio.backend.modules.search.models import ProviderError
-    from syvrio.backend.modules.search.service.pauses import ProviderPauses
+    from syvrio.backend.modules.search.repo.pauses import ProviderPauses
     from syvrio.clients import setup as module
 
     config = Config(vault=tmp_path / "vault")

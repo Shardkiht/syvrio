@@ -10,12 +10,14 @@ from __future__ import annotations
 import re
 import secrets
 import subprocess
-from typing import TYPE_CHECKING, Literal
+from collections.abc import Callable
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, StrictBool
 
+from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.shared.http_contracts import APIError
 
 from ...infra.observability.diagnostics import record_event
@@ -23,9 +25,6 @@ from ...shared.errors import ErrorCode, ErrorMessage
 from . import service as software_update
 from .contracts import UpdateProgress
 from .installer import UpdateError
-
-if TYPE_CHECKING:
-    from syvrio.backend.entries.http.channel import APIChannel
 
 
 class UpdateJobResponse(BaseModel):
@@ -48,12 +47,13 @@ class UpdateRequest(BaseModel):
 
 def register_update_routes(
     app: FastAPI,
-    owner: APIChannel,
     *,
+    paths: SyvrioPaths,
+    is_busy: Callable[[], bool],
     resident_token: str | None = None,
     instance_id: str | None = None,
 ) -> None:
-    """注册受管软件更新端点；owner 是常驻装配通道。"""
+    """注册受管软件更新端点；由装配方注入路径与忙碌状态探测。"""
 
     def update_operation(function, *args):
         try:
@@ -107,7 +107,7 @@ def register_update_routes(
     def update_instance():
         return {
             "instance": instance_id,
-            "busy": owner.activity.background_busy or owner.directory.busy,
+            "busy": is_busy(),
         }
 
     @app.post("/api/update", status_code=202, response_model=UpdateJobResponse, tags=["updates"])
@@ -124,10 +124,10 @@ def register_update_routes(
             raise APIError(
                 ErrorCode.INVALID_UPDATE, ErrorMessage.CONFIRM_A_SPECIFIC_STABLE_RELEASE, 422
             )
-        if owner.activity.background_busy or owner.directory.busy:
+        if is_busy():
             raise APIError(
                 ErrorCode.UPDATE_BUSY,
                 ErrorMessage.WAIT_FOR_ACTIVE_WORK_TO_FINISH_BEFORE_UPDATING,
                 409,
             )
-        return update_operation(software_update.start, body.version, owner.service.paths)
+        return update_operation(software_update.start, body.version, paths)

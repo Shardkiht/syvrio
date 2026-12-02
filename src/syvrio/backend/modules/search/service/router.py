@@ -24,8 +24,8 @@ from syvrio.backend.modules.search.service.base import (
 )
 from syvrio.backend.shared.errors import ErrorMessage
 
-from .cache import SearchCache
-from .pauses import ProviderPauses
+from ..repo.cache import SearchCache
+from ..repo.pauses import ProviderPauses
 from .providers.catalog import OPEN_WEBSEARCH, PROVIDERS
 from .providers.open_websearch import OpenWebSearchProvider
 

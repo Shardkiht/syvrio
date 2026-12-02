@@ -3,12 +3,12 @@ from __future__ import annotations
 import re
 
 from ...infra.config import LLMConfig
-from ...infra.llm.client import (
-    complete,
+from ...infra.llm.catalog import (
     effective_context_window,
     limit_output_tokens,
     model_metadata,
 )
+from ...infra.llm.client import complete
 from ...shared.tokens import estimate_messages_tokens, estimate_tokens, truncate_to_tokens
 
 SUMMARY_PROMPT = """你是个人记忆库的提交总结器。根据 git diff 生成给本人审阅的中文摘要。

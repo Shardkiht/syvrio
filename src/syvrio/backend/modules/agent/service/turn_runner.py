@@ -1,0 +1,489 @@
+"""单回合对话执行器：工具并行调度、安全插入、模型重试与回复落盘。"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
+from dataclasses import asdict, replace
+from itertools import groupby, islice
+from threading import Event
+from typing import TYPE_CHECKING
+
+from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall, Usage
+from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLLMChatModel
+from syvrio.backend.infra.llm.protocols import ChatModel
+from syvrio.backend.infra.persistence import new_message_id
+from syvrio.backend.modules.agent.models import (
+    AgentReply,
+    CompactionPhase,
+    ContextPlan,
+    ThinkingUpdate,
+    ToolOutcome,
+)
+from syvrio.backend.modules.memory import TurnJournal
+from syvrio.backend.modules.sessions import Session, SessionGateway
+
+from ....infra.llm.stream import chat_history
+from ....infra.observability.latency import TurnLatency, elapsed_ms
+from ....infra.persistence.attachments import AttachmentBatch
+from ....infra.security.secrets import redact_secrets
+from ....shared.errors import ErrorMessage
+from .context import estimate_tool_tokens, record_to_message
+from .evidence import RecallContext
+from .file_tools import document_paths
+from .insertion import TurnInsertion
+from .recall import auto_recall
+from .tools import (
+    PARALLEL_NETWORK_LIMIT,
+    PARALLEL_TOOLS,
+    ToolRegistry,
+    build_tools,
+    cancelled_tool,
+)
+
+if TYPE_CHECKING:
+    from .runtime import AgentRuntime, TurnSettings
+
+
+def _tool_results(
+    tools: ToolRegistry,
+    calls: list[ToolCall],
+    on_progress: Callable[[str], None] | None,
+    cancel: Event | None,
+    *,
+    user_text: str | None = None,
+) -> Iterator[tuple[ToolCall, ToolOutcome]]:
+    def ready(call: ToolCall) -> bool:
+        if on_progress is not None and not (cancel and cancel.is_set()):
+            on_progress(f"Calling tool: {call.name}")
+        return not (cancel and cancel.is_set())
+
+    def kind(call: ToolCall) -> str:
+        if call.name in PARALLEL_TOOLS:
+            return "network"
+        return "serial"
+
+    for batch_kind, group in groupby(calls, key=kind):
+        if batch_kind == "serial":
+            for call in group:
+                yield (
+                    call,
+                    tools.execute(call.name, call.arguments) if ready(call) else cancelled_tool(),
+                )
+            continue
+        # 遇到非网络工具调用时，先完成之前的调用，并按模型给出的次序关联结果。
+        while batch := list(islice(group, PARALLEL_NETWORK_LIMIT)):
+            waits = [
+                tools.start(call.name, call.arguments, cancel=cancel, shared_deadline=True)
+                if ready(call)
+                else cancelled_tool
+                for call in batch
+            ]
+            for call, wait in zip(batch, waits, strict=True):
+                yield call, wait()
+
+
+def _journaled_tool_results(journal, tools, calls, on_progress, cancel, text):
+    with journal.capture():
+        yield from _tool_results(tools, calls, on_progress, cancel, user_text=text)
+
+
+def _message_from_record(record: dict) -> dict:
+    return record_to_message(record) or {"role": "assistant", "content": ""}
+
+
+def append_assistant(
+    sessions: SessionGateway,
+    session: Session,
+    turn: AssistantTurn,
+    on_thinking: Callable[[ThinkingUpdate], None] | None = None,
+    *,
+    interrupted: bool = False,
+) -> dict:
+    record = {
+        "type": "assistant",
+        "id": new_message_id(),
+        "content": turn.content,
+        "tool_calls": [
+            {"id": call.id, "name": call.name, "arguments": call.arguments}
+            for call in turn.tool_calls
+        ],
+    }
+    if interrupted:
+        record["interrupted"] = True
+    if turn.reasoning_content or turn.reasoning_fragments:
+        record["reasoning"] = {
+            "text": turn.reasoning_content,
+            "fragments": turn.reasoning_fragments,
+            "source": turn.reasoning_source,
+            "seconds": turn.reasoning_seconds,
+        }
+    saved = sessions.append(session, record)
+    if on_thinking is not None and turn.reasoning_content:
+        reasoning = saved["reasoning"]
+        on_thinking(ThinkingUpdate(reasoning["text"], saved["id"], reasoning["seconds"]))
+    return saved
+
+
+def chat_with_retry(
+    model: ChatModel,
+    messages: list[dict],
+    tools: list[dict],
+    on_delta: Callable[[str], None] | None = None,
+    cancel: Event | None = None,
+    on_thinking: Callable[[ThinkingUpdate], None] | None = None,
+) -> AssistantTurn:
+    native_adapter = isinstance(model, LiteLLMChatModel)
+    if not native_adapter:
+        messages, _ = chat_history(None, messages)
+    if on_delta is not None or on_thinking is not None:
+        # 流式不做循环级重试：中断重发会让界面收到重复 delta。
+        parts: list[str] = []
+        thoughts: list[str] = []
+
+        def delta(text: str) -> None:
+            if cancel is not None and cancel.is_set():
+                raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+            parts.append(text)
+            if on_delta is not None:
+                on_delta(text)
+
+        def reasoning(text: str) -> None:
+            if cancel is not None and cancel.is_set():
+                raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+            thoughts.append(text)
+            if on_thinking is not None:
+                on_thinking(ThinkingUpdate(text))
+
+        try:
+            kwargs = {"cancel": cancel, "on_reasoning": reasoning} if native_adapter else {}
+            turn = model.chat(messages, tools, on_delta=delta, **kwargs)
+            if cancel is not None and cancel.is_set():
+                raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+            return turn
+        except ChatModelError as exc:
+            exc.partial_content = "".join(parts)
+            exc.partial_reasoning = "".join(thoughts)
+            raise
+        except Exception as exc:
+            error = ChatModelError(f"LLM call failed: {exc}")
+            error.partial_content = "".join(parts)
+            error.partial_reasoning = "".join(thoughts)
+            raise error from exc
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            return model.chat(messages, tools)
+        except ChatModelError:
+            raise
+        except Exception as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(0.5 * (attempt + 1))
+    raise ChatModelError(ErrorMessage.LLM_CALL_FAILED.format(last_error))
+
+
+def run_turn(
+    runtime: AgentRuntime,
+    session: Session,
+    text: str,
+    on_event: Callable[[str], None] | None,
+    on_delta: Callable[[str], None] | None,
+    on_progress: Callable[[str], None] | None,
+    cancel: Event | None,
+    latency: TurnLatency,
+    on_user_message: Callable[[str], None] | None = None,
+    on_thinking: Callable[[ThinkingUpdate], None] | None = None,
+    on_tool: Callable[[bool], None] | None = None,
+    on_compaction: Callable[[CompactionPhase], None] | None = None,
+    insertion: TurnInsertion | None = None,
+    on_inserted: Callable[[str, str], None] | None = None,
+    attachments: AttachmentBatch | None = None,
+    *,
+    settings: TurnSettings,
+    replace_message_id: str | None = None,
+    delivery: tuple[str, int] | None = None,
+) -> AgentReply:
+    model, context, recall_queries = settings.model, settings.context, settings.recall_queries
+    config = context.config
+
+    def progress(phase: str) -> None:
+        if cancel is not None and cancel.is_set():
+            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+        if on_progress is not None:
+            on_progress(phase)
+        if cancel is not None and cancel.is_set():
+            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+
+    message_id = new_message_id()
+    journal = TurnJournal(runtime.service.paths, session.id, message_id)
+    record = {"type": "message", "id": message_id, "role": "user", "content": text}
+    if attachments:
+        record["attachments"] = [asdict(item) for item in attachments.files]
+    with attachments.sending(runtime.service.paths) if attachments else nullcontext():
+        with runtime.service.work.write():
+            if replace_message_id is not None:
+                runtime.undo(session, expected_latest=replace_message_id, replacement=record)
+            elif delivery is not None:
+                runtime.sessions.append_delivery(session, record, *delivery)
+            else:
+                runtime.sessions.append(session, record)
+    if on_user_message is not None:
+        # 立即上报本条用户消息 ID；生成期间 /undo 用它精确撤销当前回合。
+        on_user_message(message_id)
+
+    progress("Preparing context")
+    recall_events: list[str] = []
+    started = time.monotonic()
+    latency.event("recall.started")
+    memory_context = auto_recall(
+        runtime.service, session, text, config, recall_queries, recall_events.append
+    )
+    latency.event("recall.finished", elapsed_ms=elapsed_ms(started))
+    if cancel is not None and cancel.is_set():
+        raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+    started = time.monotonic()
+    latency.event("context.started")
+    paths = (
+        attachments.documents()
+        if attachments
+        else document_paths(text)
+        if runtime.allow_local_paths
+        else []
+    )
+    evidence = RecallContext(runtime.service)
+    tools = build_tools(
+        runtime.service,
+        session,
+        config=runtime.app_config,
+        timeout=config.tool_timeout,
+        file_paths=paths,
+        evidence=evidence,
+        llm_config=settings.llm_config,
+    )
+    schema_tokens = estimate_tool_tokens(tools.schemas())
+    if not paths:
+        runtime._meter_tools = runtime._tool_settings(), schema_tokens
+    system_prompt = runtime._system_prompt()
+    user_text = text
+    current_input = attachments.model_content(text) if attachments else text
+    additional_inputs: list[dict] = []
+
+    def prepare_context(tool_tokens: int, active_plan: ContextPlan | None = None) -> ContextPlan:
+        prepared = context.prepare(
+            session,
+            system_prompt,
+            current_input,
+            current_id=message_id,
+            memory_context=memory_context,
+            on_compaction=on_compaction,
+            tool_tokens=tool_tokens,
+            active_plan=active_plan,
+            additional_inputs=additional_inputs,
+        )
+        if prepared is not active_plan or attachments:
+            runtime.last_plan = prepared
+            if attachments:
+                # 保留用户原文，避免缓存图片字节。
+                cached = [
+                    {**msg, "content": user_text} if msg["content"] is current_input else msg
+                    for msg in prepared.messages
+                ]
+                runtime.last_plan = replace(prepared, messages=cached)
+            runtime.last_plan_session = session.id
+        return prepared
+
+    plan = prepare_context(schema_tokens)
+    latency.event(
+        "context.finished",
+        elapsed_ms=elapsed_ms(started),
+        estimated_tokens=plan.estimated_tokens,
+        compacted=plan.compacted,
+    )
+    events: list[str] = []
+
+    def emit(event: str) -> None:
+        # 事件实时通知界面，同时保留在 reply.events 里供测试与调用方复用。
+        events.append(event)
+        if on_event is not None:
+            on_event(event)
+
+    for event in recall_events + plan.events:
+        emit(event)
+    usage = Usage()
+    steps = 0
+    final = ""
+    completed = False
+    needs_wrap_up = True
+
+    def request_model(schemas: list[dict]) -> AssistantTurn:
+        nonlocal plan
+        if steps:
+            prepared = prepare_context(estimate_tool_tokens(schemas), plan)
+            if prepared is not plan:
+                plan = prepared
+                evidence.invalidate()
+                for event in plan.events:
+                    emit(event)
+        evidence.begin_model_request()
+        with latency.model_step() as started:
+            try:
+                turn = chat_with_retry(
+                    model,
+                    plan.messages,
+                    schemas,
+                    on_delta=on_delta,
+                    cancel=cancel,
+                    on_thinking=on_thinking,
+                )
+            except GenerationCancelled:
+                raise
+            except ChatModelError as exc:
+                reasoning = getattr(exc, "partial_reasoning", "")
+                partial = getattr(exc, "partial_content", "")
+                if reasoning or partial:
+                    append_assistant(
+                        runtime.sessions,
+                        session,
+                        AssistantTurn(
+                            content=partial + "\n\n*(generation interrupted)*",
+                            reasoning_content=reasoning,
+                        ),
+                        on_thinking,
+                        interrupted=True,
+                    )
+                raise
+            latency.event(
+                "model.finished",
+                ok=True,
+                elapsed_ms=elapsed_ms(started),
+                prompt_tokens=turn.usage.prompt_tokens,
+                completion_tokens=turn.usage.completion_tokens,
+                tool_count=len(turn.tool_calls),
+            )
+            return turn
+
+    def apply_insertion() -> bool:
+        nonlocal text, tools
+        pending = insertion.pending if insertion is not None else None
+        if pending is None or (cancel is not None and cancel.is_set()):
+            return False
+        supplement = redact_secrets(pending.text)
+        candidate = {"role": "user", "content": supplement}
+        # 每次输入只授权访问该次输入提供的文件路径。
+        next_tools = build_tools(
+            runtime.service,
+            session,
+            config=runtime.app_config,
+            timeout=config.tool_timeout,
+            file_paths=document_paths(supplement) if runtime.allow_local_paths else [],
+            evidence=evidence,
+            llm_config=settings.llm_config,
+        )
+        next_schemas = next_tools.schemas() if steps < config.max_tool_steps else []
+        if not context.fits_input([*plan.messages, candidate], next_schemas):
+            insertion.settle()
+            return False
+        text = supplement
+        message = runtime.sessions.append(
+            session,
+            {"type": "message", "id": new_message_id(), "turn_root": message_id, **candidate},
+        )
+        additional_inputs.append(candidate)
+        plan.messages.append(_message_from_record(message))
+        insertion.settle(applied=True)
+        if on_inserted is not None:
+            on_inserted(message["id"], text)
+        evidence.invalidate(new_message=True)
+        tools = next_tools
+        return True
+
+    while steps < config.max_tool_steps:
+        progress("Waiting for model")
+        if insertion is None:
+            turn = request_model(tools.schemas())
+        else:
+            with insertion.model_request():
+                turn = request_model(tools.schemas())
+        usage.add(turn.usage)
+        steps += 1
+        record = append_assistant(runtime.sessions, session, turn, on_thinking)
+        plan.messages.append(_message_from_record(record))
+        if not turn.tool_calls:
+            if apply_insertion():
+                needs_wrap_up = False
+                continue
+            final = turn.content
+            completed = True
+            break
+        needs_wrap_up = True
+        started = time.monotonic()
+        latency.event("tools.started", tool_count=len(turn.tool_calls))
+        results = _journaled_tool_results(
+            journal, tools, turn.tool_calls, on_progress, cancel, text
+        )
+        for index, (call, outcome) in enumerate(results, 1):
+            latency.event(
+                "tool.finished", tool_index=index, ok=outcome.ok, elapsed_ms=outcome.duration_ms
+            )
+            saved = runtime.sessions.append(
+                session,
+                {
+                    "type": "tool",
+                    "id": new_message_id(),
+                    "tool_call_id": call.id,
+                    "name": call.name,
+                    "ok": outcome.ok,
+                    "duration_ms": outcome.duration_ms,
+                    "content": outcome.content,
+                    **({"turn_undo_recorded": True} if journal.has_effects() else {}),
+                },
+            )
+            plan.messages.append(_message_from_record(saved))
+            # 紧接着结果状态发送对应文本，界面即可将二者配对，
+            # 无需解析消息正文。
+            if on_tool is not None:
+                on_tool(outcome.ok)
+            emit(outcome.display)
+        latency.event("tools.finished", elapsed_ms=elapsed_ms(started))
+        apply_insertion()
+
+    if not completed:
+        progress("Generating final answer")
+        if needs_wrap_up:
+            wrap_up = {
+                "role": "user",
+                "content": "已达到工具调用上限。请基于以上信息直接给出最终回答，不要再调用工具。",
+                **({"_tool_wrap_up": True} if isinstance(model, LiteLLMChatModel) else {}),
+            }
+            additional_inputs.append(wrap_up)
+            plan.messages.append(wrap_up)
+        turn = request_model([])
+        usage.add(turn.usage)
+        steps += 1
+        append_assistant(runtime.sessions, session, turn, on_thinking)
+        final = turn.content
+        if needs_wrap_up:
+            emit("Tool-step limit reached; forced wrap-up")
+
+    if not final.strip():
+        raise ChatModelError(
+            ErrorMessage.THE_MODEL_RETURNED_NO_VISIBLE_ANSWER_RETRY_OR_SELECT_ANOTHER
+        )
+
+    if runtime.on_title_needed is not None and not session.saved_title():
+        try:
+            runtime.on_title_needed(session.id)
+        except Exception as exc:
+            from ....infra.observability.diagnostics import record_event
+
+            record_event("session.title_failed", exc)
+    return AgentReply(
+        content=final,
+        events=events,
+        steps=steps,
+        compacted=plan.compacted,
+        usage=usage,
+        estimated_tokens=plan.estimated_tokens,
+    )

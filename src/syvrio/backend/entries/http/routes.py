@@ -174,15 +174,33 @@ def create_api(
     async def health(request: Request):
         return channel(request).health(static_ready=static_ready)
 
-    register_update_routes(app, owner, resident_token=resident_token, instance_id=instance_id)
+    register_update_routes(
+        app,
+        paths=owner.service.paths,
+        is_busy=lambda: owner.activity.background_busy or owner.directory.busy,
+        resident_token=resident_token,
+        instance_id=instance_id,
+    )
 
     @app.get("/api/context-usage", response_model=ContextUsageResponse, tags=["web"])
     async def context_usage(request: Request, session_id: str | None = None):
         return await asyncio.to_thread(channel(request).context_usage, session_id)
 
-    register_memory_routes(app, owner)
+    register_memory_routes(
+        app,
+        memory=owner.app_service.memory,
+        work=owner.service.work,
+        maintenance_reviews=owner.service.maintenance_reviews,
+        background=owner.background,
+    )
 
-    register_sessions_routes(app, owner, views)
+    register_sessions_routes(
+        app,
+        host=owner,
+        views=views,
+        session_query=owner.service.session_query,
+        sessions=owner.sessions,
+    )
 
     @app.get("/api/settings/models", response_model=ModelSearchResponse, tags=["web"])
     async def search_models(
@@ -248,6 +266,10 @@ def create_api(
             body.expected_message_id,
         )
 
-    register_agent_routes(app, owner)
+    register_agent_routes(
+        app,
+        directory=owner.directory,
+        attachments_dir=owner.service.paths.attachments_dir,
+    )
 
     return app

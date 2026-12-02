@@ -25,9 +25,7 @@ DATA_HOME_FILES = (
     "backend/modules/sessions/models.py",
     "backend/modules/sessions/api.py",
     "backend/modules/search/models.py",
-    "backend/modules/search/api.py",
     "backend/modules/retrieval/models.py",
-    "backend/modules/retrieval/api.py",
     "backend/modules/vault/models.py",
     "backend/modules/updates/contracts.py",
     "backend/modules/updates/api.py",
@@ -69,8 +67,7 @@ def _is_storage(path: Path) -> bool:
         "memory/background",
         "retrieval/repo",
         "sessions/repo",
-        "search/service/cache.py",
-        "search/service/pauses.py",
+        "search/repo",
         "vault/export.py",
         "vault/sync.py",
     ):
@@ -502,12 +499,11 @@ def test_frontends_request_business_data_through_backend():
             "backend.modules.sessions.api",
             "backend.modules.search.models",
             "backend.modules.search.protocols",
+            "backend.modules.search.repo",
             "backend.modules.search.service",
-            "backend.modules.search.api",
             "backend.modules.retrieval.models",
             "backend.modules.retrieval.protocols",
             "backend.modules.retrieval.repo",
-            "backend.modules.retrieval.api",
             "backend.modules.vault.models",
             "backend.modules.vault.files",
             "backend.modules.vault.git",
@@ -621,6 +617,13 @@ def test_session_store_implements_the_gateway_contract():
         if not name.startswith("_") and callable(member) and not hasattr(SessionStore, name)
     ]
     assert not missing, missing
+
+
+def test_modules_do_not_import_entries():
+    """依赖单向：业务切片（含 api.py 与 TYPE_CHECKING 块）不得反向引用 entries 入口层。"""
+    assert not (
+        found := _violations((ROOT / "backend/modules").rglob("*.py"), ("syvrio.backend.entries",))
+    ), found
 
 
 def test_memory_does_not_manage_vault_git():

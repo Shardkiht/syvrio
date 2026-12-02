@@ -18,8 +18,8 @@ from syvrio.backend.modules.search.models import (
     SearchQuery,
     SearchResult,
 )
+from syvrio.backend.modules.search.repo.pauses import ProviderPauses
 from syvrio.backend.modules.search.service.fetch_router import FetchRouter
-from syvrio.backend.modules.search.service.pauses import ProviderPauses
 from syvrio.backend.modules.search.service.router import SearchRouter
 
 pytestmark = pytest.mark.search
@@ -221,7 +221,7 @@ def test_pause_and_resume_rollback_with_vault_transaction(tmp_path):
 )
 def test_quota_reported_on_fallback_and_skip_but_not_cache_hit(tmp_path, name, logged_name):
     from syvrio.backend.infra.observability import diagnostics
-    from syvrio.backend.modules.search.service.cache import SearchCache
+    from syvrio.backend.modules.search.repo.cache import SearchCache
     from syvrio.backend.modules.search.service.providers.anysearch import AnySearchProvider
 
     paths = vault_paths(tmp_path / "vault")

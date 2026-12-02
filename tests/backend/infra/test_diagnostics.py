@@ -141,7 +141,8 @@ def test_chat_latency_separates_stream_and_tool_completion_without_payloads(tmp_
     registry = ToolRegistry()
     registry.register(ToolSpec("consult", "Consult a model", {"type": "object"}, consult))
     monkeypatch.setattr(
-        "syvrio.backend.modules.agent.service.runtime.build_tools", lambda *args, **kwargs: registry
+        "syvrio.backend.modules.agent.service.turn_runner.build_tools",
+        lambda *args, **kwargs: registry,
     )
     service = MemoryService(config)
     service.initialize_files()

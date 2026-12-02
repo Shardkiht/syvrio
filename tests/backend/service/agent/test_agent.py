@@ -1216,10 +1216,11 @@ def test_long_search_results_share_the_whole_session_window(tmp_path, monkeypatc
         )
     )
     monkeypatch.setattr(
-        "syvrio.backend.modules.agent.service.runtime.build_tools", lambda *args, **kwargs: registry
+        "syvrio.backend.modules.agent.service.turn_runner.build_tools",
+        lambda *args, **kwargs: registry,
     )
     monkeypatch.setattr(
-        "syvrio.backend.infra.llm.client.model_metadata",
+        "syvrio.backend.infra.llm.catalog.model_metadata",
         lambda *_: {"max_input_tokens": 200_000},
     )
     calls = [ToolCall(id=str(i), name="search", arguments={"index": i}) for i in range(3)]
@@ -1619,8 +1620,8 @@ def test_network_batch_runs_eight_calls_at_once():
     from threading import Barrier
 
     from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
-    from syvrio.backend.modules.agent.service.runtime import _tool_results
     from syvrio.backend.modules.agent.service.tools import ToolRegistry
+    from syvrio.backend.modules.agent.service.turn_runner import _tool_results
 
     overlap = Barrier(8, timeout=4)
 
@@ -1641,7 +1642,7 @@ def test_network_tools_share_a_batch_but_keep_results_and_writes_ordered(tmp_pat
     from threading import Barrier, Event
 
     from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
-    from syvrio.backend.modules.agent.service import runtime as module
+    from syvrio.backend.modules.agent.service import turn_runner as module
     from syvrio.backend.modules.agent.service.tools import ToolRegistry
 
     overlap = Barrier(2, timeout=3)
@@ -1700,7 +1701,7 @@ def test_cancel_preserves_partial_and_tool_pairs(tmp_path, monkeypatch, stop_at)
 
     from syvrio.backend.infra.llm import GenerationCancelled
     from syvrio.backend.modules.agent.models import ToolOutcome
-    from syvrio.backend.modules.agent.service import runtime as module
+    from syvrio.backend.modules.agent.service import turn_runner as module
 
     cancel = Event()
     calls = []
