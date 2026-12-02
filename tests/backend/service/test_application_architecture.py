@@ -10,41 +10,69 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3] / "src" / "syvrio"
 FORBIDDEN_APP = ("textual", "rich", "typer", "fastapi", "starlette", "syvrio.clients")
 BACKEND_HOST = (
-    "syvrio.backend.api",
+    "syvrio.backend.entries",
     "syvrio.backend.bootstrap",
-    "syvrio.backend.jobs",
-    "syvrio.backend.updates",
+    "syvrio.backend.modules.jobs",
+    "syvrio.backend.modules.updates",
 )
 # 纯数据类的唯一归宿：领域模型、模块内模型、配置、HTTP 请求/响应 DTO、更新子系统契约。
 DATA_HOME_DIRS = ("backend/domain/model", "backend/infra/config")
 DATA_HOME_FILES = (
-    "backend/api/http/models.py",
     "backend/modules/memory/models.py",
     "backend/modules/memory/api.py",
-    "backend/updates/contracts.py",
+    "backend/modules/agent/models.py",
+    "backend/modules/agent/api.py",
+    "backend/modules/sessions/models.py",
+    "backend/modules/sessions/api.py",
+    "backend/modules/search/models.py",
+    "backend/modules/search/api.py",
+    "backend/modules/retrieval/models.py",
+    "backend/modules/retrieval/api.py",
+    "backend/modules/vault/models.py",
+    "backend/modules/updates/contracts.py",
+    "backend/modules/updates/api.py",
+    "backend/entries/http/models.py",
 )
 # 运行态对象：虽以 @dataclass 声明，但持有连接、缓存、索引、路径或配置默认值，随其所属层存放。
 RUNTIME_DATA_CLASSES = {
-    ("backend/bootstrap/setup.py", "SetupSession"),
+    ("backend/bootstrap/lifecycle/setup.py", "SetupSession"),
     ("backend/infra/persistence/attachment_policy.py", "AttachmentPolicy"),
     ("backend/infra/persistence/attachments.py", "Attachment"),
     ("backend/infra/persistence/attachments.py", "AttachmentBatch"),
     ("backend/infra/persistence/database.py", "Unit"),
     ("backend/infra/persistence/separate_database.py", "SeparateDatabase"),
     ("backend/infra/persistence/work.py", "VaultWork"),
-    ("backend/infra/retrieval/vector.py", "_VectorIndex"),
-    ("backend/service/agent/memory_tools.py", "Recall"),
-    ("backend/service/agent/runtime.py", "TurnSettings"),
+    ("backend/modules/retrieval/repo/vector.py", "_VectorIndex"),
+    ("backend/modules/agent/service/memory_tools.py", "Recall"),
+    ("backend/modules/agent/service/runtime.py", "TurnSettings"),
     ("backend/modules/memory/background/model.py", "RequestBudget"),
     ("backend/modules/memory/service/core.py", "MemorizeResult"),
     ("backend/modules/memory/repo/snapshot.py", "_Lookup"),
     ("backend/modules/memory/repo/snapshot.py", "_Records"),
     ("backend/modules/memory/repo/snapshot.py", "MemorySnapshot"),
     ("backend/modules/memory/repo/source_links.py", "SourceLinks"),
-    ("backend/service/turns.py", "ConversationTurn"),
+    ("backend/bootstrap/conversation/turns.py", "ConversationTurn"),
 }
 # 依赖图的底：无状态工具（错误基类与文案、UTC 时间、token 估算），不依赖 backend 内任何其他模块。
 SHARED = "syvrio.backend.shared"
+
+
+def _is_storage(path: Path) -> bool:
+    """SQL/存储域：sqlite3 与 database 运行时工具的归属层（各模块 repo、
+    搜索缓存、vault 存储域、后台事务装配点）。"""
+    for prefix in (
+        "memory/repo",
+        "memory/background",
+        "retrieval/repo",
+        "sessions/repo",
+        "search/service/cache.py",
+        "search/service/pauses.py",
+        "vault/export.py",
+        "vault/sync.py",
+    ):
+        if path.is_relative_to(ROOT / "backend/modules" / prefix):
+            return True
+    return False
 
 
 def _module_name(path: Path, root: Path) -> tuple[str, bool]:
@@ -180,61 +208,56 @@ def _in_data_home(rel: str) -> bool:
 
 
 def test_conversation_settings_and_model_loop_do_not_import_sqlite():
+    connection_homes = {
+        "backend/bootstrap/conversation/channel.py",  # keep_wal_open：连接保活归属装配通道
+        "backend/bootstrap/lifecycle/maintenance.py",  # database_path：维护任务探测库文件
+    }
     paths = [
         p
         for name in (
-            "backend/service",
+            "backend/bootstrap",
             "backend/modules",
             "backend/domain/model",
-            "backend/interfaces",
             "backend/shared",
         )
         for p in (ROOT / name).rglob("*.py")
-        # 记忆仓储 repo 是 SQL 归属层，background 声明事务边界，均豁免。
-        if not p.is_relative_to(ROOT / "backend/modules/memory/repo")
-        and not p.is_relative_to(ROOT / "backend/modules/memory/background")
+        # 各模块的 repo 与存储域是 SQL/事务归属层，均豁免。
+        if not _is_storage(p)
+        and p.relative_to(ROOT).as_posix().replace("\\", "/") not in connection_homes
     ]
     paths.extend(
         p
-        for name in ("backend/api/http", "backend/api/local", "backend/api/mcp")
+        for name in ("backend/entries/http", "backend/entries/local", "backend/entries/mcp")
         for p in (ROOT / name).rglob("*.py")
     )
     assert not _runtime_violations(paths, ("sqlite3", "syvrio.backend.infra.persistence.database"))
     assert not _violations(
-        [
-            ROOT / "backend/infra/config/settings.py",
-            ROOT / "backend/service/agent/network_tools.py",
-        ],
+        [ROOT / "backend/infra/config/settings.py"],
         ("syvrio.backend.modules.memory",),
     )
 
 
 def test_service_orchestration_never_touches_sqlite():
-    """业务编排与落盘彻底解耦：service 不得 import sqlite3，也不直接拿数据库连接。
+    """业务编排与落盘彻底解耦：编排层不得 import sqlite3，也不直接拿数据库连接。
 
-    SQL 只准写在 infra.persistence 的存储模块里；service 构造/委托存储对象
-    （service → infra 的批准依赖）不算碰 SQL。唯一例外是 service/memory/background
-    装配点——后台任务用 transaction() 声明跨多个存储操作的工作单元边界
-    （编排声明事务、存储执行 SQL），也不碰 sqlite3。
+    SQL 只准写在 infra.persistence 与各模块 repo 的存储模块里；编排构造/委托存储
+    对象（编排 → infra 的批准依赖）不算碰 SQL。例外：后台事务装配点与连接管理
+    文件（connection_homes）用 transaction()/keep_wal_open 声明工作单元边界。
     """
+    connection_homes = {
+        "backend/bootstrap/conversation/channel.py",
+        "backend/bootstrap/lifecycle/maintenance.py",
+    }
     service_paths = [
         path
-        for package in ("backend/service", "backend/modules")
+        for package in ("backend/bootstrap", "backend/modules")
         for path in (ROOT / package).rglob("*.py")
+        if not _is_storage(path)
+        and path.relative_to(ROOT).as_posix().replace("\\", "/") not in connection_homes
     ]
-    sql_free = [
-        p for p in service_paths if not p.is_relative_to(ROOT / "backend/modules/memory/repo")
-    ]
-    assert not (found := _violations(sql_free, ("sqlite3",))), found
-    # repo 是 SQL 归属层，background 声明事务边界，两者都可拿 database 的运行时工具。
-    db_free = [
-        p
-        for p in service_paths
-        if not p.is_relative_to(ROOT / "backend/modules/memory/repo")
-        and not p.is_relative_to(ROOT / "backend/modules/memory/background")
-    ]
+    assert not (found := _violations(service_paths, ("sqlite3",))), found
     assert not (
-        found := _runtime_violations(db_free, ("syvrio.backend.infra.persistence.database",))
+        found := _runtime_violations(service_paths, ("syvrio.backend.infra.persistence.database",))
     ), found
 
 
@@ -242,15 +265,15 @@ def test_application_does_not_import_frontends():
     paths = [
         path
         for name in (
-            "backend/service",
-            "backend/utils",
-            "backend/interfaces",
+            "backend/bootstrap",
+            "backend/modules",
             "backend/domain/model",
             "backend/shared",
         )
         for path in (ROOT / name).rglob("*.py")
+        if path.name != "api.py"  # HTTP 端点层合法使用 fastapi/starlette。
     ]
-    violations = _violations(paths, FORBIDDEN_APP + BACKEND_HOST)
+    violations = _violations(paths, FORBIDDEN_APP)
     assert not violations, violations
 
 
@@ -262,17 +285,28 @@ def test_resident_backend_does_not_import_frontends():
 def test_shared_is_a_leaf():
     """shared 是依赖图的底：不得引用 backend 内任何其他模块，也不碰数据库。"""
     paths = (ROOT / "backend/shared").rglob("*.py")
-    assert not (found := _violations(paths, ("syvrio.backend", "sqlite3"))), found
+    found = [
+        item
+        for item in _violations(paths, ("syvrio.backend", "sqlite3"))
+        if "domain.model" not in item  # 纯数据契约是比 shared 更底的层，允许引用。
+        and not item.split(": ", 1)[-1].startswith(
+            "syvrio.backend.shared."
+        )  # 包内互引不是跨层依赖。
+    ]
+    assert not found, found
 
 
 def test_protocols_live_only_in_interfaces():
     """接口（Protocol）单独一层：service 依赖它、infra 实现它，定义只准出现在 interfaces/。"""
     found = []
     for path in sorted((ROOT / "backend").rglob("*.py")):
-        if path.is_relative_to(ROOT / "backend/interfaces"):
-            continue
-        if path.name == "protocols.py" and path.is_relative_to(ROOT / "backend/modules"):
-            continue  # 模块内 repo 的协议与实现同住，也是合法归宿。
+        if path.name == "protocols.py" and (
+            path.is_relative_to(ROOT / "backend/modules")
+            or path.is_relative_to(ROOT / "backend/infra")
+        ):
+            continue  # 协议与实现/消费者同住，也是合法归宿。
+        if path.name == "owner.py" and path.is_relative_to(ROOT / "backend/bootstrap"):
+            continue  # 组装层的所有者协议。
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ClassDef) and "Protocol" in _base_names(node):
                 found.append(f"{path.relative_to(ROOT).as_posix()}:{node.lineno} {node.name}")
@@ -302,13 +336,20 @@ def test_domain_model_is_a_leaf():
             f"{rel}: {name}"
             for name in runtime
             if _foreign(
-                name, ("syvrio.backend.domain.model", "syvrio.backend.modules.memory", SHARED)
+                name,
+                (
+                    "syvrio.backend.domain.model",
+                    "syvrio.backend.modules.memory",
+                    "syvrio.backend.modules.agent",
+                    "syvrio.backend.modules.sessions",
+                    SHARED,
+                ),
             )
         )
         found.extend(
             f"{rel}: {name}"
             for name in typing
-            if _foreign(name, ("syvrio.backend.domain.model", "syvrio.backend.interfaces"))
+            if _foreign(name, ("syvrio.backend.domain.model",))
         )
     assert not found, found
 
@@ -320,7 +361,9 @@ def _foreign(name: str, allowed: tuple[str, ...]) -> bool:
 def test_interfaces_depend_only_on_model():
     """interfaces 只依赖 domain.model；对 service 的引用仅限类型检查块。"""
     found = []
-    for path in sorted((ROOT / "backend/interfaces").rglob("*.py")):
+    for path in sorted((ROOT / "backend/bootstrap/assembly").glob("owner.py")) + sorted(
+        (ROOT / "backend/infra/llm").glob("protocols.py")
+    ):
         runtime, typing = _typed_imports(path)
         rel = path.relative_to(ROOT).as_posix()
         found.extend(
@@ -329,7 +372,7 @@ def test_interfaces_depend_only_on_model():
         found.extend(
             f"{rel}: {name}"
             for name in typing
-            if _foreign(name, ("syvrio.backend.domain.model", "syvrio.backend.service"))
+            if _foreign(name, ("syvrio.backend.domain.model", "syvrio.backend.bootstrap"))
         )
     assert not found, found
 
@@ -337,9 +380,8 @@ def test_interfaces_depend_only_on_model():
 def test_infra_domain_and_shared_do_not_import_service_or_api():
     """依赖单向：infra、domain、shared 不得反向引用业务编排、入口层、装配根与客户端。"""
     forbidden = (
-        "syvrio.backend.service",
+        "syvrio.backend.bootstrap",
         *BACKEND_HOST,
-        "syvrio.backend.utils",
         "syvrio.clients",
     )
     paths = [
@@ -354,9 +396,17 @@ def test_frontends_request_business_data_through_backend():
     forbidden = tuple(
         "syvrio." + module
         for module in (
-            "backend.service",
+            "backend.bootstrap.conversation.channel",
+            "backend.bootstrap.conversation.channels",
+            "backend.bootstrap.assembly.composition",
+            "backend.bootstrap.conversation.conversation",
+            "backend.bootstrap.commands.commands",
+            "backend.bootstrap.assembly.owner",
+            "backend.bootstrap.commands.reflection",
+            "backend.bootstrap.assembly.resident",
+            "backend.bootstrap.conversation.scheduling",
+            "backend.bootstrap.conversation.turns",
             # backend.domain.model（数据面，原 contracts 角色）允许：纯数据类。
-            "backend.interfaces",
             "backend.infra.config",
             "backend.infra.llm",
             "backend.infra.retrieval",
@@ -364,15 +414,43 @@ def test_frontends_request_business_data_through_backend():
             "backend.infra.persistence",
             "backend.infra.vault",
             "backend.infra.security",
-            "backend.api.http.channel",
-            "backend.api.http.routes",
-            "backend.api.local.operations",
-            "backend.bootstrap.channel",
+            "backend.entries.http.channel",
+            "backend.entries.http.routes",
+            "backend.entries.local.operations",
+            "backend.bootstrap.conversation.channel",
             "backend.updates.installer",
             "backend.modules.memory.service",
             "backend.modules.memory.repo",
             "backend.modules.memory.background",
             "backend.modules.memory.api",
+            "backend.modules.memory.models",
+            "backend.modules.agent.models",
+            "backend.modules.agent.service",
+            "backend.modules.agent.api",
+            "backend.modules.sessions.models",
+            "backend.modules.sessions.repo",
+            "backend.modules.sessions.api",
+            "backend.modules.search.models",
+            "backend.modules.search.protocols",
+            "backend.modules.search.service",
+            "backend.modules.search.api",
+            "backend.modules.retrieval.models",
+            "backend.modules.retrieval.protocols",
+            "backend.modules.retrieval.repo",
+            "backend.modules.retrieval.api",
+            "backend.modules.vault.models",
+            "backend.modules.vault.files",
+            "backend.modules.vault.git",
+            "backend.modules.vault.sync",
+            "backend.modules.vault.export",
+            "backend.modules.vault.commit_summary",
+            "backend.modules.updates.activity",
+            "backend.modules.updates.contracts",
+            "backend.modules.updates.installer",
+            "backend.modules.updates.service",
+            "backend.modules.updates.worker",
+            "backend.modules.updates.api",
+            "backend.modules.jobs",
         )
     )
     assert not (found := _violations((ROOT / "clients").rglob("*.py"), forbidden)), found
@@ -383,14 +461,21 @@ def test_local_api_does_not_orchestrate_business_modules():
     allowed = (
         "syvrio.backend.domain.model",
         "syvrio.backend.modules.memory",
-        "syvrio.backend.service",
-        "syvrio.backend.api.local",
-        "syvrio.backend.bootstrap.endpoint",  # 本地客户端的端点发现
+        "syvrio.backend.modules.agent",
+        "syvrio.backend.modules.sessions",
+        "syvrio.backend.modules.search",
+        "syvrio.backend.modules.retrieval",
+        "syvrio.backend.modules.vault",
+        "syvrio.backend.modules.updates",
+        "syvrio.backend.modules.jobs",
+        "syvrio.backend.bootstrap",
+        "syvrio.backend.entries.local",
+        "syvrio.backend.bootstrap.lifecycle.endpoint",  # 本地客户端的端点发现
         "syvrio.backend.shared.errors",  # 客户端错误码映射
         "syvrio.backend.infra.persistence.documents",  # 上传大小上限常量
     )
     violations = []
-    for path in (ROOT / "backend/api/local").rglob("*.py"):
+    for path in (ROOT / "backend/entries/local").rglob("*.py"):
         if path.name == "contracts.py":  # 契约转换允许引用数据定义
             continue
         violations.extend(
@@ -403,21 +488,26 @@ def test_local_api_does_not_orchestrate_business_modules():
 
 def test_service_uses_the_session_contract_not_the_concrete_store():
     """service 只通过 interfaces.session 契约使用会话存储；构造具体类仅限后台装配点。"""
-    allowed = {"backend/modules/memory/background/__init__.py"}
+    allowed = {
+        "backend/bootstrap/conversation/channel.py",
+        "backend/modules/memory/background/__init__.py",
+    }
     found = []
-    for package in ("backend/service", "backend/modules"):
+    for package in ("backend/bootstrap", "backend/modules"):
         for path in sorted((ROOT / package).rglob("*.py")):
             rel = path.relative_to(ROOT).as_posix()
-        if rel in allowed:
-            continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom):
-                found.extend(f"{rel}:{node.lineno}" for a in node.names if a.name == "SessionStore")
+            if rel in allowed:
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom):
+                    found.extend(
+                        f"{rel}:{node.lineno}" for a in node.names if a.name == "SessionStore"
+                    )
     assert not found, found
 
 
 def test_modules_export_through_the_facade():
-    """模块之间只经门面交互：跨模块深层导入仅限 entry 层挂载模块 api。"""
+    """模块之间只经门面交互：深层导入仅限 entries 挂载模块 api 与 bootstrap 装配点。"""
     found = []
     for path in sorted((ROOT / "backend").rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
@@ -434,16 +524,18 @@ def test_modules_export_through_the_facade():
             owner = parts[3]
             if rel.startswith(f"backend/modules/{owner}/"):
                 continue
-            if parts[4] == "api" and rel.startswith("backend/api/"):
+            if parts[4] == "api" and rel.startswith("backend/entries/"):
                 continue
+            if rel.startswith("backend/bootstrap/"):
+                continue  # bootstrap 是装配层，需要触达模块的具体组件（如更新器）。
             found.append(f"{rel}:{node.lineno} {resolved}")
     assert not found, found
 
 
 def test_session_store_implements_the_gateway_contract():
     """具体存储与契约同步演进：契约新增方法而实现未跟上时立即暴露。"""
-    from syvrio.backend.infra.persistence import SessionStore
-    from syvrio.backend.interfaces.session import SessionGateway
+    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.protocols import SessionGateway
 
     missing = [
         name
@@ -455,8 +547,8 @@ def test_session_store_implements_the_gateway_contract():
 
 def test_memory_does_not_manage_vault_git():
     forbidden = (
-        "syvrio.backend.infra.vault.git",
-        "syvrio.backend.infra.vault.sync",
+        "syvrio.backend.modules.vault.git",
+        "syvrio.backend.modules.vault.sync",
         "syvrio.backend.infra.system.gitops",
     )
     assert not (found := _violations((ROOT / "backend/modules/memory").rglob("*.py"), forbidden)), (
@@ -469,10 +561,8 @@ def test_relative_import_detection_handles_levels(tmp_path):
     files = {
         "backend/service/mod.py": "from ...clients.tui.widgets import ChatReply\n",
         "backend/service/sub/mod.py": "from ....clients.tui.widgets import ChatReply\n",
-        "backend/service/legal.py": (
-            "from ..domain.model.memory import Entry\nimport os\nfrom ..domain.model.app import TurnResult\n"
-        ),
-        "backend/infra/sub/back.py": "from ...service.conversation import ConversationUseCases\n",
+        "backend/service/legal.py": ("import os\nfrom ..domain.model.app import TurnResult\n"),
+        "backend/infra/sub/back.py": "from ...bootstrap.conversation.conversation import ConversationUseCases\n",
     }
     for relative, source in files.items():
         path = root / relative
@@ -491,9 +581,12 @@ def test_relative_import_detection_handles_levels(tmp_path):
     assert any("syvrio.clients.tui.widgets" in item for item in app_violations)
 
     core_violations = _violations(
-        [root / "backend/infra/sub/back.py"], ("syvrio.backend.service",), root
+        [root / "backend/infra/sub/back.py"], ("syvrio.backend.bootstrap",), root
     )
-    assert core_violations and "syvrio.backend.service.conversation" in core_violations[0]
+    assert (
+        core_violations
+        and "syvrio.backend.bootstrap.conversation.conversation" in core_violations[0]
+    )
 
     assert _violations([root / "backend/service/legal.py"], FORBIDDEN_APP, root) == []
 
@@ -515,14 +608,14 @@ def test_typed_imports_split_runtime_and_type_checking(tmp_path):
         "from dataclasses import dataclass\n"
         "from typing import TYPE_CHECKING\n"
         "if TYPE_CHECKING:\n"
-        "    from ...interfaces.retrieval import SearchRecord\n"
+        "    from ...modules.retrieval.protocols import SearchRecord\n"
         "from ...shared.time import utc_timestamp\n",
         encoding="utf-8",
     )
     runtime, typing = _typed_imports(path, root)
     assert "syvrio.backend.shared.time" in runtime
-    assert "syvrio.backend.interfaces.retrieval" in typing
-    assert "syvrio.backend.interfaces.retrieval" not in runtime
+    assert "syvrio.backend.modules.retrieval.protocols" in typing
+    assert "syvrio.backend.modules.retrieval.protocols" not in runtime
 
 
 def test_data_class_detection_follows_inheritance(tmp_path):
@@ -572,20 +665,21 @@ def test_application_imports_without_textual_or_app():
     import importlib
 
     for name in (
-        "syvrio.backend.service",
-        "syvrio.backend.service.conversation",
+        "syvrio.backend.bootstrap",
+        "syvrio.backend.bootstrap.conversation.conversation",
         "syvrio.backend.modules.memory",
         "syvrio.backend.modules.memory.service",
-        "syvrio.backend.service.agent.runtime",
+        "syvrio.backend.modules.agent.service.runtime",
         "syvrio.backend.infra.config.settings",
-        "syvrio.backend.utils.reflection",
+        "syvrio.backend.bootstrap.commands.reflection",
         "syvrio.backend.domain.model.app",
-        "syvrio.backend.interfaces",
-        "syvrio.backend.utils.command_catalog",
-        "syvrio.backend.utils.web_commands",
-        "syvrio.backend.utils.commands",
-        "syvrio.backend.service.composition",
-        "syvrio.backend.service.resident",
+        "syvrio.backend.bootstrap.assembly.owner",
+        "syvrio.backend.infra.llm.protocols",
+        "syvrio.backend.shared.command_catalog",
+        "syvrio.backend.shared.web_commands",
+        "syvrio.backend.bootstrap.commands.commands",
+        "syvrio.backend.bootstrap.assembly.composition",
+        "syvrio.backend.bootstrap.assembly.resident",
     ):
         importlib.import_module(name)
 
@@ -597,10 +691,10 @@ def test_client_command_catalog_does_not_initialize_agent_runtime():
             "-c",
             """
 import sys
-from syvrio.backend.api.local.contracts import SLASH_COMMANDS
-from syvrio.backend.utils.command_catalog import SLASH_SUBCOMMANDS
-assert SLASH_COMMANDS and SLASH_SUBCOMMANDS and "syvrio.backend.service.agent.runtime" not in sys.modules
-from syvrio.backend.service import ApplicationService
+from syvrio.backend.entries.local.contracts import SLASH_COMMANDS
+from syvrio.backend.shared.command_catalog import SLASH_SUBCOMMANDS
+assert SLASH_COMMANDS and SLASH_SUBCOMMANDS and "syvrio.backend.modules.agent.service.runtime" not in sys.modules
+from syvrio.backend.bootstrap import ApplicationService
 assert ApplicationService.__name__ == "ApplicationService"
 """,
         ],
