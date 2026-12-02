@@ -4,20 +4,20 @@ import sqlite3
 
 import pytest
 
-from syvrio.backend.domain.model.memory import (
+from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig
+from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.infra.vault.files import initialize_vault
+from syvrio.backend.infra.vault.sync import GitSyncService
+from syvrio.backend.modules.memory.models import (
     Candidate,
     ExtractionResult,
     MemoryContext,
     MemoryDraft,
     PendingItem,
 )
-from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig
-from syvrio.backend.infra.persistence import SessionStore
-from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.vault.files import initialize_vault
-from syvrio.backend.infra.vault.sync import GitSyncService
-from syvrio.backend.service.memory.extractor import StaticExtractor
-from syvrio.backend.service.memory.service import MemoryService
+from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory.service.extractor import StaticExtractor
 from tests.support.storage import rejected, rows
 
 pytestmark = pytest.mark.memory
@@ -160,7 +160,7 @@ def test_init_creates_vault_git_and_readme(tmp_path):
 
 
 def test_undo_rejection_restores_original_candidate(tmp_path):
-    from syvrio.backend.service.memory.turn_undo import TurnJournal
+    from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
 
     service = make_service(tmp_path)
     session = SessionStore(service.paths).create()
@@ -420,7 +420,7 @@ def test_approve_rejects_secret_from_manually_edited_candidate(tmp_path):
 def test_failed_multi_file_operations_restore_every_file_and_can_retry(
     tmp_path, monkeypatch, operation, stage
 ):
-    from syvrio.backend.service.memory import service as service_module
+    from syvrio.backend.modules.memory.service import core as service_module
 
     svc = make_service(tmp_path)
     old = svc.note("最初事实", "old")

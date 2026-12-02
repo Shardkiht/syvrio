@@ -6,8 +6,8 @@ import time
 from datetime import UTC, datetime
 
 from syvrio.backend.domain.model.app import CommandResult
+from syvrio.backend.modules.memory import BackgroundMemory
 
-from ..service.memory.background import BackgroundMemory
 from ..shared.time import format_local_timestamp
 from .commands import is_command_form
 

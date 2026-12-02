@@ -16,9 +16,9 @@ from syvrio.backend.domain.model.app import (
     TurnResult,
     UndoOutcome,
 )
-from syvrio.backend.domain.model.memory import PendingItem
 from syvrio.backend.domain.model.session import Session
 from syvrio.backend.interfaces.session import SessionGateway
+from syvrio.backend.modules.memory import PendingItem, TurnUndoError, rename_session
 from syvrio.backend.service.agent.context import ContextManager
 from syvrio.backend.service.agent.insertion import TurnInsertion
 
@@ -28,8 +28,6 @@ from ..infra.persistence.attachments import AttachmentBatch
 from ..infra.persistence.errors import ConversationError, SessionProtectedError
 from ..infra.security.secrets import redact_secrets
 from ..service.agent.runtime import AgentRuntime, TurnSettings
-from ..service.memory.background.titles import rename_session
-from ..service.memory.turn_undo import TurnUndoError
 from ..shared.errors import ErrorCode, ErrorMessage
 from .scheduling import ConversationScheduler
 from .turns import ConversationTurn, TurnRegistry

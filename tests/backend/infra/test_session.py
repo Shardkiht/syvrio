@@ -50,8 +50,9 @@ def test_navigation_snapshots_are_detached_and_follow_archive_moves(tmp_path):
 def test_title_job_survives_restart_and_uses_first_valid_exchange(service, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import job_key
-    from syvrio.backend.service.memory.background import BackgroundMemory, titles
+    from syvrio.backend.modules.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory.background import titles as titles
+    from syvrio.backend.modules.memory.repo.jobs import job_key
 
     backend = BackgroundMemory(service)
     store = backend.sessions
@@ -102,8 +103,9 @@ def test_title_job_survives_restart_and_uses_first_valid_exchange(service, monke
 def test_generated_title_only_reads_title_evidence(service, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import job_key
-    from syvrio.backend.service.memory.background import BackgroundMemory, titles
+    from syvrio.backend.modules.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory.background import titles as titles
+    from syvrio.backend.modules.memory.repo.jobs import job_key
 
     service.initialize_files()
     bg = BackgroundMemory(service)
@@ -129,7 +131,8 @@ def test_generated_title_only_reads_title_evidence(service, monkeypatch):
 def test_title_generation_disables_thinking_and_bounds_output(service, monkeypatch):
     from types import SimpleNamespace
 
-    from syvrio.backend.service.memory.background import model, titles
+    from syvrio.backend.modules.memory.background import model as model
+    from syvrio.backend.modules.memory.background import titles as titles
 
     service.config.llm.reasoning_effort = "max"
     service.config.llm.spark_thinking = "enabled"
@@ -156,7 +159,7 @@ def test_title_generation_disables_thinking_and_bounds_output(service, monkeypat
 
 
 def test_fast_reasoning_effort_follows_declared_levels(service, monkeypatch):
-    from syvrio.backend.service.memory.background import model
+    from syvrio.backend.modules.memory.background import model as model
 
     llm = service.config.llm
     monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: ("none", "high"))
@@ -179,8 +182,9 @@ def test_fast_reasoning_effort_follows_declared_levels(service, monkeypatch):
 def test_missing_title_credentials_leave_history_readable(service, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job
-    from syvrio.backend.service.memory.background import BackgroundMemory, titles
+    from syvrio.backend.modules.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory.background import titles as titles
+    from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 
     backend = BackgroundMemory(service)
     session = backend.sessions.create()

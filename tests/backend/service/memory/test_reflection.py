@@ -9,16 +9,18 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from syvrio.backend.domain.model.memory import (
+from syvrio.backend.infra.config import QIANWEN_BASE_URL, LLMConfig
+from syvrio.backend.modules.memory.background import BackgroundMemory
+from syvrio.backend.modules.memory.background import dream as dream
+from syvrio.backend.modules.memory.background import model as model
+from syvrio.backend.modules.memory.background.dream import Dream
+from syvrio.backend.modules.memory.models import (
     MemoryContext,
     MemoryDraft,
     MemoryUpdate,
     ReflectionResponse,
 )
-from syvrio.backend.infra.config import QIANWEN_BASE_URL, LLMConfig
-from syvrio.backend.infra.persistence.memory.jobs import read_job, save_job
-from syvrio.backend.service.memory.background import BackgroundMemory, dream, model
-from syvrio.backend.service.memory.background.dream import Dream
+from syvrio.backend.modules.memory.repo.jobs import read_job, save_job
 from syvrio.backend.shared.tokens import estimate_tokens
 from syvrio.backend.utils.reflection import DreamCommandHandler
 

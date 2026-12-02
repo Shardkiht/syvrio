@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from ....infra.persistence.memory.jobs import job_key, read_job, save_job
+from ..repo.jobs import job_key, read_job, save_job
 from .dream import Dream
 
 

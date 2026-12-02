@@ -3,9 +3,9 @@ from __future__ import annotations
 import calendar
 from datetime import date, timedelta
 
-from syvrio.backend.domain.model.memory import MemoryContext
+from syvrio.backend.modules.memory.models import MemoryContext
 
-from ...shared.time import timestamp_calendar_date
+from ....shared.time import timestamp_calendar_date
 
 
 def date_bounds(value: str) -> tuple[date, date]:

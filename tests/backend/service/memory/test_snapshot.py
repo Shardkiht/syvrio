@@ -6,13 +6,13 @@ from threading import Event
 
 import pytest
 
-from syvrio.backend.domain.model.memory import MemoryDraft, RecallRecord
 from syvrio.backend.infra.persistence import audit
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.persistence.memory.snapshot import MemorySnapshot
-from syvrio.backend.infra.persistence.memory.store import MemoryStore
 from syvrio.backend.infra.persistence.store import SessionStore
-from syvrio.backend.service.memory.turn_undo import TurnJournal
+from syvrio.backend.modules.memory.models import MemoryDraft, RecallRecord
+from syvrio.backend.modules.memory.repo.snapshot import MemorySnapshot
+from syvrio.backend.modules.memory.repo.store import MemoryStore
+from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
 
 pytestmark = pytest.mark.memory
 

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.domain.model.memory import Candidate
 from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.modules.memory.models import Candidate
 from syvrio.backend.service.agent.file_tools import document_paths, file_handlers
 from syvrio.backend.service.agent.tools import build_tools
 

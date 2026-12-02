@@ -18,7 +18,7 @@ from syvrio.backend.infra.config.settings import SettingsManager
 from syvrio.backend.infra.llm import fetch_provider_models
 from syvrio.backend.infra.llm.client import effective_context_window
 from syvrio.backend.infra.llm.providers import PRESETS
-from syvrio.backend.service.memory.service import MemoryService
+from syvrio.backend.modules.memory.service.core import MemoryService
 
 pytestmark = pytest.mark.config
 

@@ -22,6 +22,7 @@ from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLL
 from syvrio.backend.infra.persistence import new_message_id
 from syvrio.backend.interfaces.llm import ChatModel
 from syvrio.backend.interfaces.session import SessionGateway
+from syvrio.backend.modules.memory import MemoryService, TurnJournal, TurnUndoError, rename_session
 from syvrio.backend.service.agent.context import (
     ContextManager,
     estimate_tool_tokens,
@@ -42,9 +43,6 @@ from ...infra.persistence.attachments import AttachmentBatch
 from ...infra.security.secrets import redact_secrets
 from ...infra.vault.files import load_persona
 from ...shared.errors import ErrorMessage
-from ..memory.background.titles import rename_session
-from ..memory.service import MemoryService
-from ..memory.turn_undo import TurnJournal, TurnUndoError
 from .evidence import RecallContext
 from .file_tools import document_paths
 from .insertion import TurnInsertion

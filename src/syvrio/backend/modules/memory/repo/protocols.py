@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from syvrio.backend.domain.model.memory import ExtractionResult
+from syvrio.backend.modules.memory.models import ExtractionResult
 
 __all__ = [
     "Extractor",

@@ -9,15 +9,15 @@ from threading import Event
 
 import pytest
 
-from syvrio.backend.domain.model.memory import MemoryCorrection, MemoryDraft
 from syvrio.backend.infra.config import Config, RetrievalConfig
 from syvrio.backend.infra.persistence import SessionStore
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.persistence.memory.jobs import job_key, read_job, save_job
-from syvrio.backend.service.memory.background import dream
-from syvrio.backend.service.memory.background.dream import Dream
-from syvrio.backend.service.memory.service import MemoryService
-from syvrio.backend.service.memory.turn_undo import TurnJournal, TurnUndoError
+from syvrio.backend.modules.memory.background import dream as dream
+from syvrio.backend.modules.memory.background.dream import Dream
+from syvrio.backend.modules.memory.models import MemoryCorrection, MemoryDraft
+from syvrio.backend.modules.memory.repo.jobs import job_key, read_job, save_job
+from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory.service.turn_undo import TurnJournal, TurnUndoError
 
 pytestmark = pytest.mark.memory
 

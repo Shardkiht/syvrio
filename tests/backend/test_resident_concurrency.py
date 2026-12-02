@@ -12,8 +12,8 @@ from syvrio.backend.api.http.channel import APIChannel
 from syvrio.backend.api.http.routes import create_api
 from syvrio.backend.infra.persistence.errors import ConversationError
 from syvrio.backend.infra.persistence.locking import VaultLock
-from syvrio.backend.infra.persistence.memory.jobs import job_key
-from syvrio.backend.service.memory.background import titles
+from syvrio.backend.modules.memory.background import titles as titles
+from syvrio.backend.modules.memory.repo.jobs import job_key
 from syvrio.backend.service.turns import ConversationTurn
 
 pytestmark = pytest.mark.web
@@ -46,7 +46,7 @@ def test_manual_maintenance_wakes_resident_and_allows_writes_during_comparison(
             ]
         )
 
-    monkeypatch.setattr("syvrio.backend.service.memory.background.maintenance.model.ask", compare)
+    monkeypatch.setattr("syvrio.backend.modules.memory.background.maintenance.model.ask", compare)
     monkeypatch.setattr(cli, "_service", lambda config: client)
     runner = CliRunner()
     try:

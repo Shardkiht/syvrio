@@ -11,8 +11,8 @@ from evals.conversation_recall_eval import (
     evidence_score,
     load_corpus,
 )
-from syvrio.backend.domain.model.memory import RecallEntry
 from syvrio.backend.infra.retrieval import vector
+from syvrio.backend.modules.memory.models import RecallEntry
 from syvrio.backend.service.agent.context import MEMORY_TEMPLATE
 from syvrio.backend.service.agent.recall import memory_references
 from syvrio.backend.service.agent.registry import ToolRegistry

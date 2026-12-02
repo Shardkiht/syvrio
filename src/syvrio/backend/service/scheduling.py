@@ -8,12 +8,12 @@ from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING
 
 from syvrio.backend.domain.model.app import CommandResult, MessageEdit, TurnResult
+from syvrio.backend.modules.memory import TurnUndoError
 
 from ..infra.observability.diagnostics import record_event
 from ..infra.persistence import SESSION_ID_RE
 from ..infra.persistence.attachments import AttachmentBatch
 from ..infra.persistence.errors import ConversationError
-from ..service.memory.turn_undo import TurnUndoError
 from ..shared.errors import ErrorCode, ErrorMessage
 from ..utils.command_catalog import parse_command
 from ..utils.commands import CommandDispatcher

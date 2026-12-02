@@ -7,7 +7,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from syvrio.backend.service.memory.service import MemoryService
+from syvrio.backend.modules.memory.service.core import MemoryService
 
 if __name__ == "__main__" and not __package__:
     from retrieval_fixture import guard_vector

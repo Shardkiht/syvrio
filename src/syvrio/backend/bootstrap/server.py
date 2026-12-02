@@ -7,10 +7,11 @@ import secrets
 import socket
 from pathlib import Path
 
+from syvrio.backend.modules.memory import MemoryService
+
 from ..api.http.channel import APIChannel
 from ..api.http.routes import create_api
 from ..infra.config import ConfigError, load_config
-from ..service.memory.service import MemoryService
 from .endpoint import client_paths, publish
 from .ownership import BackendLease
 

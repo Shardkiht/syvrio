@@ -7,11 +7,11 @@ from typing import Callable
 from syvrio.backend.domain.model.agent import ToolOutcome as ToolOutcome
 from syvrio.backend.domain.model.agent import ToolSpec as ToolSpec
 from syvrio.backend.domain.model.session import Session
+from syvrio.backend.modules.memory import MemoryService
 
 from ...infra.config import Config, LLMConfig
 from ...infra.search import SearchRouter
 from ...infra.search.fetch_router import FetchRouter
-from ..memory.service import MemoryService
 from .evidence import RecallContext
 from .file_tools import file_handlers
 from .memory_tools import register_memory_tools

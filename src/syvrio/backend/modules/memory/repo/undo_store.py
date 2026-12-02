@@ -7,12 +7,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from syvrio.backend.domain.model.memory import UndoEffect
 from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.modules.memory.models import UndoEffect
 
-from .. import evidence_versions
-from ..audit import revert_memory_change
-from ..database import encode, transaction
+from ....infra.persistence import evidence_versions
+from ....infra.persistence.audit import revert_memory_change
+from ....infra.persistence.database import encode, transaction
 from .source_links import SOURCES_BY_OWNER, references
 
 _active: ContextVar[tuple[str, str] | None] = ContextVar("turn_journal", default=None)

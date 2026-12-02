@@ -9,9 +9,9 @@ from collections.abc import Callable
 
 from syvrio.backend.domain.model.agent import ChatProposal, ProposalDecision, ReviewedEvidence
 from syvrio.backend.domain.model.session import Session
+from syvrio.backend.modules.memory import MemoryService, pending_view
 
 from ...shared.errors import SyvrioError
-from ..memory.service import MemoryService, pending_view
 
 
 def emotion_sources(session: Session, message_id: str) -> list[str]:

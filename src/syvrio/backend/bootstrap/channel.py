@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
+from syvrio.backend.modules.memory import BackgroundMemory, MemoryService, get_service
+
 from ..api.local.operations import ResidentOperations
 from ..api.mcp.writes import MCPWrites
 from ..infra.llm import LiteLLMChatModel
@@ -20,8 +22,6 @@ from ..service.agent.runtime import AgentRuntime
 from ..service.channels import ConversationDirectory
 from ..service.composition import ApplicationService
 from ..service.conversation import ConversationUseCases
-from ..service.memory.background import BackgroundMemory
-from ..service.memory.service import MemoryService, get_service
 from ..shared.errors import ErrorCode, ErrorMessage
 from ..updates.activity import ResidentActivity
 from ..utils.commands import CommandDispatcher

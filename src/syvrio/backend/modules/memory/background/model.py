@@ -9,7 +9,7 @@ from datetime import date
 
 from pydantic import BaseModel
 
-from syvrio.backend.domain.model.memory import ProfileSummaryResponse, ReflectionResponse
+from syvrio.backend.modules.memory.models import ProfileSummaryResponse, ReflectionResponse
 
 from ....infra.config import Config
 from ....infra.llm.client import (
@@ -24,7 +24,7 @@ from ....infra.llm.client import (
 from ....infra.security.secrets import contains_secret
 from ....shared.errors import SyvrioError
 from ....shared.tokens import estimate_tokens
-from ..temporal import resolve_relative
+from ..service.temporal import resolve_relative
 
 MAX_DREAM_OUTPUT_TOKENS = 16_000
 MESSAGE_OVERHEAD = 64

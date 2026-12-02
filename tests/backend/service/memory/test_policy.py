@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from syvrio.backend.domain.model.memory import Candidate, ExtractionResult, MemoryDraft
-from syvrio.backend.service.memory.extractor import StaticExtractor
+from syvrio.backend.modules.memory.models import Candidate, ExtractionResult, MemoryDraft
+from syvrio.backend.modules.memory.service.extractor import StaticExtractor
 
 pytestmark = pytest.mark.memory
 

@@ -16,12 +16,12 @@ from syvrio.backend.infra.persistence.errors import (
     SessionProtectedError,
 )
 from syvrio.backend.infra.vault.sync import GitSyncService
+from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.service.agent.context import ContextManager
 from syvrio.backend.service.agent.runtime import AgentRuntime
 from syvrio.backend.service.channels import ConversationDirectory
 from syvrio.backend.service.composition import ApplicationService
 from syvrio.backend.service.conversation import ConversationUseCases
-from syvrio.backend.service.memory.service import MemoryService
 from syvrio.backend.service.turns import ConversationTurn, TurnRegistry
 
 pytestmark = pytest.mark.agent

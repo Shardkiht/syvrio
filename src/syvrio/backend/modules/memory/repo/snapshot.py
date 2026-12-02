@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 from itertools import accumulate, batched, chain
 from types import MappingProxyType
 
-from syvrio.backend.domain.model.memory import RecallRecord
+from syvrio.backend.modules.memory.models import RecallRecord
 
-from ..database import encode
+from ....infra.persistence.database import encode
 
 _PAGE = 256
 _BUCKETS = 256

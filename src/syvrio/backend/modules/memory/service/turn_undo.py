@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from syvrio.backend.domain.model.paths import SyvrioPaths
 
-from ...infra.persistence.memory.undo_store import UndoStore
-from ...shared.errors import SyvrioError
+from ....shared.errors import SyvrioError
+from ..repo.undo_store import UndoStore
 
 
 class TurnUndoError(SyvrioError, ValueError):

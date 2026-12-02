@@ -216,7 +216,7 @@ def stats(corpus: list[dict]) -> dict:
 
 
 def real_vault_stats(vault: Path) -> dict:
-    from syvrio.backend.infra.persistence.memory.store import MemoryStore
+    from syvrio.backend.modules.memory.repo.store import MemoryStore
 
     store = MemoryStore(vault)
     return stats([{"text": e.text} for e in store.entries()])

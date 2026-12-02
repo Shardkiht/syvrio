@@ -5,8 +5,8 @@ from pathlib import Path
 from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import vault_paths
 
-from ..audit import append_audit
-from ..database import transaction
+from ....infra.persistence.audit import append_audit
+from ....infra.persistence.database import transaction
 
 
 class AuditLog:

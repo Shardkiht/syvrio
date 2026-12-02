@@ -2,10 +2,10 @@
 
 import json
 
-from syvrio.backend.domain.model.memory import JobKey
 from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.modules.memory.models import JobKey
 
-from ..database import encode, transaction
+from ....infra.persistence.database import encode, transaction
 
 
 def job_key(paths, kind, target):

@@ -12,8 +12,8 @@ from evals import field_lookup_eval, memory_eval, short_facts_eval
 from evals.retrieval_eval import load_data
 from evals.sandbox import eval_environment
 from syvrio.backend.domain.model.paths import SyvrioPaths
-from syvrio.backend.infra.persistence.memory.store import MemoryStore
 from syvrio.backend.infra.persistence.paths import bind_runtime
+from syvrio.backend.modules.memory.repo.store import MemoryStore
 
 pytestmark = pytest.mark.memory
 

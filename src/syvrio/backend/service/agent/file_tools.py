@@ -4,15 +4,13 @@ import re
 from pathlib import Path
 from typing import Callable
 
-from syvrio.backend.domain.model.memory import Candidate
 from syvrio.backend.domain.model.session import Session
+from syvrio.backend.modules.memory import Candidate, MemoryService, split_chunks
 
 from ...infra.config import LLMConfig
 from ...infra.persistence.documents import SUPPORTED_SUFFIXES, read_document
 from ...infra.security.secrets import redact_secrets
 from ...shared.errors import ErrorMessage
-from ..memory.extractor import split_chunks
-from ..memory.service import MemoryService
 from .evidence import RecallContext
 
 

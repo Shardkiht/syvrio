@@ -54,20 +54,6 @@ class UpdateRequest(BaseModel):
     confirmed: StrictBool
 
 
-class ManualMemoryRequest(BaseModel):
-    text: str = Field(min_length=1)
-    confirmed: StrictBool
-
-
-class AddMemoryRequest(ManualMemoryRequest):
-    topic: str = Field(min_length=1)
-    request_id: str = Field(pattern=r"^[0-9a-f]{32}$")
-
-
-class EditMemoryRequest(ManualMemoryRequest):
-    expected_revision: int = Field(ge=1)
-
-
 class ContextUsageResponse(BaseModel):
     session_id: str | None
     used: int
