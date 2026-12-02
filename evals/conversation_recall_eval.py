@@ -23,10 +23,10 @@ from syvrio.backend.infra.config import (
     RetrievalConfig,
     SearchConfig,
 )
-from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.modules.agent.service.runtime import AgentRuntime
+from syvrio.backend.modules.agent.service.tools import build_tools
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.service.agent.runtime import AgentRuntime
-from syvrio.backend.service.agent.tools import build_tools
+from syvrio.backend.modules.sessions import SessionStore
 
 if __package__:
     from .retrieval_fixture import MODEL, evidence_ids, guard_vector, tool_search

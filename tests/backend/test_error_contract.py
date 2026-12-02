@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from syvrio.backend.api.http.channel import APIError
-from syvrio.backend.api.http.errors import CONVERSATION_DEFAULT_STATUS, CONVERSATION_STATUS
+from syvrio.backend.entries.http.channel import APIError
+from syvrio.backend.entries.http.errors import CONVERSATION_DEFAULT_STATUS, CONVERSATION_STATUS
 from syvrio.backend.infra.persistence.errors import ConversationError
 from syvrio.backend.shared.errors import ErrorCode, ErrorMessage
 

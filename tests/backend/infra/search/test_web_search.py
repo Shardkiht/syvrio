@@ -7,15 +7,7 @@ import socket
 import httpx
 import pytest
 
-from syvrio.backend.api.mcp.server import build_server
-from syvrio.backend.domain.model.search import (
-    FetchQuery,
-    FetchResult,
-    ProviderError,
-    ProviderErrorKind,
-    SearchQuery,
-    SearchResult,
-)
+from syvrio.backend.entries.mcp.server import build_server
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
@@ -24,23 +16,31 @@ from syvrio.backend.infra.config import (
     SearchConfig,
     load_config,
 )
-from syvrio.backend.infra.persistence import SessionStore
 from syvrio.backend.infra.persistence.paths import vault_paths
-from syvrio.backend.infra.search import (
+from syvrio.backend.modules.agent.service.network_tools import SEARCH_NOTICE
+from syvrio.backend.modules.agent.service.tools import build_tools
+from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.search.models import (
+    FetchQuery,
+    FetchResult,
+    ProviderError,
+    ProviderErrorKind,
+    SearchQuery,
+    SearchResult,
+)
+from syvrio.backend.modules.search.service import (
     FetchRouter,
     SearchRouter,
     build_fetch_router,
     build_search_router,
 )
-from syvrio.backend.infra.search import daemon as daemon_module
-from syvrio.backend.infra.search.base import assert_public_fetch_url
-from syvrio.backend.infra.search.cache import SearchCache
-from syvrio.backend.infra.search.daemon import ensure_daemon
-from syvrio.backend.infra.search.providers.open_websearch import OpenWebSearchProvider
-from syvrio.backend.infra.search.router import normalize_url
-from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.service.agent.network_tools import SEARCH_NOTICE
-from syvrio.backend.service.agent.tools import build_tools
+from syvrio.backend.modules.search.service import daemon as daemon_module
+from syvrio.backend.modules.search.service.base import assert_public_fetch_url
+from syvrio.backend.modules.search.service.cache import SearchCache
+from syvrio.backend.modules.search.service.daemon import ensure_daemon
+from syvrio.backend.modules.search.service.providers.open_websearch import OpenWebSearchProvider
+from syvrio.backend.modules.search.service.router import normalize_url
+from syvrio.backend.modules.sessions import SessionStore
 
 pytestmark = pytest.mark.search
 
@@ -112,7 +112,7 @@ def test_http_provider_maps_fetch_result():
 
 @pytest.fixture
 def public_dns(monkeypatch):
-    from syvrio.backend.infra.search import base as search_base
+    from syvrio.backend.modules.search.service import base as search_base
 
     monkeypatch.setattr(
         search_base.socket,
@@ -144,7 +144,7 @@ def test_fetch_url_rejects_non_public_targets(url):
 
 
 def test_fetch_url_rejects_private_dns_answer(monkeypatch):
-    from syvrio.backend.infra.search import base as search_base
+    from syvrio.backend.modules.search.service import base as search_base
 
     monkeypatch.setattr(
         search_base.socket,
@@ -158,7 +158,7 @@ def test_fetch_url_rejects_private_dns_answer(monkeypatch):
 
 
 def test_fetch_url_allows_configured_fake_ip(monkeypatch):
-    from syvrio.backend.infra.search import base as search_base
+    from syvrio.backend.modules.search.service import base as search_base
 
     monkeypatch.setenv("FAKE_IP_CIDRS", "198.18.0.0/15")
     monkeypatch.setattr(
@@ -174,7 +174,7 @@ def test_fetch_url_allows_configured_fake_ip(monkeypatch):
 
 @pytest.mark.parametrize("final_url", ["https://example.com/", "https://example.com/final"])
 def test_router_fetch_allows_default_dual_stack_fake_dns(monkeypatch, final_url):
-    from syvrio.backend.infra.search import base as search_base
+    from syvrio.backend.modules.search.service import base as search_base
 
     monkeypatch.delenv("FAKE_IP_CIDRS", raising=False)
     monkeypatch.setattr(
@@ -406,7 +406,7 @@ def test_warmup_follows_configured_capabilities(
     monkeypatch, enabled, search, fetch, transport, auto_start, warm
 ):
     from syvrio.backend.infra.config import FetchConfig
-    from syvrio.backend.infra.search import daemon
+    from syvrio.backend.modules.search.service import daemon
 
     config = SearchConfig(
         enabled=enabled, providers=search, transport=transport, auto_start=auto_start
@@ -924,7 +924,7 @@ def test_budget_exhausted_core_hits_are_not_cached(tmp_path):
 
 def test_global_timeout_truncated_results_are_not_cached(tmp_path, monkeypatch):
     """总超时截断的候选不能当成完整结果缓存；下次必须重新请求。"""
-    from syvrio.backend.infra.search import attempts as attempts_module
+    from syvrio.backend.modules.search.service import attempts as attempts_module
 
     clock = [0.0]
 
@@ -965,7 +965,7 @@ def test_global_timeout_truncated_results_are_not_cached(tmp_path, monkeypatch):
 
 def test_result_returned_after_timeout_is_not_cached(tmp_path, monkeypatch):
     """Provider 超时返回结果也不能按完成结果缓存。"""
-    from syvrio.backend.infra.search import attempts as attempts_module
+    from syvrio.backend.modules.search.service import attempts as attempts_module
 
     clock = [0.0]
 
@@ -1006,7 +1006,7 @@ def test_result_returned_after_timeout_is_not_cached(tmp_path, monkeypatch):
 
 def test_provider_timeout_after_partial_candidates_is_not_cached(tmp_path, monkeypatch):
     """后一家抛出超时并耗尽预算时，保留已有候选但按截断收尾，不写缓存。"""
-    from syvrio.backend.infra.search import attempts as attempts_module
+    from syvrio.backend.modules.search.service import attempts as attempts_module
 
     clock = [0.0]
 
@@ -1076,7 +1076,7 @@ def test_completed_result_is_cached(tmp_path):
 
 def test_compare_timeout_keeps_actual_verification_and_skips_cache(tmp_path, monkeypatch):
     """compare 第二家耗尽预算：验证状态按实际贡献来源，截断结果不缓存。"""
-    from syvrio.backend.infra.search import attempts as attempts_module
+    from syvrio.backend.modules.search.service import attempts as attempts_module
 
     clock = [0.0]
 
@@ -1514,7 +1514,7 @@ def test_agent_search_tool_rejects_unknown_search_engine(tmp_path):
 
 def test_long_fetch_reaches_model_and_session_with_tail_intact(tmp_path, monkeypatch, public_dns):
     from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
-    from syvrio.backend.infra.search.providers.anysearch import AnySearchFetchProvider
+    from syvrio.backend.modules.search.service.providers.anysearch import AnySearchFetchProvider
     from tests.backend.service.agent.test_agent import FakeChatModel, build_runtime
 
     url = "https://example.com/article"
@@ -1528,7 +1528,8 @@ def test_long_fetch_reaches_model_and_session_with_tail_intact(tmp_path, monkeyp
     )
     router = FetchRouter({"anysearch": provider})
     monkeypatch.setattr(
-        "syvrio.backend.service.agent.network_tools.build_fetch_router", lambda *args: router
+        "syvrio.backend.modules.agent.service.network_tools.build_fetch_router",
+        lambda *args: router,
     )
     calls = [
         ToolCall("whole", "fetch_web", {"url": url}),
@@ -1597,7 +1598,9 @@ async def test_mcp_exposes_search_when_enabled(resident_backend, monkeypatch):
     router = SearchRouter({"fake": provider}, order=["fake"])
     owner, resident = resident_backend
     owner._service.config.search.enabled = True
-    monkeypatch.setattr("syvrio.backend.service.resident.build_search_router", lambda *_: router)
+    monkeypatch.setattr(
+        "syvrio.backend.bootstrap.assembly.resident.build_search_router", lambda *_: router
+    )
     server = build_server(client=resident)
 
     from fastmcp import Client
@@ -1628,7 +1631,9 @@ async def test_mcp_search_guidance_uses_enabled_providers(resident_backend, monk
     )
     owner, resident = resident_backend
     owner._service.config.search.enabled = True
-    monkeypatch.setattr("syvrio.backend.service.resident.build_search_router", lambda *_: router)
+    monkeypatch.setattr(
+        "syvrio.backend.bootstrap.assembly.resident.build_search_router", lambda *_: router
+    )
     server = build_server(client=resident)
 
     from fastmcp import Client
@@ -1668,14 +1673,14 @@ async def test_mcp_omits_search_when_disabled(resident_backend):
     ],
 )
 def test_engine_argument_accepts_json_array_string(value, expected):
-    from syvrio.backend.infra.search.base import normalize_search_engines
+    from syvrio.backend.modules.search.service.base import normalize_search_engines
 
     assert normalize_search_engines(value, ["bing", "baidu"]) == expected
 
 
 @pytest.mark.parametrize("value", ["[1]", '["notreal"]', '["bing"'])
 def test_engine_argument_rejects_invalid_json_array_string(value):
-    from syvrio.backend.infra.search.base import normalize_search_engines
+    from syvrio.backend.modules.search.service.base import normalize_search_engines
 
     with pytest.raises(ValueError):
         normalize_search_engines(value, ["bing", "baidu"])
@@ -1691,14 +1696,14 @@ def test_engine_argument_rejects_invalid_json_array_string(value):
 )
 def test_engine_argument_accepts_nested_json_array_items(value, expected):
     # 有的 provider 把数组参数双重序列化成元素级 JSON 字符串。
-    from syvrio.backend.infra.search.base import normalize_search_engines
+    from syvrio.backend.modules.search.service.base import normalize_search_engines
 
     assert normalize_search_engines(value, ["bing", "baidu"]) == expected
 
 
 @pytest.mark.parametrize("value", [["[1]"], ['["notreal"]'], ['["bing"'], ["[1]", "bing"]])
 def test_engine_argument_rejects_invalid_nested_json_array_items(value):
-    from syvrio.backend.infra.search.base import normalize_search_engines
+    from syvrio.backend.modules.search.service.base import normalize_search_engines
 
     with pytest.raises(ValueError):
         normalize_search_engines(value, ["bing", "baidu"])
@@ -2041,7 +2046,7 @@ def test_empty_results_use_short_ttl(tmp_path):
 
 
 def test_budget_exhaustion_preserves_collected_candidates(monkeypatch):
-    from syvrio.backend.infra.search import attempts as attempts_module
+    from syvrio.backend.modules.search.service import attempts as attempts_module
 
     clock = [0.0]
     calls = []

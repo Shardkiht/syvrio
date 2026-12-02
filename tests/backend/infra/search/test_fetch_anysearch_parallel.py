@@ -8,13 +8,13 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from syvrio.backend.domain.model.search import FetchQuery, ProviderError, ProviderErrorKind
 from syvrio.backend.infra.config import FetchConfig, SearchConfig
 from syvrio.backend.infra.persistence.paths import vault_paths
-from syvrio.backend.infra.search.fetch_router import FetchRouter, build_fetch_registry
-from syvrio.backend.infra.search.pauses import ProviderPauses
-from syvrio.backend.infra.search.providers.anysearch import AnySearchFetchProvider
-from syvrio.backend.infra.search.providers.parallel_mcp import (
+from syvrio.backend.modules.search.models import FetchQuery, ProviderError, ProviderErrorKind
+from syvrio.backend.modules.search.service.fetch_router import FetchRouter, build_fetch_registry
+from syvrio.backend.modules.search.service.pauses import ProviderPauses
+from syvrio.backend.modules.search.service.providers.anysearch import AnySearchFetchProvider
+from syvrio.backend.modules.search.service.providers.parallel_mcp import (
     FETCH_MCP_URL,
     ParallelMcpFetchProvider,
 )
@@ -221,7 +221,7 @@ def test_parallel_streamable_http_initializes_calls_once_and_closes(monkeypatch)
     import httpx2
     from fastmcp.client.transports import StreamableHttpTransport
 
-    from syvrio.backend.infra.search.providers import parallel_mcp
+    from syvrio.backend.modules.search.service.providers import parallel_mcp
 
     calls = []
 

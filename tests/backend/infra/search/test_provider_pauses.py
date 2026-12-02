@@ -9,18 +9,18 @@ from contextlib import closing
 import httpx
 import pytest
 
-from syvrio.backend.domain.model.search import (
+from syvrio.backend.infra.persistence.database import database_path, transaction
+from syvrio.backend.infra.persistence.paths import vault_paths
+from syvrio.backend.modules.search.models import (
     FetchResult,
     ProviderError,
     ProviderErrorKind,
     SearchQuery,
     SearchResult,
 )
-from syvrio.backend.infra.persistence.database import database_path, transaction
-from syvrio.backend.infra.persistence.paths import vault_paths
-from syvrio.backend.infra.search.fetch_router import FetchRouter
-from syvrio.backend.infra.search.pauses import ProviderPauses
-from syvrio.backend.infra.search.router import SearchRouter
+from syvrio.backend.modules.search.service.fetch_router import FetchRouter
+from syvrio.backend.modules.search.service.pauses import ProviderPauses
+from syvrio.backend.modules.search.service.router import SearchRouter
 
 pytestmark = pytest.mark.search
 
@@ -64,9 +64,9 @@ class _FetchProvider:
 @pytest.mark.parametrize("name", ["exa", "tavily"])
 def test_normal_agent_fetch_uses_independent_config(service, monkeypatch, name):
     from syvrio.backend.infra import config as config_module
-    from syvrio.backend.infra.persistence import SessionStore
-    from syvrio.backend.infra.search import fetch_router as module
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.agent.service.tools import build_tools
+    from syvrio.backend.modules.search.service import fetch_router as module
+    from syvrio.backend.modules.sessions import SessionStore
 
     provider = _FetchProvider(name)
     monkeypatch.setattr(config_module, "stored_key", lambda _: "synthetic-key")
@@ -91,8 +91,8 @@ def test_normal_agent_fetch_uses_independent_config(service, monkeypatch, name):
 
 def test_search_and_fetch_share_credential_reads_only_within_registration(service, monkeypatch):
     from syvrio.backend.infra import config
-    from syvrio.backend.infra.persistence import SessionStore
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.agent.service.tools import build_tools
+    from syvrio.backend.modules.sessions import SessionStore
 
     names = []
 
@@ -112,10 +112,10 @@ def test_search_and_fetch_share_credential_reads_only_within_registration(servic
 
 
 def test_build_tools_official_pause_shared_across_search_fetch(service, monkeypatch):
-    from syvrio.backend.infra.persistence import SessionStore
-    from syvrio.backend.infra.search import fetch_router as fetch_module
-    from syvrio.backend.infra.search import router as search_module
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.agent.service.tools import build_tools
+    from syvrio.backend.modules.search.service import fetch_router as fetch_module
+    from syvrio.backend.modules.search.service import router as search_module
+    from syvrio.backend.modules.sessions import SessionStore
 
     search = _SearchProvider(
         "exa",
@@ -145,7 +145,7 @@ def test_build_tools_official_pause_shared_across_search_fetch(service, monkeypa
     assert len(search.calls) == 1 and len(fallback.calls) == 1
     assert not tools.execute("fetch_web", {"url": "https://example.com"}).ok
     assert not fetch.calls
-    from syvrio.backend.infra.search.router import build_search_router
+    from syvrio.backend.modules.search.service.router import build_search_router
 
     rebuilt = build_search_router(service.config.search, service.config.vault)
     outcome = rebuilt.search(SearchQuery("Synthetic entity", providers=("exa",), strategy="strict"))
@@ -221,8 +221,8 @@ def test_pause_and_resume_rollback_with_vault_transaction(tmp_path):
 )
 def test_quota_reported_on_fallback_and_skip_but_not_cache_hit(tmp_path, name, logged_name):
     from syvrio.backend.infra.observability import diagnostics
-    from syvrio.backend.infra.search.cache import SearchCache
-    from syvrio.backend.infra.search.providers.anysearch import AnySearchProvider
+    from syvrio.backend.modules.search.service.cache import SearchCache
+    from syvrio.backend.modules.search.service.providers.anysearch import AnySearchProvider
 
     paths = vault_paths(tmp_path / "vault")
     pauses = ProviderPauses(paths)

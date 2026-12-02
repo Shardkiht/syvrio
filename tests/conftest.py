@@ -150,8 +150,8 @@ def resident_backend(service):
 
     import uvicorn
 
-    from syvrio.backend.api.http.channel import APIChannel as WebBackend
-    from syvrio.backend.api.local.client import ResidentClient
+    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.local.client import ResidentClient
     from tests.support.resident_api import create_app
 
     service.config.search.auto_start = False
@@ -190,7 +190,7 @@ def extractor(*candidates: Candidate) -> StaticExtractor:
 
 @pytest.fixture
 def layout_app():
-    from syvrio.backend.api.http.models import HealthResponse
+    from syvrio.backend.entries.http.models import HealthResponse
     from syvrio.clients.tui.resident import ResidentChatApp
 
     # 布局、焦点及快捷键用例只需一个空白视图；任何业务请求都必须在集成夹具中显式验证。

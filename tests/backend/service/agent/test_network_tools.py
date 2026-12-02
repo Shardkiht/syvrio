@@ -5,12 +5,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from syvrio.backend.domain.model.search import FetchResult, ProviderError, SearchResult
-from syvrio.backend.infra.search.fetch_router import FetchRouter
-from syvrio.backend.infra.search.pauses import ProviderPauses
-from syvrio.backend.infra.search.router import SearchRouter
-from syvrio.backend.service.agent.network_tools import SEARCH_NOTICE, register_network_tools
-from syvrio.backend.service.agent.registry import ToolRegistry
+from syvrio.backend.modules.agent.service.network_tools import SEARCH_NOTICE, register_network_tools
+from syvrio.backend.modules.agent.service.registry import ToolRegistry
+from syvrio.backend.modules.search.models import FetchResult, ProviderError, SearchResult
+from syvrio.backend.modules.search.service.fetch_router import FetchRouter
+from syvrio.backend.modules.search.service.pauses import ProviderPauses
+from syvrio.backend.modules.search.service.router import SearchRouter
 
 
 @pytest.mark.parametrize("tool", ["search", "fetch_web"])

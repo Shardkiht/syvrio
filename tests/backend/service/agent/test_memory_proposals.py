@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.infra.persistence import SessionStore
-from syvrio.backend.service.agent.evidence import RecallContext
-from syvrio.backend.service.agent.tools import build_tools
+from syvrio.backend.modules.agent.service.evidence import RecallContext
+from syvrio.backend.modules.agent.service.tools import build_tools
+from syvrio.backend.modules.sessions import SessionStore
 
 pytestmark = pytest.mark.agent
 

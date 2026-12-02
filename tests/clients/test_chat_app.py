@@ -8,14 +8,15 @@ from datetime import date
 import pytest
 from textual.widgets import Button, Input, Static
 
-from syvrio.backend.api.local.contracts import SLASH_COMMANDS
 from syvrio.backend.domain.model.llm import AssistantTurn
+from syvrio.backend.entries.local.contracts import SLASH_COMMANDS
 from syvrio.backend.infra.config import (
     GitConfig,
     SearchConfig,
 )
-from syvrio.backend.infra.persistence import SessionStore, new_message_id
-from syvrio.backend.infra.vault.files import initialize_vault
+from syvrio.backend.infra.persistence import new_message_id
+from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.vault.files import initialize_vault
 from syvrio.clients.tui.input import BarInput
 from syvrio.clients.tui.resident import ResidentChatApp
 from syvrio.clients.tui.widgets import ModelPickerScreen, SidebarToggle
@@ -1611,7 +1612,7 @@ async def test_session_picker_escape_and_arrow_navigation_with_rail(resident_bac
 
 
 def test_startup_commits_dirty_vault_without_crashed_sessions(service):
-    from syvrio.backend.api.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 
     service.config.git.auto_sync = False
     service.config.search.auto_start = False
@@ -1686,7 +1687,7 @@ async def test_input_cursor_is_vertical_bar(layout_app):
 
 
 def test_auto_start_warms_search_in_background(service, monkeypatch):
-    from syvrio.backend.api.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 
     started, release = threading.Event(), threading.Event()
     calls = []
@@ -1699,7 +1700,7 @@ def test_auto_start_warms_search_in_background(service, monkeypatch):
 
     service.config.search = SearchConfig(enabled=True, auto_start=True)
     service.config.git.auto_sync = False
-    monkeypatch.setattr("syvrio.backend.infra.search.daemon.ensure_daemon", warm)
+    monkeypatch.setattr("syvrio.backend.modules.search.service.daemon.ensure_daemon", warm)
     owner = WebBackend(service=service)
     owner.startup()
     try:
@@ -1714,7 +1715,7 @@ def test_auto_start_warms_search_in_background(service, monkeypatch):
 
 
 def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypatch):
-    from syvrio.backend.api.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 
     original_start = threading.Thread.start
     errors = []
@@ -1727,7 +1728,8 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
     service.config.git.auto_sync = False
     monkeypatch.setattr(threading.Thread, "start", start)
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.channel.record_event", lambda event, exc: errors.append(event)
+        "syvrio.backend.bootstrap.conversation.channel.record_event",
+        lambda event, exc: errors.append(event),
     )
     owner = WebBackend(service=service)
     owner.startup()
@@ -1743,7 +1745,7 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
 
 
 async def test_startup_catchup_advances_crashed_session_cursor(service, monkeypatch):
-    from syvrio.backend.api.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
     from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.git.auto_sync = False
@@ -1990,8 +1992,8 @@ async def test_pending_reopen_waits_for_decision_and_preserves_next_draft(
 async def test_pending_saved_decision_with_truncated_receipt_and_failed_reload(
     service, resident_backend, monkeypatch
 ):
+    from syvrio.backend.bootstrap.commands import commands
     from syvrio.backend.modules.memory.models import MemoryDraft
-    from syvrio.backend.utils import commands
     from syvrio.clients.tui.resident import ResidentChatApp
 
     _, client = resident_backend
@@ -2187,7 +2189,7 @@ async def test_switch_defers_distill_then_catches_up_in_background(resident_back
 
 
 async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
-    from syvrio.backend.api.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
     from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.search.auto_start = False
@@ -2231,7 +2233,7 @@ async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
 async def test_transcript_replays_tool_events(resident_backend):
     # 回归：旧会话不仅回放问答正文，也要能看到当时的工具事件。
 
-    from syvrio.backend.service.agent.network_tools import SEARCH_NOTICE
+    from syvrio.backend.modules.agent.service.network_tools import SEARCH_NOTICE
 
     owner, client = resident_backend
     app = ResidentChatApp(client)
@@ -2652,7 +2654,7 @@ def test_wsl_native_cursor_without_windows_terminal_variables(
 
 
 async def test_startup_compensation_runs_missed_daily_sync(service):
-    from syvrio.backend.api.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 
     service.config.git = GitConfig(auto_sync=True, sync_time="00:00")
     service.config.search.auto_start = False

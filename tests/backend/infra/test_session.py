@@ -4,8 +4,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from syvrio.backend.infra.persistence import SessionStore, new_message_id
+from syvrio.backend.infra.persistence import new_message_id
 from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.modules.sessions import SessionStore
 
 pytestmark = pytest.mark.agent
 
@@ -427,7 +428,7 @@ def test_delete_session_file(tmp_path):
 
 
 def test_create_retries_id_collision_without_overwrite(tmp_path, monkeypatch):
-    from syvrio.backend.infra.persistence import store as session_module
+    from syvrio.backend.modules.sessions.repo import store as session_module
 
     monkeypatch.setattr(session_module, "utc_now", lambda: datetime(2026, 1, 1, tzinfo=UTC))
     tokens = iter(["aaaa", "aaaa", "ffff"])
@@ -631,7 +632,7 @@ def test_readers_wait_only_for_the_session_published_by_transaction(tmp_path, re
     from concurrent.futures import ThreadPoolExecutor
 
     from syvrio.backend.infra.persistence.database import transaction
-    from syvrio.backend.infra.persistence.query import SessionQuery
+    from syvrio.backend.modules.sessions.repo.query import SessionQuery
 
     store, edited = make_store(tmp_path)
     other = store.create()

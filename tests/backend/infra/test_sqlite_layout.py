@@ -43,7 +43,7 @@ def test_relative_topics_disambiguate_equal_stems(tmp_path):
 
 
 def test_runtime_binding_preserves_paired_state_and_refuses_another_vault(tmp_path):
-    from syvrio.backend.bootstrap.maintenance import prepare_vault_runtime
+    from syvrio.backend.bootstrap.lifecycle.maintenance import prepare_vault_runtime
 
     paths = SyvrioPaths(tmp_path / "first", tmp_path / "runtime")
     marker = paths.state_dir / "vault-binding.json"

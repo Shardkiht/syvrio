@@ -14,7 +14,7 @@ from syvrio.backend.infra.persistence.attachments import Attachment
 from syvrio.backend.infra.persistence.audit import append_audit
 from syvrio.backend.infra.persistence.database import encode, transaction
 from syvrio.backend.infra.persistence.files import sync_directory
-from syvrio.backend.infra.persistence.store import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.shared.time import utc_timestamp
 
 from .snapshot import fingerprint

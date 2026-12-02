@@ -10,7 +10,7 @@ from textual.containers import VerticalScroll
 from textual.selection import SELECT_ALL
 from textual.widgets import Static
 
-from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.modules.sessions import SessionStore
 from syvrio.clients.tui.theme import MARKDOWN_THEME
 from syvrio.clients.tui.widgets import ChatReply, _ReplyMarkdown
 

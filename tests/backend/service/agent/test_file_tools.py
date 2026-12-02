@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.modules.agent.service.file_tools import document_paths, file_handlers
+from syvrio.backend.modules.agent.service.tools import build_tools
 from syvrio.backend.modules.memory.models import Candidate
-from syvrio.backend.service.agent.file_tools import document_paths, file_handlers
-from syvrio.backend.service.agent.tools import build_tools
+from syvrio.backend.modules.sessions import SessionStore
 
 pytestmark = pytest.mark.agent
 
@@ -49,7 +49,7 @@ def test_file_read_redacts_before_tool_output(service, tmp_path):
 def test_import_is_preview_by_default_and_reports_remaining_chunks(service, tmp_path, monkeypatch):
     path = tmp_path / "synthetic.txt"
     path.write_text("合成笔记" * 2000, encoding="utf-8")
-    from syvrio.backend.service.agent.evidence import RecallContext
+    from syvrio.backend.modules.agent.service.evidence import RecallContext
 
     calls = []
     candidate = Candidate(text="合成用户偏好茶饮", topic="preferences")
