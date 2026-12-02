@@ -145,7 +145,9 @@ class SettingsManager:
         current = self.config.llm
         if not any(option.current for option in options):
             label = f"{current.provider}/{current.model}"
-            options.insert(0, ModelOption(current.provider, current.model, label, current=True))
+            options.insert(
+                0, ModelOption(current.provider, current.model, label, current=True, recent=True)
+            )
         return options
 
     def search_models(
