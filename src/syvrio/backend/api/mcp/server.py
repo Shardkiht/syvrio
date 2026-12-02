@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastmcp import FastMCP
 
-from syvrio.backend.domain.model.memory import MemoryContext, MemoryCorrection, MemoryDraft
+from syvrio.backend.modules.memory import MemoryContext, MemoryCorrection, MemoryDraft
 
 from ..local.client import ResidentClient
 

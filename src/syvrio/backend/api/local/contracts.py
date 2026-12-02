@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from syvrio.backend.domain.model.memory import (
+from syvrio.backend.domain.model.vault import SyncResult
+from syvrio.backend.modules.memory import (
     Entry,
     Inference,
     MemoryContext,
@@ -11,7 +12,6 @@ from syvrio.backend.domain.model.memory import (
     PendingItem,
     RecallEntry,
 )
-from syvrio.backend.domain.model.vault import SyncResult
 
 from ...infra.config import WebShareConfig as WebShareConfig
 from ...infra.persistence.attachment_policy import AttachmentPolicy

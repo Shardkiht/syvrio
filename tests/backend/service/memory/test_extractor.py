@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from syvrio.backend.domain.model.memory import MemoryContext
-from syvrio.backend.service.memory.extractor import ExtractorError, parse_extraction
+from syvrio.backend.modules.memory.models import MemoryContext
+from syvrio.backend.modules.memory.service.extractor import ExtractorError, parse_extraction
 
 pytestmark = pytest.mark.memory
 
@@ -103,7 +103,7 @@ def test_empty_emotion_is_omitted(empty):
 @pytest.mark.parametrize("wording", [{"event": "有点紧张"}, {}])
 def test_model_extraction_keeps_only_emotions_quoted_in_the_source(adapter, wording, monkeypatch):
     from syvrio.backend.infra.config import LLMConfig
-    from syvrio.backend.service.memory import extractor
+    from syvrio.backend.modules.memory.service import extractor as extractor
 
     emotions = {**wording, "recollection": "十分兴奋"}
     payload = {"memories": [{"text": "参加展览", "context": {"emotion": emotions}}]}
@@ -130,7 +130,7 @@ def test_model_extraction_keeps_only_emotions_quoted_in_the_source(adapter, word
 def test_json_retry_reuses_one_credential(adapter, monkeypatch):
     from syvrio.backend.infra import config
     from syvrio.backend.infra.llm import client
-    from syvrio.backend.service.memory import extractor
+    from syvrio.backend.modules.memory.service import extractor as extractor
 
     reads, requests = [], []
 
@@ -160,7 +160,7 @@ def test_extract_does_not_retry_transport_or_auth_failures(monkeypatch, failure)
     from unittest.mock import Mock
 
     from syvrio.backend.infra.config import LLMConfig
-    from syvrio.backend.service.memory import extractor
+    from syvrio.backend.modules.memory.service import extractor as extractor
 
     send = Mock(side_effect=failure)
     monkeypatch.setattr(extractor, "complete", send)
@@ -171,7 +171,7 @@ def test_extract_does_not_retry_transport_or_auth_failures(monkeypatch, failure)
 
 def test_llm_extractor_requests_optional_context_without_current_date(monkeypatch):
     from syvrio.backend.infra.config import LLMConfig
-    from syvrio.backend.service.memory import extractor
+    from syvrio.backend.modules.memory.service import extractor as extractor
 
     captured = []
     monkeypatch.setattr(LLMConfig, "api_key", lambda self: "synthetic-key")

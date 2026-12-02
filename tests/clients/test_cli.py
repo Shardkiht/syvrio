@@ -21,7 +21,7 @@ def resident_transport(monkeypatch):
 
     from syvrio.backend.api.http.channel import APIChannel as WebBackend
     from syvrio.backend.api.local.client import ResidentClient
-    from syvrio.backend.service.memory.service import get_service
+    from syvrio.backend.modules.memory.service.core import get_service
     from tests.support.resident_api import create_app
 
     with ExitStack() as instances:
@@ -75,7 +75,7 @@ def test_bare_invocation_falls_back_to_help_without_tty():
 
 @pytest.mark.parametrize("args", [[], ["run"]])
 def test_dream_cli_runs_and_reports_resident_status(args, monkeypatch):
-    from syvrio.backend.service.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory.background import BackgroundMemory
 
     monkeypatch.setattr(BackgroundMemory, "start", lambda self: None)
     before = invoke(["dream", "status"])
@@ -92,7 +92,7 @@ def test_dream_cli_rejects_removed_actions_and_overrides(args):
 
 
 def test_resident_dream_rejects_legacy_operations_and_budget_overrides(monkeypatch):
-    from syvrio.backend.service.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory.background import BackgroundMemory
     from syvrio.clients.cli import _service
 
     monkeypatch.setattr(BackgroundMemory, "start", lambda self: None)
@@ -295,7 +295,7 @@ def test_explicit_memorize_works_without_model_key(tmp_path, monkeypatch):
 
 
 def test_import_checks_all_upload_records_before_mutation(monkeypatch):
-    from syvrio.backend.service.memory import MemoryUseCases
+    from syvrio.backend.modules.memory.service import MemoryUseCases
     from syvrio.clients.cli import _service
 
     called = []
@@ -326,8 +326,8 @@ def test_import_without_api_key_reports_hint(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("suffix", [".md", ".txt", ".jsonl"])
 def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
-    from syvrio.backend.domain.model.memory import Candidate, ExtractionResult
-    from syvrio.backend.service.memory import service as service_module
+    from syvrio.backend.modules.memory.models import Candidate, ExtractionResult
+    from syvrio.backend.modules.memory.service import core as service_module
 
     class FakeImportExtractor:
         def __init__(self, config, topics=None):
@@ -350,7 +350,7 @@ def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
     assert result.exit_code == 0, result.output
     assert "dry-run" in result.output
     assert "直写 1" in result.output
-    from syvrio.backend.infra.persistence.memory.store import MemoryStore
+    from syvrio.backend.modules.memory.repo.store import MemoryStore
 
     assert not MemoryStore(vault).entries("preferences")
 
@@ -362,7 +362,7 @@ def test_import_dry_run_then_apply(tmp_path, monkeypatch, suffix):
 
 def test_cli_correct_and_forget(tmp_path):
     from syvrio.backend.infra.config import Config, LLMConfig, write_config
-    from syvrio.backend.service.memory.service import MemoryService
+    from syvrio.backend.modules.memory.service.core import MemoryService
 
     vault = tmp_path / "vault"
     config = Config(vault=vault, llm=LLMConfig())
@@ -395,7 +395,7 @@ def test_cli_correct_and_forget(tmp_path):
 
 def test_cli_correct_rejects_inactive_entry(tmp_path):
     from syvrio.backend.infra.config import Config, LLMConfig, write_config
-    from syvrio.backend.service.memory.service import MemoryService
+    from syvrio.backend.modules.memory.service.core import MemoryService
 
     vault = tmp_path / "vault"
     config = Config(vault=vault, llm=LLMConfig())

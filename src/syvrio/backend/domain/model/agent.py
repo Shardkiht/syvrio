@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from syvrio.backend.domain.model.llm import Usage
-from syvrio.backend.domain.model.memory import MemoryCorrection, MemoryDraft
+from syvrio.backend.modules.memory import MemoryCorrection, MemoryDraft
 
 __all__ = [
     "AgentReply",

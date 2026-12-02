@@ -5,11 +5,12 @@ from threading import Event
 
 import pytest
 
-from syvrio.backend.domain.model.memory import MemoryDraft
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.persistence.memory.jobs import read_job
-from syvrio.backend.service.memory.background import BackgroundMemory, dream
-from syvrio.backend.service.memory.background.dream import Dream
+from syvrio.backend.modules.memory.background import BackgroundMemory
+from syvrio.backend.modules.memory.background import dream as dream
+from syvrio.backend.modules.memory.background.dream import Dream
+from syvrio.backend.modules.memory.models import MemoryDraft
+from syvrio.backend.modules.memory.repo.jobs import read_job
 
 pytestmark = pytest.mark.memory
 

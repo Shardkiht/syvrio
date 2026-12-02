@@ -38,9 +38,9 @@ from syvrio.backend.infra.search.cache import SearchCache
 from syvrio.backend.infra.search.daemon import ensure_daemon
 from syvrio.backend.infra.search.providers.open_websearch import OpenWebSearchProvider
 from syvrio.backend.infra.search.router import normalize_url
+from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.service.agent.network_tools import SEARCH_NOTICE
 from syvrio.backend.service.agent.tools import build_tools
-from syvrio.backend.service.memory.service import MemoryService
 
 pytestmark = pytest.mark.search
 

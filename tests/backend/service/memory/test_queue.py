@@ -4,9 +4,9 @@ import sqlite3
 
 import pytest
 
-from syvrio.backend.domain.model.memory import PendingItem
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.persistence.memory.queue import PendingQueue
+from syvrio.backend.modules.memory.models import PendingItem
+from syvrio.backend.modules.memory.repo.queue import PendingQueue
 from tests.support.storage import rejected
 
 pytestmark = pytest.mark.memory

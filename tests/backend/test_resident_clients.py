@@ -18,8 +18,8 @@ from syvrio.backend.api.local.client import ResidentClient
 from syvrio.backend.api.mcp.server import build_server
 from syvrio.backend.bootstrap.endpoint import client_paths, discover, publish
 from syvrio.backend.domain.model.llm import AssistantTurn
-from syvrio.backend.domain.model.memory import MemoryDraft
-from syvrio.backend.service.memory.service import MemoryService
+from syvrio.backend.modules.memory.models import MemoryDraft
+from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.clients.tui.resident import ResidentChatApp
 from tests.support.resident_api import create_app
 
@@ -154,8 +154,8 @@ def test_stopped_deployment_reads_git_and_backup_at_the_same_path(tmp_path, head
     from syvrio.backend.infra.config import load_config
     from syvrio.backend.infra.persistence import SessionStore
     from syvrio.backend.infra.persistence.backup import assemble
-    from syvrio.backend.infra.persistence.memory.store import MemoryStore
     from syvrio.backend.infra.vault.sync import GitSyncService
+    from syvrio.backend.modules.memory.repo.store import MemoryStore
 
     initialize_configured_vault(headless_config, None)
     paths = client_paths(headless_config)

@@ -9,7 +9,15 @@ from itertools import zip_longest
 from pathlib import Path
 from uuid import uuid4
 
-from syvrio.backend.domain.model.memory import (
+from syvrio.backend.infra.persistence.paths import validate_paths
+from syvrio.backend.infra.retrieval import (
+    HybridRetriever,
+    KeywordRetriever,
+    LocalEmbedder,
+    VectorRetriever,
+)
+from syvrio.backend.interfaces.retrieval import Embedder, Retriever
+from syvrio.backend.modules.memory.models import (
     Candidate,
     CorrectionPreview,
     Entry,
@@ -23,41 +31,27 @@ from syvrio.backend.domain.model.memory import (
     RecallEntry,
     TimeRange,
 )
-from syvrio.backend.infra.persistence.paths import validate_paths
-from syvrio.backend.infra.retrieval import (
-    HybridRetriever,
-    KeywordRetriever,
-    LocalEmbedder,
-    VectorRetriever,
-)
-from syvrio.backend.interfaces.retrieval import Embedder, Retriever
 
-from ...infra.config import (
-    Config,
-    LLMConfig,
-    RetrievalConfig,
-    default_config_path,
-    load_config,
-)
-from ...infra.llm import LiteLLMEmbedder
-from ...infra.persistence.memory.audit import AuditLog
-from ...infra.persistence.memory.inference import InferenceStore, source_version
-from ...infra.persistence.memory.jobs import enqueue_context_fill
-from ...infra.persistence.memory.maintenance_review import MaintenanceReviews
-from ...infra.persistence.memory.queue import PendingQueue
-from ...infra.persistence.memory.reflection import ProfileReader
-from ...infra.persistence.memory.store import (
+from ....infra.config import Config, LLMConfig, RetrievalConfig, default_config_path, load_config
+from ....infra.llm import LiteLLMEmbedder
+from ....infra.persistence.query import SessionQuery
+from ....infra.persistence.work import VaultWork
+from ....infra.security.secrets import contains_secret
+from ....shared.errors import ErrorMessage, SyvrioError
+from ....shared.time import utc_timestamp
+from ..repo.audit import AuditLog
+from ..repo.inference import InferenceStore, source_version
+from ..repo.jobs import enqueue_context_fill
+from ..repo.maintenance_review import MaintenanceReviews
+from ..repo.queue import PendingQueue
+from ..repo.reflection import ProfileReader
+from ..repo.store import (
     STATUS_ACTIVE,
     STATUS_DEPRECATED,
     MemorySnapshot,
     MemoryStore,
     normalize_text,
 )
-from ...infra.persistence.query import SessionQuery
-from ...infra.persistence.work import VaultWork
-from ...infra.security.secrets import contains_secret
-from ...shared.errors import ErrorMessage, SyvrioError
-from ...shared.time import utc_timestamp
 from .extractor import ImportExtractor
 from .temporal import date_bounds, matches_context
 

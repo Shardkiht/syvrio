@@ -5,16 +5,16 @@ import re
 
 from pydantic import ValidationError
 
-from syvrio.backend.domain.model.memory import (
+from syvrio.backend.modules.memory.models import (
     Candidate,
     ExtractionResult,
     MemoryContext,
     MemoryEmotion,
 )
 
-from ...infra.config import LLMConfig
-from ...infra.llm.client import ChatModelError, complete, request_api_key
-from ...shared.errors import SyvrioError
+from ....infra.config import LLMConfig
+from ....infra.llm.client import ChatModelError, complete, request_api_key
+from ....shared.errors import SyvrioError
 
 
 class ExtractorError(SyvrioError, RuntimeError):

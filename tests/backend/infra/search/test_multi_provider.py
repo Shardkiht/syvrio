@@ -69,8 +69,8 @@ def test_unkeyed_provider_never_registers_or_fires(monkeypatch):
 def test_agent_search_and_fetch_schema(tmp_path):
     from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig
     from syvrio.backend.infra.persistence import SessionStore
+    from syvrio.backend.modules.memory.service.core import MemoryService
     from syvrio.backend.service.agent.tools import build_tools
-    from syvrio.backend.service.memory.service import MemoryService
 
     config = Config(
         vault=tmp_path / "vault",

@@ -5,8 +5,8 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
-from syvrio.backend.domain.model.memory import Inference, MemoryContext
 from syvrio.backend.infra.persistence.model import validate_record
+from syvrio.backend.modules.memory.models import Inference, MemoryContext
 
 from .legacy_lines import FRONTMATTER_RE, parse_legacy_line
 from .markdown import document

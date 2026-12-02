@@ -11,11 +11,11 @@ from syvrio.backend.domain.model.retrieval import SearchHit
 from syvrio.backend.infra.config import Config, EmbeddingConfig, RetrievalConfig
 from syvrio.backend.infra.persistence.cache_database import cache_transaction
 from syvrio.backend.infra.persistence.database import database_path, transaction
-from syvrio.backend.infra.persistence.memory.store import MemoryStore
 from syvrio.backend.infra.retrieval import HybridRetriever, KeywordRetriever, VectorRetriever
 from syvrio.backend.infra.vault.files import initialize_vault
 from syvrio.backend.infra.vault.sync import GitSyncService
-from syvrio.backend.service.memory import service as service_module
+from syvrio.backend.modules.memory.repo.store import MemoryStore
+from syvrio.backend.modules.memory.service import core as service_module
 
 pytestmark = pytest.mark.retrieval
 
@@ -183,7 +183,7 @@ def test_concurrent_queries_share_one_complete_vector_index(tmp_path):
 
 @pytest.mark.parametrize("mode", ["keyword", "vector", "hybrid"])
 def test_concurrent_correction_does_not_drop_a_recalled_fact(service, mode, monkeypatch):
-    from syvrio.backend.domain.model.memory import MemoryDraft
+    from syvrio.backend.modules.memory.models import MemoryDraft
 
     old = service.note("常喝拿铁咖啡", topic="preferences")
     keyword = KeywordRetriever(service.store)
@@ -801,7 +801,7 @@ def test_api_endpoint_change_rebuilds_persisted_vectors_for_same_model(
 
 
 def test_vector_cache_is_outside_vault_git_worktree(tmp_path):
-    from syvrio.backend.service.memory.service import MemoryService
+    from syvrio.backend.modules.memory.service.core import MemoryService
 
     config = Config(vault=tmp_path / "vault", retrieval=RetrievalConfig(method="keyword"))
     service = MemoryService(config)
@@ -817,7 +817,7 @@ def test_vector_cache_is_outside_vault_git_worktree(tmp_path):
 
 
 def test_init_vault_preserves_user_gitignore_without_final_newline(tmp_path):
-    from syvrio.backend.service.memory.service import MemoryService
+    from syvrio.backend.modules.memory.service.core import MemoryService
 
     config = Config(vault=tmp_path / "vault", retrieval=RetrievalConfig(method="keyword"))
     service = MemoryService(config)

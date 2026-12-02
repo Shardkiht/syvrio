@@ -10,7 +10,7 @@ from importlib.metadata import version
 from unittest.mock import patch
 
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.service.memory.service import MemoryService
+from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.shared.time import parse_timestamp
 from syvrio.backend.shared.tokens import estimate_tokens
 

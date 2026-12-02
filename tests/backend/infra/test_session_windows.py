@@ -9,7 +9,7 @@ import pytest
 
 from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence import SessionStore, database
-from syvrio.backend.service.memory.background import distillation
+from syvrio.backend.modules.memory.background import distillation as distillation
 
 pytestmark = pytest.mark.agent
 

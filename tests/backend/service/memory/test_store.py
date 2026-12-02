@@ -5,9 +5,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from syvrio.backend.domain.model.memory import MemoryContext, MemoryUpdate
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.persistence.memory.store import MemoryStore, slugify
+from syvrio.backend.modules.memory.models import MemoryContext, MemoryUpdate
+from syvrio.backend.modules.memory.repo.store import MemoryStore, slugify
 
 pytestmark = pytest.mark.memory
 
@@ -169,7 +169,7 @@ def test_inline_code_in_text_is_kept(tmp_path):
 
 
 def test_append_retries_duplicate_entry_id(tmp_path, monkeypatch):
-    from syvrio.backend.infra.persistence.memory import store as store_module
+    from syvrio.backend.modules.memory.repo import store as store_module
 
     store = MemoryStore(tmp_path)
     stamp = datetime(2026, 10, 24, 12, 53, 48, tzinfo=UTC)

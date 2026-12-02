@@ -24,9 +24,9 @@ from syvrio.backend.infra.config import (
     SearchConfig,
 )
 from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.service.agent.runtime import AgentRuntime
 from syvrio.backend.service.agent.tools import build_tools
-from syvrio.backend.service.memory.service import MemoryService
 
 if __package__:
     from .retrieval_fixture import MODEL, evidence_ids, guard_vector, tool_search

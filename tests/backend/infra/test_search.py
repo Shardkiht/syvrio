@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.infra.persistence.memory.store import MemoryStore
 from syvrio.backend.infra.retrieval import KeywordRetriever, tokenize
+from syvrio.backend.modules.memory.repo.store import MemoryStore
 
 pytestmark = pytest.mark.retrieval
 

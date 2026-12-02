@@ -3,9 +3,9 @@
 import json
 import sqlite3
 
-from syvrio.backend.domain.model.memory import ProfileSummaryView
+from syvrio.backend.modules.memory.models import ProfileSummaryView
 
-from ..database import DatabaseError, encode, transaction
+from ....infra.persistence.database import DatabaseError, encode, transaction
 
 
 class ProfileReader:

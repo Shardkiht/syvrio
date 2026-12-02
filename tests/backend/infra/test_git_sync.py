@@ -29,7 +29,7 @@ from syvrio.backend.infra.vault.sync import (
     STAGE_PUSH,
     GitSyncService,
 )
-from syvrio.backend.service.memory.service import MemoryService
+from syvrio.backend.modules.memory.service.core import MemoryService
 
 pytestmark = pytest.mark.memory
 

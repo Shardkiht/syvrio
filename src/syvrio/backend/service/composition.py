@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from threading import RLock
 
+from syvrio.backend.modules.memory import MemoryService, MemoryUseCases
+
 from ..infra.config.settings import SettingsManager
 from ..infra.search.daemon import warm_search_daemon
 from ..infra.vault.sync import GitSyncService
 from ..service.agent.runtime import AgentRuntime
-from ..service.memory.service import MemoryService
 from ..utils.reflection import DreamCommandHandler
 from .conversation import ConversationUseCases
-from .memory import MemoryUseCases
 from .turns import TurnRegistry
 
 
