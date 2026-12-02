@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 
 from syvrio.backend.infra.persistence.database import database_path, transaction
-from syvrio.backend.infra.persistence.query import SessionQuery
+from syvrio.backend.modules.sessions.repo.query import SessionQuery
 
 
 def _seed(db, key, stamp, title, messages):
@@ -111,9 +111,9 @@ def test_long_message_signatures_include_matches_at_the_end(service):
 
 
 def test_only_session_writes_maintain_their_own_search_signatures(service):
-    from syvrio.backend.domain.model.search import ProviderError
-    from syvrio.backend.infra.persistence import SessionStore
-    from syvrio.backend.infra.search.pauses import ProviderPauses
+    from syvrio.backend.modules.search.models import ProviderError
+    from syvrio.backend.modules.search.service.pauses import ProviderPauses
+    from syvrio.backend.modules.sessions import SessionStore
 
     with transaction(service.paths) as db:
         _seed(db, "external", "1", "", ["external message"])

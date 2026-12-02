@@ -13,9 +13,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from syvrio.backend.infra.config import Config, EmbeddingConfig, RetrievalConfig
-from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.modules.agent.service.tools import build_tools
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.service.agent.tools import build_tools
+from syvrio.backend.modules.sessions import SessionStore
 
 if __package__:
     from .retrieval_fixture import MODEL, guard_vector, run_metadata, seed, tool_search

@@ -6,16 +6,19 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from syvrio.backend.domain.model.search import (
+from syvrio.backend.infra.config import SearchConfig, load_config
+from syvrio.backend.modules.search.models import (
     ProviderError,
     ProviderErrorKind,
     SearchQuery,
     SearchResult,
 )
-from syvrio.backend.infra.config import SearchConfig, load_config
-from syvrio.backend.infra.search.providers.anysearch import AnySearchProvider
-from syvrio.backend.infra.search.providers.parallel_mcp import MCP_URL, ParallelMcpProvider
-from syvrio.backend.infra.search.router import SearchRouter, build_registry
+from syvrio.backend.modules.search.service.providers.anysearch import AnySearchProvider
+from syvrio.backend.modules.search.service.providers.parallel_mcp import (
+    MCP_URL,
+    ParallelMcpProvider,
+)
+from syvrio.backend.modules.search.service.router import SearchRouter, build_registry
 
 pytestmark = pytest.mark.search
 

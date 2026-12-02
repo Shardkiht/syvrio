@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.infra.retrieval.matching import bigram_coverage, has_literal_bigrams
 from syvrio.backend.infra.security.secrets import contains_secret
+from syvrio.backend.modules.retrieval.repo.matching import bigram_coverage, has_literal_bigrams
 
 pytestmark = pytest.mark.memory
 

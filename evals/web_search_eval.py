@@ -24,8 +24,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from syvrio.backend.domain.model.search import SearchQuery, SearchResult
-from syvrio.backend.infra.search.router import SearchRouter
+from syvrio.backend.modules.search.models import SearchQuery, SearchResult
+from syvrio.backend.modules.search.service.router import SearchRouter
 
 
 @dataclass(frozen=True)

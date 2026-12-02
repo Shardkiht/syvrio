@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.infra.retrieval import KeywordRetriever, tokenize
 from syvrio.backend.modules.memory.repo.store import MemoryStore
+from syvrio.backend.modules.retrieval.repo import KeywordRetriever, tokenize
 
 pytestmark = pytest.mark.retrieval
 
@@ -87,7 +87,7 @@ def test_tokenize_drops_punctuation():
 
 
 def test_bigram_coverage_distinguishes_hit_from_noise():
-    from syvrio.backend.infra.retrieval.matching import bigram_coverage
+    from syvrio.backend.modules.retrieval.repo.matching import bigram_coverage
 
     assert bigram_coverage("法压壶", "咖啡器具包括法压壶、分享壶和电子秤") == 1.0
     # 虚匹配：查询与干扰项只有零星 bigram 重叠
@@ -97,8 +97,8 @@ def test_bigram_coverage_distinguishes_hit_from_noise():
 
 def test_hybrid_gates_literal_mismatch():
     # 回归（issue #3）：keyword 虚匹配（干扰项 BM25 高名次）不得拖累 RRF 融合。
-    from syvrio.backend.domain.model.retrieval import SearchHit
-    from syvrio.backend.infra.retrieval import HybridRetriever
+    from syvrio.backend.modules.retrieval.models import SearchHit
+    from syvrio.backend.modules.retrieval.repo import HybridRetriever
 
     class Stub:
         def __init__(self, hits):
@@ -118,8 +118,8 @@ def test_hybrid_gates_literal_mismatch():
 
 def test_hybrid_keeps_keyword_hits_for_non_cjk_query():
     # 非 CJK 查询没有 bigram 信号，字面闸不应把精确命中过滤掉。
-    from syvrio.backend.domain.model.retrieval import SearchHit
-    from syvrio.backend.infra.retrieval import HybridRetriever
+    from syvrio.backend.modules.retrieval.models import SearchHit
+    from syvrio.backend.modules.retrieval.repo import HybridRetriever
 
     class Stub:
         def __init__(self, hits):

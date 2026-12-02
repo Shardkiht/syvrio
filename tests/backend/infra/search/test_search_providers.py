@@ -10,21 +10,21 @@ import json
 import httpx
 import pytest
 
-from syvrio.backend.domain.model.search import (
+from syvrio.backend.infra.config import SearchConfig
+from syvrio.backend.modules.search.models import (
     FetchQuery,
     ProviderError,
     ProviderErrorKind,
     SearchQuery,
 )
-from syvrio.backend.infra.config import SearchConfig
-from syvrio.backend.infra.search.http_client import JsonApiClient
-from syvrio.backend.infra.search.providers.exa import ExaFetchProvider, ExaSearchProvider
-from syvrio.backend.infra.search.providers.tavily import (
+from syvrio.backend.modules.search.service.http_client import JsonApiClient
+from syvrio.backend.modules.search.service.providers.exa import ExaFetchProvider, ExaSearchProvider
+from syvrio.backend.modules.search.service.providers.tavily import (
     TavilyFetchProvider,
     TavilySearchProvider,
 )
-from syvrio.backend.infra.search.providers.you import YouFetchProvider, YouSearchProvider
-from syvrio.backend.infra.search.router import build_registry
+from syvrio.backend.modules.search.service.providers.you import YouFetchProvider, YouSearchProvider
+from syvrio.backend.modules.search.service.router import build_registry
 
 pytestmark = pytest.mark.search
 
@@ -429,7 +429,7 @@ def test_tavily_fetch_429_maps_to_rate_limit():
 
 def test_fetch_registry_registers_tavily_with_api_key(isolate_llm_credentials):
     from syvrio.backend.infra.config import FetchConfig
-    from syvrio.backend.infra.search.fetch_router import build_fetch_registry
+    from syvrio.backend.modules.search.service.fetch_router import build_fetch_registry
 
     isolate_llm_credentials["TAVILY_API_KEY"] = KEY
     registry = build_fetch_registry(FetchConfig(providers=["tavily"]), SearchConfig())

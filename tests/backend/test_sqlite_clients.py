@@ -17,8 +17,8 @@ from fastmcp.client.transports import StdioTransport
 from keyring.backends.null import Keyring as NullKeyring
 from textual.widgets import Input
 
-from syvrio.backend.api.local.client import ResidentClient
-from syvrio.backend.bootstrap.endpoint import client_paths, discover
+from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths, discover
+from syvrio.backend.entries.local.client import ResidentClient
 from syvrio.backend.infra.persistence.database import database_path
 from syvrio.clients.tui.resident import ResidentChatApp
 

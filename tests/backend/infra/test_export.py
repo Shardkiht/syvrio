@@ -6,13 +6,13 @@ from unittest.mock import patch
 import pytest
 
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.persistence.store import SessionStore
-from syvrio.backend.infra.vault import export
-from syvrio.backend.infra.vault.files import initialize_vault
-from syvrio.backend.infra.vault.sync import GitSyncService
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.repo.jobs import job_key, save_job
 from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
+from syvrio.backend.modules.sessions.repo.store import SessionStore
+from syvrio.backend.modules.vault import export
+from syvrio.backend.modules.vault.files import initialize_vault
+from syvrio.backend.modules.vault.sync import GitSyncService
 
 pytestmark = pytest.mark.memory
 

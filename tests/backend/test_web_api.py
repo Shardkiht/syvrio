@@ -14,9 +14,9 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.backend.api.http.channel import APIChannel as WebBackend
-from syvrio.backend.api.http.channel import APIError as WebError
 from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
+from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+from syvrio.backend.entries.http.channel import APIError as WebError
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
@@ -28,11 +28,11 @@ from syvrio.backend.infra.config import (
 from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLLMChatModel
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.infra.persistence.locking import LockTimeout
+from syvrio.backend.modules.agent.service import runtime as agent_runtime
 from syvrio.backend.modules.memory.background import distillation as distillation
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.service.agent import runtime as agent_runtime
 from tests.support.proposals import decision_turn
 from tests.support.resident_api import create_app
 from tests.support.storage import rows
@@ -424,7 +424,7 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     from typer.testing import CliRunner
 
     from syvrio.backend.domain.model.paths import SyvrioPaths
-    from syvrio.backend.infra.persistence import SessionStore
+    from syvrio.backend.modules.sessions import SessionStore
     from syvrio.clients.cli import app as cli
 
     image = BytesIO()
@@ -490,7 +490,7 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     assert download.content == data and download.headers["content-disposition"].startswith(
         "attachment;"
     )
-    from syvrio.backend.api.http.routes import AttachmentDownload
+    from syvrio.backend.modules.sessions.api import AttachmentDownload
 
     snapshot_paths = []
     original_send = AttachmentDownload.__call__
@@ -1216,7 +1216,7 @@ def test_cli_archive_and_purge_use_resident_and_require_manual_confirmation(
 ):
     from typer.testing import CliRunner
 
-    from syvrio.backend.api.local.client import ResidentClient
+    from syvrio.backend.entries.local.client import ResidentClient
     from syvrio.clients import cli
 
     class LocalClient:
@@ -1726,7 +1726,7 @@ def test_conditional_switch_uses_committed_history_even_while_bound(client, back
 import sys
 from pathlib import Path
 from syvrio.backend.infra.persistence.paths import SyvrioPaths
-from syvrio.backend.infra.persistence import SessionStore
+from syvrio.backend.modules.sessions import SessionStore
 vault, runtime, sid = sys.argv[1:]
 store = SessionStore(SyvrioPaths(Path(vault), Path(runtime)))
 store.append_event_transactionally(store.load(sid), {"type":"undo","message_id":"original"},

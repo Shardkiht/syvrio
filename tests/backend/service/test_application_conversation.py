@@ -7,22 +7,22 @@ import threading
 
 import pytest
 
+from syvrio.backend.bootstrap.assembly.composition import ApplicationService
+from syvrio.backend.bootstrap.conversation.channels import ConversationDirectory
+from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
+from syvrio.backend.bootstrap.conversation.turns import ConversationTurn, TurnRegistry
 from syvrio.backend.domain.model.app import TurnCallbacks
 from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
-from syvrio.backend.infra.persistence import SessionStore
 from syvrio.backend.infra.persistence.errors import (
     ConversationError,
     SessionProtectedError,
 )
-from syvrio.backend.infra.vault.sync import GitSyncService
+from syvrio.backend.modules.agent.service.context import ContextManager
+from syvrio.backend.modules.agent.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.service.agent.context import ContextManager
-from syvrio.backend.service.agent.runtime import AgentRuntime
-from syvrio.backend.service.channels import ConversationDirectory
-from syvrio.backend.service.composition import ApplicationService
-from syvrio.backend.service.conversation import ConversationUseCases
-from syvrio.backend.service.turns import ConversationTurn, TurnRegistry
+from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.vault.sync import GitSyncService
 
 pytestmark = pytest.mark.agent
 

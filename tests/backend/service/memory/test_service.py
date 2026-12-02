@@ -5,10 +5,7 @@ import sqlite3
 import pytest
 
 from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig
-from syvrio.backend.infra.persistence import SessionStore
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.infra.vault.files import initialize_vault
-from syvrio.backend.infra.vault.sync import GitSyncService
 from syvrio.backend.modules.memory.models import (
     Candidate,
     ExtractionResult,
@@ -18,6 +15,9 @@ from syvrio.backend.modules.memory.models import (
 )
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.memory.service.extractor import StaticExtractor
+from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.vault.files import initialize_vault
+from syvrio.backend.modules.vault.sync import GitSyncService
 from tests.support.storage import rejected, rows
 
 pytestmark = pytest.mark.memory
@@ -332,7 +332,7 @@ def test_commit_push_failure_does_not_hide_commit(tmp_path):
 
 def test_load_persona_falls_back_to_gbk(tmp_path):
     # 记事本 ANSI（GBK）保存的 SOUL.md 不应炸掉整轮对话。
-    from syvrio.backend.infra.vault.files import load_persona
+    from syvrio.backend.modules.vault.files import load_persona
 
     vault = tmp_path / "vault"
     vault.mkdir()
@@ -342,7 +342,7 @@ def test_load_persona_falls_back_to_gbk(tmp_path):
 
 
 def test_load_persona_missing_or_empty(tmp_path):
-    from syvrio.backend.infra.vault.files import load_persona
+    from syvrio.backend.modules.vault.files import load_persona
 
     vault = tmp_path / "vault"
     vault.mkdir()
