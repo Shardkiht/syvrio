@@ -157,12 +157,12 @@ def test_commit_summary_keeps_later_files_and_fits_the_model_window(tmp_path, mo
 def test_git_summary_respects_model_output_limit(monkeypatch, metadata, expected):
     from types import SimpleNamespace
 
-    from syvrio.backend.infra.llm import client
+    from syvrio.backend.infra.llm import catalog as llm_catalog
     from syvrio.backend.modules.vault import commit_summary
     from syvrio.backend.shared.tokens import estimate_messages_tokens
 
     config = LLMConfig(provider="local")
-    monkeypatch.setattr(client, "model_metadata", lambda _: metadata)
+    monkeypatch.setattr(llm_catalog, "model_metadata", lambda _: metadata)
     monkeypatch.setattr(commit_summary, "model_metadata", lambda _: metadata)
 
     def complete(config, messages, *, max_tokens):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Query, Request
@@ -20,7 +21,7 @@ from ...infra.persistence.documents import DocumentError
 from ...shared.errors import ErrorCode, ErrorMessage
 
 if TYPE_CHECKING:
-    from syvrio.backend.entries.http.channel import APIChannel
+    from .protocols import AgentRouteChannel, AgentRouteDirectory
 
 
 class ChatRequest(BaseModel):
@@ -43,11 +44,16 @@ class CancelResponse(BaseModel):
     active_turn_id: int | None = None
 
 
-def register_agent_routes(app: FastAPI, owner: APIChannel) -> None:
-    """注册对话与回合调度端点；owner 是常驻装配通道。"""
+def register_agent_routes(
+    app: FastAPI,
+    *,
+    directory: AgentRouteDirectory,
+    attachments_dir: Path,
+) -> None:
+    """注册对话与回合调度端点；由装配方注入会话目录与附件暂存目录。"""
 
-    def channel(request: Request) -> APIChannel:
-        return owner.directory.channel(view_key(request))
+    def channel(request: Request) -> AgentRouteChannel:
+        return directory.channel(view_key(request))
 
     @app.post("/api/chat", tags=["web"])
     async def chat(
@@ -118,7 +124,7 @@ def register_agent_routes(app: FastAPI, owner: APIChannel) -> None:
             try:
                 batch = await asyncio.to_thread(
                     AttachmentBatch.stage,
-                    owner.service.paths.attachments_dir,
+                    attachments_dir,
                     [(item.filename or "", item.file) for item in uploads],
                 )
             except DocumentError as exc:
@@ -148,7 +154,7 @@ def register_agent_routes(app: FastAPI, owner: APIChannel) -> None:
                     422,
                 )
             receipt = await asyncio.to_thread(
-                owner.directory.submit_once,
+                directory.submit_once,
                 view_key(request),
                 body.submission_id,
                 body.message,
@@ -158,7 +164,7 @@ def register_agent_routes(app: FastAPI, owner: APIChannel) -> None:
             return JSONResponse(receipt, status_code=202)
         if replace is None:
             selected, turn = await asyncio.to_thread(
-                owner.directory.submit,
+                directory.submit,
                 view_key(request),
                 body.message,
                 body.session_id,
@@ -196,7 +202,7 @@ def register_agent_routes(app: FastAPI, owner: APIChannel) -> None:
 
     @app.get("/api/chat/queue", tags=["chat"])
     def queue_state(request: Request):
-        return owner.directory.queue_state(view_key(request))
+        return directory.queue_state(view_key(request))
 
     @app.delete("/api/chat/queue/{turn_id}", status_code=204, tags=["chat"])
     def remove_queued(request: Request, turn_id: int):
@@ -205,7 +211,7 @@ def register_agent_routes(app: FastAPI, owner: APIChannel) -> None:
     @app.get("/api/chat/turns/{turn_id}", tags=["chat"])
     async def replay(request: Request, turn_id: int, after: int = Query(0, ge=0)):
         selected = channel(request)
-        turn = selected.scheduling.registry.get(turn_id, selected._conversation.current_id)
+        turn = selected.scheduling.registry.get(turn_id, selected.conversation.current_id)
         if turn is None:
             raise APIError(
                 ErrorCode.TURN_NOT_FOUND,

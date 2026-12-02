@@ -10,8 +10,6 @@ from pathlib import Path
 from syvrio.backend.domain.model.llm import ModelType, ProviderPreset
 from syvrio.backend.domain.model.settings import ModelOption, ProviderOption, SettingsResult
 
-from ..formatting import format_tokens
-from ..security.credentials import delete_api_key, save_api_key
 from ..config import (
     MIN_CONTEXT_WINDOW,
     Config,
@@ -20,6 +18,8 @@ from ..config import (
     read_api_key,
     update_config,
 )
+from ..formatting import format_tokens
+from ..security.credentials import delete_api_key, save_api_key
 
 
 class SettingsManager:

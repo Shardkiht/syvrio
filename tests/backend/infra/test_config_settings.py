@@ -15,7 +15,7 @@ import pytest
 from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig, load_config
 from syvrio.backend.infra.llm import fetch_provider_models
 from syvrio.backend.infra.llm import settings as settings_module
-from syvrio.backend.infra.llm.client import effective_context_window
+from syvrio.backend.infra.llm.catalog import effective_context_window
 from syvrio.backend.infra.llm.providers import PRESETS
 from syvrio.backend.infra.llm.settings import SettingsManager
 from syvrio.backend.modules.memory.service.core import MemoryService
@@ -186,20 +186,20 @@ def test_qianwen_config_does_not_reuse_another_provider_key(tmp_path, isolate_ll
 
 
 def test_qianwen_glm_efforts_use_catalog_or_platform_defaults(monkeypatch):
-    from syvrio.backend.infra.llm import client
+    from syvrio.backend.infra.llm import catalog as llm_catalog
 
     model = "glm-5.3"
     config = LLMConfig(
         provider="qianwen", model=model, base_url="https://maas.qianwenaiapi.com/compatible-mode/v1"
     )
-    catalog = {model: client.CatalogModel()}
-    monkeypatch.setattr(client, "_provider_catalog", lambda *args, **kwargs: catalog)
-    assert client.provider_reasoning_levels(config) == ("low", "high", "max")
-    catalog[model] = client.CatalogModel(("high",))
-    assert client.provider_reasoning_levels(config) == ("high",)
+    catalog = {model: llm_catalog.CatalogModel()}
+    monkeypatch.setattr(llm_catalog, "_provider_catalog", lambda *args, **kwargs: catalog)
+    assert llm_catalog.provider_reasoning_levels(config) == ("low", "high", "max")
+    catalog[model] = llm_catalog.CatalogModel(("high",))
+    assert llm_catalog.provider_reasoning_levels(config) == ("high",)
     catalog.clear()
     config.base_url = "https://other.invalid/v1"
-    assert client.provider_reasoning_levels(config) is None
+    assert llm_catalog.provider_reasoning_levels(config) is None
 
 
 def test_discover_models_for_inactive_provider_at_saved_endpoint(
@@ -239,7 +239,7 @@ def test_discover_models_for_inactive_provider_at_saved_endpoint(
 
 def test_model_catalog_resolves_each_credential_once_and_observes_rotation(tmp_path, monkeypatch):
     from syvrio.backend.infra import config
-    from syvrio.backend.infra.llm import client
+    from syvrio.backend.infra.llm import catalog as llm_catalog
 
     _, _, settings = build(tmp_path)
     settings.config.llm.provider = "custom"
@@ -252,11 +252,11 @@ def test_model_catalog_resolves_each_credential_once_and_observes_rotation(tmp_p
         return value if name == "DEEPSEEK_API_KEY" else ""
 
     monkeypatch.setattr(config, "stored_key", read)
-    monkeypatch.setattr(client, "_MODEL_CACHE", {})
+    monkeypatch.setattr(llm_catalog, "_MODEL_CACHE", {})
     monkeypatch.setattr(
-        client,
+        llm_catalog,
         "_fetch_provider_models_uncached",
-        lambda cfg, timeout, key: {key: client.CatalogModel()},
+        lambda cfg, timeout, key: {key: llm_catalog.CatalogModel()},
     )
     for cached in (False, True):
         names.clear()
@@ -465,7 +465,7 @@ def test_switching_to_a_small_model_preserves_preferred_context(tmp_path, monkey
         "syvrio.backend.infra.llm.model_metadata", lambda *_: {"max_input_tokens": 8000}
     )
     monkeypatch.setattr(
-        "syvrio.backend.infra.llm.client.model_metadata",
+        "syvrio.backend.infra.llm.catalog.model_metadata",
         lambda *_: {"max_input_tokens": 8000},
     )
 
@@ -507,12 +507,12 @@ def test_context_presets_skip_model_overflow_without_promoting_custom_values(tmp
 def test_reasoning_options_follow_model_support(tmp_path, monkeypatch):
     service, runtime, settings = build(tmp_path)
     monkeypatch.setattr(
-        "syvrio.backend.infra.llm.client.supported_params",
+        "syvrio.backend.infra.llm.catalog.supported_params",
         lambda *_: ("reasoning_effort",),
     )
     assert [value for value, _ in settings.reasoning_options()] == ["", "low", "medium", "high"]
 
-    monkeypatch.setattr("syvrio.backend.infra.llm.client.supported_params", lambda *_: ())
+    monkeypatch.setattr("syvrio.backend.infra.llm.catalog.supported_params", lambda *_: ())
     assert settings.reasoning_options() == []
 
 
@@ -585,7 +585,7 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
             monkeypatch.setitem(
                 client._litellm().model_cost, "openai/known-specialized-model", {"mode": "rerank"}
             )
-            monkeypatch.setattr("syvrio.backend.infra.llm.client.supported_params", lambda _: ())
+            monkeypatch.setattr("syvrio.backend.infra.llm.catalog.supported_params", lambda _: ())
             with ThreadPoolExecutor(max_workers=2) as pool:
                 listing = pool.submit(fetch_provider_models, llm)
                 options = settings.reasoning_options()
@@ -632,7 +632,7 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
             service.config.llm.model = "router-model"
             assert [value for value, _ in settings.reasoning_options()] == ["", "high", "xhigh"]
             monkeypatch.setattr(
-                "syvrio.backend.infra.llm.client.supported_params",
+                "syvrio.backend.infra.llm.catalog.supported_params",
                 lambda _: ("reasoning_effort",),
             )
             for model in ("no-metadata", "invalid", "unlisted"):
@@ -669,14 +669,17 @@ def test_thinking_levels_use_provider_model_metadata_before_presets(
     ],
 )
 def test_spark_switch_respects_declared_modes(tmp_path, monkeypatch, declared, options, selected):
+    from syvrio.backend.infra.llm import catalog as llm_catalog
     from syvrio.backend.infra.llm import client
 
     service, _, settings = build(tmp_path)
     service.config_path = settings.config_path = tmp_path / "config.toml"
     service.config.llm = LLMConfig(provider="spark", model="old", spark_thinking="disabled")
-    levels = client._advertised_levels({"thinking": {"supported_types": declared}}, spark=True)
+    levels = llm_catalog._advertised_levels({"thinking": {"supported_types": declared}}, spark=True)
     monkeypatch.setattr(
-        client, "_provider_catalog", lambda *args, **kwargs: {"new": client.CatalogModel(levels)}
+        llm_catalog,
+        "_provider_catalog",
+        lambda *args, **kwargs: {"new": llm_catalog.CatalogModel(levels)},
     )
 
     assert settings.apply_model("spark", "new").ok
@@ -861,7 +864,7 @@ def test_apply_reasoning_updates_config_hot(tmp_path, monkeypatch, service):
     config_path = tmp_path / "syvrio.toml"
     service.config_path = config_path
     monkeypatch.setattr(
-        "syvrio.backend.infra.llm.client.supported_params",
+        "syvrio.backend.infra.llm.catalog.supported_params",
         lambda model: ("reasoning_effort",),
     )
 
@@ -878,7 +881,7 @@ def test_apply_reasoning_updates_config_hot(tmp_path, monkeypatch, service):
 
 
 def test_reasoning_options_empty_when_unsupported(service, monkeypatch):
-    monkeypatch.setattr("syvrio.backend.infra.llm.client.supported_params", lambda model: ())
+    monkeypatch.setattr("syvrio.backend.infra.llm.catalog.supported_params", lambda model: ())
     assert (
         SettingsManager(service.config, None, config_path=service.config_path).reasoning_options()
         == []
@@ -918,7 +921,7 @@ def test_model_change_preserves_same_provider_endpoint_and_credentials(
     reloaded = []
     runtime = SimpleNamespace(reload_llm=reloaded.append, model_label=f"{provider}/synthetic-new")
     monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda model: {})
-    monkeypatch.setattr("syvrio.backend.infra.llm.client.supported_params", lambda model: ())
+    monkeypatch.setattr("syvrio.backend.infra.llm.catalog.supported_params", lambda model: ())
     assert (
         SettingsManager(service.config, runtime, config_path=service.config_path)
         .apply_model(provider, "synthetic-new")

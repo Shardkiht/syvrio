@@ -16,7 +16,6 @@ _EXPORTS = {
     "SearchHit": ".models",
     "SearchRecord": ".protocols",
     "VectorRetriever": ".repo.vector",
-    "register_retrieval_routes": ".api",
     "tokenize": ".repo.keyword",
 }
 __all__ = sorted(_EXPORTS)

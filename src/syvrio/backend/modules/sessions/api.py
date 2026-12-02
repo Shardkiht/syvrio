@@ -23,8 +23,9 @@ from ...infra.persistence.documents import DocumentError
 from ...shared.errors import ErrorCode, ErrorMessage
 
 if TYPE_CHECKING:
-    from syvrio.backend.entries.http.channel import APIChannel
-    from syvrio.backend.entries.http.views import ClientViews
+    from .protocols import SessionRouteChannel, SessionRouteHost, SessionViews
+    from .repo.protocols import SessionGateway
+    from .repo.query import SessionQuery
 
 
 class SessionInfo(BaseModel):
@@ -158,11 +159,18 @@ class AttachmentDownload(FileResponse):
                 await anyio.to_thread.run_sync(self._directory.cleanup)
 
 
-def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews) -> None:
-    """注册会话端点；owner 是常驻装配通道，views 由 entries 构造后注入。"""
+def register_sessions_routes(
+    app: FastAPI,
+    *,
+    host: SessionRouteHost,
+    views: SessionViews,
+    session_query: SessionQuery,
+    sessions: SessionGateway,
+) -> None:
+    """注册会话端点；由装配方注入会话查询、存储、视图与宿主目录。"""
 
-    def channel(request: Request) -> APIChannel:
-        return owner.directory.channel(view_key(request))
+    def channel(request: Request) -> SessionRouteChannel:
+        return host.directory.channel(view_key(request))
 
     @app.get("/api/sessions/search", tags=["web"])
     def search_chats(
@@ -170,19 +178,19 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews
     ):
         if not q.strip():
             raise APIError(ErrorCode.INVALID_QUERY, ErrorMessage.ENTER_A_KEYWORD, 422)
-        return owner.service.session_query.search_chats(q, limit)
+        return session_query.search_chats(q, limit)
 
     @app.get("/api/sessions/{session_id}/messages/{message_id}/context", tags=["web"])
     def search_message(session_id: str, message_id: str):
         try:
-            return owner.service.session_query.search_message(session_id, message_id)
+            return session_query.search_message(session_id, message_id)
         except KeyError as exc:
             raise APIError(
                 ErrorCode.NOT_FOUND, ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_AVAILABLE, 404
             ) from exc
 
     @app.get("/api/sessions", response_model=SessionListResponse, tags=["web"])
-    async def sessions(
+    async def list_sessions(
         request: Request,
         limit: int = Query(100, ge=1, le=500),
         archived: bool = False,
@@ -198,7 +206,7 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews
 
     @app.post("/api/view/disconnect", status_code=204, tags=["web"])
     async def disconnect(request: Request):
-        await asyncio.to_thread(owner.directory.disconnect, view_key(request))
+        await asyncio.to_thread(host.directory.disconnect, view_key(request))
 
     @app.post(
         "/api/sessions/{session_id}/switch",
@@ -217,8 +225,8 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews
 
     @app.put("/api/sessions/{session_id}/title", status_code=204, tags=["sessions"])
     def rename_session(request: Request, session_id: str, body: dict):
-        owner.validate_session_id(session_id)
-        owner.directory.rename(view_key(request), session_id, body.get("title"))
+        host.validate_session_id(session_id)
+        host.directory.rename(view_key(request), session_id, body.get("title"))
 
     @app.post("/api/sessions/{session_id}/archive", tags=["sessions"])
     async def archive_session(request: Request, session_id: str):
@@ -236,7 +244,7 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews
         tags=["web"],
     )
     async def deletion_preview(request: Request, session_id: str):
-        return await asyncio.to_thread(owner.deletion_preview, session_id)
+        return await asyncio.to_thread(host.deletion_preview, session_id)
 
     @app.delete("/api/sessions/{session_id}", tags=["web"])
     async def delete_session(
@@ -249,7 +257,7 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews
         view_key(request)
         if permanent:
             return await asyncio.to_thread(
-                owner.delete_session, session_id, confirmed, pending_revision
+                host.delete_session, session_id, confirmed, pending_revision
             )
         return await asyncio.to_thread(views.archive, session_id, True)
 
@@ -296,7 +304,7 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews
         archived: bool = False,
         preview: bool = False,
     ):
-        owner.validate_session_id(session_id)
+        host.validate_session_id(session_id)
         with _download_storage(), ExitStack() as pending:
             directory = tempfile.TemporaryDirectory(prefix="syvrio-download-")
             pending.callback(directory.cleanup)
@@ -307,7 +315,7 @@ def register_sessions_routes(app: FastAPI, owner: APIChannel, views: ClientViews
                         destination.write(chunk)
 
                 try:
-                    original = owner.sessions.copy_message_attachment(
+                    original = sessions.copy_message_attachment(
                         session_id, message_id, attachment_id, write_chunk, archived=archived
                     )
                 except KeyError as exc:

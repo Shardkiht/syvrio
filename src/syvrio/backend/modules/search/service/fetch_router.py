@@ -23,7 +23,7 @@ from syvrio.backend.modules.search.protocols import FetchProvider
 from syvrio.backend.modules.search.service.base import assert_public_fetch_url
 from syvrio.backend.shared.errors import ErrorMessage
 
-from .pauses import ProviderPauses, paused_failure, provider_failure
+from ..repo.pauses import ProviderPauses, paused_failure, provider_failure
 from .providers.catalog import OPEN_WEBSEARCH, PROVIDERS, supports_fetch
 from .providers.open_websearch import OpenWebSearchProvider
 

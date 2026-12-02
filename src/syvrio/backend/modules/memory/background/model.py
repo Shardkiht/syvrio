@@ -12,15 +12,15 @@ from pydantic import BaseModel
 from syvrio.backend.modules.memory.models import ProfileSummaryResponse, ReflectionResponse
 
 from ....infra.config import Config
-from ....infra.llm.client import (
+from ....infra.llm.catalog import (
     cached_reasoning_levels,
-    complete,
     effective_context_window,
     limit_output_tokens,
     model_metadata,
     provider_reasoning_levels,
     supported_params,
 )
+from ....infra.llm.client import complete
 from ....infra.security.secrets import contains_secret
 from ....shared.errors import SyvrioError
 from ....shared.tokens import estimate_tokens

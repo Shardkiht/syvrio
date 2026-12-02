@@ -11,7 +11,7 @@ from syvrio.backend.modules.sessions import Session, SessionGateway
 
 from ....infra.config import ChatConfig, LLMConfig
 from ....infra.llm import ChatModelError
-from ....infra.llm.client import chat_history
+from ....infra.llm.stream import chat_history
 from ....infra.observability.diagnostics import record_event
 from ....shared.tokens import estimate_messages_tokens, estimate_tokens, truncate_to_tokens
 from .summarizer import LLMSummarizer, Summarizer

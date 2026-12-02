@@ -128,8 +128,7 @@ def verify_local_attachments(
 
 
 def update_managed(on_progress) -> str:
-    from syvrio.backend.modules.updates.installer import config_options, update
-    from syvrio.backend.modules.updates.worker import prepare_restart
+    from syvrio.backend.modules.updates import config_options, prepare_restart, update
 
     root = local_paths.syvrio_home() / "update"
     try:

@@ -1764,7 +1764,7 @@ async def test_startup_catchup_advances_crashed_session_cursor(service, monkeypa
         return distillation.Result(memories=[])
 
     monkeypatch.setattr(
-        "syvrio.backend.infra.llm.client.model_metadata",
+        "syvrio.backend.infra.llm.catalog.model_metadata",
         lambda _: {"max_input_tokens": 32_000},
     )
     monkeypatch.setattr(distillation, "ask", extract)
@@ -2163,7 +2163,7 @@ async def test_switch_defers_distill_then_catches_up_in_background(resident_back
 
     # 后台模型是合成替身，固定其容量，避免把 LiteLLM 首次加载模型目录的时间算入切换时限。
     monkeypatch.setattr(
-        "syvrio.backend.infra.llm.client.model_metadata",
+        "syvrio.backend.infra.llm.catalog.model_metadata",
         lambda _: {"max_input_tokens": 32_000},
     )
     monkeypatch.setattr(distillation, "ask", extract)
@@ -2209,7 +2209,7 @@ async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
         return distillation.Result(memories=[])
 
     monkeypatch.setattr(
-        "syvrio.backend.infra.llm.client.model_metadata",
+        "syvrio.backend.infra.llm.catalog.model_metadata",
         lambda _: {"max_input_tokens": 32_000},
     )
     monkeypatch.setattr(distillation, "ask", slow_extract)

@@ -8,7 +8,7 @@ import pytest
 
 from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.modules.search.models import SearchQuery, SearchResult
-from syvrio.backend.modules.search.service.cache import SearchCache
+from syvrio.backend.modules.search.repo.cache import SearchCache
 from syvrio.backend.modules.search.service.router import SearchRouter
 
 pytestmark = pytest.mark.search

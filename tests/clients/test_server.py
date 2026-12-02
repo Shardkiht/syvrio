@@ -103,7 +103,7 @@ async def test_mcp_search_reports_quota_even_when_fallback_succeeds(resident_bac
     from unittest.mock import Mock
 
     from syvrio.backend.modules.search.models import ProviderError, SearchResult
-    from syvrio.backend.modules.search.service.pauses import ProviderPauses
+    from syvrio.backend.modules.search.repo.pauses import ProviderPauses
     from syvrio.backend.modules.search.service.router import SearchRouter
 
     owner, resident = resident_backend
