@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
@@ -130,7 +131,16 @@ def test_restore_reads_manifest_once_and_rejects_redirected_manifest(tmp_path, m
     assemble(backup, tmp_path / "restored", restore=True)
     assert opened == [manifest]
     original = manifest.rename(tmp_path / "external.json")
-    manifest.symlink_to(original)
+    try:
+        manifest.symlink_to(original)
+    except OSError as error:
+        # 无符号链接权限（WinError 1314）时无法构造真实重定向场景：能力门控跳过，断言原样保留。
+        if getattr(error, "winerror", None) != 1314 and error.errno not in (
+            errno.EACCES,
+            errno.EPERM,
+        ):
+            raise
+        pytest.skip(f"cannot create symlinks without privilege: {error}")
     with pytest.raises(ValueError, match="redirected"):
         assemble(backup, tmp_path / "rejected", restore=True)
     assert opened == [manifest]
