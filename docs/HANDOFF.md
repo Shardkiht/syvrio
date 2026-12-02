@@ -6,7 +6,7 @@
 
 验证读写边界可运行 `tests/backend/service/test_read_views.py`、`tests/backend/infra/test_chat_search.py` 和 `tests/backend/infra/test_export.py`。依赖测试还会检查模型循环、命令和 HTTP 视图是否直接依赖数据库。回执位于 `backend/modules/sessions/repo/receipts.py`，用户消息和送达确认在同一事务提交，回复独立写入。撤销持久化位于 `backend/modules/memory/repo/undo_store.py`。
 
-业务读写统一经后端。查会话、召回记忆、查看候选和更改设置时，先看 `backend/entries/http/`（路由与 DTO）与 `backend/modules/`（各业务切片）；离线初始化、诊断启动和附件核验在 `backend/bootstrap/`。会话存储在 `backend/infra/persistence/`，检索在 `backend/modules/retrieval/`，模型适配在 `backend/infra/llm/`，搜索在 `backend/modules/search/`，后台记忆任务在 `backend/modules/memory/background/`。依赖边界测试在 `tests/backend/service/test_application_architecture.py`。Web 组件与对应的交互测试同放在 `web/src/features/` 下。
+业务读写统一经后端。查会话、召回记忆、查看候选和更改设置时，先看 `backend/entries/http/`（路由与 DTO）与 `backend/modules/`（各业务切片）；离线初始化、诊断启动和附件核验在 `backend/bootstrap/`。会话存储契约与实现在 `backend/modules/sessions/repo/`，SQLite 连接与事务在 `backend/infra/persistence/`，检索在 `backend/modules/retrieval/`，模型适配在 `backend/infra/llm/`，搜索在 `backend/modules/search/`，后台记忆任务在 `backend/modules/memory/background/`。依赖边界测试在 `tests/backend/service/test_application_architecture.py`。Web 组件与对应的交互测试同放在 `web/src/features/` 下。
 
 斜杠命令目录归应用层，TUI 读取后端公开的客户端契约，Web 读取命令 API。聊天与 MCP 共用搜索模块的请求解析，供应商选择和策略校验归搜索路由。常驻服务按实际启用的搜索和抓取供应商预热 open-websearch。搜索与抓取共用供应商暂停状态。普通请求只读此状态，识别到供应商额度耗尽时记录暂停原因。常驻后端把本次遇到或跳过的额度耗尽供应商写入 Runtime/logs/backend.log 的 search.quota_exhausted 事件。聊天与 MCP 的 `correct` 共用记忆服务的修正预览。预览核对目标和预期版本，合并并校验修改；正式提交在写事务内再次核对。状态演化在召回复核前也会检查目标仍然有效。
 
@@ -22,7 +22,7 @@ Web 顶层窗口由 `useDialogNavigation` 管理，命令面板先展示，再�
 
 沉淀任务按下一条有效用户消息推进。Dream 固定的证据提交号在 `jobs.evidence_commit`，阶段、预算与游标在同一行的 `checkpoint`，重启时一起恢复。现有记忆的更正、上下文补全和状态变更统一经 `MemoryStore.save_revision` 写入；模型仍通过 `correct` 纠错、`deprecate` 弃用。事实变更与撤销共用 `audit`，撤销行通过 `reverts` 引用原操作。审计存储根据显式变更字段和撤销引用提供有效变更与公开审计，Git 负责渲染文件。撤销通过证据版本存储检查未完成任务持有的读视图，使用与历史读取相同的可见性规则。
 
-日常客户端从部署配置发现同一个物理 Vault 的常驻后端。后端绑定 Runtime 并取得独占租约，接收请求前按持久化清理队列回收未被引用的附件并清理暂存目录。领域存储的写入通过 `backend/infra/persistence/database.py` 协调。`backend/infra/vault/export.py` 从只读事务渲染 Git 视图；`backend/infra/persistence/backup.py` 处理完整备份与恢复。首次使用请配置空目录。[存储与恢复](storage.md)。旧 Vault 可通过离线脚本预演和导入，参数及备份布局见同一文档。
+日常客户端从部署配置发现同一个物理 Vault 的常驻后端。后端绑定 Runtime 并取得独占租约，接收请求前按持久化清理队列回收未被引用的附件并清理暂存目录。领域存储的写入通过 `backend/infra/persistence/database.py` 协调。`backend/modules/vault/export.py` 从只读事务渲染 Git 视图；`backend/infra/persistence/backup.py` 处理完整备份与恢复。首次使用请配置空目录。[存储与恢复](storage.md)。旧 Vault 可通过离线脚本预演和导入，参数及备份布局见同一文档。
 
 永久删除归档会话时，同一事务核对事实来源、消费关联候选并排队清理原件。后端在提交后回收无引用文件，重启后重试未完成的清理。附件核验覆盖活动会话和归档会话。
 
@@ -75,7 +75,7 @@ Dream 状态包含暂停原因、当前能否手动运行及操作提示。状�
 
 搜索适配器保留厂商实际返回的全部摘要。路由不做自定义相关性评分或内容重排：单 provider 保持适配器顺序，多 provider 按优先级逐轮交错，URL 规范化后稳定去重再截断；普通搜索按去重后的数量决定停止或回退，compare 仍争取两家非空返回。指定引擎时由路由选择支持该引擎操作的服务，多引擎结果只记录可确定的来源。抓取结果通过 `content_kind` 和 `truncated` 区分正文、摘录与截断。排查全文抓取时应同时检查后备服务是否被尝试。
 
-Vault 的手动提交从 Git 层读取完整的活动文件差异。`backend/infra/vault/commit_summary.py` 按当前模型窗口保留文件统计、分配各文件的节选空间。自动 Git 同步使用本地提交说明。
+Vault 的手动提交从 Git 层读取完整的活动文件差异。`backend/modules/vault/commit_summary.py` 按当前模型窗口保留文件统计、分配各文件的节选空间。自动 Git 同步使用本地提交说明。
 
 ## 记忆写入与审核
 
