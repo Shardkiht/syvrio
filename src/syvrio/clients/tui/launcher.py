@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...backend.api.local.client import ResidentClient
+from syvrio.backend.entries.local.client import ResidentClient
 
 
 def run_chat(client: ResidentClient, resume: str | None = None) -> None:

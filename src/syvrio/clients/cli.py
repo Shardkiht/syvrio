@@ -10,13 +10,14 @@ from typing import Annotated
 import click
 import typer
 
-from syvrio.backend.api.local.contracts import SESSION_ID_RE, SUPPORTED_SUFFIXES
+from syvrio.backend.entries.local.client import ResidentClient
+from syvrio.backend.entries.local.contracts import SUPPORTED_SUFFIXES
 from syvrio.backend.modules.memory import MemoryContext, MemoryCorrection, MemoryDraft
+from syvrio.backend.modules.sessions import SESSION_ID_RE
 
 from .. import __version__
-from ..backend.api.local.client import ResidentClient
-from ..backend.bootstrap import maintenance
-from ..backend.bootstrap.diagnostics import start_diagnostics
+from ..backend.bootstrap.lifecycle import maintenance
+from ..backend.bootstrap.lifecycle.diagnostics import start_diagnostics
 from ..backend.infra.observability.diagnostics import record_event, stop_diagnostics
 from ..backend.shared.errors import ErrorMessage, SyvrioError
 from .session_ui import print_sessions
@@ -576,7 +577,7 @@ def serve(
 ) -> None:
     """以 stdio 启动 MCP server。"""
     service = _service(config)
-    from ..backend.api.mcp.server import build_server
+    from syvrio.backend.entries.mcp.server import build_server
 
     build_server(client=service).run()
 
@@ -587,10 +588,10 @@ def backend_command(
     config: Path | None = CONFIG_OPTION,
 ) -> None:
     """查看、启动或关闭此 Vault 的常驻后端。"""
-    from ..backend.bootstrap.endpoint import client_paths, connect, discover
+    from ..backend.bootstrap.lifecycle.endpoint import client_paths, connect, discover
 
     if action == "run":
-        from ..backend.bootstrap.server import serve_resident
+        from ..backend.main import serve_resident
 
         serve_resident(config)
         return

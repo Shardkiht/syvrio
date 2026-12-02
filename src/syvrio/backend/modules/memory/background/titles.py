@@ -3,10 +3,9 @@
 from collections.abc import Callable
 from threading import Event
 
-from syvrio.backend.domain.model.session import Session
-from syvrio.backend.interfaces.session import SessionGateway
 from syvrio.backend.modules.memory.models import JobKey, Title
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job, save_job
+from syvrio.backend.modules.sessions import Session, SessionGateway
 
 from ....infra.llm.client import ChatModelError, request_api_key
 from ....infra.observability.diagnostics import record_event

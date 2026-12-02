@@ -10,7 +10,7 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static, TextArea
 
-from ....backend.api.local.contracts import AttachmentPolicy
+from syvrio.backend.entries.http.models import AttachmentPolicy
 
 
 class AttachmentScreen(ModalScreen[tuple[Path, ...] | None]):
