@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI
 
 if TYPE_CHECKING:
-    from ...backend.api.local.contracts import WebShareConfig
+    from syvrio.backend.entries.local.contracts import WebShareConfig
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -22,7 +22,7 @@ def create_app(
     static_dir: Path | None = None,
 ) -> FastAPI:
     """通过常驻后端提供 API，并由网关提供静态页面。"""
-    from ...backend.bootstrap.endpoint import client_paths, connect, discover
+    from ...backend.bootstrap.lifecycle.endpoint import client_paths, connect, discover
     from .gateway import create_gateway
 
     paths = client_paths(config_path)

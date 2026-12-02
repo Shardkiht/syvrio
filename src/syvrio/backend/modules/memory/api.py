@@ -7,14 +7,15 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI, Query
 from pydantic import BaseModel, Field, StrictBool, ValidationError
 
-from ...api.http.channel import APIError
+from syvrio.backend.entries.http.channel import APIError
+
 from ...shared.errors import ErrorCode, ErrorMessage
 from .models import ReviewDecision
 from .repo.maintenance_review import ReviewConflict
 from .service.core import MemoryRevisionConflict, MemoryTargetError
 
 if TYPE_CHECKING:
-    from ...api.http.channel import APIChannel
+    from syvrio.backend.entries.http.channel import APIChannel
 
 
 class ManualMemoryRequest(BaseModel):

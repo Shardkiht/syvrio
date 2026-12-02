@@ -14,7 +14,7 @@ from syvrio.backend.infra.llm.client import (
     supported_params,
     warm_model_metadata,
 )
-from syvrio.backend.interfaces.llm import ChatModel
+from syvrio.backend.infra.llm.protocols import ChatModel
 
 __all__ = [
     "AssistantTurn",

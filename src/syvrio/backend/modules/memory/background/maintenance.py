@@ -6,11 +6,11 @@ from collections import Counter, defaultdict
 from math import log1p
 
 from syvrio.backend.modules.memory.models import MAX_CANDIDATES, Assessment, Shortlist
+from syvrio.backend.modules.retrieval import KeywordRetriever, tokenize
 
 from ....infra.observability.diagnostics import record_event
 from ....infra.persistence import audit
 from ....infra.persistence.database import transaction
-from ....infra.retrieval.keyword import KeywordRetriever, tokenize
 from ..repo.jobs import (
     defer_maintenance,
     finish_maintenance_recheck,

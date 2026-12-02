@@ -8,9 +8,9 @@ from threading import Event
 
 from syvrio.backend.modules.memory.models import JobKey, MemoryDraft, Result, Review
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job, save_job
+from syvrio.backend.modules.sessions import SessionGateway
 
 from ....infra.persistence.database import transaction
-from ....interfaces.session import SessionGateway
 from ..repo.store import normalize_text
 from ..service.extractor import grounded_context, split_chunks
 from .model import RequestBudget, ask, encode_payload, fitting_parts, source_calendar

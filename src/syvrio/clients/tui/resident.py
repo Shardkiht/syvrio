@@ -17,8 +17,9 @@ from textual.binding import Binding
 from textual.events import Mount, Unmount
 from textual.widgets import Collapsible, Input, ListView, Static
 
-from ...backend.api.local.client import ResidentClient
-from ...backend.api.local.contracts import AttachmentPolicy
+from syvrio.backend.entries.http.models import AttachmentPolicy
+from syvrio.backend.entries.local.client import ResidentClient
+
 from ...backend.shared.time import format_local_timestamp
 from .commands import ResidentCommands
 from .input import BarInput

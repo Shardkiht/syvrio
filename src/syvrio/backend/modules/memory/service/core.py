@@ -10,13 +10,6 @@ from pathlib import Path
 from uuid import uuid4
 
 from syvrio.backend.infra.persistence.paths import validate_paths
-from syvrio.backend.infra.retrieval import (
-    HybridRetriever,
-    KeywordRetriever,
-    LocalEmbedder,
-    VectorRetriever,
-)
-from syvrio.backend.interfaces.retrieval import Embedder, Retriever
 from syvrio.backend.modules.memory.models import (
     Candidate,
     CorrectionPreview,
@@ -31,10 +24,18 @@ from syvrio.backend.modules.memory.models import (
     RecallEntry,
     TimeRange,
 )
+from syvrio.backend.modules.retrieval import (
+    Embedder,
+    HybridRetriever,
+    KeywordRetriever,
+    LocalEmbedder,
+    Retriever,
+    VectorRetriever,
+)
+from syvrio.backend.modules.sessions import SessionQuery
 
 from ....infra.config import Config, LLMConfig, RetrievalConfig, default_config_path, load_config
 from ....infra.llm import LiteLLMEmbedder
-from ....infra.persistence.query import SessionQuery
 from ....infra.persistence.work import VaultWork
 from ....infra.security.secrets import contains_secret
 from ....shared.errors import ErrorMessage, SyvrioError

@@ -10,7 +10,8 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, ProgressBar, Static
 
-from ....backend.api.local.contracts import UpdateProgress
+from syvrio.backend.entries.local.contracts import UpdateProgress
+
 from ...ui import update_progress_text
 from ..widgets import PickScreen
 

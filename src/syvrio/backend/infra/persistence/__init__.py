@@ -6,12 +6,7 @@ from importlib import import_module
 from typing import Any
 
 _EXPORTS = {
-    "SESSION_ID_RE": ".query",
-    "HistoryRevision": ".store",
     "Session": ".model",
-    "SessionQuery": ".query",
-    "SessionSnapshot": ".store",
-    "SessionStore": ".store",
     "new_message_id": ".model",
     "now_iso": ".model",
     "record_label": ".model",
