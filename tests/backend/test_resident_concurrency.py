@@ -8,13 +8,13 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.backend.api.http.channel import APIChannel
-from syvrio.backend.api.http.routes import create_api
+from syvrio.backend.bootstrap.conversation.turns import ConversationTurn
+from syvrio.backend.entries.http.channel import APIChannel
+from syvrio.backend.entries.http.routes import create_api
 from syvrio.backend.infra.persistence.errors import ConversationError
 from syvrio.backend.infra.persistence.locking import VaultLock
 from syvrio.backend.modules.memory.background import titles as titles
 from syvrio.backend.modules.memory.repo.jobs import job_key
-from syvrio.backend.service.turns import ConversationTurn
 
 pytestmark = pytest.mark.web
 
@@ -71,7 +71,7 @@ def test_update_waits_for_title_and_prevents_new_background_work(service, tmp_pa
     service.initialize_files()
     owner = APIChannel(service=service)
     bg = owner._background
-    monkeypatch.setattr("syvrio.backend.updates.activity.syvrio_home", lambda: tmp_path)
+    monkeypatch.setattr("syvrio.backend.modules.updates.activity.syvrio_home", lambda: tmp_path)
     entered, finish = Event(), Event()
 
     def generate(*args):

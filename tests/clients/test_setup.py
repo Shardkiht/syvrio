@@ -1085,7 +1085,7 @@ def test_llm_setup_discovers_models_using_the_entered_workspace_and_key(
 
 
 def test_setup_uses_only_entered_or_saved_credentials(tmp_path, monkeypatch, capsys):
-    from syvrio.backend.bootstrap.setup import SetupSession
+    from syvrio.backend.bootstrap.lifecycle.setup import SetupSession
     from syvrio.clients import setup as wizard
 
     preset = next(item for item in PRESETS if item.key == "spark")
@@ -1174,9 +1174,9 @@ def test_custom_wizard_only_defaults_to_current_credentials_for_the_same_endpoin
 
 
 def test_mcp_fetch_can_be_removed_but_not_reenabled(tmp_path, monkeypatch):
-    from syvrio.backend.bootstrap.setup import SetupSession
+    from syvrio.backend.bootstrap.lifecycle.setup import SetupSession
     from syvrio.backend.infra.config import FetchConfig
-    from syvrio.backend.infra.search.fetch_router import build_fetch_registry
+    from syvrio.backend.modules.search.service.fetch_router import build_fetch_registry
     from syvrio.clients import setup as wizard
 
     config = Config(
@@ -1425,9 +1425,9 @@ def test_llm_setup_can_enter_a_model_manually_when_api_discovery_is_unavailable(
 
 
 def test_search_pause_menu_lists_only_paused_providers_and_resumes(tmp_path, monkeypatch, capsys):
-    from syvrio.backend.domain.model.search import ProviderError
     from syvrio.backend.infra.config import Config
-    from syvrio.backend.infra.search.pauses import ProviderPauses
+    from syvrio.backend.modules.search.models import ProviderError
+    from syvrio.backend.modules.search.service.pauses import ProviderPauses
     from syvrio.clients import setup as module
 
     config = Config(vault=tmp_path / "vault")

@@ -19,17 +19,17 @@ from syvrio.backend.infra.config import (
     load_config,
     write_example_config,
 )
-from syvrio.backend.infra.persistence import SessionStore
 from syvrio.backend.infra.persistence.locking import LockTimeout, git_operation_lock
 from syvrio.backend.infra.system.gitops import GitError, classify_git_error
-from syvrio.backend.infra.vault.files import initialize_vault
-from syvrio.backend.infra.vault.sync import (
+from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.vault.files import initialize_vault
+from syvrio.backend.modules.vault.sync import (
     STAGE_CHECK,
     STAGE_COMMIT,
     STAGE_PUSH,
     GitSyncService,
 )
-from syvrio.backend.modules.memory.service.core import MemoryService
 
 pytestmark = pytest.mark.memory
 
@@ -114,7 +114,7 @@ def test_vault_git_never_stages_or_summarizes_archived_data(tmp_path):
 def test_commit_summary_keeps_later_files_and_fits_the_model_window(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    from syvrio.backend.infra.vault import commit_summary
+    from syvrio.backend.modules.vault import commit_summary
     from syvrio.backend.shared.tokens import estimate_messages_tokens
 
     service, git = make_services(tmp_path)
@@ -158,7 +158,7 @@ def test_git_summary_respects_model_output_limit(monkeypatch, metadata, expected
     from types import SimpleNamespace
 
     from syvrio.backend.infra.llm import client
-    from syvrio.backend.infra.vault import commit_summary
+    from syvrio.backend.modules.vault import commit_summary
     from syvrio.backend.shared.tokens import estimate_messages_tokens
 
     config = LLMConfig(provider="local")
@@ -710,7 +710,7 @@ def test_sync_never_calls_llm(monkeypatch, tmp_path):
     add_remote(service, tmp_path)
     calls: list[object] = []
     monkeypatch.setattr(
-        "syvrio.backend.infra.vault.sync.summarize_diff",
+        "syvrio.backend.modules.vault.sync.summarize_diff",
         lambda *args, **kwargs: calls.append(args) or "should not be used",
     )
     service.note("自动同步不调用模型", topic="misc")

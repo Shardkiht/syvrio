@@ -5,19 +5,19 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from syvrio.backend.domain.model.search import (
+from syvrio.backend.infra.config import SearchConfig
+from syvrio.backend.modules.search.models import (
     ProviderError,
     ProviderErrorKind,
     SearchQuery,
     SearchResult,
 )
-from syvrio.backend.infra.config import SearchConfig
-from syvrio.backend.infra.search.providers.searxng import (
+from syvrio.backend.modules.search.service.providers.searxng import (
     MAX_RESPONSE_BYTES,
     SearxngProvider,
     normalize_base_url,
 )
-from syvrio.backend.infra.search.router import SearchRouter, build_registry
+from syvrio.backend.modules.search.service.router import SearchRouter, build_registry
 
 pytestmark = pytest.mark.search
 

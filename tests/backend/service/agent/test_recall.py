@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from syvrio.backend.infra.config import LLMConfig
-from syvrio.backend.service.agent.recall import RecallQueryBuilder
+from syvrio.backend.modules.agent.service.recall import RecallQueryBuilder
 
 pytestmark = pytest.mark.agent
 
@@ -115,7 +115,7 @@ def test_slow_rewrite_returns_original_before_request_finishes(monkeypatch):
     from threading import Event
 
     monkeypatch.setattr(LLMConfig, "api_key", lambda self: "test-key")
-    monkeypatch.setattr("syvrio.backend.service.agent.recall.REWRITE_TIMEOUT", 0.1)
+    monkeypatch.setattr("syvrio.backend.modules.agent.service.recall.REWRITE_TIMEOUT", 0.1)
     release = Event()
     completed = Event()
     configs = []
@@ -156,6 +156,6 @@ def test_slow_rewrite_returns_original_before_request_finishes(monkeypatch):
     ],
 )
 def test_automatic_recall_gate(text, recent, expected):
-    from syvrio.backend.service.agent.recall import should_auto_recall
+    from syvrio.backend.modules.agent.service.recall import should_auto_recall
 
     assert should_auto_recall(text, recent) is expected

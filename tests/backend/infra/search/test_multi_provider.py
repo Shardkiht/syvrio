@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from syvrio.backend.domain.model.search import FetchResult, SearchResult
 from syvrio.backend.infra.config import Config, FetchConfig, LLMConfig, SearchConfig
-from syvrio.backend.infra.search.fetch_router import (
+from syvrio.backend.modules.search.models import FetchResult, SearchResult
+from syvrio.backend.modules.search.service.fetch_router import (
     build_fetch_registry,
 )
-from syvrio.backend.infra.search.providers.catalog import PROVIDERS
-from syvrio.backend.infra.search.router import build_registry
+from syvrio.backend.modules.search.service.providers.catalog import PROVIDERS
+from syvrio.backend.modules.search.service.router import build_registry
 
 pytestmark = pytest.mark.search
 
@@ -68,9 +68,9 @@ def test_unkeyed_provider_never_registers_or_fires(monkeypatch):
 
 def test_agent_search_and_fetch_schema(tmp_path):
     from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig
-    from syvrio.backend.infra.persistence import SessionStore
+    from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.modules.memory.service.core import MemoryService
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.sessions import SessionStore
 
     config = Config(
         vault=tmp_path / "vault",

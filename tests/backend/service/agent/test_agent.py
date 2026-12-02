@@ -7,13 +7,13 @@ import pytest
 from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig
 from syvrio.backend.infra.llm import ChatModelError
-from syvrio.backend.infra.persistence import SessionStore
 from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.modules.agent.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory.models import Candidate, ExtractionResult
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.memory.service.extractor import StaticExtractor
 from syvrio.backend.modules.memory.service.turn_undo import TurnUndoError
-from syvrio.backend.service.agent.runtime import AgentRuntime
+from syvrio.backend.modules.sessions import SessionStore
 from tests.support.proposals import decision_turn
 from tests.support.storage import rows
 
@@ -174,8 +174,8 @@ def test_failed_switch_preserves_exit_distillation(tmp_path):
 def test_mutating_tool_timeout_reports_final_result(tmp_path, cancelled, fails):
     from concurrent.futures import TimeoutError
 
-    from syvrio.backend.domain.model.agent import ToolOutcome, ToolSpec
-    from syvrio.backend.service.agent.tools import ToolRegistry
+    from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.agent.service.tools import ToolRegistry
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]))
     calls = []
@@ -210,7 +210,7 @@ def test_mutating_tool_timeout_reports_final_result(tmp_path, cancelled, fails):
 
 
 def test_memory_tools_are_marked_mutating(tmp_path):
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.agent.service.tools import build_tools
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]))
     tools = build_tools(service, runtime.ensure_session(), config=service.config)
@@ -433,9 +433,9 @@ def test_memorize_tool_writes_with_session_provenance(tmp_path):
     "change", ["same_batch", "arguments", "concurrent_fact", "pending", "compression"]
 )
 def test_writes_wait_for_the_model_to_review_current_evidence(service, change):
+    from syvrio.backend.modules.agent.service.evidence import RecallContext
+    from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.modules.memory.models import MemoryDraft
-    from syvrio.backend.service.agent.evidence import RecallContext
-    from syvrio.backend.service.agent.tools import build_tools
 
     sessions = SessionStore(service.paths)
     session = sessions.create()
@@ -498,7 +498,7 @@ def test_recall_tool_result_reaches_model(tmp_path):
 
 
 def test_recall_tool_default_and_explicit_limits(service):
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.agent.service.tools import build_tools
 
     query = "旅行清单"
     for number in range(12):
@@ -666,9 +666,9 @@ def test_auto_recall_uses_recent_context_for_followup(tmp_path, monkeypatch):
 def test_attribute_question_rewrites_with_synonyms(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    from syvrio.backend.infra.retrieval.keyword import KeywordRetriever
+    from syvrio.backend.modules.agent.service.recall import RecallQueryBuilder
     from syvrio.backend.modules.memory.repo.store import MemoryStore
-    from syvrio.backend.service.agent.recall import RecallQueryBuilder
+    from syvrio.backend.modules.retrieval.repo.keyword import KeywordRetriever
 
     monkeypatch.setattr(LLMConfig, "api_key", lambda self: "test-key")
 
@@ -691,9 +691,9 @@ def test_attribute_question_rewrites_with_synonyms(tmp_path, monkeypatch):
 
 
 def test_original_short_field_reaches_model_via_prefetch_and_recall_tool(tmp_path, monkeypatch):
-    from syvrio.backend.domain.model.agent import RecallQuery
-    from syvrio.backend.domain.model.retrieval import SearchHit
-    from syvrio.backend.infra.retrieval import HybridRetriever, KeywordRetriever
+    from syvrio.backend.modules.agent.models import RecallQuery
+    from syvrio.backend.modules.retrieval.models import SearchHit
+    from syvrio.backend.modules.retrieval.repo import HybridRetriever, KeywordRetriever
 
     target = "虚构人物甲"
 
@@ -755,9 +755,9 @@ def test_original_short_field_reaches_model_via_prefetch_and_recall_tool(tmp_pat
 def test_auto_recall_skips_rewrite_only_for_direct_unique_current_field(
     tmp_path, monkeypatch, question, scenario, fast
 ):
-    from syvrio.backend.domain.model.agent import RecallQuery
-    from syvrio.backend.infra.retrieval import HybridRetriever, KeywordRetriever
+    from syvrio.backend.modules.agent.models import RecallQuery
     from syvrio.backend.modules.memory.models import MemoryContext
+    from syvrio.backend.modules.retrieval.repo import HybridRetriever, KeywordRetriever
 
     rewritten = []
     vector_calls = []
@@ -873,7 +873,7 @@ def test_reload_llm_updates_chat_model_and_context(tmp_path, monkeypatch):
         model="deepseek-ai/DeepSeek-V3",
     )
     monkeypatch.setattr(
-        "syvrio.backend.service.agent.runtime.load_config",
+        "syvrio.backend.modules.agent.service.runtime.load_config",
         lambda *args, **kwargs: Config(vault=service.config.vault, llm=new_llm),
     )
 
@@ -915,9 +915,9 @@ def _config_with_vault(tmp_path_factory=None):
 
 def test_recall_tool_guides_query_with_synonyms():
     """身份类查询召回：自然问句还要带常见同义词/字段名，避免“名字”漏掉“姓名”。"""
-    from syvrio.backend.infra.persistence import SessionStore
+    from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.modules.memory.service.core import MemoryService
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.sessions import SessionStore
 
     config = _config_with_vault()
     service = MemoryService(config)
@@ -989,7 +989,7 @@ def test_soul_md_truncated_by_tokens(tmp_path):
 
 
 def test_init_vault_seeds_default_soul(tmp_path):
-    from syvrio.backend.bootstrap.maintenance import initialize_vault
+    from syvrio.backend.bootstrap.lifecycle.maintenance import initialize_vault
 
     runtime, service = build_runtime(tmp_path, FakeChatModel([]))
     initialize_vault(service.config, force=True)
@@ -1197,8 +1197,8 @@ def test_coalesced_requests_keep_the_latest_original_message_boundary(tmp_path, 
 
 
 def test_long_search_results_share_the_whole_session_window(tmp_path, monkeypatch):
-    from syvrio.backend.domain.model.agent import ToolOutcome, ToolSpec
-    from syvrio.backend.service.agent.tools import ToolRegistry
+    from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.agent.service.tools import ToolRegistry
     from syvrio.backend.shared.tokens import estimate_tokens
 
     # 三项都超过 2K，合计超过 50K，但仍能一起放入 200K 窗口。
@@ -1216,7 +1216,7 @@ def test_long_search_results_share_the_whole_session_window(tmp_path, monkeypatc
         )
     )
     monkeypatch.setattr(
-        "syvrio.backend.service.agent.runtime.build_tools", lambda *args, **kwargs: registry
+        "syvrio.backend.modules.agent.service.runtime.build_tools", lambda *args, **kwargs: registry
     )
     monkeypatch.setattr(
         "syvrio.backend.infra.llm.client.model_metadata",
@@ -1237,7 +1237,7 @@ def test_long_search_results_share_the_whole_session_window(tmp_path, monkeypatc
 
 
 def schema_cost(runtime, paths=()):
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.shared.tokens import estimate_tokens
 
     schemas = build_tools(
@@ -1308,7 +1308,7 @@ def test_real_tool_budget_triggers_history_compaction_and_counts_toward_meter(
 
 
 def test_usage_meter_reuses_tool_cost_until_settings_change(tmp_path, monkeypatch):
-    from syvrio.backend.service.agent import runtime as runtime_module
+    from syvrio.backend.modules.agent.service import runtime as runtime_module
 
     runtime, _ = build_runtime(tmp_path, FakeChatModel([]))
     session = runtime.ensure_session()
@@ -1580,8 +1580,8 @@ def test_general_question_skips_automatic_memory(tmp_path, monkeypatch):
 
 
 def test_progress_precedes_model_and_tool_execution(tmp_path, monkeypatch):
-    from syvrio.backend.domain.model.agent import ToolOutcome
-    from syvrio.backend.service.agent.tools import ToolRegistry
+    from syvrio.backend.modules.agent.models import ToolOutcome
+    from syvrio.backend.modules.agent.service.tools import ToolRegistry
 
     progress = []
 
@@ -1618,9 +1618,9 @@ def test_progress_precedes_model_and_tool_execution(tmp_path, monkeypatch):
 def test_network_batch_runs_eight_calls_at_once():
     from threading import Barrier
 
-    from syvrio.backend.domain.model.agent import ToolOutcome, ToolSpec
-    from syvrio.backend.service.agent.runtime import _tool_results
-    from syvrio.backend.service.agent.tools import ToolRegistry
+    from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.agent.service.runtime import _tool_results
+    from syvrio.backend.modules.agent.service.tools import ToolRegistry
 
     overlap = Barrier(8, timeout=4)
 
@@ -1640,9 +1640,9 @@ def test_network_batch_runs_eight_calls_at_once():
 def test_network_tools_share_a_batch_but_keep_results_and_writes_ordered(tmp_path, monkeypatch):
     from threading import Barrier, Event
 
-    from syvrio.backend.domain.model.agent import ToolOutcome, ToolSpec
-    from syvrio.backend.service.agent import runtime as module
-    from syvrio.backend.service.agent.tools import ToolRegistry
+    from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.agent.service import runtime as module
+    from syvrio.backend.modules.agent.service.tools import ToolRegistry
 
     overlap = Barrier(2, timeout=3)
     fetch_finished = Event()
@@ -1698,9 +1698,9 @@ def test_network_tools_share_a_batch_but_keep_results_and_writes_ordered(tmp_pat
 def test_cancel_preserves_partial_and_tool_pairs(tmp_path, monkeypatch, stop_at):
     from threading import Event
 
-    from syvrio.backend.domain.model.agent import ToolOutcome
     from syvrio.backend.infra.llm import GenerationCancelled
-    from syvrio.backend.service.agent import runtime as module
+    from syvrio.backend.modules.agent.models import ToolOutcome
+    from syvrio.backend.modules.agent.service import runtime as module
 
     cancel = Event()
     calls = []
@@ -1772,8 +1772,8 @@ def test_startup_consolidation_excludes_archived_session(tmp_path, caplog, monke
 
 
 def test_chat_correct_rejects_stale_revision_before_evidence_review(service):
+    from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.modules.memory.models import MemoryCorrection
-    from syvrio.backend.service.agent.tools import build_tools
 
     sessions = SessionStore(service.paths)
     session = sessions.create()

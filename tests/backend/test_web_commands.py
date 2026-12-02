@@ -15,10 +15,12 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from syvrio.backend.api.http.channel import APIChannel as WebBackend
-from syvrio.backend.api.local.contracts import SLASH_COMMANDS, slash_matches
+from syvrio.backend.bootstrap.commands.commands import CommandDispatcher
+from syvrio.backend.bootstrap.conversation.conversation import SAFE_COMMANDS
 from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
 from syvrio.backend.domain.model.settings import ModelOption, SettingsResult
+from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+from syvrio.backend.entries.local.contracts import SLASH_COMMANDS, slash_matches
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
@@ -28,14 +30,12 @@ from syvrio.backend.infra.config import (
 )
 from syvrio.backend.infra.config.settings import SettingsManager
 from syvrio.backend.infra.llm import LiteLLMChatModel
+from syvrio.backend.modules.agent.service.context import ContextManager
 from syvrio.backend.modules.memory.models import PendingItem
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.service.agent.context import ContextManager
-from syvrio.backend.service.conversation import SAFE_COMMANDS
+from syvrio.backend.shared.command_catalog import command_names
 from syvrio.backend.shared.time import utc_timestamp
-from syvrio.backend.utils.command_catalog import command_names
-from syvrio.backend.utils.commands import CommandDispatcher
-from syvrio.backend.utils.web_commands import (
+from syvrio.backend.shared.web_commands import (
     CLIENT,
     SERVER,
     UNSUPPORTED,

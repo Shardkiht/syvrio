@@ -77,7 +77,7 @@ def test_runtime_metadata_uses_syvrio_directory(tmp_path: Path):
         retrieval=RetrievalConfig(method="keyword"),
     )
     service = MemoryService(config)
-    from syvrio.backend.bootstrap.maintenance import initialize_vault
+    from syvrio.backend.bootstrap.lifecycle.maintenance import initialize_vault
 
     initialize_vault(config)
     assert service.paths.state_dir.is_dir()

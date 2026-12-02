@@ -11,7 +11,7 @@ from syvrio.backend.infra.persistence.attachment_objects import cleanup, origina
 from syvrio.backend.infra.persistence.attachments import AttachmentBatch
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.infra.persistence.documents import DocumentError
-from syvrio.backend.infra.persistence.store import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 
 def test_concurrent_bindings_share_bytes_and_release_only_last_reference(service, monkeypatch):

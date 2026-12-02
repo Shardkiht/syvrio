@@ -17,11 +17,11 @@ from syvrio.backend.infra.persistence.database import (
     database_path,
     transaction,
 )
-from syvrio.backend.infra.persistence.store import SessionStore
 from syvrio.backend.modules.memory.models import JobKey, MemoryDraft
 from syvrio.backend.modules.memory.repo.jobs import read_job
 from syvrio.backend.modules.memory.repo.store import MemoryStore
 from syvrio.backend.modules.memory.service.turn_undo import TurnJournal, TurnUndoError
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 
 def test_schema_empty_reopen_and_refuse_foreign_database(tmp_path):
@@ -196,9 +196,9 @@ def test_backup_copies_archived_originals_and_rejects_tampering(service, tmp_pat
 def test_export_retries_complete_snapshot_without_private_state(service, tmp_path, monkeypatch):
     import subprocess
 
-    from syvrio.backend.infra.vault.export import render
-    from syvrio.backend.infra.vault.files import initialize_vault
-    from syvrio.backend.infra.vault.sync import GitSyncService
+    from syvrio.backend.modules.vault.export import render
+    from syvrio.backend.modules.vault.files import initialize_vault
+    from syvrio.backend.modules.vault.sync import GitSyncService
 
     git = GitSyncService(service.config, service.paths)
     initialize_vault(git, service.initialize_files)

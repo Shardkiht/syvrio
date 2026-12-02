@@ -4,21 +4,21 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.domain.model.search import (
+from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, SearchConfig
+from syvrio.backend.infra.persistence.paths import vault_paths
+from syvrio.backend.modules.agent.service.tools import build_tools
+from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.search.models import (
     ProviderError,
     ProviderErrorKind,
     SearchFailure,
     SearchQuery,
     SearchResult,
 )
-from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, SearchConfig
-from syvrio.backend.infra.persistence import SessionStore
-from syvrio.backend.infra.persistence.paths import vault_paths
-from syvrio.backend.infra.search.cache import SearchCache
-from syvrio.backend.infra.search.pauses import ProviderPauses
-from syvrio.backend.infra.search.router import SearchRouter, _dedupe_failures
-from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.service.agent.tools import build_tools
+from syvrio.backend.modules.search.service.cache import SearchCache
+from syvrio.backend.modules.search.service.pauses import ProviderPauses
+from syvrio.backend.modules.search.service.router import SearchRouter, _dedupe_failures
+from syvrio.backend.modules.sessions import SessionStore
 
 pytestmark = pytest.mark.search
 
@@ -423,7 +423,7 @@ def test_cache_key_separates_compare_and_auto(tmp_path):
 
 
 def test_provider_selection_normalization_handles_json_strings_and_limits():
-    from syvrio.backend.infra.search.base import normalize_search_providers
+    from syvrio.backend.modules.search.service.base import normalize_search_providers
 
     assert normalize_search_providers(None) == ()
     assert normalize_search_providers("") == ()

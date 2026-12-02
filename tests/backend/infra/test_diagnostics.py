@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import syvrio
-from syvrio.backend.bootstrap.diagnostics import start_diagnostics
+from syvrio.backend.bootstrap.lifecycle.diagnostics import start_diagnostics
 from syvrio.backend.infra.observability import diagnostics
 from syvrio.backend.infra.persistence.paths import runtime_path
 
@@ -82,13 +82,13 @@ def test_chat_latency_separates_stream_and_tool_completion_without_payloads(tmp_
     from threading import Event
     from types import SimpleNamespace
 
-    from syvrio.backend.domain.model.agent import ToolOutcome, ToolSpec
     from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
     from syvrio.backend.infra.llm import client
-    from syvrio.backend.infra.persistence import SessionStore
+    from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.agent.service.registry import ToolRegistry
+    from syvrio.backend.modules.agent.service.runtime import AgentRuntime
     from syvrio.backend.modules.memory.service.core import MemoryService
-    from syvrio.backend.service.agent.registry import ToolRegistry
-    from syvrio.backend.service.agent.runtime import AgentRuntime
+    from syvrio.backend.modules.sessions import SessionStore
 
     class Stream:
         def __init__(self, deltas):
@@ -141,7 +141,7 @@ def test_chat_latency_separates_stream_and_tool_completion_without_payloads(tmp_
     registry = ToolRegistry()
     registry.register(ToolSpec("consult", "Consult a model", {"type": "object"}, consult))
     monkeypatch.setattr(
-        "syvrio.backend.service.agent.runtime.build_tools", lambda *args, **kwargs: registry
+        "syvrio.backend.modules.agent.service.runtime.build_tools", lambda *args, **kwargs: registry
     )
     service = MemoryService(config)
     service.initialize_files()

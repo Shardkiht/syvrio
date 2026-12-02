@@ -19,8 +19,8 @@ def resident_transport(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from syvrio.backend.api.http.channel import APIChannel as WebBackend
-    from syvrio.backend.api.local.client import ResidentClient
+    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.local.client import ResidentClient
     from syvrio.backend.modules.memory.service.core import get_service
     from tests.support.resident_api import create_app
 
@@ -456,7 +456,7 @@ def test_update_without_configuration_exits_nonzero(tmp_path, monkeypatch):
 
 def test_update_missing_executable_is_not_reported_as_missing_config(tmp_path, monkeypatch):
     """uv 等可执行文件缺失属于更新失败，不能被翻译成「配置缺失」。"""
-    from syvrio.backend.updates import installer as update_module
+    from syvrio.backend.modules.updates import installer as update_module
 
     _update_home(tmp_path, monkeypatch, channel="stable", service="syvrio-web.service")
 
@@ -481,7 +481,7 @@ def test_update_rejects_configuration_without_service(tmp_path, monkeypatch):
 
 
 def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
-    from syvrio.backend.updates import installer as update_module
+    from syvrio.backend.modules.updates import installer as update_module
 
     _update_home(
         tmp_path,
@@ -515,7 +515,7 @@ def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
 
 def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):
     """fail() 把异常换成 typer.Exit 后原始原因会丢，失败必须在退出前先落诊断事件。"""
-    from syvrio.backend.updates import installer as update_module
+    from syvrio.backend.modules.updates import installer as update_module
     from syvrio.clients import cli as cli_module
 
     _update_home(tmp_path, monkeypatch, channel="stable", service="syvrio-web.service")
@@ -540,7 +540,7 @@ def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):
 def test_update_continues_when_progress_reader_closes(tmp_path, monkeypatch):
     import io
 
-    from syvrio.backend.updates import installer as update_module
+    from syvrio.backend.modules.updates import installer as update_module
     from syvrio.clients import ui
 
     class ClosedPipe(io.StringIO):

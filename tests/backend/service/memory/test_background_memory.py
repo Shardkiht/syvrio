@@ -8,13 +8,13 @@ import pytest
 
 from syvrio.backend.infra.config import ChatConfig
 from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.modules.agent.service.context import ContextManager
 from syvrio.backend.modules.memory.background import BackgroundMemory
 from syvrio.backend.modules.memory.background import context_fill as context_fill
 from syvrio.backend.modules.memory.background import distillation as distillation
 from syvrio.backend.modules.memory.models import MemoryContext, MemoryDraft, MemoryUpdate
 from syvrio.backend.modules.memory.repo.inference import source_version
 from syvrio.backend.modules.memory.repo.jobs import enqueue_context_fill, job_key, read_job
-from syvrio.backend.service.agent.context import ContextManager
 
 pytestmark = pytest.mark.memory
 

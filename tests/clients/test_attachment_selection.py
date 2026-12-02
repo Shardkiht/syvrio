@@ -4,7 +4,7 @@ from io import BytesIO
 
 import pytest
 
-from syvrio.backend.api.http.models import HealthResponse
+from syvrio.backend.entries.http.models import HealthResponse
 from syvrio.backend.infra.persistence.attachment_policy import ATTACHMENT_POLICY
 from syvrio.backend.infra.persistence.attachments import AttachmentBatch
 from syvrio.backend.infra.persistence.documents import DocumentError

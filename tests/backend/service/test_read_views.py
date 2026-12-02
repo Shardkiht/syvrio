@@ -5,10 +5,10 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
+from syvrio.backend.bootstrap.commands.reflection import DreamCommandHandler
+from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
+from syvrio.backend.modules.agent.service.evidence import RecallContext
 from syvrio.backend.modules.memory.background import BackgroundMemory
-from syvrio.backend.service.agent.evidence import RecallContext
-from syvrio.backend.service.conversation import ConversationUseCases
-from syvrio.backend.utils.reflection import DreamCommandHandler
 
 
 def test_read_only_actions_do_not_wait_for_an_unrelated_writer(service):

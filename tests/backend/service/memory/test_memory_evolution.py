@@ -74,7 +74,7 @@ def test_relative_dates(text, anchor, expected):
 
 
 def test_source_retains_original_time_zone_and_distinct_event_date(service):
-    from syvrio.backend.infra.persistence import SessionStore
+    from syvrio.backend.modules.sessions import SessionStore
 
     store = SessionStore(service.paths)
     session = store.create()
@@ -127,7 +127,7 @@ def test_context_range_and_missing_metadata(service):
 
 
 def test_filtered_recall_filters_before_limit(service):
-    from syvrio.backend.domain.model.retrieval import SearchHit
+    from syvrio.backend.modules.retrieval.models import SearchHit
 
     first = service.note("合成展览旧记录")
     second = service.add(
@@ -241,8 +241,8 @@ def test_transition_keeps_history_and_does_not_invent_dates(service, known_end):
 
 @pytest.mark.agent
 def test_agent_recall_passes_context_filters(service):
-    from syvrio.backend.infra.persistence import SessionStore
-    from syvrio.backend.service.agent.tools import build_tools
+    from syvrio.backend.modules.agent.service.tools import build_tools
+    from syvrio.backend.modules.sessions import SessionStore
 
     service.config.search.enabled = False
     captured = {}
@@ -264,7 +264,7 @@ def test_agent_recall_passes_context_filters(service):
 async def test_mcp_recall_passes_context_filters(service, resident_backend):
     from fastmcp import Client
 
-    from syvrio.backend.api.mcp.server import build_server
+    from syvrio.backend.entries.mcp.server import build_server
 
     service.config.search.enabled = False
     captured = {}
