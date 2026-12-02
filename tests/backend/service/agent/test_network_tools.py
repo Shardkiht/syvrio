@@ -8,8 +8,8 @@ import pytest
 from syvrio.backend.modules.agent.service.network_tools import SEARCH_NOTICE, register_network_tools
 from syvrio.backend.modules.agent.service.registry import ToolRegistry
 from syvrio.backend.modules.search.models import FetchResult, ProviderError, SearchResult
+from syvrio.backend.modules.search.repo.pauses import ProviderPauses
 from syvrio.backend.modules.search.service.fetch_router import FetchRouter
-from syvrio.backend.modules.search.service.pauses import ProviderPauses
 from syvrio.backend.modules.search.service.router import SearchRouter
 
 

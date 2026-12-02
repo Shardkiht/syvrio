@@ -12,7 +12,7 @@ from threading import Event, Lock
 
 from syvrio.backend.modules.memory.models import ProfileSummaryResponse, ReflectionResponse
 
-from ....infra.llm.client import effective_context_window
+from ....infra.llm.catalog import effective_context_window
 from ....shared.time import utc_timestamp
 from ....shared.tokens import estimate_tokens
 from ..repo.jobs import job_key, read_job, save_job

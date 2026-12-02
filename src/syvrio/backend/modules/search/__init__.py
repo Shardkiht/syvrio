@@ -16,7 +16,7 @@ _EXPORTS = {
     "SEARCH_ENGINE_DESCRIPTION": ".service.tool_request",
     "SEARCH_DESCRIPTION": ".service.tool_request",
     "PROVIDERS": ".service.fetch_router",
-    "ProviderPauses": ".service.pauses",
+    "ProviderPauses": ".repo.pauses",
     "SEARCH_CONTEXT_DESCRIPTION": ".service.tool_request",
     "CachedSearch": ".models",
     "FetchProvider": ".protocols",
@@ -41,7 +41,6 @@ _EXPORTS = {
     "normalize_search_engines": ".service.base",
     "normalize_search_providers": ".service.base",
     "provider_selection_guidance": ".service.providers.catalog",
-    "register_search_routes": ".api",
 }
 __all__ = sorted(_EXPORTS)
 

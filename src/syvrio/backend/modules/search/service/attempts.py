@@ -15,7 +15,7 @@ from syvrio.backend.modules.search.models import (
     SearchResult,
 )
 
-from .pauses import ProviderPauses, paused_failure, provider_failure
+from ..repo.pauses import ProviderPauses, paused_failure, provider_failure
 
 MAX_IN_FLIGHT = 4
 HEDGE_DELAY = 0.25

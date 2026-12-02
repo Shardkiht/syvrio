@@ -28,6 +28,7 @@ from syvrio.backend.modules.search.models import (
     SearchQuery,
     SearchResult,
 )
+from syvrio.backend.modules.search.repo.cache import SearchCache
 from syvrio.backend.modules.search.service import (
     FetchRouter,
     SearchRouter,
@@ -36,7 +37,6 @@ from syvrio.backend.modules.search.service import (
 )
 from syvrio.backend.modules.search.service import daemon as daemon_module
 from syvrio.backend.modules.search.service.base import assert_public_fetch_url
-from syvrio.backend.modules.search.service.cache import SearchCache
 from syvrio.backend.modules.search.service.daemon import ensure_daemon
 from syvrio.backend.modules.search.service.providers.open_websearch import OpenWebSearchProvider
 from syvrio.backend.modules.search.service.router import normalize_url

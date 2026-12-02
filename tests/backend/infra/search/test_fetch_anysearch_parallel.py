@@ -11,8 +11,8 @@ import pytest
 from syvrio.backend.infra.config import FetchConfig, SearchConfig
 from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.modules.search.models import FetchQuery, ProviderError, ProviderErrorKind
+from syvrio.backend.modules.search.repo.pauses import ProviderPauses
 from syvrio.backend.modules.search.service.fetch_router import FetchRouter, build_fetch_registry
-from syvrio.backend.modules.search.service.pauses import ProviderPauses
 from syvrio.backend.modules.search.service.providers.anysearch import AnySearchFetchProvider
 from syvrio.backend.modules.search.service.providers.parallel_mcp import (
     FETCH_MCP_URL,

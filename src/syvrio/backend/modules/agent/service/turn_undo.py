@@ -1,0 +1,94 @@
+"""最新回合的原子撤销与编辑替换事务。"""
+
+from __future__ import annotations
+
+from syvrio.backend.infra.persistence import new_message_id
+from syvrio.backend.modules.memory import MemoryService, TurnJournal, TurnUndoError
+from syvrio.backend.modules.sessions import Session, SessionGateway
+
+from ....shared.errors import ErrorMessage
+
+
+def undo_turn(
+    service: MemoryService,
+    sessions: SessionGateway,
+    target_session: Session,
+    message_id: str | None = None,
+    *,
+    expected_latest: str | None = None,
+    replacement: dict | None = None,
+) -> str | None:
+    """在写锁内撤销最新回合（含工具写入恢复），可选在同一事务中写入替代消息。"""
+    with service.work.write():
+        # 在追加和回滚使用的同一把锁内重新核对已保存的末尾记录。
+        live = sessions.load(target_session.id)
+        if expected_latest is not None and live.last_user_message_id() != expected_latest:
+            raise TurnUndoError(
+                ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_THE_LATEST_REFRESH_THE_CONVERSATION
+            )
+        result = _undo_locked(service, sessions, live, message_id, replacement)
+        sessions.publish_records(target_session, live)
+        return result
+
+
+def _undo_locked(
+    service: MemoryService,
+    sessions: SessionGateway,
+    target_session: Session,
+    message_id: str | None,
+    replacement: dict | None,
+) -> str | None:
+    records = target_session.active_records()
+    if message_id:
+        target = next(
+            (
+                record
+                for record in records
+                if record.get("id") == message_id
+                and record.get("type") == "message"
+                and record.get("role") == "user"
+            ),
+            None,
+        )
+    else:
+        target = next(
+            (
+                record
+                for record in reversed(records)
+                if record.get("type") == "message" and record.get("role") == "user"
+            ),
+            None,
+        )
+    if target is None:
+        return None
+    inputs = target_session.latest_turn_inputs()
+    if not any(record.get("id") == target["id"] for record in inputs):
+        raise TurnUndoError(ErrorMessage.ONLY_THE_LATEST_TURN_CAN_BE_UNDONE)
+    root_id = inputs[0]["id"]
+    events = [{"type": "undo", "id": new_message_id(), "message_id": root_id}]
+    if replacement is not None:
+        events.append(replacement)
+    journal = TurnJournal(service.paths, target_session.id, root_id)
+    with service.work.write():
+        first = records.index(inputs[0])
+        if not journal.has_effects() and any(
+            record.get("turn_undo_recorded") is True for record in records[first:]
+        ):
+            raise TurnUndoError(
+                ErrorMessage.THIS_TURN_S_UNDO_RECORDS_ARE_MISSING_RESTORE_A_COMPLETE
+            )
+        live = sessions.load(target_session.id)
+        if live.latest_turn_inputs() != inputs:
+            raise TurnUndoError(ErrorMessage.THE_LATEST_TURN_CHANGED_REFRESH_BEFORE_UNDOING)
+        restored = journal.restore()
+        if restored:
+            service.audit.write(
+                "undo_tool_writes",
+                session=target_session.id,
+                message=root_id,
+                entities=restored,
+            )
+        sessions.append_event_transactionally(target_session, *events)
+        live = sessions.load(target_session.id)
+        target_session.records = live.records
+    return "\n\n".join(str(record.get("content") or "") for record in inputs)

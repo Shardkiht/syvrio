@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from syvrio.backend.modules.vault import DEFAULT_PERSONA
+from datetime import date
+from pathlib import Path
+
+from syvrio.backend.modules.vault import DEFAULT_PERSONA, load_persona
 
 from ....shared.tokens import truncate_to_tokens
 
@@ -21,3 +24,12 @@ def build_system_prompt(persona: str = "") -> str:
         truncate_to_tokens(persona.strip(), SOUL_MAX_TOKENS) if persona.strip() else DEFAULT_PERSONA
     )
     return f"{persona}\n\n{MECHANISM_PROMPT}"
+
+
+def build_runtime_system_prompt(vault_dir: Path, *, search_enabled: bool) -> str:
+    """每轮读 vault/SOUL.md，人设改动下一轮即生效；附带联网能力与当前日期。"""
+    prompt = build_system_prompt(load_persona(vault_dir))
+    if search_enabled:
+        prompt += "\n联网能力已启用：search 搜索公开信息，HTTP 传输下 fetch_web 可读取公开网页。用户提供网页时应尝试可用工具，不要声称没有联网能力。实际可调用能力以本轮工具定义为准。"
+    # 联网结果常只给到月/日；给出当前日期，模型才能判断“最新”是否成立。
+    return f"{prompt}\n\n当前日期：{date.today().isoformat()}"
