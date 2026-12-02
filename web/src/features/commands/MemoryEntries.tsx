@@ -86,7 +86,7 @@ function MemoryPage({ topic, query, after, page, editing, setEditing, previous, 
       onClick={() => setEditing('')}>Add memory</button></div>
     <div className="topics-scroll topics-reader-body" role="region" aria-label="Topic entries" tabIndex={0}>
       {editing === '' && <MemoryEditor topic={topic} onCancel={() => setEditing(null)} onSaved={changed} />}
-      {error ? <div role="alert">{error} <button onClick={retry}>Retry</button></div>
+      {error ? <div role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>
         : !value ? <p className="topics-notice" role="status">Loading entries…</p>
         : !value.entries.length ? <p className="topics-notice">{query ? 'No matching memories.' : 'No entries in this topic.'}</p>
         : <ul className="topics-entries">{value.entries.map(row => <li key={row.id}>

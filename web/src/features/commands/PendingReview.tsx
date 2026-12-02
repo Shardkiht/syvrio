@@ -42,7 +42,7 @@ function SourceFact({ value }: { value: SourceVersion }) {
 
 function SourceComparison({ id }: { id: string }) {
   const { value, error, retry } = usePanelRead(undefined, signal => api.inferenceSources(id, signal));
-  if (error) return <div role="alert">{error} <button onClick={retry}>Retry</button></div>;
+  if (error) return <div role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>;
   if (!value) return <p role="status">Loading sources…</p>;
   if (!value.sources.length) return <p>No sources recorded.</p>;
   return <ul className="inference-sources">{value.sources.map(source => {
