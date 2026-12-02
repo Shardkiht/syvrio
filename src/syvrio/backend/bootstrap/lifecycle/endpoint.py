@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-import secrets
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
-
-import httpx
 
 from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import runtime_path
@@ -19,6 +16,7 @@ from syvrio.backend.infra.persistence.paths import runtime_path
 from ...infra.config import default_config_path, default_vault_path
 from ...infra.config.files import ConfigFiles
 from ...infra.persistence.locking import VaultLock
+from ...infra.system.lease import discover
 
 
 def client_paths(config: Path | None) -> SyvrioPaths:
@@ -45,26 +43,6 @@ def publish(paths, port: int, token: str) -> Path:
     finally:
         staged.unlink(missing_ok=True)
     return descriptor
-
-
-def discover(paths) -> tuple[str, str] | None:
-    try:
-        data = json.loads((paths.state_dir / "backend.json").read_text(encoding="utf-8"))
-        port, token = data["port"], data["token"]
-        if not isinstance(port, int) or not 0 < port <= 65535 or not isinstance(token, str):
-            return None
-        if not secrets.compare_digest(
-            str(paths.vault_dir.resolve()).encode(), data["vault"].encode()
-        ):
-            return None
-        base = f"http://127.0.0.1:{port}"
-        with httpx.Client(trust_env=False, timeout=1) as client:
-            check = client.get(base + "/api/resident", headers={"X-Syvrio-Token": token})
-            if check.status_code == 200 and check.json().get("protocol") == 1:
-                return base, token
-    except (OSError, KeyError, ValueError, TypeError, AttributeError, httpx.HTTPError):
-        pass
-    return None
 
 
 def connect(paths) -> tuple[str, str]:

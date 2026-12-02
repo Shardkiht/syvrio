@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI, Query
 from pydantic import BaseModel, Field, StrictBool, ValidationError
 
-from syvrio.backend.entries.http.channel import APIError
+from syvrio.backend.shared.http_contracts import APIError
 
 from ...shared.errors import ErrorCode, ErrorMessage
 from .models import ReviewDecision
@@ -38,7 +38,7 @@ def register_memory_routes(app: FastAPI, owner: APIChannel) -> None:
     @app.get("/api/inferences/{item_id}/sources", tags=["web"])
     def inference_sources(item_id: str):
         try:
-            return {"sources": owner._app_service.memory.inference_sources(item_id)}
+            return {"sources": owner.app_service.memory.inference_sources(item_id)}
         except KeyError as exc:
             raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.INFERENCE_NOT_FOUND, 404) from exc
 
@@ -47,7 +47,7 @@ def register_memory_routes(app: FastAPI, owner: APIChannel) -> None:
         topic: str = "", q: str = "", after: str = "", limit: int = Query(25, ge=1, le=100)
     ):
         try:
-            return owner._app_service.memory.browse_memories(topic, q, after, limit)
+            return owner.app_service.memory.browse_memories(topic, q, after, limit)
         except ValueError as exc:
             raise APIError(
                 ErrorCode.INVALID_TOPIC, ErrorMessage.INVALID_OR_AMBIGUOUS_TOPIC, 422
@@ -60,7 +60,7 @@ def register_memory_routes(app: FastAPI, owner: APIChannel) -> None:
                 ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_ADDING_A_MEMORY, 409
             )
         try:
-            entry = owner._app_service.memory.add_memory(body.topic, body.text, body.request_id)
+            entry = owner.app_service.memory.add_memory(body.topic, body.text, body.request_id)
         except ValidationError as exc:
             raise APIError(
                 ErrorCode.INVALID_MEMORY, ErrorMessage.CHECK_THE_MEMORY_TEXT_AND_TOPIC, 422
@@ -72,7 +72,7 @@ def register_memory_routes(app: FastAPI, owner: APIChannel) -> None:
     @app.get("/api/memories/{entry_id}", tags=["web"])
     def read_memory(entry_id: str):
         try:
-            return owner._app_service.memory.read_memory(entry_id)
+            return owner.app_service.memory.read_memory(entry_id)
         except MemoryTargetError as exc:
             raise APIError(ErrorCode.MEMORY_UNAVAILABLE, str(exc), 404) from exc
 
@@ -83,7 +83,7 @@ def register_memory_routes(app: FastAPI, owner: APIChannel) -> None:
                 ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_CHANGING_A_MEMORY, 409
             )
         try:
-            entry = owner._app_service.memory.edit_memory(
+            entry = owner.app_service.memory.edit_memory(
                 entry_id, body.text, body.expected_revision
             )
         except MemoryRevisionConflict as exc:
@@ -100,24 +100,24 @@ def register_memory_routes(app: FastAPI, owner: APIChannel) -> None:
 
     @app.get("/api/maintenance", tags=["web"])
     def maintenance(after: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50)):
-        with owner._service.work.read():
+        with owner.service.work.read():
             return {
-                "job": owner._background.maintenance.status(),
-                **owner._service.maintenance_reviews.pending(after, limit),
+                "job": owner.background.maintenance.status(),
+                **owner.service.maintenance_reviews.pending(after, limit),
             }
 
     @app.get("/api/maintenance/status", tags=["web"])
     def maintenance_status():
-        return owner._background.maintenance.status()
+        return owner.background.maintenance.status()
 
     @app.post("/api/maintenance/run", tags=["web"])
     def run_maintenance():
-        return owner._background.request_maintenance()
+        return owner.background.request_maintenance()
 
     @app.post("/api/maintenance/{suggestion_id}/review", tags=["web"])
     def review_maintenance(suggestion_id: int, body: ReviewDecision):
         try:
-            return owner._service.maintenance_reviews.resolve(suggestion_id, body)
+            return owner.service.maintenance_reviews.resolve(suggestion_id, body)
         except KeyError as exc:
             raise APIError(
                 ErrorCode.NOT_FOUND, ErrorMessage.MAINTENANCE_SUGGESTION_NOT_FOUND, 404
@@ -130,7 +130,7 @@ def register_memory_routes(app: FastAPI, owner: APIChannel) -> None:
     @app.get("/api/pending/{item_id}/evidence", tags=["web"])
     def pending_evidence(item_id: str):
         try:
-            return owner._app_service.memory.pending_evidence(item_id)
+            return owner.app_service.memory.pending_evidence(item_id)
         except KeyError as exc:
             raise APIError(
                 ErrorCode.NOT_FOUND, ErrorMessage.THIS_CANDIDATE_IS_NO_LONGER_PENDING, 404

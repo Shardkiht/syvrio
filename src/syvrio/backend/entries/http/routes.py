@@ -6,7 +6,6 @@ import asyncio
 import re
 import secrets
 import tempfile
-from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -15,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Lifespan
 
 from syvrio.backend.domain.model.llm import ModelType
+from syvrio.backend.entries.mcp.writes import MCPWrites
 from syvrio.backend.modules.agent.api import register_agent_routes
 from syvrio.backend.modules.memory.api import register_memory_routes
 from syvrio.backend.modules.sessions.api import register_sessions_routes
@@ -25,7 +25,8 @@ from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.errors import ConversationError
 from ...infra.system.gitops import GitError
 from ...shared.errors import ErrorCode, ErrorMessage, UnknownOperationError
-from .channel import APIChannel, APIError
+from ...shared.http_contracts import APIError, view_key
+from .channel import APIChannel
 from .http import error_response, guard_hosts
 from .models import (
     ActionResponse,
@@ -52,17 +53,6 @@ def create_api(
 ) -> FastAPI:
     """对外提供共享协议，服务实例的生命周期由调用方管理。"""
     views = ClientViews(owner)
-
-    def view_key(request: Request) -> str:
-        key = request.headers.get("x-syvrio-view", "")
-        if key:
-            try:
-                UUID(key)
-            except ValueError as exc:
-                raise APIError(
-                    ErrorCode.INVALID_VIEW, ErrorMessage.INVALID_CLIENT_VIEW, 422
-                ) from exc
-        return key
 
     def channel(request: Request) -> APIChannel:
         return owner.directory.channel(view_key(request))
@@ -106,7 +96,8 @@ def create_api(
     if resident_token:
         from .update_admission import guard_update_writes
 
-        operations, mcp_writes = owner.local_operations()
+        operations, service = owner.local_operations()
+        mcp_writes = MCPWrites(service)
         guard_update_writes(app, owner.activity)
 
         def authenticate(request: Request) -> None:
@@ -191,7 +182,7 @@ def create_api(
 
     register_memory_routes(app, owner)
 
-    register_sessions_routes(app, owner)
+    register_sessions_routes(app, owner, views)
 
     @app.get("/api/settings/models", response_model=ModelSearchResponse, tags=["web"])
     async def search_models(

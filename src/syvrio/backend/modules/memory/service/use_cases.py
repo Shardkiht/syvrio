@@ -9,11 +9,14 @@ from syvrio.backend.domain.model.app import (
     ImportChunkProgress,
     ImportDocument,
     ImportResult,
-    InferenceReview,
-    PendingSnapshot,
     ProfileSnapshot,
 )
-from syvrio.backend.modules.memory.models import MemoryCorrection, MemoryDraft
+from syvrio.backend.modules.memory.models import (
+    InferenceReview,
+    MemoryCorrection,
+    MemoryDraft,
+    PendingSnapshot,
+)
 
 from ....infra.persistence.documents import DocumentError, read_document
 from ....shared.errors import ErrorMessage

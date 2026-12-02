@@ -1,10 +1,14 @@
-"""按物理 Vault 判定进程所有权，兼容路径别名及不同的 Runtime。"""
+"""后端进程所有权租约与本地常驻服务端点发现。"""
 
 from __future__ import annotations
 
+import json
+import secrets
 from pathlib import Path
 
-from ...infra.persistence.locking import VaultLock, client_instance_lock
+import httpx
+
+from ..persistence.locking import VaultLock, client_instance_lock
 
 
 def physical_vault_lock(vault: Path) -> VaultLock:
@@ -46,3 +50,23 @@ class BackendLease:
 
     def __exit__(self, *exc):
         self.release()
+
+
+def discover(paths) -> tuple[str, str] | None:
+    try:
+        data = json.loads((paths.state_dir / "backend.json").read_text(encoding="utf-8"))
+        port, token = data["port"], data["token"]
+        if not isinstance(port, int) or not 0 < port <= 65535 or not isinstance(token, str):
+            return None
+        if not secrets.compare_digest(
+            str(paths.vault_dir.resolve()).encode(), data["vault"].encode()
+        ):
+            return None
+        base = f"http://127.0.0.1:{port}"
+        with httpx.Client(trust_env=False, timeout=1) as client:
+            check = client.get(base + "/api/resident", headers={"X-Syvrio-Token": token})
+            if check.status_code == 200 and check.json().get("protocol") == 1:
+                return base, token
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, httpx.HTTPError):
+        pass
+    return None

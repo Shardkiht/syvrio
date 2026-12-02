@@ -86,7 +86,12 @@ def verify_attachments(
 ) -> None:
     """按会话清单核验附件的文件大小和 SHA-256。"""
     try:
-        checked, errors = maintenance.verify_local_attachments(vault)
+        checked, errors = maintenance.verify_local_attachments(
+            vault,
+            remote_verify=lambda endpoint: ResidentClient.from_endpoint(endpoint).call(
+                "verify_attachments"
+            ),
+        )
     except maintenance.MaintenanceError as exc:
         fail(str(exc), exc=exc)
     for detail in errors:
@@ -588,12 +593,17 @@ def backend_command(
     config: Path | None = CONFIG_OPTION,
 ) -> None:
     """查看、启动或关闭此 Vault 的常驻后端。"""
-    from ..backend.bootstrap.lifecycle.endpoint import client_paths, connect, discover
+    from ..backend.bootstrap.lifecycle.endpoint import client_paths, connect
+    from ..backend.infra.system.lease import discover
 
     if action == "run":
-        from ..backend.main import serve_resident
+        from ..backend.main import APIChannel, create_api, serve_resident
 
-        serve_resident(config)
+        serve_resident(
+            config,
+            channel_factory=lambda service: APIChannel(service=service),
+            app_factory=create_api,
+        )
         return
     paths = client_paths(config)
     if action == "start":

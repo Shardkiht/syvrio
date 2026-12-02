@@ -16,7 +16,7 @@ import httpx
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, StrictBool
 
-from syvrio.backend.entries.http.channel import APIError
+from syvrio.backend.shared.http_contracts import APIError
 
 from ...infra.observability.diagnostics import record_event
 from ...shared.errors import ErrorCode, ErrorMessage
@@ -130,4 +130,4 @@ def register_update_routes(
                 ErrorMessage.WAIT_FOR_ACTIVE_WORK_TO_FINISH_BEFORE_UPDATING,
                 409,
             )
-        return update_operation(software_update.start, body.version, owner._service.paths)
+        return update_operation(software_update.start, body.version, owner.service.paths)

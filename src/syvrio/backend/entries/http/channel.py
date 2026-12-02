@@ -10,7 +10,6 @@ from syvrio.backend.modules.sessions import SESSION_ID_RE, HistoryWindow
 
 from .... import __version__
 from ...bootstrap.conversation.channel import ResidentChannel
-from ...bootstrap.lifecycle.ownership import BackendLease
 from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.attachments import AttachmentBatch
 from ...infra.persistence.errors import (
@@ -18,8 +17,9 @@ from ...infra.persistence.errors import (
     SessionDeletionChanged,
     SessionProtectedError,
 )
-from ...shared.errors import ErrorCode, ErrorMessage, SyvrioError
-from .errors import CONVERSATION_DEFAULT_STATUS, CONVERSATION_STATUS
+from ...infra.system.lease import BackendLease
+from ...shared.errors import ErrorCode, ErrorMessage
+from ...shared.http_contracts import HISTORY_ITEM_LIMIT, APIError
 from .models import (
     ActionResponse,
     CommandCatalogResponse,
@@ -47,24 +47,7 @@ from .models import (
 )
 from .turns import stream_frames
 
-HISTORY_ITEM_LIMIT = 300
 TOOL_CONTENT_LIMIT = 300
-
-
-class APIError(SyvrioError):
-    """为 API 客户端提供稳定错误码的预期异常。"""
-
-    def __init__(self, code: str, message: str, status: int = 400) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status = status
-
-    @classmethod
-    def from_conversation(cls, exc: ConversationError) -> APIError:
-        return cls(
-            exc.code, str(exc), CONVERSATION_STATUS.get(exc.code, CONVERSATION_DEFAULT_STATUS)
-        )
 
 
 class APIChannel(ResidentChannel):
@@ -75,6 +58,27 @@ class APIChannel(ResidentChannel):
             super().startup(ownership)
         except ConversationError as exc:
             raise APIError.from_conversation(exc) from exc
+
+    # 模块 api 层的公共访问器：各模块路由经这些只读入口取得通道内部协作对象。
+
+    @property
+    def service(self):
+        return self._service
+
+    @property
+    def app_service(self):
+        return self._app_service
+
+    @property
+    def background(self):
+        return self._background
+
+    @property
+    def sessions(self):
+        return self._sessions
+
+    def validate_session_id(self, session_id: str) -> None:
+        self._validate_session_id(session_id)
 
     # 查询
 

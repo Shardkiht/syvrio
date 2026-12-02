@@ -8,7 +8,7 @@ import pytest
 
 from syvrio.backend.bootstrap.conversation import conversation as conversation_module
 from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
-from syvrio.backend.domain.model.app import TurnCallbacks
+from syvrio.backend.bootstrap.conversation.models import TurnCallbacks
 from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
 from syvrio.backend.modules.agent.service.runtime import AgentRuntime
