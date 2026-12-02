@@ -15,7 +15,8 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
 from rich.theme import Theme
 
-from ..backend.api.local.contracts import ProgressCallback, UpdateProgress
+from syvrio.backend.entries.local.contracts import ProgressCallback, UpdateProgress
+
 from ..backend.infra.observability.diagnostics import record_event
 
 # 主题色：石板蓝（与个人主页 slate-blue 同族）；警告用暖琥珀，区别于灰色与错误红。

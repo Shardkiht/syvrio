@@ -6,7 +6,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from syvrio.backend.bootstrap.setup import (
+from syvrio.backend.bootstrap.lifecycle.setup import (
     ANONYMOUS_SEARCH_PROVIDERS,
     PRESETS,
     SEARCH_KEY_ENVS,

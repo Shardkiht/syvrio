@@ -7,7 +7,8 @@ from pathlib import Path
 
 from fastapi.responses import FileResponse, Response
 
-from ...backend.api.http.http import error_response
+from syvrio.backend.entries.http.http import error_response
+
 from ...backend.shared.errors import ErrorCode, ErrorMessage
 
 

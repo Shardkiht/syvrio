@@ -28,7 +28,8 @@ from textual.style import Style
 from textual.visual import RenderOptions, RichVisual
 from textual.widgets import Button, Input, Label, ListItem, ListView, Static
 
-from ...backend.api.local.contracts import SLASH_COMMANDS, slash_matches
+from syvrio.backend.shared.command_catalog import SLASH_COMMANDS, slash_matches
+
 from ...backend.infra.observability.diagnostics import record_event
 from ...backend.shared.time import format_local_timestamp
 from .theme import MARKDOWN_THEME

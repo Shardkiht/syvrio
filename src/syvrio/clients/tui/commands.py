@@ -8,8 +8,8 @@ from urllib.parse import quote
 
 from textual.widgets import Input
 
-from syvrio.backend.api.local.contracts import SLASH_COMMANDS, parse_command
 from syvrio.backend.modules.memory import Inference, PendingItem
+from syvrio.backend.shared.command_catalog import SLASH_COMMANDS, parse_command
 
 from .screens.git import GitScreen
 from .screens.inferences import InferenceScreen
@@ -238,7 +238,7 @@ class ResidentCommands:
         self._run_request(self._git_sync(screen))
 
     async def _git_sync(self, screen):
-        from syvrio.backend.domain.model.vault import SyncResult
+        from syvrio.backend.modules.vault import SyncResult
 
         try:
             result = await self._request(

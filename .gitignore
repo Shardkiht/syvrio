@@ -25,10 +25,11 @@ demo_vault/
 *.key
 sessions/
 !web/src/features/sessions/
+!src/syvrio/backend/modules/sessions/
 vault/
 syvrio.sqlite3
 syvrio.sqlite3-wal
 syvrio.sqlite3-shm
-!src/syvrio/backend/infra/vault/
+!src/syvrio/backend/modules/vault/
 web/node_modules/
 src/syvrio/clients/web/static/

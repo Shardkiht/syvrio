@@ -7,7 +7,8 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import MouseDown, MouseUp
 from textual.widgets import Button, Input, ListView, Static
 
-from ...backend.api.local.contracts import SLASH_SUBCOMMANDS, parse_command, slash_matches
+from syvrio.backend.shared.command_catalog import SLASH_SUBCOMMANDS, parse_command, slash_matches
+
 from .input import BarInput
 from .widgets import (
     ASSISTANT_NAME,

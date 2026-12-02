@@ -13,7 +13,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
-from syvrio.backend.domain.model.vault import SyncResult
+from syvrio.backend.modules.vault import SyncResult
 
 from ....backend.shared.time import format_local_timestamp
 
