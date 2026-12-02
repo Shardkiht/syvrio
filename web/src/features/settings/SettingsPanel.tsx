@@ -5,7 +5,7 @@ import { api } from '../../api/client';
 import { thinkingOptions } from '../commands/commands';
 import { SHORTCUT_HELP } from '../../shared/shortcuts';
 import type { ThemeMode } from '../../shared/theme';
-import type { CommandResponse, HealthResponse, ModelType } from '../../types';
+import type { CommandResponse, HealthResponse, ModelSearchResponse, ModelType } from '../../types';
 import { useModelCatalog } from './useModelCatalog';
 import { FeedbackMessage } from '../../shared/ActionFeedback';
 import { ProvidersSection } from './ProvidersSection';
@@ -212,6 +212,11 @@ export function SettingsPanel({
   const query = modelQuery.trim();
   const catalog = useModelCatalog(section === 'model', query, health, showAllModels, modelType);
   const { results, loading: loadingModel } = catalog;
+  const modelItems = results?.items ?? [];
+  const recentModels = !query && !modelType ? modelItems.filter((item) => item.recent).slice(0, 5) : [];
+  const otherModels = recentModels.length
+    ? modelItems.filter((item) => !recentModels.includes(item))
+    : modelItems;
   const refreshing = catalog.feedback?.kind === 'pending';
   const refreshControl = useRef<HTMLButtonElement>(null);
   const earliestStop = useRef(1);
@@ -284,6 +289,20 @@ export function SettingsPanel({
     && Number.isSafeInteger(customContextValue) && customContextValue >= minimumContext;
 
   const currentLabel = health ? `${health.provider}/${health.model}` : '(loading)';
+  const renderModelOption = (item: ModelSearchResponse['items'][number]) => (
+    <button
+      key={`${item.provider}/${item.model}`}
+      type="button"
+      className="model-choice"
+      disabled={busy}
+      aria-pressed={item.current}
+      data-testid={`model-${item.provider}-${item.model}`}
+      onClick={() => void run(`/model ${item.provider}/${item.model}`)}
+    >
+      {item.current && <CheckIcon size={15} />}
+      <span>{item.label || `${item.provider}/${item.model}`}</span>
+    </button>
+  );
   const refreshButton = (
     <button ref={refreshControl} type="button" className={section === 'model' ? 'model-refresh icon-button' : 'model-refresh'}
       aria-label="Refresh model list" title="Refresh model list" aria-busy={refreshing}
@@ -409,20 +428,26 @@ export function SettingsPanel({
                   {catalog.error && <p className="provider-error" role="alert">{catalog.error}</p>}
                   <div className="model-choices" id="settings-model-list" data-testid="settings-models">
                     {loadingModel && !refreshing && !results && <div className="empty" role="status">Searching models…</div>}
-                    {results?.items.map((item) => (
-                      <button
-                        key={`${item.provider}/${item.model}`}
-                        type="button"
-                        className="model-choice"
-                        disabled={busy}
-                        aria-pressed={item.current}
-                        data-testid={`model-${item.provider}-${item.model}`}
-                        onClick={() => void run(`/model ${item.provider}/${item.model}`)}
-                      >
-                        {item.current && <CheckIcon size={15} />}
-                        <span>{item.label || `${item.provider}/${item.model}`}</span>
-                      </button>
-                    ))}
+                    {recentModels.length > 0 ? (
+                      <>
+                        <div className="model-group" data-testid="settings-models-recent">
+                          <div className="model-group-label">Recent</div>
+                          <div className="model-group-items">
+                            {recentModels.map(renderModelOption)}
+                          </div>
+                        </div>
+                        {otherModels.length > 0 && (
+                          <div className="model-group" data-testid="settings-models-other">
+                            <div className="model-group-label">All models</div>
+                            <div className="model-group-items">
+                              {otherModels.map(renderModelOption)}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      otherModels.map(renderModelOption)
+                    )}
                     {!loadingModel && results && results.items.length === 0 && (
                       <div className="empty" role="status">
                         {query || modelType ? 'No matching models.' : 'No models available.'}

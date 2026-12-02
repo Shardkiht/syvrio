@@ -485,4 +485,49 @@ describe('settings panel', () => {
     const shortcuts = within(screen.getByRole('region', { name: 'Keyboard shortcuts' }));
     for (const { keys } of SHORTCUT_HELP) expect(shortcuts.getByText(keys)).toBeTruthy();
   });
+
+  it('groups up to 5 recent models first in recency order and keeps remaining models below', async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/settings/models?')) {
+        return json({
+          items: [
+            { provider: 'sensenova', model: 'current', label: 'Current', current: true, recent: true },
+            { provider: 'sensenova', model: 'prev-1', label: 'Prev 1', current: false, recent: true },
+            { provider: 'siliconflow', model: 'prev-2', label: 'Prev 2', current: false, recent: true },
+            { provider: 'siliconflow', model: 'prev-3', label: 'Prev 3', current: false, recent: true },
+            { provider: 'qianwen', model: 'prev-4', label: 'Prev 4', current: false, recent: true },
+            { provider: 'qianwen', model: 'prev-5-overflow', label: 'Prev 5', current: false, recent: true },
+            { provider: 'deepseek', model: 'other-a', label: 'Other A', current: false, recent: false },
+          ],
+          unavailable_providers: [],
+        });
+      }
+      if (url === '/api/commands' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body ?? '{}')) as { line: string };
+        if (body.line === '/think') {
+          return json(commandResult({ command: 'think', data: { current: '', options: [] } }));
+        }
+        return json(commandResult({ command: 'context', data: { current: 100000, options: [100000] } }));
+      }
+      return json({ items: [] });
+    });
+
+    render(
+      <SettingsPanel health={{ ...HEALTH, provider: 'sensenova', model: 'current' }} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />,
+    );
+
+    const recentGroup = await screen.findByTestId('settings-models-recent');
+    const otherGroup = screen.getByTestId('settings-models-other');
+    const recentLabels = within(recentGroup).getAllByRole('button').map((button) => button.textContent);
+    const otherLabels = within(otherGroup).getAllByRole('button').map((button) => button.textContent);
+
+    expect(recentLabels).toEqual(['Current', 'Prev 1', 'Prev 2', 'Prev 3', 'Prev 4']);
+    expect(otherLabels).toEqual(['Prev 5', 'Other A']);
+
+    // 搜索时切回直接匹配列表，不显示空分组标题
+    const search = screen.getByRole('searchbox', { name: 'Search models by name' });
+    fireEvent.change(search, { target: { value: 'Other' } });
+    expect(screen.queryByTestId('settings-models-recent')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Other A' })).toBeTruthy();
+  });
 });
