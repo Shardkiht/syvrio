@@ -10,8 +10,6 @@ _EXPORTS = {
     "HybridRetriever": ".repo.hybrid",
     "KeywordRetriever": ".repo.keyword",
     "LocalEmbedder": ".repo.vector",
-    "RecordSnapshot": ".protocols",
-    "RecordSource": ".protocols",
     "Retriever": ".protocols",
     "SearchHit": ".models",
     "SearchRecord": ".protocols",

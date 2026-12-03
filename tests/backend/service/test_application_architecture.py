@@ -250,7 +250,6 @@ def test_conversation_settings_and_model_loop_do_not_import_sqlite():
         for name in (
             "backend/bootstrap",
             "backend/modules",
-            "backend/domain/model",
             "backend/shared",
         )
         for p in (ROOT / name).rglob("*.py")
@@ -300,7 +299,6 @@ def test_application_does_not_import_frontends():
         for name in (
             "backend/bootstrap",
             "backend/modules",
-            "backend/domain/model",
             "backend/shared",
         )
         for path in (ROOT / name).rglob("*.py")
@@ -615,9 +613,9 @@ def test_memory_does_not_manage_vault_git():
 def test_relative_import_detection_handles_levels(tmp_path):
     root = tmp_path / "src" / "syvrio"
     files = {
-        "backend/service/mod.py": "from ...clients.tui.widgets import ChatReply\n",
-        "backend/service/sub/mod.py": "from ....clients.tui.widgets import ChatReply\n",
-        "backend/service/legal.py": ("import os\nfrom ..domain.model.app import TurnResult\n"),
+        "backend/modules/agent/mod.py": "from ....clients.tui.widgets import ChatReply\n",
+        "backend/modules/agent/sub/mod.py": "from .....clients.tui.widgets import ChatReply\n",
+        "backend/bootstrap/conversation/legal.py": ("import os\nfrom .models import TurnResult\n"),
         "backend/infra/sub/back.py": "from ...bootstrap.conversation.conversation import ConversationUseCases\n",
     }
     for relative, source in files.items():
@@ -626,14 +624,14 @@ def test_relative_import_detection_handles_levels(tmp_path):
         path.write_text(source, encoding="utf-8")
 
     app_paths = [
-        root / "backend/service/mod.py",
-        root / "backend/service/sub/mod.py",
+        root / "backend/modules/agent/mod.py",
+        root / "backend/modules/agent/sub/mod.py",
     ]
     app_violations = [
         item.replace("\\", "/") for item in _violations(app_paths, FORBIDDEN_APP, root)
     ]
-    assert any("backend/service/mod.py" in item for item in app_violations)
-    assert any("backend/service/sub/mod.py" in item for item in app_violations)
+    assert any("backend/modules/agent/mod.py" in item for item in app_violations)
+    assert any("backend/modules/agent/sub/mod.py" in item for item in app_violations)
     assert any("syvrio.clients.tui.widgets" in item for item in app_violations)
 
     core_violations = _violations(
@@ -644,12 +642,14 @@ def test_relative_import_detection_handles_levels(tmp_path):
         and "syvrio.backend.bootstrap.conversation.conversation" in core_violations[0]
     )
 
-    assert _violations([root / "backend/service/legal.py"], FORBIDDEN_APP, root) == []
+    assert (
+        _violations([root / "backend/bootstrap/conversation/legal.py"], FORBIDDEN_APP, root) == []
+    )
 
 
 def test_multilevel_relative_import_resolution(tmp_path):
     root = tmp_path / "src" / "syvrio"
-    path = root / "backend" / "service" / "sub" / "mod.py"
+    path = root / "backend" / "modules" / "agent" / "mod.py"
     path.parent.mkdir(parents=True)
     path.write_text("from ....clients.tui import widgets\n", encoding="utf-8")
 
@@ -658,7 +658,7 @@ def test_multilevel_relative_import_resolution(tmp_path):
 
 def test_typed_imports_split_runtime_and_type_checking(tmp_path):
     root = tmp_path / "src" / "syvrio"
-    path = root / "backend" / "domain" / "model" / "x.py"
+    path = root / "backend" / "modules" / "memory" / "x.py"
     path.parent.mkdir(parents=True)
     path.write_text(
         "from dataclasses import dataclass\n"
