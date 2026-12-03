@@ -10,9 +10,19 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
-from syvrio.backend.domain.model.system import HostsResult
+
+@dataclass(frozen=True)
+class HostsResult:
+    domain: str
+    ip: str
+    path: Path
+    changed: bool
+    backup: Path | None = None
+    message: str = ""
+
 
 DEFAULT_DOMAIN = "syvrio.local"
 LOOPBACK = "127.0.0.1"

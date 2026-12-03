@@ -13,8 +13,13 @@ from threading import RLock
 from pydantic import TypeAdapter
 
 from syvrio.backend.bootstrap.commands.reflection import DreamCommandHandler
-from syvrio.backend.domain.model.app import ImportDocument, UploadedImportDocument
-from syvrio.backend.modules.memory import MemoryCorrection, MemoryDraft, MemoryUseCases
+from syvrio.backend.domain.model.events import UploadedImportDocument
+from syvrio.backend.modules.memory import (
+    ImportDocument,
+    MemoryCorrection,
+    MemoryDraft,
+    MemoryUseCases,
+)
 from syvrio.backend.modules.search import (
     SEARCH_CONTEXT_DESCRIPTION,
     SEARCH_DESCRIPTION,

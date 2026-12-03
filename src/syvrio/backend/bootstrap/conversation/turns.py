@@ -16,7 +16,8 @@ from uuid import uuid4
 from weakref import WeakValueDictionary
 
 from syvrio.backend.bootstrap.conversation.models import TurnCallbacks, TurnResult, UndoOutcome
-from syvrio.backend.domain.model.app import MessageAttachment, MessageEdit, TurnEvent
+from syvrio.backend.domain.model.app import MessageEdit
+from syvrio.backend.domain.model.events import MessageAttachment, TurnEvent
 from syvrio.backend.modules.agent import ThinkingUpdate
 from syvrio.backend.modules.sessions.repo.receipts import ReceiptStore
 

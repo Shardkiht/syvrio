@@ -42,6 +42,7 @@ RUNTIME_DATA_CLASSES = {
     ("backend/infra/persistence/database.py", "Unit"),
     ("backend/infra/persistence/separate_database.py", "SeparateDatabase"),
     ("backend/infra/persistence/work.py", "VaultWork"),
+    ("backend/infra/system/hosts.py", "HostsResult"),
     ("backend/modules/retrieval/repo/vector.py", "_VectorIndex"),
     ("backend/modules/agent/service/memory_tools.py", "Recall"),
     ("backend/modules/agent/service/runtime.py", "TurnSettings"),

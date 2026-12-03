@@ -1,46 +1,18 @@
-"""应用层跨层数据类：会话快照、对话事件、命令结果、导入结果等在 api、service 与客户端之间传输的数据。"""
+"""应用层跨层数据类：会话快照、排队与命令交互契约（纯 dataclass，无传输层依赖）。"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Literal
-
-from pydantic import Base64Bytes, BaseModel, ConfigDict
+from dataclasses import dataclass
+from typing import Any
 
 __all__ = [
     "CommandResult",
     "ContextLimits",
-    "EventType",
-    "ImportChunkProgress",
-    "ImportDocument",
-    "ImportResult",
-    "MessageAttachment",
     "MessageEdit",
-    "ProfileSnapshot",
     "QueueSnapshot",
     "QueuedItem",
     "SessionSnapshot",
     "Submission",
-    "TurnEvent",
-    "UploadedImportDocument",
-]
-
-
-EventType = Literal[
-    "start",
-    "message_saved",
-    "message_inserted",
-    "reasoning_delta",
-    "reasoning_end",
-    "content_delta",
-    "tool_start",
-    "tool_end",
-    "event",
-    "progress",
-    "compaction",
-    "done",
-    "cancelled",
-    "failed",
 ]
 
 
@@ -59,35 +31,6 @@ class ContextLimits:
     window: int
     compact_threshold: float
     trigger_tokens: int
-
-
-class MessageAttachment(BaseModel):
-    id: str
-    name: str
-    media_type: str
-    size: int
-
-
-class TurnEvent(BaseModel):
-    """与供应商无关的对话事件，序号在各回合内独立递增。"""
-
-    seq: int
-    type: EventType
-    turn_id: int | None = None
-    session_id: str | None = None
-    message_id: str | None = None
-    attachments: list[MessageAttachment] | None = None
-    # 短暂保留的正文和思考增量、工具展示信息及错误消息。
-    text: str = ""
-    name: str | None = None
-    seconds: float | None = None
-    # 每个模型请求独占一个阶段，避免混入其他工具轮次的思考内容。
-    phase: int | None = None
-    steps: int | None = None
-    estimated_tokens: int | None = None
-    message: str | None = None
-    # tool_end 携带的结果中，False 表示失败，None 表示未知。
-    ok: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -141,62 +84,3 @@ class CommandResult:
     @classmethod
     def invalid(cls, name: str) -> CommandResult:
         return cls("unknown", name, message="Invalid command.")
-
-
-@dataclass
-class ProfileSnapshot:
-    body: str
-    status: str
-    stale: bool = False
-    generated_at: str | None = None
-    fact_count: int | None = None
-    unique_count: int | None = None
-    available: bool = True
-
-
-@dataclass(frozen=True)
-class ImportDocument:
-    name: str
-    content: bytes = b""
-    read_error: str = ""
-
-
-@dataclass
-class ImportResult:
-    files: int = 0
-    failed_files: int = 0
-    failed_chunks: int = 0
-    file_chunks: list[tuple[str, int]] = field(default_factory=list)
-    chunks: int = 0
-    saved: int = 0
-    queued: int = 0
-    duplicates: int = 0
-    blocked: int = 0
-    errors: list[str] = field(default_factory=list)
-    apply: bool = False
-
-
-@dataclass
-class ImportChunkProgress:
-    file: str
-    chunk: int
-    total_chunks: int
-    file_index: int
-    total_files: int
-    apply: bool
-    saved: int = 0
-    queued: int = 0
-    duplicates: int = 0
-    blocked: int = 0
-    admitted: list[tuple[str, str]] = field(default_factory=list)
-    pending: list[tuple[str, str]] = field(default_factory=list)
-    error: str | None = None
-
-
-class UploadedImportDocument(BaseModel):
-    """本地导入接口的单条上传记录（NDJSON 行）。"""
-
-    model_config = ConfigDict(extra="forbid")
-    name: str
-    content: Base64Bytes = b""
-    read_error: str = ""

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.domain.model.app import ImportDocument
 from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.modules.memory import ImportDocument
 from syvrio.backend.modules.memory.models import Candidate, ExtractionResult
 from syvrio.backend.modules.memory.service import MemoryUseCases
 from syvrio.backend.modules.memory.service.core import MemoryService
