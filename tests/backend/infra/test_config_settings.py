@@ -739,9 +739,9 @@ def test_apply_model_updates_config_and_runtime(tmp_path, service):
 
 def test_model_options_lists_current_first_when_api_returns_it(service):
     options = SettingsManager(service.config, None, config_path=service.config_path).model_options(
-        ["future-model", "deepseek-flash"]
+        ["future-model", "deepseek-chat"]
     )
-    assert [option.model for option in options] == ["deepseek-flash", "future-model"]
+    assert [option.model for option in options] == ["deepseek-chat", "future-model"]
     assert options[0].current
 
 
@@ -763,7 +763,7 @@ def test_model_options_can_skip_metadata_for_fast_open(service, monkeypatch):
     )
 
     options = SettingsManager(service.config, None, config_path=service.config_path).model_options(
-        ["deepseek-flash"], capabilities=False
+        ["deepseek-chat"], capabilities=False
     )
 
     assert options[0].current

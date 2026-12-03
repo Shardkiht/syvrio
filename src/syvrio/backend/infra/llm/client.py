@@ -118,9 +118,10 @@ def embed_texts(config: LLMConfig, texts: list[str], batch_size: int = 32) -> li
 class LiteLLMEmbedder:
     """API 后端 Embedder；满足 retrieval.Embedder 协议，不反向依赖 retrieval。"""
 
-    def __init__(self, config: LLMConfig, batch_size: int = 32):
+    def __init__(self, config: LLMConfig, batch_size: int = 32, *, query_prefix: str = ""):
         self.config = config
         self.batch_size = batch_size
+        self.query_prefix = query_prefix
 
     @property
     def model_id(self) -> str:
@@ -136,7 +137,12 @@ class LiteLLMEmbedder:
         return embed_texts(self.config, list(texts), batch_size=self.batch_size)
 
     def embed_query(self, text: str) -> list[float]:
-        return self.embed([text])[0]
+        query = (
+            f"{self.query_prefix}{text}"
+            if self.query_prefix and not text.startswith(self.query_prefix)
+            else text
+        )
+        return self.embed([query])[0]
 
 
 class LiteLLMChatModel:
