@@ -71,6 +71,64 @@ def test_install_preserves_managed_environment_extras(tmp_path, monkeypatch):
     command = next(args for args in commands if args[:3] == ("uv", "pip", "install"))
     assert command[-1].startswith("syvrio[local-embed,documents] @ file://")
     assert command[-1].endswith("/syvrio-1.0.0-py3-none-any.whl")
+    assert (str(executable), "--version") in commands
+    assert (str(executable), "update", "--verify-install") in commands
+
+
+def test_install_filters_extras_against_wheel_metadata(tmp_path, monkeypatch):
+    import zipfile
+
+    previous = tmp_path / "versions" / "previous" / "bin"
+    previous.mkdir(parents=True)
+    (previous / "python").touch()
+    (previous / "syvrio").touch()
+    link_current(tmp_path, previous / "syvrio", monkeypatch)
+    monkeypatch.setattr(update, "_uv", lambda uv: "uv")
+    monkeypatch.setattr(update, "_interpreter", lambda python, spec: "/usr/bin/python3")
+
+    def fake_download(client, wheel, target, on_progress):
+        with zipfile.ZipFile(target, "w") as archive:
+            archive.writestr(
+                "syvrio-1.0.0.dist-info/METADATA",
+                "Metadata-Version: 2.3\nName: syvrio\nVersion: 1.0.0\n"
+                "Provides-Extra: local-embed\n\nBody\n",
+            )
+
+    monkeypatch.setattr(update, "_download", fake_download)
+    commands = []
+
+    def run(*args, **kwargs):
+        commands.append(args)
+        if args[0] == str(previous / "python"):
+            return "local-embed,documents"
+        return "Syvrio 1.0.0" if args[-1] == "--version" else ""
+
+    monkeypatch.setattr(update, "_run", run)
+    with httpx.Client() as client:
+        update._install(client, tmp_path, "1.0.0", {"filename": "syvrio-1.0.0-py3-none-any.whl"})
+    command = next(args for args in commands if args[:3] == ("uv", "pip", "install"))
+    assert command[-1].startswith("syvrio[local-embed] @ file://")
+    assert "documents" not in command[-1]
+
+
+def test_install_verify_install_failure_cleans_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(update, "_uv", lambda uv: "uv")
+    monkeypatch.setattr(update, "_interpreter", lambda python, spec: "/usr/bin/python3")
+    monkeypatch.setattr(update, "_download", lambda *args: None)
+
+    def run(*args, **kwargs):
+        if args[-1] == "--version":
+            return "Syvrio 1.0.0"
+        if args[-2:] == ("update", "--verify-install"):
+            raise subprocess.CalledProcessError(1, args, stderr="Bundled Web assets are missing.")
+        return ""
+
+    monkeypatch.setattr(update, "_run", run)
+    with pytest.raises(update.UpdateError) as raised, httpx.Client() as client:
+        update._install(client, tmp_path, "1.0.0", {"filename": "syvrio-1.0.0-py3-none-any.whl"})
+    assert raised.value.stage == "verify"
+    assert "Bundled Web assets are missing." in str(raised.value)
+    assert list((tmp_path / "versions").iterdir()) == []
 
 
 def test_changed_release_never_installs_a_different_version(tmp_path, monkeypatch):

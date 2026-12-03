@@ -558,3 +558,29 @@ def test_update_continues_when_progress_reader_closes(tmp_path, monkeypatch):
     monkeypatch.setattr(update_module, "update", apply)
     result = invoke(["update"])
     assert result.exit_code == 0 and result.stdout.strip() == "Verified update"
+
+
+def test_update_verify_install_checks_bundled_web_assets(tmp_path, monkeypatch):
+    from syvrio import __version__
+    from syvrio.clients.web.assets import WebAssets
+
+    # 即使环境设置了 SYVRIO_WEB_STATIC，--verify-install 也必须校验安装包内置目录。
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setenv("SYVRIO_WEB_STATIC", str(external))
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setattr(WebAssets, "bundled", classmethod(lambda cls: cls(empty)))
+    missing = invoke(["update", "--verify-install"])
+    assert missing.exit_code == 1
+    assert "index.html" in missing.output
+
+    bundled = tmp_path / "bundled"
+    bundled.mkdir()
+    (bundled / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setattr(WebAssets, "bundled", classmethod(lambda cls: cls(bundled)))
+    ok = invoke(["update", "--verify-install"])
+    assert ok.exit_code == 0
+    assert ok.stdout.strip() == f"Syvrio {__version__}"

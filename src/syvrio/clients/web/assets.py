@@ -19,6 +19,11 @@ class WebAssets:
             directory or (Path(configured) if configured else Path(__file__).parent / "static")
         ).resolve()
 
+    @classmethod
+    def bundled(cls) -> WebAssets:
+        """定位随当前安装包分发的静态资源目录，不受 SYVRIO_WEB_STATIC 环境变量影响。"""
+        return cls(Path(__file__).parent / "static")
+
     @property
     def ready(self) -> bool:
         return (self.root / "index.html").is_file()
