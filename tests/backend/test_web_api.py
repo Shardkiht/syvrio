@@ -780,7 +780,9 @@ def test_context_usage_tracks_requested_session_without_switching(client, backen
         "used": 0,
         "limit": backend._app_service.settings.context_window,
         "compact_threshold": 0.75,
-        "compaction_trigger_tokens": 30000,
+        "compaction_trigger_tokens": int(
+            (backend._app_service.settings.context_window - 10000) * 0.75
+        ),
     }
     session = backend._sessions.create()
     backend._sessions.append(
