@@ -9,7 +9,7 @@ from contextlib import AbstractContextManager, nullcontext
 
 from syvrio.backend.modules.memory.models import JobKey
 from syvrio.backend.modules.memory.repo.jobs import list_jobs, pending_title_ids, read_job, save_job
-from syvrio.backend.modules.sessions import Session, SessionStore
+from syvrio.backend.modules.sessions import Session, SessionGateway
 
 from ....infra.observability.diagnostics import record_event
 from ....infra.persistence.database import transaction
@@ -25,11 +25,12 @@ class BackgroundMemory:
         service,
         session_busy: Callable[[str], bool] | None = None,
         *,
+        sessions: SessionGateway,
         work: Callable[[], AbstractContextManager[bool]] = lambda: nullcontext(True),
     ):
         self._work_slot = work
         self.service = service
-        self.sessions = SessionStore(service.paths)
+        self.sessions = sessions
         self.busy = session_busy or (lambda session_id: False)
         self.live_session: Callable[[str], Session | None] = lambda session_id: None
         self.dream = Dream(service)

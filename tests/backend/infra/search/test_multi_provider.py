@@ -70,7 +70,7 @@ def test_agent_search_and_fetch_schema(tmp_path):
     from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig
     from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.modules.memory.service.core import MemoryService
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     config = Config(
         vault=tmp_path / "vault",

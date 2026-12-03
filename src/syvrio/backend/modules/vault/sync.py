@@ -12,9 +12,9 @@ import threading
 from datetime import datetime, time, timedelta
 from typing import Callable
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.modules.vault.export import publish_export
 from syvrio.backend.modules.vault.models import ExportSnapshot, SyncResult, SyncStage
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...infra.config import Config
 from ...infra.persistence.database import encode, transaction

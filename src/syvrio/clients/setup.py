@@ -11,11 +11,11 @@ from syvrio.backend.bootstrap.lifecycle.setup import (
     PRESETS,
     SEARCH_KEY_ENVS,
     SEARCH_PROVIDER_LABELS,
+    ProviderPreset,
     SetupSession,
     local_setup,
     normalize_provider_url,
 )
-from syvrio.backend.domain.model.llm import ProviderPreset
 
 from ..backend.infra.formatting import format_tokens
 from .dialogs import ask

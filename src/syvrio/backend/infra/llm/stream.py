@@ -7,7 +7,7 @@ import json
 import time
 from urllib.parse import urlsplit
 
-from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall, Usage
+from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall, Usage
 
 from ...shared.errors import SyvrioError
 from ..config import LLMConfig

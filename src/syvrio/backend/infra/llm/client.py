@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack
 from threading import Event
 
-from syvrio.backend.domain.model.llm import AssistantTurn
+from syvrio.backend.infra.llm.models import AssistantTurn
 
 from ..config import LLMConfig
 from ..observability.latency import mark_model, track_completion

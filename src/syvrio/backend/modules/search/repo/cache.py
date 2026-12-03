@@ -6,11 +6,11 @@ import time
 from dataclasses import asdict
 from typing import Callable
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.observability.diagnostics import record_once
 from syvrio.backend.infra.persistence.cache_database import cache_transaction
 from syvrio.backend.infra.persistence.database import DatabaseError, encode
 from syvrio.backend.modules.search.models import CachedSearch, SearchFailure, SearchResult
+from syvrio.backend.shared.paths import SyvrioPaths
 
 _MAX_META_ITEMS = 20
 

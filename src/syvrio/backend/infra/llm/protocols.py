@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from syvrio.backend.domain.model.llm import AssistantTurn
+from syvrio.backend.infra.llm.models import AssistantTurn
 
 __all__ = [
     "ChatModel",

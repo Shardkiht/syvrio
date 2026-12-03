@@ -11,7 +11,6 @@ from threading import Lock
 
 import numpy as np
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.observability.diagnostics import record_event, record_once
 from syvrio.backend.infra.persistence.cache_database import cache_transaction
 from syvrio.backend.infra.persistence.database import DatabaseError, after_commit
@@ -23,6 +22,7 @@ from syvrio.backend.modules.retrieval.protocols import (
     SearchRecord,
 )
 from syvrio.backend.shared.errors import ErrorMessage
+from syvrio.backend.shared.paths import SyvrioPaths
 
 MIN_SCORE = 0.05
 RETRY_COOLDOWN_SECONDS = 60.0

@@ -7,8 +7,13 @@ from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
-from syvrio.backend.domain.model.llm import ModelType, ProviderPreset
-from syvrio.backend.domain.model.settings import ModelOption, ProviderOption, SettingsResult
+from syvrio.backend.infra.llm.models import (
+    ModelOption,
+    ModelType,
+    ProviderOption,
+    ProviderPreset,
+    SettingsResult,
+)
 
 from ..config import (
     MIN_CONTEXT_WINDOW,

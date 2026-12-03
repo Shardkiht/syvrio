@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from datetime import UTC, datetime
 
-from syvrio.backend.domain.model.app import CommandResult
+from syvrio.backend.bootstrap.conversation.models import CommandResult
 from syvrio.backend.modules.memory import BackgroundMemory
 
 from ...shared.time import format_local_timestamp

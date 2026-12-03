@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from syvrio.backend.bootstrap.conversation.turns import ConversationTurn
-from syvrio.backend.domain.model.llm import ModelType
+from syvrio.backend.infra.llm.models import ModelType
 from syvrio.backend.modules.sessions import SESSION_ID_RE, HistoryWindow
 
 from .... import __version__

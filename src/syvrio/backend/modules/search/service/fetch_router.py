@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.config import FetchConfig, SearchConfig, read_api_key
 from syvrio.backend.infra.persistence.paths import validate_paths, vault_paths
 from syvrio.backend.modules.search.models import (
@@ -22,6 +21,7 @@ from syvrio.backend.modules.search.models import (
 from syvrio.backend.modules.search.protocols import FetchProvider
 from syvrio.backend.modules.search.service.base import assert_public_fetch_url
 from syvrio.backend.shared.errors import ErrorMessage
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..repo.pauses import ProviderPauses, paused_failure, provider_failure
 from .providers.catalog import OPEN_WEBSEARCH, PROVIDERS, supports_fetch

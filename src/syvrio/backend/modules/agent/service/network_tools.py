@@ -6,7 +6,6 @@ import json
 from functools import cache
 from urllib.parse import urlsplit
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
 from syvrio.backend.modules.search import (
     SEARCH_CONTEXT_DESCRIPTION,
@@ -24,6 +23,7 @@ from syvrio.backend.modules.search import (
     provider_selection_guidance,
     run_tool_search,
 )
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ....infra.config import FetchConfig, SearchConfig, read_api_key
 from ....shared.errors import ErrorMessage

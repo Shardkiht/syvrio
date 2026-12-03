@@ -9,7 +9,7 @@ import stat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from syvrio.backend.modules.sessions import SessionQuery
+from syvrio.backend.modules.sessions import open_session_query
 from syvrio.backend.modules.vault.models import ExportSnapshot
 
 from ...infra.persistence.audit import effective_memory_changes, public_audit_events
@@ -105,7 +105,7 @@ def render(paths):
             files["profile.md"] = profile[0].rstrip() + "\n"
         files["records/memory_changes.jsonl"] = _jsonl(effective_memory_changes(db))
         files["records/audit.jsonl"] = _jsonl(public_audit_events(db))
-        sessions = SessionQuery(paths)
+        sessions = open_session_query(paths)
         for (sid,) in db.execute("SELECT id FROM sessions WHERE archived=0 ORDER BY id"):
             session = sessions.load(sid, include_reasoning=False)
             files[f"sessions/{sid}.jsonl"] = _jsonl(

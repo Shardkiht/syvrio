@@ -40,7 +40,7 @@ from syvrio.backend.modules.search.service.base import assert_public_fetch_url
 from syvrio.backend.modules.search.service.daemon import ensure_daemon
 from syvrio.backend.modules.search.service.providers.open_websearch import OpenWebSearchProvider
 from syvrio.backend.modules.search.service.router import normalize_url
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.search
 
@@ -1513,7 +1513,7 @@ def test_agent_search_tool_rejects_unknown_search_engine(tmp_path):
 
 
 def test_long_fetch_reaches_model_and_session_with_tail_intact(tmp_path, monkeypatch, public_dns):
-    from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
+    from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
     from syvrio.backend.modules.search.service.providers.anysearch import AnySearchFetchProvider
     from tests.backend.service.agent.test_agent import FakeChatModel, build_runtime
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from syvrio.backend.domain.model.llm import ProviderPreset
+from syvrio.backend.infra.llm.models import ProviderPreset
 
 from ..config import QIANWEN_API_KEY_ENV, QIANWEN_BASE_URL, LLMConfig
 

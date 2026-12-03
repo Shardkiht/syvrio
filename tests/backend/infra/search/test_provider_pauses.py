@@ -66,7 +66,7 @@ def test_normal_agent_fetch_uses_independent_config(service, monkeypatch, name):
     from syvrio.backend.infra import config as config_module
     from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.modules.search.service import fetch_router as module
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     provider = _FetchProvider(name)
     monkeypatch.setattr(config_module, "stored_key", lambda _: "synthetic-key")
@@ -92,7 +92,7 @@ def test_normal_agent_fetch_uses_independent_config(service, monkeypatch, name):
 def test_search_and_fetch_share_credential_reads_only_within_registration(service, monkeypatch):
     from syvrio.backend.infra import config
     from syvrio.backend.modules.agent.service.tools import build_tools
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     names = []
 
@@ -115,7 +115,7 @@ def test_build_tools_official_pause_shared_across_search_fetch(service, monkeypa
     from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.modules.search.service import fetch_router as fetch_module
     from syvrio.backend.modules.search.service import router as search_module
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     search = _SearchProvider(
         "exa",

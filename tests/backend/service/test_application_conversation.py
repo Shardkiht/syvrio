@@ -12,8 +12,8 @@ from syvrio.backend.bootstrap.conversation.channels import ConversationDirectory
 from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
 from syvrio.backend.bootstrap.conversation.models import TurnCallbacks
 from syvrio.backend.bootstrap.conversation.turns import ConversationTurn, TurnRegistry
-from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
+from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.infra.persistence.errors import (
     ConversationError,
     SessionProtectedError,
@@ -21,7 +21,7 @@ from syvrio.backend.infra.persistence.errors import (
 from syvrio.backend.modules.agent.service.context import ContextManager
 from syvrio.backend.modules.agent.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.vault.sync import GitSyncService
 
 pytestmark = pytest.mark.agent

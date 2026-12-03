@@ -2,8 +2,8 @@
 
 import json
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.modules.memory.models import JobKey
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ....infra.persistence.database import encode, transaction
 

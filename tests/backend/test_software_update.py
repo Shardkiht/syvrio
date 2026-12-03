@@ -13,11 +13,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.locking import VaultLock
 from syvrio.backend.modules.updates import installer as update
 from syvrio.backend.modules.updates import service as jobs
 from syvrio.backend.modules.updates import worker as update_worker
+from syvrio.backend.shared.paths import SyvrioPaths
 from syvrio.clients.web.gateway import create_gateway
 
 

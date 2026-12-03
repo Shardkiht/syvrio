@@ -9,8 +9,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.shared.paths import SyvrioPaths
 
 pytestmark = pytest.mark.memory
 

@@ -10,8 +10,8 @@ from itertools import groupby, islice
 from threading import Event
 from typing import TYPE_CHECKING
 
-from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall, Usage
 from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLLMChatModel
+from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall, Usage
 from syvrio.backend.infra.llm.protocols import ChatModel
 from syvrio.backend.infra.persistence import new_message_id
 from syvrio.backend.modules.agent.models import (

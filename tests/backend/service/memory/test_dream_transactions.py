@@ -11,6 +11,7 @@ from syvrio.backend.modules.memory.background import dream as dream
 from syvrio.backend.modules.memory.background.dream import Dream
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.repo.jobs import read_job
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.memory
 
@@ -20,7 +21,7 @@ def add(service, text):
 
 
 def test_waiting_dream_uses_read_only_transactions(service):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     owner.schedule.tick(100)
     with transaction(service.paths, write=False):
         assert not owner.dream.due()
@@ -29,7 +30,7 @@ def test_waiting_dream_uses_read_only_transactions(service):
 
 
 def test_due_schedule_retries_if_evidence_changes_before_enqueue(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     owner.schedule.tick(100)
     due = owner.schedule.next_at()
     fingerprint = owner.dream.current_evidence_fingerprint

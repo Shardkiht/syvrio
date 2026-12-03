@@ -6,18 +6,12 @@ from importlib import import_module
 from typing import Any
 
 _EXPORTS = {
-    "PYPI": ".installer",
     "ProgressCallback": ".contracts",
     "ResidentActivity": ".activity",
     "STARTUP_SECONDS": ".installer",
-    "STOP_TIMEOUT": ".installer",
     "UNIT": ".service",
-    "UpdateCheckResponse": ".api",
     "UpdateError": ".installer",
-    "UpdateJobResponse": ".api",
     "UpdateProgress": ".contracts",
-    "UpdateRequest": ".api",
-    "VERSION": ".installer",
     "check": ".service",
     "check_release": ".installer",
     "config_options": ".installer",

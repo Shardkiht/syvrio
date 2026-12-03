@@ -13,7 +13,7 @@ from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCa
 from syvrio.backend.modules.agent import AgentRuntime
 from syvrio.backend.modules.jobs import GitScheduler
 from syvrio.backend.modules.memory import BackgroundMemory, MemoryService, get_service
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.updates import ResidentActivity
 from syvrio.backend.modules.vault import GitSyncService, open_vault
 
@@ -55,7 +55,7 @@ class ResidentChannel:
         self._background = (
             parent._background
             if parent
-            else BackgroundMemory(self._service, work=self.activity.work)
+            else BackgroundMemory(self._service, sessions=self._sessions, work=self.activity.work)
         )
         self._runtime.on_distillation = self._background.request_distillation
         self._runtime.on_title_needed = self._background.request_title

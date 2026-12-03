@@ -9,10 +9,11 @@ from syvrio.backend.bootstrap.commands.reflection import DreamCommandHandler
 from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
 from syvrio.backend.modules.agent.service.evidence import RecallContext
 from syvrio.backend.modules.memory.background import BackgroundMemory
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 
 def test_read_only_actions_do_not_wait_for_an_unrelated_writer(service):
-    background = BackgroundMemory(service)
+    background = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = background.sessions.create()
     background.sessions.set_archived(session.id, True)
     conversation = ConversationUseCases(SimpleNamespace(service=service), background.sessions)

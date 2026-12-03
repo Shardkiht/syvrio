@@ -6,7 +6,7 @@ import pytest
 
 from syvrio.backend.infra.persistence import new_message_id
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.agent
 
@@ -55,7 +55,7 @@ def test_title_job_survives_restart_and_uses_first_valid_exchange(service, monke
     from syvrio.backend.modules.memory.background import titles as titles
     from syvrio.backend.modules.memory.repo.jobs import job_key
 
-    backend = BackgroundMemory(service)
+    backend = BackgroundMemory(service, sessions=SessionStore(service.paths))
     store = backend.sessions
     session, untouched = store.create(), store.create()
     for item in (
@@ -78,7 +78,7 @@ def test_title_job_survives_restart_and_uses_first_valid_exchange(service, monke
     # 列出会话或重启服务都不会调度历史对话。
     assert len(store.list()) == 2 and not backend.pending_titles([session.id, untouched.id])
     backend.request_title(session.id)
-    restarted = BackgroundMemory(service)
+    restarted = BackgroundMemory(service, sessions=SessionStore(service.paths))
     assert restarted.pending_titles([session.id, untouched.id]) == {session.id}
     seen = []
 
@@ -109,7 +109,7 @@ def test_generated_title_only_reads_title_evidence(service, monkeypatch):
     from syvrio.backend.modules.memory.repo.jobs import job_key
 
     service.initialize_files()
-    bg = BackgroundMemory(service)
+    bg = BackgroundMemory(service, sessions=SessionStore(service.paths))
     store = bg.sessions
     session = store.create()
     for event in (
@@ -187,7 +187,7 @@ def test_missing_title_credentials_leave_history_readable(service, monkeypatch):
     from syvrio.backend.modules.memory.background import titles as titles
     from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 
-    backend = BackgroundMemory(service)
+    backend = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = backend.sessions.create()
     for item in (
         {"type": "message", "role": "user", "id": "m1", "content": "question"},

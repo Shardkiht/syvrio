@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
-from syvrio.backend.domain.model.app import CommandResult
+from syvrio.backend.bootstrap.conversation.models import CommandResult
 from syvrio.backend.modules.memory import TurnUndoError
 from syvrio.backend.shared.web_commands import WebCommandInfo
 

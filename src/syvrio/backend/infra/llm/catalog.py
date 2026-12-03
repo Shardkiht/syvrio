@@ -9,7 +9,7 @@ import time
 from functools import lru_cache
 from threading import Lock
 
-from syvrio.backend.domain.model.llm import CatalogModel, ModelType
+from syvrio.backend.infra.llm.models import CatalogModel, ModelType
 
 from ..config import SPARK_THINKING_MODES, LLMConfig
 from .stream import _field

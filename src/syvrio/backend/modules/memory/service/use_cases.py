@@ -5,17 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sized
 from pathlib import Path
 
-from syvrio.backend.domain.model.app import (
+from syvrio.backend.modules.memory.models import (
     ImportChunkProgress,
     ImportDocument,
     ImportResult,
-    ProfileSnapshot,
-)
-from syvrio.backend.modules.memory.models import (
     InferenceReview,
     MemoryCorrection,
     MemoryDraft,
     PendingSnapshot,
+    ProfileSnapshot,
 )
 
 from ....infra.persistence.documents import DocumentError, read_document

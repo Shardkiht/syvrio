@@ -4,16 +4,16 @@ import json
 
 import pytest
 
-from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig
 from syvrio.backend.infra.llm import ChatModelError
+from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.agent.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory.models import Candidate, ExtractionResult
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.memory.service.extractor import StaticExtractor
 from syvrio.backend.modules.memory.service.turn_undo import TurnUndoError
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from tests.support.proposals import decision_turn
 from tests.support.storage import rows
 
@@ -917,7 +917,7 @@ def test_recall_tool_guides_query_with_synonyms():
     """身份类查询召回：自然问句还要带常见同义词/字段名，避免“名字”漏掉“姓名”。"""
     from syvrio.backend.modules.agent.service.tools import build_tools
     from syvrio.backend.modules.memory.service.core import MemoryService
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     config = _config_with_vault()
     service = MemoryService(config)
@@ -1003,7 +1003,7 @@ def _resident_for_test(runtime, service, monkeypatch, call=None):
     from syvrio.backend.modules.memory.background import distillation as distillation
     from syvrio.backend.modules.memory.models import MemoryDraft
 
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     runtime.on_distillation = owner.request_distillation
 
     def extract(_service, _prompt, data, schema):

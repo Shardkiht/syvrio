@@ -17,8 +17,8 @@ import httpx
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, StrictBool
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.shared.http_contracts import APIError
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...infra.observability.diagnostics import record_event
 from ...shared.errors import ErrorCode, ErrorMessage
