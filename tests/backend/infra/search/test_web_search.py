@@ -1727,7 +1727,7 @@ def test_default_engine_failure_falls_back_once():
     router = SearchRouter({"open_websearch": provider}, order=["open_websearch"], engines=["bing"])
     results = router.search(SearchQuery("synthetic", limit=1))
     assert len(results.results) == 1
-    assert [item["engines"] for item in requests] == [["bing"], ["baidu"]]
+    assert [item["engines"] for item in requests] == [["bing"], ["sogou"]]
 
 
 # ---------- 引擎候补链、查询变体与数量停止 ----------
@@ -1763,8 +1763,8 @@ def test_empty_first_result_falls_back_to_candidate_engine():
     router = SearchRouter({"open_websearch": mock_provider(handler)}, engines=["bing"])
     outcome = router.search(SearchQuery("tibo", limit=1))
     assert len(outcome.results) == 1
-    assert outcome.results[0].engine == "baidu"
-    assert [item["engines"] for item in requests] == [["bing"], ["baidu"]]
+    assert outcome.results[0].engine == "sogou"
+    assert [item["engines"] for item in requests] == [["bing"], ["sogou"]]
 
 
 def test_nonempty_results_do_not_trigger_candidate_engine_when_limit_is_met():

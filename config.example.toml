@@ -17,5 +17,7 @@
 # 独立 memory.toml 配置示例：
 # [retrieval]
 # default_limit = 15
+# [retrieval.embedding]
+# query_prefix = ""
 # [dream]
 # context_window = 200000

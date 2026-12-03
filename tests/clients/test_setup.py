@@ -372,7 +372,7 @@ def test_write_config_roundtrip(tmp_path):
 @pytest.mark.parametrize(
     ("configured", "expected"),
     [
-        (None, 50_000),
+        (None, 200_000),
         (-1, 50_000),
         (0, 50_000),
         (4000, 50_000),

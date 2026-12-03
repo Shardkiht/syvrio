@@ -358,7 +358,11 @@ def test_summary_requests_cover_full_evicted_history_within_turn_budget(tmp_path
     store.append(session, {"type": "message", "role": "user", "id": "new", "content": "继续"})
     chunks = []
     sizes = []
-    manager = ContextManager(ChatConfig(context_window=2500), LLMSummarizer(LLMConfig()), store)
+    manager = ContextManager(
+        ChatConfig(context_window=2500, reserve_output_tokens=1500),
+        LLMSummarizer(LLMConfig()),
+        store,
+    )
     monkeypatch.setattr(LLMConfig, "requires_api_key", lambda self: False)
 
     def complete(config, messages, **kwargs):

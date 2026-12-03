@@ -218,9 +218,9 @@ class SearchRouter:
         max_results: int = 5,
         cache: SearchCache | None = None,
         engines: list[str] | tuple[str, ...] | None = None,
-        fallback_engines: Sequence[str] | None = ("baidu", "duckduckgo", "sogou"),
+        fallback_engines: Sequence[str] | None = ("sogou", "baidu"),
         max_engines: int = 3,
-        timeout_budget: float = 25.0,
+        timeout_budget: float = 18.0,
         max_requests: int = 9,
         provider_pauses: ProviderPauses | None = None,
     ):

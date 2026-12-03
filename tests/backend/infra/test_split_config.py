@@ -45,7 +45,7 @@ def test_removing_group_overrides_restores_only_their_defaults(tmp_path):
     (tmp_path / "models.toml").unlink()
     assert load_config(entry).llm.provider == "deepseek"
     (tmp_path / "chat.toml").unlink()
-    assert load_config(entry).chat.context_window == 50000
+    assert load_config(entry).chat.context_window == 200000
     assert load_config(entry).vault == vault
     entry.unlink()
     with pytest.raises(ConfigError, match="config.toml"):
@@ -88,11 +88,11 @@ def test_saving_one_setting_preserves_independent_edits_and_follows_deleted_grou
     assert model.read_bytes() == old_bytes
     assert load_config(entry).chat.cue_limit == 9
     model.unlink()
-    cfg.chat.context_window = 50000
+    cfg.chat.context_window = 200000
     write_config(entry, cfg)
     assert not model.exists()
     assert "context_window" not in (tmp_path / "chat.toml").read_text(encoding="utf-8")
-    assert load_config(entry).llm.model == "deepseek-flash"
+    assert load_config(entry).llm.model == "deepseek-chat"
 
 
 def test_packaged_defaults_are_required_and_used(tmp_path, monkeypatch):
