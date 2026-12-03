@@ -74,7 +74,7 @@ def test_relative_dates(text, anchor, expected):
 
 
 def test_source_retains_original_time_zone_and_distinct_event_date(service):
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     store = SessionStore(service.paths)
     session = store.create()
@@ -242,7 +242,7 @@ def test_transition_keeps_history_and_does_not_invent_dates(service, known_end):
 @pytest.mark.agent
 def test_agent_recall_passes_context_filters(service):
     from syvrio.backend.modules.agent.service.tools import build_tools
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     service.config.search.enabled = False
     captured = {}

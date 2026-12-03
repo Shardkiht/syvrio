@@ -288,6 +288,6 @@ uv run ruff check src tests scripts evals
 uv run pytest
 ```
 
-源码以 `src/syvrio/clients/` 和 `src/syvrio/backend/` 为顶层边界。后端是模块化单体：`main.py` 是唯一组装入口；`bootstrap/` 负责组装与编排（发现、装配、会话通道、命令分发）；`entries/` 只做 API 协议转换（`http/`、`mcp/`、`local/`，不混业务逻辑）；业务按垂直切片放 `modules/<feature>/`（`__init__` 门面、`models.py` 充血模型、`service/`、`repo/` 契约与实现、`api.py` 路由与 DTO），当前切片：memory、agent、sessions、search、retrieval、vault、updates、jobs；`domain/model/` 放跨模块纯数据契约，`shared/` 放底层工具，`infra/` 提供数据库、安全等基础服务（跨模块存储集中在 `infra/persistence/`，模块不写 SQL、只经各自 `repo/`）。客户端通过后端请求业务数据。模型接入与协议、配置与默认值、凭据与诊断各自在 `src/syvrio/backend/infra/` 下提供基础服务。Python 测试按职责放在 `tests/`，Web 界面与组件测试按功能放在 `web/src/features/`。
+源码以 `src/syvrio/clients/` 和 `src/syvrio/backend/` 为顶层边界。后端采用高内聚、低耦合的模块化单体架构：`main.py` 是唯一组装入口；`bootstrap/` 负责组装、编排与对话交互契约（发现、装配、会话通道、命令分发）；`entries/` 只做 API 协议转换（`http/`、`mcp/`、`local/`，不混业务逻辑）；业务按垂直切片放 `modules/<feature>/`（`__init__` 门面、`models.py` 充血模型、`protocols.py` 对外契约、`service/`、`repo/`、`api.py` 路由与 DTO），当前切片：memory、agent、sessions、search、retrieval、vault、updates、jobs；`shared/` 放路径值对象与底层无状态工具，`infra/` 提供数据库、模型接入、安全等基础服务（跨模块存储集中在 `infra/persistence/`，模块不写 SQL、只经各自 `repo/`）。客户端通过后端请求业务数据。模型接入与协议、配置与默认值、凭据与诊断各自在 `src/syvrio/backend/infra/` 下提供基础服务。Python 测试按职责放在 `tests/`，Web 界面与组件测试按功能放在 `web/src/features/`。
 
 自动化测试使用临时 Vault 和测试凭据。可选的本地向量检索通过 `uv sync --extra local-embed` 安装；模型不可用时仍可使用关键词检索。检索质量的语料、指标和局限见[评测说明](evals/README.md)。项目结构与接口边界见[架构说明](docs/architecture.md)。

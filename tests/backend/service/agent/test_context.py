@@ -10,7 +10,7 @@ from syvrio.backend.modules.agent.service.context import (
     records_to_messages,
 )
 from syvrio.backend.modules.agent.service.summarizer import LLMSummarizer
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.shared.tokens import estimate_messages_tokens
 
 pytestmark = pytest.mark.agent

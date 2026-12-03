@@ -12,8 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.shared.errors import ErrorMessage
+from syvrio.backend.shared.paths import SyvrioPaths
 from syvrio.backend.shared.time import parse_timestamp, serialize_timestamp, utc_timestamp
 
 InferenceKind = str
@@ -28,11 +28,17 @@ __all__ = [
     "CorrectionPreview",
     "Entry",
     "ExtractionResult",
+    "ImportChunkProgress",
+    "ImportDocument",
+    "ImportResult",
     "Inference",
     "InferenceStatus",
     "InferenceReview",
     "JobKind",
+    "MemorizeResult",
     "MemoryContext",
+    "ProfileSnapshot",
+    "pending_view",
     "MemoryContextPatch",
     "MemoryCorrection",
     "MemoryDraft",
@@ -529,3 +535,75 @@ class JobKey:
     paths: SyvrioPaths
     kind: JobKind
     target: str
+
+
+@dataclass
+class ProfileSnapshot:
+    body: str
+    status: str
+    stale: bool = False
+    generated_at: str | None = None
+    fact_count: int | None = None
+    unique_count: int | None = None
+    available: bool = True
+
+
+@dataclass(frozen=True)
+class ImportDocument:
+    name: str
+    content: bytes = b""
+    read_error: str = ""
+
+
+@dataclass
+class ImportResult:
+    files: int = 0
+    failed_files: int = 0
+    failed_chunks: int = 0
+    file_chunks: list[tuple[str, int]] = field(default_factory=list)
+    chunks: int = 0
+    saved: int = 0
+    queued: int = 0
+    duplicates: int = 0
+    blocked: int = 0
+    errors: list[str] = field(default_factory=list)
+    apply: bool = False
+
+
+@dataclass
+class ImportChunkProgress:
+    file: str
+    chunk: int
+    total_chunks: int
+    file_index: int
+    total_files: int
+    apply: bool
+    saved: int = 0
+    queued: int = 0
+    duplicates: int = 0
+    blocked: int = 0
+    admitted: list[tuple[str, str]] = field(default_factory=list)
+    pending: list[tuple[str, str]] = field(default_factory=list)
+    error: str | None = None
+
+
+def pending_view(item: PendingItem) -> dict:
+    return item.model_dump(exclude={"created_at", "session_id", "message_id"}, exclude_none=True)
+
+
+@dataclass(slots=True)
+class MemorizeResult:
+    admitted: list[Entry]
+    queued: list[PendingItem]
+    duplicates: list[str]
+    blocked: list[str]
+
+    def to_dict(self) -> dict:
+        return {
+            "admitted": [
+                entry.as_recall().model_dump(exclude_none=True) for entry in self.admitted
+            ],
+            "queued": [pending_view(item) for item in self.queued],
+            "duplicates": self.duplicates,
+            "blocked": self.blocked,
+        }

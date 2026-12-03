@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.backup import assemble
 from syvrio.backend.infra.persistence.database import (
     APPLICATION_ID,
@@ -22,6 +21,7 @@ from syvrio.backend.modules.memory.repo.jobs import read_job
 from syvrio.backend.modules.memory.repo.store import MemoryStore
 from syvrio.backend.modules.memory.service.turn_undo import TurnJournal, TurnUndoError
 from syvrio.backend.modules.sessions.repo.store import SessionStore
+from syvrio.backend.shared.paths import SyvrioPaths
 
 
 def test_schema_empty_reopen_and_refuse_foreign_database(tmp_path):

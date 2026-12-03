@@ -23,8 +23,7 @@ from ...infra.persistence.documents import DocumentError
 from ...shared.errors import ErrorCode, ErrorMessage
 
 if TYPE_CHECKING:
-    from .protocols import SessionRouteChannel, SessionRouteHost, SessionViews
-    from .repo.protocols import SessionGateway
+    from .protocols import SessionGateway, SessionRouteChannel, SessionRouteHost, SessionViews
     from .repo.query import SessionQuery
 
 

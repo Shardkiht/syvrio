@@ -7,8 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from syvrio.backend.domain.model.app import TurnEvent
-from syvrio.backend.domain.model.settings import ModelOption
+from syvrio.backend.bootstrap.conversation.models import TurnEvent
+from syvrio.backend.infra.llm.models import ModelOption
 
 from ...infra.persistence.attachment_policy import ATTACHMENT_POLICY, AttachmentPolicy
 

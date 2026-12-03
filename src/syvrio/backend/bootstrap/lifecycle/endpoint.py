@@ -10,8 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import runtime_path
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...infra.config import default_config_path, default_vault_path
 from ...infra.config.files import ConfigFiles

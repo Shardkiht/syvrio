@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import RuntimeBindingError, bind_runtime, validate_paths
 from syvrio.backend.modules.memory.models import MemoryContext
 from syvrio.backend.modules.memory.repo.store import MemoryStore
+from syvrio.backend.shared.paths import SyvrioPaths
 
 
 def test_index_inputs_and_pending_are_independent(service):

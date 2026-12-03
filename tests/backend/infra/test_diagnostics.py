@@ -88,7 +88,7 @@ def test_chat_latency_separates_stream_and_tool_completion_without_payloads(tmp_
     from syvrio.backend.modules.agent.service.registry import ToolRegistry
     from syvrio.backend.modules.agent.service.runtime import AgentRuntime
     from syvrio.backend.modules.memory.service.core import MemoryService
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     class Stream:
         def __init__(self, deltas):

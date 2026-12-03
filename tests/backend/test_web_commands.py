@@ -17,8 +17,6 @@ from pydantic import ValidationError
 
 from syvrio.backend.bootstrap.commands.commands import CommandDispatcher
 from syvrio.backend.bootstrap.conversation.conversation import SAFE_COMMANDS
-from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
-from syvrio.backend.domain.model.settings import ModelOption, SettingsResult
 from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 from syvrio.backend.entries.local.contracts import SLASH_COMMANDS, slash_matches
 from syvrio.backend.infra.config import (
@@ -29,6 +27,7 @@ from syvrio.backend.infra.config import (
     SearchConfig,
 )
 from syvrio.backend.infra.llm import LiteLLMChatModel
+from syvrio.backend.infra.llm.models import AssistantTurn, ModelOption, SettingsResult, ToolCall
 from syvrio.backend.infra.llm.settings import SettingsManager
 from syvrio.backend.modules.agent.service.context import ContextManager
 from syvrio.backend.modules.memory.models import PendingItem

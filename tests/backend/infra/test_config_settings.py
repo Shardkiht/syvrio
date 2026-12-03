@@ -718,7 +718,7 @@ def test_spark_thinking_modes_persist_without_overwriting_reasoning_effort(tmp_p
 def test_apply_model_updates_config_and_runtime(tmp_path, service):
     from syvrio.backend.infra.llm.client import LiteLLMChatModel
     from syvrio.backend.modules.agent.service.runtime import AgentRuntime
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     service.initialize_files()
     runtime = AgentRuntime(

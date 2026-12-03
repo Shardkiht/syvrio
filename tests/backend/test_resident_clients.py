@@ -14,10 +14,10 @@ import httpx
 import pytest
 
 from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths, publish
-from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 from syvrio.backend.entries.local.client import ResidentClient
 from syvrio.backend.entries.mcp.server import build_server
+from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.infra.system.lease import discover
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.service.core import MemoryService
@@ -160,7 +160,7 @@ def test_stopped_deployment_reads_git_and_backup_at_the_same_path(tmp_path, head
     from syvrio.backend.infra.config import load_config
     from syvrio.backend.infra.persistence.backup import assemble
     from syvrio.backend.modules.memory.repo.store import MemoryStore
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
     from syvrio.backend.modules.vault.sync import GitSyncService
 
     initialize_configured_vault(headless_config, None)

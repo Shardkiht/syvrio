@@ -35,13 +35,13 @@ def encode_payload(payload: dict) -> str:
 
 
 @dataclass(frozen=True)
-class RequestBudget:
+class _RequestBudget:
     window: int
     output: int
     minimum_output: int
 
     @classmethod
-    def for_task(cls, settings: Config, schema: type[BaseModel]) -> RequestBudget:
+    def for_task(cls, settings: Config, schema: type[BaseModel]) -> _RequestBudget:
         limits = (
             settings.dream
             if schema in (ProfileSummaryResponse, ReflectionResponse)
@@ -161,7 +161,7 @@ def ask(
         config.reasoning_effort = fast_reasoning_effort(config)
         config.spark_thinking = "disabled"
     content = encode_payload(payload)
-    limits = RequestBudget.for_task(settings, schema)
+    limits = _RequestBudget.for_task(settings, schema)
     dream = schema in (ProfileSummaryResponse, ReflectionResponse)
     available = limits.available_output(prompt, content)
     if dream:

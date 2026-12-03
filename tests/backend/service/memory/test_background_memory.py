@@ -15,6 +15,7 @@ from syvrio.backend.modules.memory.background import distillation as distillatio
 from syvrio.backend.modules.memory.models import MemoryContext, MemoryDraft, MemoryUpdate
 from syvrio.backend.modules.memory.repo.inference import source_version
 from syvrio.backend.modules.memory.repo.jobs import enqueue_context_fill, job_key, read_job
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.memory
 
@@ -24,7 +25,7 @@ def message(sessions, session, mid, text):
 
 
 def test_compaction_enqueues_only_undistilled_originals(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "first", "已经处理的原始消息")
     owner.sessions.advance_distilled(session, "first")
@@ -51,7 +52,7 @@ def test_compaction_enqueues_only_undistilled_originals(service, monkeypatch):
 
 
 def test_distillation_commits_each_original_source_and_empty_decision(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     for mid, text in [("first", "我种番茄"), ("empty", "谢谢"), ("third", "我种南瓜")]:
         message(owner.sessions, session, mid, text)
@@ -77,7 +78,7 @@ def test_distillation_commits_each_original_source_and_empty_decision(service, m
         distillation.process(service, owner.sessions, path, lambda _: False, Event())
     assert not read_job(path)
     assert [r["id"] for r in owner.sessions.load(session.id).undistilled_messages()] == ["third"]
-    BackgroundMemory(service)._discover(Event())
+    BackgroundMemory(service, sessions=SessionStore(service.paths))._discover(Event())
     owner.request_distillation(session.id, "first")
     assert read_job(path)["through"] == "third"
     for _ in range(2):
@@ -98,7 +99,7 @@ def test_distillation_checks_all_evidence_within_model_window_and_advances(servi
     from syvrio.backend.modules.memory.models import RecallEntry
     from syvrio.backend.shared.tokens import estimate_tokens
 
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "large", "合成用户喜欢芍药，也喜欢薄荷。")
     message(owner.sessions, session, "next", "今天无事。")
@@ -157,7 +158,7 @@ def test_distillation_checks_all_evidence_within_model_window_and_advances(servi
 
 
 def test_distillation_rolls_back_facts_if_cursor_write_fails(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "first", "我养猫和狗")
     owner.request_distillation(session.id)
@@ -191,7 +192,7 @@ def test_distillation_rolls_back_facts_if_cursor_write_fails(service, monkeypatc
 
 
 def test_distillation_discards_drafts_when_memories_change_during_generation(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "source", "我种薄荷")
     owner.request_distillation(session.id)
@@ -211,7 +212,7 @@ def test_distillation_discards_drafts_when_memories_change_during_generation(ser
 
 
 def test_distilling_revoked_user_message_cannot_publish(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "gone", "原话")
     owner.request_distillation(session.id)
@@ -229,7 +230,7 @@ def test_distilling_revoked_user_message_cannot_publish(service, monkeypatch):
 
 
 def test_context_fill_only_empty_fields_and_quote_grounding(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "source", "2024年在杭州参观。当时开心，现在回想很遗憾。")
     fact = service.add(
@@ -291,7 +292,7 @@ def test_context_no_overwrite_when_version_changes_or_provider_fails(service, mo
 
 
 def test_transactional_event_keeps_bad_tail_and_discards_rolled_back_projection(service):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "m", "hello")
     before = owner.sessions.load(session.id).records
@@ -304,7 +305,7 @@ def test_transactional_event_keeps_bad_tail_and_discards_rolled_back_projection(
 
 
 def test_resident_startup_retries_durable_session_without_open_client(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "m", "一个合成事实")
     called = Event()
@@ -346,7 +347,7 @@ def test_resident_startup_retries_durable_session_without_open_client(service, m
 def test_original_calendar_day_drives_background_distillation_and_source_lookup(
     service, monkeypatch, transactional
 ):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     row = {
         "type": "message",
@@ -390,7 +391,7 @@ def test_original_calendar_day_drives_background_distillation_and_source_lookup(
 
 
 def test_server_clock_never_supplies_an_unknown_user_timezone(service, monkeypatch):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     owner.sessions.append(
         session,
@@ -456,7 +457,7 @@ def test_edited_pending_confirmation_enqueues_once_and_reuses_context_after_disk
 def test_shutdown_waits_for_inflight_worker_before_new_owner_can_resume(service, monkeypatch):
     from time import monotonic, sleep
 
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "m", "关闭时的请求")
     entered, release, stopping, stopped = Event(), Event(), Event(), Event()
@@ -487,7 +488,7 @@ def test_shutdown_waits_for_inflight_worker_before_new_owner_can_resume(service,
         assert "retry_at" not in read_job(path)
         assert owner.sessions.load(session.id).needs_consolidation()
         monkeypatch.setattr(distillation, "ask", lambda *args: distillation.Result(memories=[]))
-        restarted = BackgroundMemory(service)
+        restarted = BackgroundMemory(service, sessions=SessionStore(service.paths))
         restarted.start()
         try:
             until = monotonic() + 5

@@ -12,8 +12,8 @@ from pathlib import Path
 
 import httpx
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import syvrio_home
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from .... import __version__
 from ...infra.persistence.files import atomic_write

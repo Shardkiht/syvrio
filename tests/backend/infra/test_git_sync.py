@@ -22,7 +22,7 @@ from syvrio.backend.infra.config import (
 from syvrio.backend.infra.persistence.locking import LockTimeout, git_operation_lock
 from syvrio.backend.infra.system.gitops import GitError, classify_git_error
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.vault.files import initialize_vault
 from syvrio.backend.modules.vault.sync import (
     STAGE_CHECK,

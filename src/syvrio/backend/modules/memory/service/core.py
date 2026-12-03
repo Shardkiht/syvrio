@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
 from datetime import date
 from itertools import zip_longest
 from pathlib import Path
@@ -16,6 +15,7 @@ from syvrio.backend.modules.memory.models import (
     Entry,
     Inference,
     InferenceKind,
+    MemorizeResult,
     MemoryContext,
     MemoryCorrection,
     MemoryDraft,
@@ -23,6 +23,7 @@ from syvrio.backend.modules.memory.models import (
     PendingItem,
     RecallEntry,
     TimeRange,
+    pending_view,
 )
 from syvrio.backend.modules.retrieval import (
     Embedder,
@@ -32,7 +33,7 @@ from syvrio.backend.modules.retrieval import (
     Retriever,
     VectorRetriever,
 )
-from syvrio.backend.modules.sessions import SessionQuery
+from syvrio.backend.modules.sessions import open_session_query
 
 from ....infra.config import Config, LLMConfig, RetrievalConfig, default_config_path, load_config
 from ....infra.llm import LiteLLMEmbedder
@@ -90,28 +91,6 @@ def build_retriever(config: Config, store: MemoryStore) -> tuple[Retriever, str]
     return HybridRetriever(keyword, vector), "hybrid"
 
 
-@dataclass(slots=True)
-class MemorizeResult:
-    admitted: list[Entry]
-    queued: list[PendingItem]
-    duplicates: list[str]
-    blocked: list[str]
-
-    def to_dict(self) -> dict:
-        return {
-            "admitted": [
-                entry.as_recall().model_dump(exclude_none=True) for entry in self.admitted
-            ],
-            "queued": [pending_view(item) for item in self.queued],
-            "duplicates": self.duplicates,
-            "blocked": self.blocked,
-        }
-
-
-def pending_view(item: PendingItem) -> dict:
-    return item.model_dump(exclude={"created_at", "session_id", "message_id"}, exclude_none=True)
-
-
 class MemoryTargetError(SyvrioError, ValueError):
     """目标记忆不存在或当前状态不允许本次操作。"""
 
@@ -133,7 +112,7 @@ class MemoryService:
         validate_paths(self.paths)
         self.work = VaultWork(self.paths)
         self.store = MemoryStore(self.paths)
-        self.session_query = SessionQuery(self.paths)
+        self.session_query = open_session_query(self.paths)
         self.queue = PendingQueue(self.paths)
         self.maintenance_reviews = MaintenanceReviews(self)
         self.inferences = InferenceStore(self.paths)

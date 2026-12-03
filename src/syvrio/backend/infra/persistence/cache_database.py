@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import AbstractContextManager
 from typing import Literal
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from .separate_database import SeparateDatabase
 

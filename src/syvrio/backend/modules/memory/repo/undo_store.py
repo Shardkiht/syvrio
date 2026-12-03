@@ -7,8 +7,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.modules.memory.models import UndoEffect
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ....infra.persistence import evidence_versions
 from ....infra.persistence.audit import revert_memory_change

@@ -7,9 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from syvrio.backend.domain.model.llm import ToolCall
 from syvrio.backend.infra.config import ChatConfig, LLMConfig
 from syvrio.backend.infra.llm import client, stream
+from syvrio.backend.infra.llm.models import ToolCall
 from syvrio.backend.infra.security.credentials import save_api_key
 from syvrio.backend.modules.agent.service.context import ContextManager, records_to_messages
 from tests.backend.service.agent.test_agent import FakeSummarizer, build_runtime

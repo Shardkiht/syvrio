@@ -18,7 +18,7 @@ from syvrio.backend.modules.memory.models import (
 from syvrio.backend.modules.memory.repo.jobs import list_jobs
 from syvrio.backend.modules.memory.repo.maintenance_review import ReviewConflict
 from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 
 def drain(task):
@@ -74,7 +74,7 @@ def test_detection_only_suggests_and_keeps_other_workflows_intact(service, monke
     ordinary = service.create_pending(
         MemoryDraft(topic="notes", text="Unconfirmed tea claim"), "Is this correct?", []
     )
-    task = BackgroundMemory(service).maintenance
+    task = BackgroundMemory(service, sessions=SessionStore(service.paths)).maintenance
     calls = fake_model(monkeypatch, lambda *_: kind)
     scan(task)
     assert calls and all(len(p["candidates"]) <= 4 for p in calls)

@@ -15,7 +15,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.infra.config import (
     Config,
     EmbeddingConfig,
@@ -23,10 +22,11 @@ from syvrio.backend.infra.config import (
     RetrievalConfig,
     SearchConfig,
 )
+from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.modules.agent.service.runtime import AgentRuntime
 from syvrio.backend.modules.agent.service.tools import build_tools
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 if __package__:
     from .retrieval_fixture import MODEL, evidence_ids, guard_vector, tool_search

@@ -8,8 +8,7 @@ from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING
 
 from syvrio.backend.bootstrap.commands.commands import CommandDispatcher
-from syvrio.backend.bootstrap.conversation.models import TurnResult
-from syvrio.backend.domain.model.app import CommandResult, MessageEdit
+from syvrio.backend.bootstrap.conversation.models import CommandResult, MessageEdit, TurnResult
 from syvrio.backend.modules.memory import TurnUndoError
 from syvrio.backend.modules.sessions import SESSION_ID_RE
 from syvrio.backend.shared.command_catalog import parse_command

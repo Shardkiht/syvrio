@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from syvrio.backend.domain.model.llm import ProviderPreset as ProviderPreset
+from syvrio.backend.infra.llm.models import ProviderPreset as ProviderPreset
 from syvrio.backend.modules.search import (
     PROVIDERS,
     ProviderPause,
