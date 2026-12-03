@@ -1513,7 +1513,7 @@ def test_agent_search_tool_rejects_unknown_search_engine(tmp_path):
 
 
 def test_long_fetch_reaches_model_and_session_with_tail_intact(tmp_path, monkeypatch, public_dns):
-    from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
+    from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
     from syvrio.backend.modules.search.service.providers.anysearch import AnySearchFetchProvider
     from tests.backend.service.agent.test_agent import FakeChatModel, build_runtime
 

@@ -1056,7 +1056,7 @@ def test_llm_setup_discovers_models_using_the_entered_workspace_and_key(
     monkeypatch.setattr(syvrio.backend.infra.llm, "model_metadata", lambda _: {})
     calls = []
 
-    from syvrio.backend.domain.model.llm import CatalogModel
+    from syvrio.backend.infra.llm.models import CatalogModel
 
     def fetch(source, timeout, api_key):
         assert source.provider == provider and source.base_url == endpoint
@@ -1099,7 +1099,7 @@ def test_setup_uses_only_entered_or_saved_credentials(tmp_path, monkeypatch, cap
     model = "spark-synthetic"
     endpoint = "https://fixture.invalid/v1"
 
-    from syvrio.backend.domain.model.llm import CatalogModel
+    from syvrio.backend.infra.llm.models import CatalogModel
 
     def catalog(source, timeout, api_key):
         keys.append(api_key)

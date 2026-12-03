@@ -12,8 +12,8 @@ from syvrio.backend.bootstrap.conversation.channels import ConversationDirectory
 from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
 from syvrio.backend.bootstrap.conversation.models import TurnCallbacks
 from syvrio.backend.bootstrap.conversation.turns import ConversationTurn, TurnRegistry
-from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
+from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.infra.persistence.errors import (
     ConversationError,
     SessionProtectedError,

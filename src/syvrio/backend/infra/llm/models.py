@@ -1,4 +1,4 @@
-"""模型接入相关的领域数据类：消息类型、用量、工具调用、目录模型与供应商预设。"""
+"""模型接入与设置相关的数据类：消息、用量、工具调用、目录模型、供应商预设与设置选项。"""
 
 from __future__ import annotations
 
@@ -8,8 +8,11 @@ from typing import Literal
 __all__ = [
     "AssistantTurn",
     "CatalogModel",
+    "ModelOption",
     "ModelType",
+    "ProviderOption",
     "ProviderPreset",
+    "SettingsResult",
     "ToolCall",
     "Usage",
 ]
@@ -39,7 +42,7 @@ class Usage:
     completion_tokens: int = 0
     cost_usd: float = 0.0
 
-    def add(self, other: "Usage") -> None:
+    def add(self, other: Usage) -> None:
         self.prompt_tokens += other.prompt_tokens
         self.completion_tokens += other.completion_tokens
         self.cost_usd += other.cost_usd
@@ -62,3 +65,28 @@ class ProviderPreset:
     label: str
     base_url: str
     api_key_env: str
+
+
+@dataclass
+class SettingsResult:
+    ok: bool
+    message: str
+    config_changed: bool = False
+
+
+@dataclass
+class ProviderOption:
+    key: str
+    label: str
+    configured: bool
+    current: bool
+    can_remove_key: bool
+
+
+@dataclass
+class ModelOption:
+    provider: str
+    model: str
+    label: str
+    current: bool = False
+    recent: bool = False

@@ -550,7 +550,7 @@ async def test_completing_stream_preserves_selected_reply(resident_backend):
 
     from textual.selection import SELECT_ALL
 
-    from syvrio.backend.domain.model.llm import AssistantTurn
+    from syvrio.backend.infra.llm.models import AssistantTurn
     from syvrio.clients.tui.widgets import ChatReply
 
     owner, client = resident_backend

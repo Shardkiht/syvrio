@@ -13,8 +13,8 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Lifespan
 
-from syvrio.backend.domain.model.llm import ModelType
 from syvrio.backend.entries.mcp.writes import MCPWrites
+from syvrio.backend.infra.llm.models import ModelType
 from syvrio.backend.modules.agent import register_agent_routes
 from syvrio.backend.modules.memory import register_memory_routes
 from syvrio.backend.modules.sessions import register_sessions_routes

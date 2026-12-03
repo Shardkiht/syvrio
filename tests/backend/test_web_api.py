@@ -14,7 +14,6 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
 from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 from syvrio.backend.infra.config import (
     ChatConfig,
@@ -25,6 +24,7 @@ from syvrio.backend.infra.config import (
     SearchConfig,
 )
 from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLLMChatModel
+from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.infra.persistence.locking import LockTimeout
 from syvrio.backend.modules.agent.service import turn_runner as agent_turn_runner
@@ -423,8 +423,8 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     from PIL import Image
     from typer.testing import CliRunner
 
-    from syvrio.backend.domain.model.paths import SyvrioPaths
     from syvrio.backend.modules.sessions.repo.store import SessionStore
+    from syvrio.backend.shared.paths import SyvrioPaths
     from syvrio.clients.cli import app as cli
 
     image = BytesIO()
@@ -1105,7 +1105,7 @@ def test_undo_during_tool_write_reverts_the_completed_write_and_stops_the_next(
 def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first_page(
     client, backend, monkeypatch
 ):
-    from syvrio.backend.domain.model.settings import SettingsResult
+    from syvrio.backend.infra.llm.models import SettingsResult
 
     settings = backend._app_service.settings
     catalog = {

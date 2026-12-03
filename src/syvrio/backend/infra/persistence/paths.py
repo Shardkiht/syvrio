@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path, PurePath, PureWindowsPath
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...shared.errors import SyvrioError
 from .files import atomic_write

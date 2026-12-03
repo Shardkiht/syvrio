@@ -1,4 +1,3 @@
-from syvrio.backend.domain.model.llm import AssistantTurn, ModelType, ToolCall, Usage
 from syvrio.backend.infra.llm.catalog import (
     cached_provider_models,
     cached_reasoning_levels,
@@ -19,6 +18,7 @@ from syvrio.backend.infra.llm.client import (
     embed_texts,
     request_api_key,
 )
+from syvrio.backend.infra.llm.models import AssistantTurn, ModelType, ToolCall, Usage
 from syvrio.backend.infra.llm.protocols import ChatModel
 from syvrio.backend.infra.llm.stream import (
     ChatModelError,

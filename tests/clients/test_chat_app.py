@@ -8,12 +8,12 @@ from datetime import date
 import pytest
 from textual.widgets import Button, Input, Static
 
-from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.entries.local.contracts import SLASH_COMMANDS
 from syvrio.backend.infra.config import (
     GitConfig,
     SearchConfig,
 )
+from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.infra.persistence import new_message_id
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.vault.files import initialize_vault
@@ -2433,7 +2433,7 @@ async def test_session_picker_rename_current_updates_runtime(resident_backend):
 
 
 async def test_terminal_confirms_dream_through_the_shared_command(resident_backend, monkeypatch):
-    from syvrio.backend.domain.model.app import CommandResult
+    from syvrio.backend.bootstrap.conversation.models import CommandResult
     from syvrio.clients.tui.widgets import PickScreen
 
     owner, client = resident_backend

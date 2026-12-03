@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from syvrio.backend.domain.model.llm import Usage
+from syvrio.backend.infra.llm.models import Usage
 from syvrio.backend.modules.memory import MemoryCorrection, MemoryDraft
 
 __all__ = [

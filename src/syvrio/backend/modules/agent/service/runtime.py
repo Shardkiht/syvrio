@@ -7,8 +7,8 @@ from copy import copy
 from dataclasses import asdict, replace
 from threading import Event, Lock
 
-from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.infra.llm import GenerationCancelled, LiteLLMChatModel
+from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.infra.llm.protocols import ChatModel
 from syvrio.backend.modules.agent.models import (
     AgentReply,

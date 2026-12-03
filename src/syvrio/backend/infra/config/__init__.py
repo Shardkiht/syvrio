@@ -7,8 +7,8 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from threading import Lock
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import runtime_path, syvrio_home
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..security.credentials import KEYRING_SERVICE as KEYRING_SERVICE
 from ..security.credentials import stored_key

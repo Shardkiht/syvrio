@@ -6,10 +6,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import bind_runtime, runtime_path
 from syvrio.backend.modules.vault import GitSyncService
 from syvrio.backend.modules.vault import initialize_vault as provision_vault
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...infra.config import (
     Config,

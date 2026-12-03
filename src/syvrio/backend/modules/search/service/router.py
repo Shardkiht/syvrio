@@ -5,7 +5,6 @@ from collections.abc import Callable, Sequence
 from contextlib import closing
 from pathlib import Path
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.config import SearchConfig, read_api_key
 from syvrio.backend.infra.persistence.paths import validate_paths, vault_paths
 from syvrio.backend.modules.search.models import (
@@ -23,6 +22,7 @@ from syvrio.backend.modules.search.service.base import (
     normalize_url,
 )
 from syvrio.backend.shared.errors import ErrorMessage
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..repo.cache import SearchCache
 from ..repo.pauses import ProviderPauses

@@ -4,9 +4,9 @@ import hashlib
 import json
 from pathlib import Path
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.modules.memory.models import MemoryContext, PendingItem
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ....infra.persistence.database import encode, transaction
 from ....infra.persistence.errors import SessionDeletionChanged

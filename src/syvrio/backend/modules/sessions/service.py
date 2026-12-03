@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from .repo.query import SessionQuery
 

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import vault_paths
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ....infra.persistence.audit import append_audit
 from ....infra.persistence.database import transaction

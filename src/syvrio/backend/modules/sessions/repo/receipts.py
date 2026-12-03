@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.database import transaction
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..models import DeliveryReceipt
 

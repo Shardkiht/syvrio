@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from syvrio.backend.domain.model.llm import AssistantTurn, ToolCall
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig
 from syvrio.backend.infra.llm import ChatModelError
+from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.agent.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory.models import Candidate, ExtractionResult

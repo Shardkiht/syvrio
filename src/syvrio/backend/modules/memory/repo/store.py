@@ -7,7 +7,6 @@ from datetime import datetime
 from pathlib import Path
 from threading import Lock
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.modules.memory.models import (
     Entry,
@@ -17,6 +16,7 @@ from syvrio.backend.modules.memory.models import (
     TopicInfo,
 )
 from syvrio.backend.modules.memory.models import RecallRecord as RecallRecord
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ....infra.persistence import audit, evidence_versions
 from ....infra.persistence.database import encode, transaction, transaction_mode

@@ -10,10 +10,9 @@ from collections.abc import Callable
 from dataclasses import asdict
 from threading import RLock
 
-from pydantic import TypeAdapter
+from pydantic import Base64Bytes, BaseModel, ConfigDict, TypeAdapter
 
 from syvrio.backend.bootstrap.commands.reflection import DreamCommandHandler
-from syvrio.backend.domain.model.events import UploadedImportDocument
 from syvrio.backend.modules.memory import (
     ImportDocument,
     MemoryCorrection,
@@ -38,6 +37,15 @@ from syvrio.backend.modules.vault import GitSyncService
 from ...infra.config import WebShareConfig, update_config
 from ...infra.system.hosts import normalize_domain
 from ...shared.errors import ErrorMessage, UnknownOperationError
+
+
+class UploadedImportDocument(BaseModel):
+    """本地导入接口的单条上传记录（NDJSON 行）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    content: Base64Bytes = b""
+    read_error: str = ""
 
 
 class ResidentOperations:

@@ -12,8 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.shared.errors import ErrorMessage
+from syvrio.backend.shared.paths import SyvrioPaths
 from syvrio.backend.shared.time import parse_timestamp, serialize_timestamp, utc_timestamp
 
 InferenceKind = str

@@ -1,4 +1,4 @@
-"""依赖边界：协议与所属层同住（protocols.py），数据类只在 domain.model（及显式例外），核心层不反向依赖业务。"""
+"""依赖边界：协议与所属层同住（protocols.py），公开数据模型归入各层 models/api/contracts，核心层不反向依赖业务。"""
 
 from __future__ import annotations
 
@@ -18,12 +18,11 @@ BACKEND_HOST = (
 # 纯数据类按结构归属：业务模块内的公开数据模型必须放在 models.py / api.py / contracts.py；
 # infra、bootstrap、repo 中的运行态对象与 _ 私有内部结构体随所属层存放，不再维护逐类白名单。
 DATA_HOME_DIRS = (
-    "backend/domain/model",
     "backend/infra/",
     "backend/bootstrap/",
 )
 DATA_HOME_FILENAMES = ("models.py", "api.py", "contracts.py")
-DATA_HOME_EXTRA_FILES = ("backend/shared/web_commands.py",)
+DATA_HOME_EXTRA_FILES = ("backend/shared/web_commands.py", "backend/shared/paths.py")
 # 依赖图的底：无状态工具（错误基类与文案、UTC 时间、token 估算），不依赖 backend 内任何其他模块。
 SHARED = "syvrio.backend.shared"
 # 整图已知环检测放行清单，当前为空：出现新环一律视为违规。
@@ -143,8 +142,6 @@ def _import_group(name: str) -> str | None:
         parts = name.split(".")
         return "modules." + parts[3] if len(parts) > 3 else "modules"
     for prefix, group in (
-        ("syvrio.backend.domain.model", "domain.model"),
-        ("syvrio.backend.domain", "domain"),
         ("syvrio.backend.infra.config", "infra.config"),
         ("syvrio.backend.infra.llm", "infra.llm"),
         ("syvrio.backend.infra", "infra"),
@@ -341,8 +338,7 @@ def test_shared_is_a_leaf():
     found = [
         item
         for item in _violations(paths, ("syvrio.backend", "sqlite3"))
-        if "domain.model" not in item  # 纯数据契约是比 shared 更底的层，允许引用。
-        and not item.split(": ", 1)[-1].startswith(
+        if not item.split(": ", 1)[-1].startswith(
             "syvrio.backend.shared."
         )  # 包内互引不是跨层依赖。
     ]
@@ -379,35 +375,12 @@ def test_data_classes_live_in_model_modules():
     assert not found, found
 
 
-def test_domain_model_is_a_leaf():
-    """domain/model 不依赖任何逻辑模块：只准引用自身与三个无状态工具；接口引用仅限类型检查。"""
-    found = []
-    for path in sorted((ROOT / "backend/domain/model").rglob("*.py")):
-        runtime, typing = _typed_imports(path)
-        rel = path.relative_to(ROOT).as_posix()
-        found.extend(
-            f"{rel}: {name}"
-            for name in runtime
-            if _foreign(
-                name,
-                (
-                    "syvrio.backend.domain.model",
-                    SHARED,
-                ),
-            )
-        )
-        found.extend(
-            f"{rel}: {name}" for name in typing if _foreign(name, ("syvrio.backend.domain.model",))
-        )
-    assert not found, found
-
-
 def _foreign(name: str, allowed: tuple[str, ...]) -> bool:
     return name.startswith("syvrio.") and not _matches(name, allowed)
 
 
 def test_interfaces_depend_only_on_model():
-    """interfaces 只依赖 domain.model；对 service 的引用仅限类型检查块。"""
+    """核心协议文件只依赖所属层模型；对 bootstrap 的引用仅限类型检查块。"""
     found = []
     for path in sorted((ROOT / "backend/bootstrap/assembly").glob("owner.py")) + sorted(
         (ROOT / "backend/infra/llm").glob("protocols.py")
@@ -415,18 +388,20 @@ def test_interfaces_depend_only_on_model():
         runtime, typing = _typed_imports(path)
         rel = path.relative_to(ROOT).as_posix()
         found.extend(
-            f"{rel}: {name}" for name in runtime if _foreign(name, ("syvrio.backend.domain.model",))
+            f"{rel}: {name}"
+            for name in runtime
+            if _foreign(name, ("syvrio.backend.infra.llm.models",))
         )
         found.extend(
             f"{rel}: {name}"
             for name in typing
-            if _foreign(name, ("syvrio.backend.domain.model", "syvrio.backend.bootstrap"))
+            if _foreign(name, ("syvrio.backend.infra.llm.models", "syvrio.backend.bootstrap"))
         )
     assert not found, found
 
 
-def test_infra_domain_and_shared_do_not_import_service_or_api():
-    """依赖单向：infra、domain、shared 不得反向引用业务编排、入口层、装配根与客户端。"""
+def test_infra_and_shared_do_not_import_service_or_api():
+    """依赖单向：infra、shared 不得反向引用业务编排、入口层、装配根与客户端。"""
     forbidden = (
         "syvrio.backend.bootstrap",
         *BACKEND_HOST,
@@ -434,7 +409,7 @@ def test_infra_domain_and_shared_do_not_import_service_or_api():
     )
     paths = [
         path
-        for package in ("backend/infra", "backend/domain", "backend/shared")
+        for package in ("backend/infra", "backend/shared")
         for path in (ROOT / package).rglob("*.py")
     ]
     assert not (found := _violations(paths, forbidden)), found
@@ -454,7 +429,6 @@ def test_frontends_request_business_data_through_backend():
             "backend.bootstrap.assembly.resident",
             "backend.bootstrap.conversation.scheduling",
             "backend.bootstrap.conversation.turns",
-            # backend.domain.model（数据面，原 contracts 角色）允许：纯数据类。
             "backend.infra.config",
             "backend.infra.llm",
             "backend.infra.persistence",
@@ -501,7 +475,6 @@ def test_frontends_request_business_data_through_backend():
 def test_local_api_does_not_orchestrate_business_modules():
     """api.local 只做协议适配与契约转换：编排一律走 service（见 service/resident）。"""
     allowed = (
-        "syvrio.backend.domain.model",
         "syvrio.backend.modules.memory",
         "syvrio.backend.modules.agent",
         "syvrio.backend.modules.sessions",
@@ -758,7 +731,7 @@ def test_application_imports_without_textual_or_app():
         "syvrio.backend.modules.agent.service.runtime",
         "syvrio.backend.infra.llm.settings",
         "syvrio.backend.bootstrap.commands.reflection",
-        "syvrio.backend.domain.model.app",
+        "syvrio.backend.bootstrap.conversation.models",
         "syvrio.backend.bootstrap.assembly.owner",
         "syvrio.backend.infra.llm.protocols",
         "syvrio.backend.shared.command_catalog",

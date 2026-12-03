@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import httpx
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...infra.config import load_config
 from ...infra.observability.diagnostics import record_event

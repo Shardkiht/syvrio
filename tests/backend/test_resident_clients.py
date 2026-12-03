@@ -14,10 +14,10 @@ import httpx
 import pytest
 
 from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths, publish
-from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 from syvrio.backend.entries.local.client import ResidentClient
 from syvrio.backend.entries.mcp.server import build_server
+from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.infra.system.lease import discover
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.service.core import MemoryService

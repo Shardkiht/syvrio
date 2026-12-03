@@ -10,7 +10,6 @@ from threading import Barrier
 
 import pytest
 
-from syvrio.backend.domain.model.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.backup import assemble
 from syvrio.backend.infra.persistence.cache_database import cache_transaction
 from syvrio.backend.infra.persistence.database import (
@@ -18,6 +17,7 @@ from syvrio.backend.infra.persistence.database import (
     database_path,
     transaction,
 )
+from syvrio.backend.shared.paths import SyvrioPaths
 
 
 def test_independent_cache_first_open_while_vault_is_writing(tmp_path):
