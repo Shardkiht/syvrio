@@ -476,16 +476,11 @@ def test_frontends_request_business_data_through_backend():
             # backend.domain.model（数据面，原 contracts 角色）允许：纯数据类。
             "backend.infra.config",
             "backend.infra.llm",
-            "backend.infra.retrieval",
-            "backend.infra.search",
             "backend.infra.persistence",
-            "backend.infra.vault",
             "backend.infra.security",
             "backend.entries.http.channel",
             "backend.entries.http.routes",
             "backend.entries.local.operations",
-            "backend.bootstrap.conversation.channel",
-            "backend.updates.installer",
             "backend.modules.memory.service",
             "backend.modules.memory.repo",
             "backend.modules.memory.background",
@@ -573,7 +568,7 @@ def test_service_uses_the_session_contract_not_the_concrete_store():
 
 
 def test_modules_export_through_the_facade():
-    """模块之间只经门面交互：深层导入仅限 entries 挂载模块 api 与 bootstrap 装配点。"""
+    """模块之间与入口层只经门面交互：深层导入仅限 bootstrap 装配点。"""
     found = []
     for path in sorted((ROOT / "backend").rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
@@ -598,12 +593,34 @@ def test_modules_export_through_the_facade():
             owner = parts[3]
             if rel.startswith(f"backend/modules/{owner}/"):
                 continue
-            if parts[4] == "api" and rel.startswith("backend/entries/"):
-                continue
             if rel.startswith("backend/bootstrap/"):
                 continue  # bootstrap 是装配层，需要触达模块的具体组件（如更新器）。
             found.append(f"{rel}:{lineno} {resolved}")
     assert not found, found
+
+
+def test_module_facades_export_resolvable_symbols():
+    """门面 _EXPORTS 懒加载的每个符号都必须可解析，且与 __all__ 保持一致。"""
+    from importlib import import_module
+
+    broken: list[str] = []
+    checked = 0
+    for init in sorted((ROOT / "backend/modules").glob("*/__init__.py")):
+        pkg_name = f"syvrio.backend.modules.{init.parent.name}"
+        pkg = import_module(pkg_name)
+        exports = getattr(pkg, "_EXPORTS", None)
+        if not isinstance(exports, dict):
+            continue
+        checked += 1
+        if getattr(pkg, "__all__", None) != sorted(exports):
+            broken.append(f"{pkg_name}: __all__ 与 _EXPORTS 不一致")
+        for name in exports:
+            try:
+                getattr(pkg, name)
+            except Exception as exc:
+                broken.append(f"{pkg_name}.{name}: {type(exc).__name__}: {exc}")
+    assert checked > 0
+    assert not broken, broken
 
 
 def test_session_store_implements_the_gateway_contract():

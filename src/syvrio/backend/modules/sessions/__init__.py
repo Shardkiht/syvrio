@@ -31,6 +31,7 @@ _EXPORTS = {
     "SwitchSessionResponse": ".api",
     "ToolCallInfo": ".api",
     "first_title_exchange": ".models",
+    "register_sessions_routes": ".api",
 }
 __all__ = sorted(_EXPORTS)
 
