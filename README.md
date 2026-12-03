@@ -74,7 +74,7 @@ Syvrio 只维护 `main` 正式版，安装和更新共用 PyPI 的 `syvrio` 包�
 
 每个条目单独保存，例如 `EXA_API_KEY.cred`。文件名可读，文件内容绑定到该名称加密。升级使用过哈希文件名的安装时，先停止凭据写入、备份凭据目录，再用新版安装环境的 Python 在原账号下运行 `python -m syvrio.backend.infra.security.migrate_credential_names EXA_API_KEY`。参数可列出多个条目名，只填写名称。工具逐项验证新密文后移除旧文件，可以重复运行。系统钥匙串中的条目无需迁移。
 
-例如在本地 `memory.toml` 写入以下内容，可将显式检索默认返回数改为 15。聊天自动召回数量由同一文件的 `[recall].auto_recall` 单独控制。
+例如在本地 `memory.toml` 写入以下内容，可将显式检索默认返回数改为 15。聊天自动召回数量由同一文件的 `[recall].auto_recall` 单独控制。若使用指令型向量模型（如 Qwen3-Embedding），可在 `[retrieval.embedding]` 中通过可选字段 `query_prefix` 配置查询侧指令前缀（默认留空，仅作用于查询向量，不影响入库向量）。
 
 ```toml
 [retrieval]

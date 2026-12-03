@@ -1,11 +1,11 @@
 [llm]
 provider = "deepseek"
 base_url = "https://api.deepseek.com/v1"
-model = "deepseek-flash"
+model = "deepseek-chat"
 api_key_env = "DEEPSEEK_API_KEY"
 reasoning_effort = ""
 spark_thinking = ""
 provider_urls = {}
 recent_models = []
 num_retries = 2
-timeout = 60.0
+timeout = 120.0

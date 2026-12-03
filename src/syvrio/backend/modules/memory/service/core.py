@@ -69,10 +69,10 @@ def _build_embedder(config: RetrievalConfig) -> Embedder | None:
         )
         if llm.requires_api_key() and not llm.api_key():
             return None
-        return LiteLLMEmbedder(llm)
+        return LiteLLMEmbedder(llm, query_prefix=embedding.query_prefix)
     if not LocalEmbedder.available():
         return None
-    return LocalEmbedder(embedding.model)
+    return LocalEmbedder(embedding.model, query_prefix=embedding.query_prefix)
 
 
 def build_retriever(config: Config, store: MemoryStore) -> tuple[Retriever, str]:

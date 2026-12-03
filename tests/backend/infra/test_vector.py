@@ -904,3 +904,76 @@ def test_retrievers_read_an_independent_source_and_write_only_their_cache(tmp_pa
     cached.sync()
     assert not vector_rows(paths)
     assert keyword.search("口味") == vector.search("茶") == []
+
+
+def test_embedding_query_prefix_applies_only_to_queries_and_supports_local_api(
+    tmp_path, monkeypatch
+):
+    from syvrio.backend.infra.config import load_config
+
+    prefix = "Instruct: Retrieve memory\nQuery: "
+    config_file = tmp_path / "config.toml"
+    config_file.write_text(f'vault = "{(tmp_path / "vault").as_posix()}"\n', encoding="utf-8")
+    (tmp_path / "memory.toml").write_text(
+        "[retrieval]\n"
+        'method = "vector"\n'
+        "[retrieval.embedding]\n"
+        'backend = "api"\n'
+        'provider = "local"\n'
+        'base_url = "http://127.0.0.1:8081/v1"\n'
+        'model = "qwen3-embedding-0.6b"\n'
+        f'query_prefix = "{prefix.replace(chr(10), "\\n")}"\n',
+        encoding="utf-8",
+    )
+    loaded = load_config(config_file)
+    assert loaded.retrieval.embedding.query_prefix == prefix
+
+    seen: list[tuple[str, tuple[str, ...]]] = []
+
+    def fake_embed(config, texts, *, batch_size):
+        seen.append((config.litellm_model(), tuple(texts)))
+        return [[1.0, 0.0] for _ in texts]
+
+    monkeypatch.setattr("syvrio.backend.infra.llm.client.embed_texts", fake_embed)
+    retriever, mode = service_module.build_retriever(loaded, MemoryStore(tmp_path / "vault"))
+    assert mode == "vector"
+    assert isinstance(retriever, VectorRetriever)
+    embedder = retriever.embedder
+    assert embedder.model_id == "openai/qwen3-embedding-0.6b"
+    embedder.embed(["原始记忆"])
+    embedder.embed_query("用户问句")
+    embedder.embed_query(f"{prefix}已带前缀")
+    assert seen == [
+        ("openai/qwen3-embedding-0.6b", ("原始记忆",)),
+        ("openai/qwen3-embedding-0.6b", (f"{prefix}用户问句",)),
+        ("openai/qwen3-embedding-0.6b", (f"{prefix}已带前缀",)),
+    ]
+
+
+def test_local_embedder_query_prefix_applies_only_to_queries(monkeypatch):
+    from syvrio.backend.modules.retrieval.repo.vector import LocalEmbedder
+
+    recorded: list[tuple[str, list[str]]] = []
+
+    class FakeFastEmbed:
+        def embed(self, texts):
+            recorded.append(("embed", list(texts)))
+            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
+
+        def query_embed(self, texts):
+            recorded.append(("query", list(texts)))
+            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
+
+    prefix = "Instruct: Retrieve memory\nQuery: "
+    embedder = LocalEmbedder("Qwen/Qwen3-Embedding-0.6B-Q", query_prefix=prefix)
+    monkeypatch.setattr(embedder, "_load", lambda: FakeFastEmbed())
+
+    embedder.embed(["原始记忆"])
+    embedder.embed_query("用户问句")
+    embedder.embed_query(f"{prefix}已带前缀")
+
+    assert recorded == [
+        ("embed", ["原始记忆"]),
+        ("query", [f"{prefix}用户问句"]),
+        ("query", [f"{prefix}已带前缀"]),
+    ]

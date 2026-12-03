@@ -95,6 +95,7 @@ class LLMConfig:
         if provider in (
             "",
             "custom",
+            "local",
             "openai-compatible",
             "siliconflow",
             "spark",
@@ -147,6 +148,7 @@ class EmbeddingConfig:
     provider: str = DEFAULTS["retrieval"]["embedding"]["provider"]
     base_url: str = DEFAULTS["retrieval"]["embedding"]["base_url"]
     api_key_env: str = DEFAULTS["retrieval"]["embedding"]["api_key_env"]
+    query_prefix: str = DEFAULTS["retrieval"]["embedding"]["query_prefix"]
 
 
 @dataclass(slots=True)

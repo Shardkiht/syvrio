@@ -41,8 +41,9 @@ def _unit(matrix: np.ndarray) -> np.ndarray:
 class LocalEmbedder:
     """fastembed 本地推理；模型懒加载，未安装 extra 时 available() 为 False。"""
 
-    def __init__(self, model: str):
+    def __init__(self, model: str, *, query_prefix: str = ""):
         self.model_id = model
+        self.query_prefix = query_prefix
         self._model = None
         self._load_lock = Lock()
 
@@ -62,7 +63,12 @@ class LocalEmbedder:
         return [vector.tolist() for vector in self._load().embed(list(texts))]
 
     def embed_query(self, text: str) -> list[float]:
-        return next(iter(self._load().query_embed([text]))).tolist()
+        query = (
+            f"{self.query_prefix}{text}"
+            if self.query_prefix and not text.startswith(self.query_prefix)
+            else text
+        )
+        return next(iter(self._load().query_embed([query]))).tolist()
 
 
 @dataclass(frozen=True, slots=True)
