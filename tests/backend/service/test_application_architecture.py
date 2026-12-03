@@ -785,3 +785,18 @@ assert ApplicationService.__name__ == "ApplicationService"
         check=True,
         timeout=15,
     )
+
+
+def test_updater_does_not_hardcode_internal_module_paths():
+    """旧版更新器校验新版安装时只能走公开 CLI / HTTP 契约，不得硬编码内部包路径。"""
+    installer = ROOT / "backend" / "modules" / "updates" / "installer.py"
+    tree = ast.parse(installer.read_text(encoding="utf-8"))
+    forbidden = ("syvrio.app.", "syvrio.clients.", "syvrio.backend.")
+    offenders = [
+        f"installer.py:{node.lineno} {node.value!r}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and any(prefix in node.value for prefix in forbidden)
+    ]
+    assert not offenders, offenders

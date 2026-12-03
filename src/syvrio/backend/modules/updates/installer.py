@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import zipfile
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
@@ -280,6 +281,33 @@ def _uv(uv: str | None) -> str:
     return "uv"
 
 
+def _wheel_extras(wheel_path: Path) -> set[str] | None:
+    """读取已下载 wheel 的 Provides-Extra 元数据；无法读取时返回 None 由调用方保守透传。"""
+    if not wheel_path.is_file():
+        return None
+    try:
+        with zipfile.ZipFile(wheel_path) as archive:
+            metadata = next(
+                (name for name in archive.namelist() if name.endswith(".dist-info/METADATA")),
+                None,
+            )
+            if metadata is None:
+                return None
+            text = archive.read(metadata).decode("utf-8", errors="replace")
+    except (OSError, zipfile.BadZipFile):
+        return None
+    extras: set[str] = set()
+    for line in text.splitlines():
+        if not line:
+            break
+        key, sep, value = line.partition(":")
+        if sep and key.lower() == "provides-extra":
+            normalized = re.sub(r"[-_.]+", "-", value.strip()).lower()
+            if normalized:
+                extras.add(normalized)
+    return extras
+
+
 def _install(
     client: httpx.Client,
     root: Path,
@@ -329,7 +357,7 @@ def _install(
                 previous_python = (root / "current").resolve().with_name("python")
                 if previous_python.is_file():
                     # 从受管安装恢复已装的可选依赖，即使执行升级的 CLI 来自其他环境。
-                    extras = _run(
+                    detected = _run(
                         str(previous_python),
                         "-I",
                         "-c",
@@ -337,8 +365,12 @@ def _install(
                         "print(','.join(e for m,e in [('fastembed','local-embed'),"
                         "('markitdown','documents')] if find_spec(m)))",
                     )
+                    extras = [item for item in detected.split(",") if item]
+                    supported = _wheel_extras(target)
+                    if supported is not None:
+                        extras = [item for item in extras if item in supported]
                     if extras:
-                        requirement = f"syvrio[{extras}] @ {target.as_uri()}"
+                        requirement = f"syvrio[{','.join(extras)}] @ {target.as_uri()}"
                 _run(
                     command,
                     "pip",
@@ -363,12 +395,8 @@ def _install(
                 raise UpdateError(
                     "verify", f"the executable reports {output!r}, expected Syvrio {version}"
                 )
-            _run(
-                str(venv_python),
-                "-c",
-                "from importlib.resources import files; "
-                "assert files('syvrio.clients.web').joinpath('static', 'index.html').is_file()",
-            )
+            # 由新版本自带的公开 CLI 自检入口校验自身打包资源，避免旧更新器硬编码内部包路径。
+            _run(str(executable), "update", "--verify-install")
         except subprocess.TimeoutExpired as error:
             raise UpdateError(
                 "verify",
