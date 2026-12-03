@@ -13,7 +13,7 @@ from syvrio.backend.domain.model.llm import AssistantTurn
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
 from syvrio.backend.modules.agent.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.agent
 

@@ -15,7 +15,7 @@ from syvrio.backend.modules.memory.models import (
 )
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.memory.service.extractor import StaticExtractor
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.vault.files import initialize_vault
 from syvrio.backend.modules.vault.sync import GitSyncService
 from tests.support.storage import rejected, rows

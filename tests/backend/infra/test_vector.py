@@ -332,7 +332,7 @@ def test_hybrid_recall_with_damaged_vector_file_uses_memory_then_keywords(
 
 
 def test_failed_cache_write_after_business_commit_keeps_result(service, cache_diagnostics):
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     fact = service.note("偏爱清淡的茶", topic="preferences")
     service.store.snapshot()

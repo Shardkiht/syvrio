@@ -15,7 +15,7 @@ from syvrio.backend.infra.config import (
     SearchConfig,
 )
 from syvrio.backend.infra.persistence import new_message_id
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.vault.files import initialize_vault
 from syvrio.clients.tui.input import BarInput
 from syvrio.clients.tui.resident import ResidentChatApp

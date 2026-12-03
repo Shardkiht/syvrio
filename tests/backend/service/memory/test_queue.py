@@ -32,7 +32,7 @@ def test_add_and_load(tmp_path):
 @pytest.mark.parametrize("failed", [False, True])
 def test_archived_deletion_commits_or_restores_pending(tmp_path, failed, monkeypatch):
 
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     sessions = SessionStore(tmp_path)
     session = sessions.create()
@@ -122,7 +122,7 @@ def test_process_interruption_preserves_session_and_related_candidate(tmp_path):
     import subprocess
     import sys
 
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     sessions = SessionStore(tmp_path)
     session = sessions.create()
@@ -135,7 +135,7 @@ def test_process_interruption_preserves_session_and_related_candidate(tmp_path):
     sessions.set_archived(session.id, True)
     code = """import os,sys
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from pathlib import Path
 s=SessionStore(Path(sys.argv[1]))
 with transaction(s.paths) as db:

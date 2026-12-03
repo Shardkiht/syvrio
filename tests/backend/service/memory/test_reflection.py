@@ -22,6 +22,7 @@ from syvrio.backend.modules.memory.models import (
     ReflectionResponse,
 )
 from syvrio.backend.modules.memory.repo.jobs import read_job, save_job
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.shared.tokens import estimate_tokens
 
 pytestmark = pytest.mark.memory
@@ -191,7 +192,7 @@ def test_saved_cursor_resumes_only_the_unfinished_stage(service, monkeypatch, ph
 def test_profile_failure_preserves_previous_profile_and_never_runs_hypotheses(service, monkeypatch):
     add(service, "合成事实")
     service.profile.publish("先前的画像", {})
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     job = owner.request_dream()
 
     def fail(_, prompt, *args):
@@ -217,7 +218,7 @@ def test_live_dream_status_only_marks_the_current_request_as_running(
     add(service, "Synthetic evidence")
     service.config.chat.auto_reflect = False
     service.config.chat.default_budget = 1
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     commands = DreamCommandHandler(owner)
     entered, release = Event(), Event()
 
@@ -653,11 +654,11 @@ def test_larger_dream_retry_uses_only_supported_reasoning_without_changing_chat(
 def test_schedule_persists_cadence_and_only_enqueues_work(service, monkeypatch):
     add(service, "合成事实")
     monkeypatch.setattr(dream, "ask", lambda *args: pytest.fail("a scheduler must only enqueue"))
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     owner.schedule.tick(100)
     next_at = owner.schedule.next_at()
     assert next_at > 100 and owner.dream_status()["state"] == "idle"
-    restarted = BackgroundMemory(service)
+    restarted = BackgroundMemory(service, sessions=SessionStore(service.paths))
     restarted.schedule.tick(next_at - 1)
     assert restarted.dream_status()["state"] == "idle"
     restarted.schedule.tick(next_at)
@@ -666,7 +667,7 @@ def test_schedule_persists_cadence_and_only_enqueues_work(service, monkeypatch):
 
 
 def test_disabled_schedule_can_be_enabled_without_a_connected_client(service):
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     service.config.chat.auto_reflect = False
     owner.schedule.tick(100)
     assert owner.schedule.next_at() is None
@@ -682,7 +683,7 @@ def test_due_schedule_only_rebuilds_a_published_profile_after_evidence_changes(
     service, monkeypatch
 ):
     add(service, "First synthetic fact")
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     owner.schedule.tick(100)
     owner.schedule.tick(owner.schedule.next_at())
     calls = []
@@ -699,7 +700,7 @@ def test_due_schedule_only_rebuilds_a_published_profile_after_evidence_changes(
     assert calls == [dream.PROFILE]
     owner.dream.step(Event())
     old_id = owner.dream.status()["id"]
-    restarted = BackgroundMemory(service)
+    restarted = BackgroundMemory(service, sessions=SessionStore(service.paths))
     restarted.schedule.tick(restarted.schedule.next_at())
     assert restarted.dream.status()["state"] == "completed"
     assert restarted.dream.status()["id"] == old_id
@@ -716,7 +717,7 @@ def test_automatic_dream_retries_from_checkpoint_without_consuming_extra_request
     import time
 
     add(service, "A fact to summarize")
-    owner = BackgroundMemory(service)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     owner.schedule.tick(100)
     owner.schedule.tick(owner.schedule.next_at())
 
@@ -735,7 +736,7 @@ def test_automatic_dream_retries_from_checkpoint_without_consuming_extra_request
     assert checkpoint["failures"] == checkpoint["requests"] == 1
     assert not service.profile.read_text()
 
-    restarted = BackgroundMemory(service)
+    restarted = BackgroundMemory(service, sessions=SessionStore(service.paths))
     assert restarted.dream.status() == checkpoint
     assert not restarted.dream.due()
     monkeypatch.setattr(dream, "time", SimpleNamespace(time=lambda: checkpoint["retry_at"] + 1))

@@ -551,7 +551,6 @@ def test_service_uses_the_session_contract_not_the_concrete_store():
     """service 只通过 interfaces.session 契约使用会话存储；构造具体类仅限后台装配点。"""
     allowed = {
         "backend/bootstrap/conversation/channel.py",
-        "backend/modules/memory/background/__init__.py",
     }
     found = []
     for package in ("backend/bootstrap", "backend/modules"):
@@ -600,13 +599,16 @@ def test_modules_export_through_the_facade():
 
 
 def test_module_facades_export_resolvable_symbols():
-    """门面 _EXPORTS 懒加载的每个符号都必须可解析，且与 __all__ 保持一致。"""
+    """门面 _EXPORTS 懒加载的每个符号都必须可解析，且与 __all__ 保持一致；业务门面不泄漏 .repo.* 实现。"""
     from importlib import import_module
 
+    # retrieval / search 本身是检索引擎模块，其门面直接提供引擎/状态类；其余业务模块门面不得导出 .repo.*。
+    repo_facade_allowed = {"retrieval", "search"}
     broken: list[str] = []
     checked = 0
     for init in sorted((ROOT / "backend/modules").glob("*/__init__.py")):
-        pkg_name = f"syvrio.backend.modules.{init.parent.name}"
+        mod_name = init.parent.name
+        pkg_name = f"syvrio.backend.modules.{mod_name}"
         pkg = import_module(pkg_name)
         exports = getattr(pkg, "_EXPORTS", None)
         if not isinstance(exports, dict):
@@ -614,7 +616,9 @@ def test_module_facades_export_resolvable_symbols():
         checked += 1
         if getattr(pkg, "__all__", None) != sorted(exports):
             broken.append(f"{pkg_name}: __all__ 与 _EXPORTS 不一致")
-        for name in exports:
+        for name, target in exports.items():
+            if mod_name not in repo_facade_allowed and target.startswith(".repo."):
+                broken.append(f"{pkg_name}.{name}: 门面不应直接导出内部仓储 {target}")
             try:
                 getattr(pkg, name)
             except Exception as exc:
@@ -625,8 +629,8 @@ def test_module_facades_export_resolvable_symbols():
 
 def test_session_store_implements_the_gateway_contract():
     """具体存储与契约同步演进：契约新增方法而实现未跟上时立即暴露。"""
-    from syvrio.backend.modules.sessions import SessionStore
-    from syvrio.backend.modules.sessions.repo.protocols import SessionGateway
+    from syvrio.backend.modules.sessions.protocols import SessionGateway
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     missing = [
         name

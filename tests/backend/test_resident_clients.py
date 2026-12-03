@@ -160,7 +160,7 @@ def test_stopped_deployment_reads_git_and_backup_at_the_same_path(tmp_path, head
     from syvrio.backend.infra.config import load_config
     from syvrio.backend.infra.persistence.backup import assemble
     from syvrio.backend.modules.memory.repo.store import MemoryStore
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
     from syvrio.backend.modules.vault.sync import GitSyncService
 
     initialize_configured_vault(headless_config, None)

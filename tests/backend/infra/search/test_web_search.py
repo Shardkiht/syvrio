@@ -40,7 +40,7 @@ from syvrio.backend.modules.search.service.base import assert_public_fetch_url
 from syvrio.backend.modules.search.service.daemon import ensure_daemon
 from syvrio.backend.modules.search.service.providers.open_websearch import OpenWebSearchProvider
 from syvrio.backend.modules.search.service.router import normalize_url
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.search
 

@@ -101,7 +101,7 @@ def initialize_configured_vault(
 def verify_local_attachments(
     vault: Path, *, remote_verify: Callable[[tuple[str, str]], tuple[int, list[str]]]
 ) -> tuple[int, list[str]]:
-    from syvrio.backend.modules.sessions import SessionQuery
+    from syvrio.backend.modules.sessions import open_session_query
 
     from ...infra.system.lease import discover
     from .endpoint import client_paths
@@ -122,7 +122,7 @@ def verify_local_attachments(
         checked, errors = remote_verify(endpoint)
         return checked, errors
     try:
-        return SessionQuery(vault).verify_attachments()
+        return open_session_query(vault).verify_attachments()
     finally:
         lock.release()
 

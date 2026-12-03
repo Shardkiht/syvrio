@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from syvrio.backend.shared.tokens import estimate_tokens
 
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
 __all__ = [
+    "SESSION_ID_RE",
     "SessionState",
     "DeliveryReceipt",
     "HistoryRevision",

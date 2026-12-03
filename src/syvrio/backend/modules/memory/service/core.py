@@ -32,7 +32,7 @@ from syvrio.backend.modules.retrieval import (
     Retriever,
     VectorRetriever,
 )
-from syvrio.backend.modules.sessions import SessionQuery
+from syvrio.backend.modules.sessions import open_session_query
 
 from ....infra.config import Config, LLMConfig, RetrievalConfig, default_config_path, load_config
 from ....infra.llm import LiteLLMEmbedder
@@ -133,7 +133,7 @@ class MemoryService:
         validate_paths(self.paths)
         self.work = VaultWork(self.paths)
         self.store = MemoryStore(self.paths)
-        self.session_query = SessionQuery(self.paths)
+        self.session_query = open_session_query(self.paths)
         self.queue = PendingQueue(self.paths)
         self.maintenance_reviews = MaintenanceReviews(self)
         self.inferences = InferenceStore(self.paths)

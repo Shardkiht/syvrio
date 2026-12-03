@@ -5,7 +5,7 @@ import pytest
 from syvrio.backend.modules.agent.service.file_tools import document_paths, file_handlers
 from syvrio.backend.modules.agent.service.tools import build_tools
 from syvrio.backend.modules.memory.models import Candidate
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.agent
 

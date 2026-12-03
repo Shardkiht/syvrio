@@ -6,7 +6,7 @@ from importlib import import_module
 from typing import Any
 
 _EXPORTS = {
-    "SESSION_ID_RE": ".repo.query",
+    "SESSION_ID_RE": ".models",
     "CreateSessionResponse": ".api",
     "DeliveryReceipt": ".models",
     "DeleteSessionResponse": ".api",
@@ -18,19 +18,17 @@ _EXPORTS = {
     "MessageDraft": ".api",
     "PendingDeletionItem": ".api",
     "ReasoningBlock": ".api",
-    "ReceiptStore": ".repo.receipts",
     "Session": ".models",
     "SessionDeletionPreview": ".api",
-    "SessionGateway": ".repo.protocols",
+    "SessionGateway": ".protocols",
     "SessionInfo": ".api",
     "SessionListResponse": ".api",
-    "SessionQuery": ".repo.query",
     "SessionState": ".models",
-    "SessionStore": ".repo.store",
     "SwitchSessionHistoryResponse": ".api",
     "SwitchSessionResponse": ".api",
     "ToolCallInfo": ".api",
     "first_title_exchange": ".models",
+    "open_session_query": ".service",
     "register_sessions_routes": ".api",
 }
 __all__ = sorted(_EXPORTS)

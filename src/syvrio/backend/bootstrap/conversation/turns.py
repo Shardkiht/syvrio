@@ -18,7 +18,7 @@ from weakref import WeakValueDictionary
 from syvrio.backend.bootstrap.conversation.models import TurnCallbacks, TurnResult, UndoOutcome
 from syvrio.backend.domain.model.app import MessageAttachment, MessageEdit, TurnEvent
 from syvrio.backend.modules.agent import ThinkingUpdate
-from syvrio.backend.modules.sessions import ReceiptStore
+from syvrio.backend.modules.sessions.repo.receipts import ReceiptStore
 
 from ...infra.persistence.attachments import AttachmentBatch
 from ...infra.persistence.errors import ConversationError

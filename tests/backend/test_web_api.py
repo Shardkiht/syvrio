@@ -424,7 +424,7 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     from typer.testing import CliRunner
 
     from syvrio.backend.domain.model.paths import SyvrioPaths
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
     from syvrio.clients.cli import app as cli
 
     image = BytesIO()
@@ -1728,7 +1728,7 @@ def test_conditional_switch_uses_committed_history_even_while_bound(client, back
 import sys
 from pathlib import Path
 from syvrio.backend.infra.persistence.paths import SyvrioPaths
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 vault, runtime, sid = sys.argv[1:]
 store = SessionStore(SyvrioPaths(Path(vault), Path(runtime)))
 store.append_event_transactionally(store.load(sid), {"type":"undo","message_id":"original"},

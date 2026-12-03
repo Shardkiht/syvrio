@@ -113,7 +113,7 @@ def test_long_message_signatures_include_matches_at_the_end(service):
 def test_only_session_writes_maintain_their_own_search_signatures(service):
     from syvrio.backend.modules.search.models import ProviderError
     from syvrio.backend.modules.search.repo.pauses import ProviderPauses
-    from syvrio.backend.modules.sessions import SessionStore
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     with transaction(service.paths) as db:
         _seed(db, "external", "1", "", ["external message"])

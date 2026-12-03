@@ -6,7 +6,7 @@ import pytest
 
 from syvrio.backend.modules.agent.service.evidence import RecallContext
 from syvrio.backend.modules.agent.service.tools import build_tools
-from syvrio.backend.modules.sessions import SessionStore
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.agent
 
