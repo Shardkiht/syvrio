@@ -44,7 +44,6 @@ _EXPORTS = {
     "ProposalDecision": ".models",
     "ProposalError": ".service.evidence",
     "QUOTA_GUIDANCE": ".service.network_tools",
-    "Recall": ".service.memory_tools",
     "RecallContext": ".service.evidence",
     "RecallQuery": ".models",
     "RecallQueryBuilder": ".service.recall",

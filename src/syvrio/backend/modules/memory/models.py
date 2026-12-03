@@ -35,8 +35,10 @@ __all__ = [
     "InferenceStatus",
     "InferenceReview",
     "JobKind",
+    "MemorizeResult",
     "MemoryContext",
     "ProfileSnapshot",
+    "pending_view",
     "MemoryContextPatch",
     "MemoryCorrection",
     "MemoryDraft",
@@ -583,3 +585,25 @@ class ImportChunkProgress:
     admitted: list[tuple[str, str]] = field(default_factory=list)
     pending: list[tuple[str, str]] = field(default_factory=list)
     error: str | None = None
+
+
+def pending_view(item: PendingItem) -> dict:
+    return item.model_dump(exclude={"created_at", "session_id", "message_id"}, exclude_none=True)
+
+
+@dataclass(slots=True)
+class MemorizeResult:
+    admitted: list[Entry]
+    queued: list[PendingItem]
+    duplicates: list[str]
+    blocked: list[str]
+
+    def to_dict(self) -> dict:
+        return {
+            "admitted": [
+                entry.as_recall().model_dump(exclude_none=True) for entry in self.admitted
+            ],
+            "queued": [pending_view(item) for item in self.queued],
+            "duplicates": self.duplicates,
+            "blocked": self.blocked,
+        }

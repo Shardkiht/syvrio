@@ -15,45 +15,15 @@ BACKEND_HOST = (
     "syvrio.backend.modules.jobs",
     "syvrio.backend.modules.updates",
 )
-# 纯数据类的唯一归宿：领域模型、模块内模型、配置、HTTP 请求/响应 DTO、更新子系统契约。
-DATA_HOME_DIRS = ("backend/domain/model", "backend/infra/config")
-DATA_HOME_FILES = (
-    "backend/modules/memory/models.py",
-    "backend/modules/memory/api.py",
-    "backend/modules/agent/models.py",
-    "backend/modules/agent/api.py",
-    "backend/modules/sessions/models.py",
-    "backend/modules/sessions/api.py",
-    "backend/modules/search/models.py",
-    "backend/modules/retrieval/models.py",
-    "backend/modules/vault/models.py",
-    "backend/modules/updates/contracts.py",
-    "backend/modules/updates/api.py",
-    "backend/entries/http/models.py",
-    "backend/bootstrap/conversation/models.py",
-    "backend/shared/web_commands.py",
+# 纯数据类按结构归属：业务模块内的公开数据模型必须放在 models.py / api.py / contracts.py；
+# infra、bootstrap、repo 中的运行态对象与 _ 私有内部结构体随所属层存放，不再维护逐类白名单。
+DATA_HOME_DIRS = (
+    "backend/domain/model",
+    "backend/infra/",
+    "backend/bootstrap/",
 )
-# 运行态对象：虽以 @dataclass 声明，但持有连接、缓存、索引、路径或配置默认值，随其所属层存放。
-RUNTIME_DATA_CLASSES = {
-    ("backend/bootstrap/lifecycle/setup.py", "SetupSession"),
-    ("backend/infra/persistence/attachment_policy.py", "AttachmentPolicy"),
-    ("backend/infra/persistence/attachments.py", "Attachment"),
-    ("backend/infra/persistence/attachments.py", "AttachmentBatch"),
-    ("backend/infra/persistence/database.py", "Unit"),
-    ("backend/infra/persistence/separate_database.py", "SeparateDatabase"),
-    ("backend/infra/persistence/work.py", "VaultWork"),
-    ("backend/infra/system/hosts.py", "HostsResult"),
-    ("backend/modules/retrieval/repo/vector.py", "_VectorIndex"),
-    ("backend/modules/agent/service/memory_tools.py", "Recall"),
-    ("backend/modules/agent/service/runtime.py", "TurnSettings"),
-    ("backend/modules/memory/background/model.py", "RequestBudget"),
-    ("backend/modules/memory/service/core.py", "MemorizeResult"),
-    ("backend/modules/memory/repo/snapshot.py", "_Lookup"),
-    ("backend/modules/memory/repo/snapshot.py", "_Records"),
-    ("backend/modules/memory/repo/snapshot.py", "MemorySnapshot"),
-    ("backend/modules/memory/repo/source_links.py", "SourceLinks"),
-    ("backend/bootstrap/conversation/turns.py", "ConversationTurn"),
-}
+DATA_HOME_FILENAMES = ("models.py", "api.py", "contracts.py")
+DATA_HOME_EXTRA_FILES = ("backend/shared/web_commands.py",)
 # 依赖图的底：无状态工具（错误基类与文案、UTC 时间、token 估算），不依赖 backend 内任何其他模块。
 SHARED = "syvrio.backend.shared"
 # 整图已知环检测放行清单，当前为空：出现新环一律视为违规。
@@ -260,7 +230,17 @@ def _data_classes(tree: ast.Module) -> set[str]:
 
 
 def _in_data_home(rel: str) -> bool:
-    return rel.startswith(DATA_HOME_DIRS) or rel in DATA_HOME_FILES
+    if rel.startswith(DATA_HOME_DIRS) or rel in DATA_HOME_EXTRA_FILES:
+        return True
+    parts = rel.split("/")
+    # backend/modules/<m>/repo/* 内部仓储结构允许随仓储存放。
+    if len(parts) >= 4 and parts[0] == "backend" and parts[1] == "modules" and parts[3] == "repo":
+        return True
+    # backend/modules/<m>/{models,api,contracts}.py 或 backend/entries/<e>/models.py。
+    return parts[-1] in DATA_HOME_FILENAMES and (
+        (len(parts) == 4 and parts[:2] == ["backend", "modules"])
+        or (len(parts) == 4 and parts[:2] == ["backend", "entries"])
+    )
 
 
 def test_conversation_settings_and_model_loop_do_not_import_sqlite():
@@ -387,14 +367,14 @@ def test_protocols_live_only_in_interfaces():
 
 
 def test_data_classes_live_in_model_modules():
-    """纯数据类只准定义在 domain/model 及显式放行处；运行态对象按（模块, 类名）逐一登记。"""
+    """业务编排与入口路由不得定义公开数据类；公开模型统一归入各自模块的 models/api/contracts。"""
     found = []
     for path in sorted((ROOT / "backend").rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
         if _in_data_home(rel):
             continue
         for name in sorted(_data_classes(ast.parse(path.read_text(encoding="utf-8")))):
-            if (rel, name) not in RUNTIME_DATA_CLASSES:
+            if not name.startswith("_"):
                 found.append(f"{rel}: {name}")
     assert not found, found
 

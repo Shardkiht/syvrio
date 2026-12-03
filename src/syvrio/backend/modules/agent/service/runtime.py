@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import copy
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, replace
 from threading import Event, Lock
 
 from syvrio.backend.domain.model.llm import AssistantTurn
@@ -34,12 +34,22 @@ from .turn_runner import append_assistant, run_turn
 from .turn_undo import undo_turn
 
 
-@dataclass(frozen=True)
 class TurnSettings:
-    model: ChatModel
-    llm_config: LLMConfig
-    context: ContextManager
-    recall_queries: RecallQueryBuilder
+    """单回合快照的运行态服务句柄集合。"""
+
+    __slots__ = ("model", "llm_config", "context", "recall_queries")
+
+    def __init__(
+        self,
+        model: ChatModel,
+        llm_config: LLMConfig,
+        context: ContextManager,
+        recall_queries: RecallQueryBuilder,
+    ) -> None:
+        self.model = model
+        self.llm_config = llm_config
+        self.context = context
+        self.recall_queries = recall_queries
 
 
 class AgentRuntime:

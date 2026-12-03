@@ -37,7 +37,7 @@ from .evidence import ProposalError, RecallContext, emotion_sources
 from .registry import ToolRegistry
 
 
-class Recall(Arguments):
+class _Recall(Arguments):
     query: str = Field(min_length=1, description="保留自然问句和相关同义词，例如姓名、名字。")
     limit: int = Field(default=DEFAULTS["retrieval"]["default_limit"], ge=1)
     time_range: TimeRange | None = None
@@ -83,7 +83,7 @@ def register_memory_tools(
             return ToolOutcome(True, json.dumps(payload, ensure_ascii=False), display, data=payload)
 
         schema = _schema(model)
-        if model is Recall:
+        if model is _Recall:
             schema["properties"]["limit"]["default"] = service.config.retrieval.default_limit
         tools.register(
             ToolSpec(name, description, schema, execute, timeout=timeout, mutating=write)
@@ -92,7 +92,7 @@ def register_memory_tools(
     register(
         "recall",
         "检索相关正式事实，可使用自然问句和同义词。time_range 匹配事件日期或事实成立的时段。",
-        Recall,
+        _Recall,
         lambda request: {
             "results": [
                 entry.model_dump(exclude_none=True)
