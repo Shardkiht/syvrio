@@ -102,8 +102,24 @@ def verify_attachments(
 
 
 @app.command()
-def update() -> None:
+def update(
+    verify_install: bool = typer.Option(
+        False,
+        "--verify-install",
+        hidden=True,
+        help="核验当前安装包的可执行入口与内置 Web 资源是否就绪。",
+    ),
+) -> None:
     """从 PyPI 更新受管理的 Syvrio Web 服务。"""
+    if verify_install:
+        from .web.assets import WebAssets
+
+        if not WebAssets.bundled().ready:
+            typer.echo("Bundled Web assets (index.html) are missing.", err=True)
+            raise typer.Exit(code=1)
+        typer.echo(f"Syvrio {__version__}")
+        raise typer.Exit()
+
     from .ui import show_update_progress
 
     try:
