@@ -297,3 +297,12 @@ export interface PendingEvidence {
   source: { title: string; content: string; at: string; archived: boolean } | null;
   related: Array<{ id: string; text: string | null }>;
 }
+
+export interface SoulDocument {
+  text: string;
+  exists: boolean;
+  default_text: string;
+  tokens: number;
+  max_tokens: number;
+  truncated: boolean;
+}

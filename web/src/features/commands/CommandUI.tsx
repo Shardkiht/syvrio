@@ -182,8 +182,8 @@ export function DocumentNavigation({ onBack, onClose, backDisabled, closeDisable
   closeDisabled?: boolean;
 }) {
   return <div className="topics-head topics-nav document-nav">
-    <button type="button" className="topics-back" aria-label="Back to topics" disabled={backDisabled}
-      onClick={onBack}><ArrowUpIcon size={16} />Topics</button>
+    <button type="button" className="topics-back" aria-label="Back to documents" disabled={backDisabled}
+      onClick={onBack}><ArrowUpIcon size={16} />Documents</button>
     <button type="button" className="icon-button topics-close" aria-label="Close documents"
       disabled={closeDisabled} onClick={onClose}>×</button>
   </div>;

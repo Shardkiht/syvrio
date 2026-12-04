@@ -46,7 +46,7 @@ describe('TopicBrowser', () => {
     expect(document.activeElement).toBe(row);
     fireEvent.click(row);
     expect(readTopic).toHaveBeenCalledWith(topics[0].topic, '', '', expect.any(AbortSignal));
-    const back = screen.getByRole('button', { name: 'Back to topics' });
+    const back = screen.getByRole('button', { name: 'Back to documents' });
     expect(document.activeElement).toBe(back);
     const entries = await screen.findAllByRole('listitem');
     expect(entries.map((item) => item.querySelector('p')?.textContent)).toEqual(reading.entries.map((entry) => entry.text));
@@ -69,7 +69,7 @@ describe('TopicBrowser', () => {
     expect(await screen.findByText(reading.entries[1].text)).toBeTruthy();
     expect(readTopics).not.toHaveBeenCalled();
     expect(readTopic).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to topics' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to documents' }));
     expect(readTopics).toHaveBeenCalledOnce();
     await act(async () => catalog.resolve(topics));
     expect(screen.getByRole('button', { name: /Materials/ })).toBeTruthy();
@@ -84,7 +84,7 @@ describe('TopicBrowser', () => {
     render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Reading notes/ }));
     expect(screen.getByRole('status').textContent).toBe('Loading entries…');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to topics' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to documents' }));
     fireEvent.click(screen.getByRole('button', { name: /Pattern reading/ }));
     await act(async () => first.resolve(reading));
     expect(screen.getByRole('status').textContent).toBe('Loading entries…');
@@ -108,7 +108,7 @@ describe('TopicBrowser', () => {
     const region = screen.getByRole('region', { name: 'Topic entries' });
     expect(await within(region).findByText(reading.entries[1].text)).toBeTruthy();
     expect(readTopic.mock.calls.map(([topic]) => topic)).toEqual([topics[0].topic, topics[0].topic]);
-    fireEvent.click(screen.getByRole('button', { name: 'Close topics' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close documents' }));
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -208,5 +208,87 @@ describe('TopicBrowser', () => {
     expect(screen.getByText('No topics yet.')).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(readTopics).not.toHaveBeenCalled();
+  });
+
+  it('edits and resets SOUL.md inside Documents with two-step confirmation and token limit notice', async () => {
+    const defaultText = '你是用户的个人记忆助手。';
+    const initial = {
+      text: '你是研究助手。',
+      exists: true,
+      default_text: defaultText,
+      tokens: 7,
+      max_tokens: 2000,
+      truncated: false,
+    };
+    const readSoul = vi.spyOn(api, 'soul').mockReset().mockResolvedValue(initial);
+    const saveSoul = vi.spyOn(api, 'saveSoul').mockReset()
+      .mockResolvedValueOnce({ ...initial, text: '你是克制的架构评审助手。', tokens: 12 })
+      .mockResolvedValueOnce({ ...initial, text: defaultText, tokens: 11 });
+
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Soul' }));
+    expect(readSoul).toHaveBeenCalledOnce();
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('SOUL.md content');
+    expect(editor.value).toBe('你是研究助手。');
+    expect(screen.getByText('7 / 2000 tokens')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+
+    // 超过 2000 token 时给出截断提示。
+    fireEvent.change(editor, { target: { value: '中'.repeat(2100) } });
+    expect(screen.getByText(/Exceeds 2000 tokens/)).toBeTruthy();
+
+    // 修改正文并走二次确认保存；默认焦点放在 Back。
+    fireEvent.change(editor, { target: { value: '你是克制的架构评审助手。' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saveSoul).not.toHaveBeenCalled();
+    const backBtn = screen.getByRole('button', { name: 'Back' });
+    expect(document.activeElement).toBe(backBtn);
+    expect(editor.readOnly).toBe(true);
+    fireEvent.click(backBtn);
+    expect(editor.readOnly).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
+    expect(await screen.findByText(/SOUL\.md saved/)).toBeTruthy();
+    expect(saveSoul).toHaveBeenNthCalledWith(1, '你是克制的架构评审助手。');
+    expect(screen.getByText('12 / 2000 tokens')).toBeTruthy();
+
+    // 恢复默认人设同样需要二次确认。
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    expect(saveSoul).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reset' }));
+    expect(await screen.findByText(/SOUL\.md reset to default/)).toBeTruthy();
+    expect(saveSoul).toHaveBeenNthCalledWith(2, defaultText);
+    expect(editor.value).toBe(defaultText);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reset to default' }).disabled).toBe(true);
+  });
+
+  it('retries SOUL.md load failures in place and preserves draft on save error', async () => {
+    const initial = {
+      text: '',
+      exists: false,
+      default_text: 'Default persona',
+      tokens: 0,
+      max_tokens: 2000,
+      truncated: false,
+    };
+    const readSoul = vi.spyOn(api, 'soul').mockReset()
+      .mockRejectedValueOnce(new Error('Disk unavailable.'))
+      .mockResolvedValueOnce(initial);
+    vi.spyOn(api, 'saveSoul').mockReset().mockRejectedValueOnce(new Error('Write failed.'));
+
+    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Soul' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Disk unavailable.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('SOUL.md content');
+    expect(readSoul).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/Empty content falls back/)).toBeTruthy();
+
+    fireEvent.change(editor, { target: { value: 'Unsaved draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Write failed.');
+    expect(editor.value).toBe('Unsaved draft');
   });
 });

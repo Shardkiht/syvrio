@@ -360,6 +360,51 @@ def test_memory_edit_conflict_reloads_only_the_active_entry(client, backend):
     assert client.get("/api/memories/missing").status_code == 404
 
 
+def test_soul_document_api_requires_confirmation_and_hot_reloads(client, backend):
+    from syvrio.backend.modules.vault import DEFAULT_PERSONA, SOUL_MAX_TOKENS
+
+    initial = client.get("/api/soul")
+    assert initial.status_code == 200
+    body = initial.json()
+    assert body["default_text"] == DEFAULT_PERSONA
+    assert body["max_tokens"] == SOUL_MAX_TOKENS
+    assert body["truncated"] is False
+
+    unconfirmed = client.put("/api/soul", json={"text": "Custom persona", "confirmed": False})
+    assert unconfirmed.status_code == 409
+    assert unconfirmed.json()["error"]["code"] == "confirmation_required"
+
+    null_bytes = client.put("/api/soul", json={"text": "bad\x00persona", "confirmed": True})
+    assert null_bytes.status_code == 422
+
+    updated = client.put(
+        "/api/soul",
+        json={"text": "你是克制的本地研究助手，回答尽量简明。", "confirmed": True},
+    )
+    assert updated.status_code == 200
+    saved = updated.json()
+    assert saved["exists"] is True
+    assert saved["text"] == "你是克制的本地研究助手，回答尽量简明。"
+    assert saved["tokens"] > 0
+    assert saved["truncated"] is False
+    assert (backend._service.paths.vault_dir / "SOUL.md").read_text(encoding="utf-8") == (
+        "你是克制的本地研究助手，回答尽量简明。\n"
+    )
+    assert "你是克制的本地研究助手" in backend._runtime._system_prompt()
+
+    long_text = "测试人设 " * 1500
+    over = client.put("/api/soul", json={"text": long_text, "confirmed": True})
+    assert over.status_code == 200
+    assert over.json()["tokens"] > SOUL_MAX_TOKENS
+    assert over.json()["truncated"] is True
+
+    cleared = client.put("/api/soul", json={"text": "", "confirmed": True})
+    assert cleared.status_code == 200
+    assert cleared.json()["text"] == ""
+    assert cleared.json()["tokens"] == 0
+    assert DEFAULT_PERSONA in backend._runtime._system_prompt()
+
+
 def collect(client, message="hi", session_id=None):
     with client.stream(
         "POST",

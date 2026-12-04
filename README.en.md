@@ -103,7 +103,7 @@ Formal memories are SQLite records organized by topic. Each has a stable ID, tex
 | `/pending` | Open Pending in the upper right of the web app. Search by topic, text or ID. `/pending edit <id>` opens the full text. Saving the original wording requires choosing Save unchanged. Edited facts can receive context from their trusted source in the background. Open Maintenance suggestions to check for duplicate or conflicting facts, compare their sources and confirm or ignore a proposed resolution. |
 | `/inferences` | Scroll the full list, filter by status, and search by text, category or ID. Confirmed inferences are stored separately from formal facts. |
 | `/profile` | Read the most recently published full profile. |
-| `/topics` | Browse and search active memory text across topics or within one topic. Results are paginated. Add memories or edit their text and confirm before saving. In inference details, **Compare sources** shows the cited and current version of each source. |
+| `/topics` | Open the **Documents** window in the web app to browse and search active memory text across topics or within one topic, add or edit memories, or edit `SOUL.md` persona instructions (all edits require confirmation before saving). In inference details, **Compare sources** shows the cited and current version of each source. |
 | `/dream` | Alias for `/dream run`. Confirm to let the backend schedule profile updates and generate hypotheses for review. Use `/dream status` to see progress, retries or failures. |
 
 Each chat memory proposal has its own ID. After reviewing the retrieved evidence, the model can decide several proposals together, save facts, queue questions for review, or skip them. Retrying returns the existing status or receipt.
