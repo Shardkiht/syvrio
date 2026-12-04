@@ -1,7 +1,7 @@
 import type { SessionInfo } from '../../types';
 import { ResizableSidebar } from './ResizableSidebar';
 import { ChatSearchField, ChatSearchPanel, useChatSearch } from './ChatSearchPanel';
-import { ArchiveIcon, PanelIcon, PlusIcon, SearchIcon } from '../../shared/Icons';
+import { ArchiveIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SearchIcon, SettingsIcon } from '../../shared/Icons';
 
 export function Sidebar({
   sessions,
@@ -13,6 +13,9 @@ export function Sidebar({
   onSelect,
   onArchive,
   onOpenArchive,
+  onOpenDocuments,
+  onOpenPending,
+  onOpenSettings,
   onClose,
 }: {
   sessions: SessionInfo[];
@@ -24,6 +27,9 @@ export function Sidebar({
   onSelect: (sessionId: string) => void;
   onArchive: (session: SessionInfo, trigger: HTMLButtonElement) => void;
   onOpenArchive: () => void;
+  onOpenDocuments?: () => void;
+  onOpenPending?: () => void;
+  onOpenSettings?: () => void;
   onClose: () => void;
 }) {
   const search = useChatSearch();
@@ -96,7 +102,52 @@ export function Sidebar({
             ))}
           </div>
         </ChatSearchPanel>
-        <button type="button" className="archive-link" onClick={onOpenArchive}><ArchiveIcon size={16} />Archive</button>
+        <div className="sidebar-footer">
+          {(onOpenDocuments || onOpenPending || onOpenSettings) && (
+            <div className="sidebar-mobile-actions">
+              {onOpenDocuments && (
+                <button
+                  type="button"
+                  className="archive-link"
+                  data-testid="sidebar-documents"
+                  onClick={() => {
+                    onClose();
+                    onOpenDocuments();
+                  }}
+                >
+                  <FileIcon size={16} />Documents
+                </button>
+              )}
+              {onOpenPending && (
+                <button
+                  type="button"
+                  className="archive-link"
+                  data-testid="sidebar-pending"
+                  onClick={() => {
+                    onClose();
+                    onOpenPending();
+                  }}
+                >
+                  <InboxIcon size={16} />Pending
+                </button>
+              )}
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  className="archive-link"
+                  data-testid="sidebar-settings"
+                  onClick={() => {
+                    onClose();
+                    onOpenSettings();
+                  }}
+                >
+                  <SettingsIcon size={16} />Settings
+                </button>
+              )}
+            </div>
+          )}
+          <button type="button" className="archive-link" onClick={onOpenArchive}><ArchiveIcon size={16} />Archive</button>
+        </div>
       </ResizableSidebar>
     </>
   );

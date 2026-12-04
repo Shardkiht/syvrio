@@ -812,6 +812,8 @@ def test_health_and_openapi(client, backend):
     assert body["provider"] == "custom"
     assert body["busy"] is False
     assert body["single_client"] is False
+    assert isinstance(body["thinking_effort"], str)
+    assert isinstance(body["thinking_options"], list)
     assert client.get("/openapi.json").status_code == 200
 
 

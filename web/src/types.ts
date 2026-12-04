@@ -68,6 +68,8 @@ export interface HealthResponse {
   version: string;
   provider: string;
   model: string;
+  thinking_effort?: string;
+  thinking_options?: string[];
   busy: boolean;
   active_turn_id: number | null;
   single_client: boolean;

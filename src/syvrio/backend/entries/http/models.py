@@ -27,6 +27,8 @@ class HealthResponse(BaseModel):
     version: str
     provider: str
     model: str
+    thinking_effort: str = ""
+    thinking_options: list[str] = Field(default_factory=list)
     busy: bool = False
     active_turn_id: int | None = None
     # 所有客户端共享常驻实例及其按会话维护的队列。

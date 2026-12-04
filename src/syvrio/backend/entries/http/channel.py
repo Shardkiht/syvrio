@@ -85,10 +85,15 @@ class APIChannel(ResidentChannel):
     def health(self, static_ready: bool = False) -> HealthResponse:
         busy, turn_id = self.scheduling.activity()
         llm = self._service.config.llm
+        settings = self.app_service.settings
+        _, thinking_effort = settings.reasoning_selection()
+        thinking_options = [value for value, _ in settings.reasoning_options()]
         return HealthResponse(
             version=__version__,
             provider=llm.provider,
             model=llm.model,
+            thinking_effort=thinking_effort,
+            thinking_options=thinking_options,
             busy=busy,
             active_turn_id=turn_id,
             static_ready=static_ready,

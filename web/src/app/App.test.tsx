@@ -2013,6 +2013,34 @@ describe('Session archive', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
     await waitFor(() => expect(calls).toContain('DELETE /api/sessions/s-1?permanent=true&confirmed=true&pending_revision=r2'));
   });
+
+  it('starts a new chat from the mobile topbar button and opens Settings, Documents, and Pending from the sidebar', async () => {
+    const spy = spyCommands(({ line }) => {
+      if (line === '/topics') return commandResult({ command: 'topics', intent: 'topics', data: { topics: [] } });
+      if (line === '/pending') return commandResult({ command: 'pending', intent: 'pending', data: { kind: 'pending', rows: [], count: 0 } });
+      return commandResult();
+    });
+    const calls = installFetch({
+      ...spy.overrides,
+      'POST /api/sessions': () => json({ session_id: null, title: '', draft: true }),
+    });
+    render(<App />);
+    await ready();
+
+    fireEvent.click(screen.getByTestId('topbar-new-chat'));
+    await waitFor(() => expect(calls).toContain('POST /api/sessions'));
+
+    fireEvent.click(screen.getByTestId('sidebar-settings'));
+    expect(await screen.findByTestId('settings-overlay')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+
+    fireEvent.click(screen.getByTestId('sidebar-documents'));
+    expect(await screen.findByRole('dialog', { name: 'Documents' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close documents' }));
+
+    fireEvent.click(screen.getByTestId('sidebar-pending'));
+    expect(await screen.findByRole('dialog', { name: 'Pending review' })).toBeTruthy();
+  });
 });
 
 describe('Markdown safety', () => {
