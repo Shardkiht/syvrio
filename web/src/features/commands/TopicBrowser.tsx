@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { usePanelRead } from './usePanelRead';
 import type { TopicListItem } from './commands';
 import { MemoryEntries } from './MemoryEntries';
+import { SoulEditor } from './SoulEditor';
 import { CommandDialog, moveOption } from './CommandUI';
 import { ArrowUpIcon, FileIcon, SearchIcon } from '../../shared/Icons';
 import { Highlight, literalPattern } from '../../shared/Highlight';
@@ -33,6 +34,8 @@ function ReadError({ label, detail, retry }: { label: string; detail: string; re
   );
 }
 
+type DocumentSubview = { kind: 'memories'; topic: string } | { kind: 'soul' };
+
 export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading, loadError, onRetryTopics, onOpenDocument, onClose }: {
   initialTopics?: TopicListItem[];
   initialTopic?: string;
@@ -46,20 +49,22 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
   const [directoryOpened, setDirectoryOpened] = useState(initialTopic === undefined);
   const [dirty, setDirty] = useState(false);
   const { value: topics, error, retry } = usePanelRead(dirty ? undefined : initialTopics, readTopics, directoryOpened);
-  const [selected, setSelected] = useState<string | null>(initialTopic ?? null);
+  const [subview, setSubview] = useState<DocumentSubview | null>(
+    initialTopic !== undefined ? { kind: 'memories', topic: initialTopic } : null,
+  );
   const [filter, setFilter] = useState('');
   const back = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const lastRow = useRef<HTMLButtonElement | null>(null);
   const scrollPosition = useRef(0);
   useLayoutEffect(() => {
-    if (selected !== null) {
+    if (subview !== null) {
       back.current?.focus({ preventScroll: true });
     } else {
       (lastRow.current ?? list.current?.closest<HTMLElement>('[role="dialog"]'))?.focus({ preventScroll: true });
       if (list.current) list.current.scrollTop = scrollPosition.current;
     }
-  }, [selected]);
+  }, [subview]);
 
   const pattern = literalPattern(filter);
   const groups = new Map<string, TopicListItem[]>();
@@ -72,30 +77,32 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
     else groups.set(category, [row]);
     matches++;
   }
+  const selected = subview?.kind === 'memories' ? subview.topic : null;
   const selectedRow = selected === null ? undefined
     : topics?.find((row) => row.topic === selected);
-  const closeButton = <button type="button" className="icon-button topics-close" aria-label="Close topics"
-    title="Close topics" onClick={onClose}>×</button>;
+  const closeButton = <button type="button" className="icon-button topics-close" aria-label="Close documents"
+    title="Close documents" onClick={onClose}>×</button>;
 
   return (
-    <CommandDialog title="Topics" className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
+    <CommandDialog title="Documents" className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
       onKeyDown={(event) => {
-        if (selected === null) {
+        if (subview === null) {
           moveOption(event, Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.topics-row') ?? []));
         }
       }}>
-      <div className="topics-view" hidden={selected !== null}>
+      <div className="topics-view" hidden={subview !== null}>
         <header className="topics-head">
           <div className="topics-title">
-            <h2>Topics</h2>
+            <h2>Documents</h2>
             {topics && <span aria-live="polite">{loading ? 'Refreshing…' : pattern ? `${matches} of ${topics.length}` : topics.length}</span>}
           </div>
           {closeButton}
         </header>
         <div className="memory-actions document-actions">
-          <button type="button" onClick={() => setSelected('')}>All memories</button>
+          <button type="button" onClick={() => setSubview({ kind: 'memories', topic: '' })}>All memories</button>
           <button type="button" onClick={() => onOpenDocument('/profile')}>Profile</button>
           <button type="button" onClick={() => onOpenDocument('/inferences')}>Inferences</button>
+          <button type="button" onClick={() => setSubview({ kind: 'soul' })}>Soul</button>
         </div>
         {topics && topics.length > 0 && (
           <label className="review-search topics-search">
@@ -124,7 +131,7 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
                       onClick={(event) => {
                         lastRow.current = event.currentTarget;
                         scrollPosition.current = list.current?.scrollTop ?? 0;
-                        setSelected(row.topic);
+                        setSubview({ kind: 'memories', topic: row.topic });
                       }}>
                       <FileIcon size={16} />
                       <span className="topics-row-title">
@@ -141,14 +148,19 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
             ))}
         </div>
       </div>
-      {selected !== null && <div className="topics-view">
+      {subview !== null && <div className="topics-view">
         <div className="topics-head topics-nav">
-          <button type="button" className="topics-back" ref={back} aria-label="Back to topics"
-            onClick={() => { setDirectoryOpened(true); setSelected(null); }}><ArrowUpIcon size={16} />Topics</button>
+          <button type="button" className="topics-back" ref={back} aria-label="Back to documents"
+            onClick={() => { setDirectoryOpened(true); setSubview(null); }}><ArrowUpIcon size={16} />Documents</button>
           {closeButton}
         </div>
-        <header className="topics-reader-head"><h2>{selected ? topicLabels(selected, selectedRow?.title).title : 'All memories'}</h2></header>
-        <MemoryEntries key={selected} topic={selected} onChanged={() => { setDirty(true); retry(); }} />
+        {subview.kind === 'soul' ? <>
+          <header className="topics-reader-head"><h2>Soul</h2></header>
+          <SoulEditor />
+        </> : <>
+          <header className="topics-reader-head"><h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2></header>
+          <MemoryEntries key={subview.topic} topic={subview.topic} onChanged={() => { setDirty(true); retry(); }} />
+        </>}
       </div>}
     </CommandDialog>
   );

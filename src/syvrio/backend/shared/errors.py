@@ -68,6 +68,7 @@ class ErrorMessage:
     CONFIRM_A_SPECIFIC_STABLE_RELEASE = "Confirm a specific stable release."
     CONFIRM_BEFORE_ADDING_A_MEMORY = "Confirm before adding a memory."
     CONFIRM_BEFORE_CHANGING_A_MEMORY = "Confirm before changing a memory."
+    CONFIRM_BEFORE_SAVING_SOUL = "Confirm before saving SOUL.md."
     CONFIRM_DELETION_OF_THE_SAVED_API_KEY = "Confirm deletion of the saved API key."
     CONNECTION_TO_THE_RESIDENT_WAS_INTERRUPTED = "Connection to the resident was interrupted."
     CONTEXT_FIELD_ALREADY_HAS_A_VALUE = "Context field {} already has a value."
@@ -248,6 +249,8 @@ class ErrorMessage:
     SOURCE_DOES_NOT_IDENTIFY_A_UNIQUE_USER_MESSAGE = (
         "Source does not identify a unique user message."
     )
+    SOUL_FILE_CANNOT_BE_A_SYMLINK = "SOUL.md cannot be a symbolic link."
+    SOUL_TEXT_CONTAINS_NULL_BYTES = "SOUL.md cannot contain NUL bytes."
     STOPPED_BY_USER = "Stopped by user"
     STRICT_STRATEGY_REQUIRES_AT_LEAST_ONE_PROVIDER = (
         "strict strategy requires at least one provider"

@@ -60,6 +60,15 @@
 }
 .memory-conflict strong { color: var(--muted); font-size: 13px; }
 .memory-notice { color: var(--muted); }
+.soul-editor { padding: 14px 0 18px; gap: 10px; }
+.soul-editor textarea { min-height: 200px; resize: vertical; line-height: 1.55; }
+.soul-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.soul-tokens { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.soul-tokens-over, .soul-warning { color: var(--danger, #c43d3d); font-size: 13px; }
+.soul-hint { color: var(--muted); font-size: 13px; }
+.soul-notice { padding: 0; }
+.soul-actions { justify-content: space-between; }
+.soul-actions-right { display: flex; gap: 8px; }
 .topics-view h2,
 .topics-view h3,
 .topics-view p,

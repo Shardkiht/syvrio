@@ -26,6 +26,7 @@ import type {
   ChatSearchHit,
   SessionDeletionPreview,
   SessionListResponse,
+  SoulDocument,
   StreamEvent,
   SwitchSessionResponse,
   UpdateCheck,
@@ -101,6 +102,11 @@ export const api = {
   editMemory: (id: string, text: string, expectedRevision: number) =>
     jsonRequest<{ id: string }>(`/api/memories/${encodeURIComponent(id)}`, { method: 'PUT', headers: jsonHeaders,
       body: JSON.stringify({ text, expected_revision: expectedRevision, confirmed: true }) }),
+  soul: (signal: AbortSignal) =>
+    jsonRequest<SoulDocument>('/api/soul', { signal, cache: 'no-store' }),
+  saveSoul: (text: string) =>
+    jsonRequest<SoulDocument>('/api/soul', { method: 'PUT', headers: jsonHeaders,
+      body: JSON.stringify({ text, confirmed: true }) }),
   inferenceSources: (id: string, signal: AbortSignal) =>
     jsonRequest<{ sources: InferenceSource[] }>(`/api/inferences/${encodeURIComponent(id)}/sources`, { signal, cache: 'no-store' }),
   searchChats: (q: string, signal: AbortSignal) =>

@@ -1496,12 +1496,12 @@ describe('Slash commands and shortcuts', () => {
     render(<App />);
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Read documents' }));
-    const directory = () => screen.getByRole('dialog', { name: 'Topics' });
+    const directory = () => screen.getByRole('dialog', { name: 'Documents' });
     fireEvent.click(within(directory()).getByRole('button', { name: 'Profile' }));
     const profile = await screen.findByRole('dialog', { name: 'Memory profile' });
     await within(profile).findByRole('heading', { name: 'Published profile' });
     expect(profile.parentElement?.classList.contains('fixed-panel-overlay')).toBe(true);
-    fireEvent.click(within(profile).getByRole('button', { name: 'Back to topics' }));
+    fireEvent.click(within(profile).getByRole('button', { name: 'Back to documents' }));
     fireEvent.click(within(directory()).getByRole('button', { name: 'Inferences' }));
     const inferences = screen.getByRole('dialog', { name: 'Inference review' });
     expect(inferences.parentElement?.classList.contains('fixed-panel-overlay')).toBe(true);
@@ -1512,13 +1512,13 @@ describe('Slash commands and shortcuts', () => {
     fireEvent.click(within(inferences).getByRole('button', { name: 'Confirm' }));
     await within(inferences).findByText('No inferences');
     expect(spy.lines).toContain('/inferences correct inf-review');
-    fireEvent.click(within(inferences).getByRole('button', { name: 'Back to topics' }));
-    fireEvent.click(within(directory()).getByRole('button', { name: 'Close topics' }));
+    fireEvent.click(within(inferences).getByRole('button', { name: 'Back to documents' }));
+    fireEvent.click(within(directory()).getByRole('button', { name: 'Close documents' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open pending review' }));
     const pending = screen.getByRole('dialog', { name: 'Pending review' });
     await within(pending).findByText('No pending candidates');
     expect(pending.classList.contains('pending-drawer')).toBe(true);
-    expect(within(pending).queryByRole('button', { name: 'Back to topics' })).toBeNull();
+    expect(within(pending).queryByRole('button', { name: 'Back to documents' })).toBeNull();
   });
 
   it('opens a paged topic and returns to the filtered directory', async () => {
@@ -1534,7 +1534,7 @@ describe('Slash commands and shortcuts', () => {
     render(<App />);
     await ready();
     send('/topics');
-    const dialog = await screen.findByRole('dialog', { name: 'Topics' });
+    const dialog = await screen.findByRole('dialog', { name: 'Documents' });
     const search = await within(dialog).findByRole('searchbox');
     fireEvent.change(search, { target: { value: 'seed' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Seed notes/ }));

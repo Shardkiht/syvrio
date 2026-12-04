@@ -19,6 +19,7 @@ from syvrio.backend.modules.agent import register_agent_routes
 from syvrio.backend.modules.memory import register_memory_routes
 from syvrio.backend.modules.sessions import register_sessions_routes
 from syvrio.backend.modules.updates import register_update_routes
+from syvrio.backend.modules.vault import register_vault_routes
 from syvrio.backend.shared.command_catalog import parse_command
 
 from ...infra.observability.diagnostics import record_event
@@ -192,6 +193,11 @@ def create_api(
         work=owner.service.work,
         maintenance_reviews=owner.service.maintenance_reviews,
         background=owner.background,
+    )
+
+    register_vault_routes(
+        app,
+        paths=owner.service.paths,
     )
 
     register_sessions_routes(

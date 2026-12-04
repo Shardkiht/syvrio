@@ -3,11 +3,9 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from syvrio.backend.modules.vault import DEFAULT_PERSONA, load_persona
+from syvrio.backend.modules.vault import DEFAULT_PERSONA, SOUL_MAX_TOKENS, load_persona
 
 from ....shared.tokens import truncate_to_tokens
-
-SOUL_MAX_TOKENS = 2000
 
 # 机制段不可被人设覆盖：SOUL.md 只替换人设段，工具说明与记忆纪律永远拼在末尾。
 MECHANISM_PROMPT = """可用工具：\n回答涉及用户既往经历、偏好或计划的问题时，用 recall 获取相关事实；需要整个主题时用 read_topic，需要核对原话时用 read_memory_source。
