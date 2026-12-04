@@ -15,6 +15,7 @@ export const ErrorCode = {
   COMMAND_REQUIRED: 'command_required',
   UPLOAD_TOO_LARGE: 'upload_too_large',
   EDIT_CONFLICT: 'edit_conflict',
+  STALE_MESSAGE: 'stale_message',
   SESSION_MISMATCH: 'session_mismatch',
   SESSION_NOT_FOUND: 'session_not_found',
 } as const;

@@ -1,4 +1,5 @@
 import { RefreshIcon } from '../../shared/Icons';
+import { DraftAttachmentIcon, isPreviewableImageFile } from './AttachmentImage';
 import type { Delivery } from './useDeliveries';
 
 export function OutgoingMessage({ item, retry, discard }: {
@@ -20,7 +21,13 @@ export function OutgoingMessage({ item, retry, discard }: {
       <div className="bubble">{item.text}</div>
     </div>
     {item.attachments.length > 0 && <ul className="message-attachments" aria-label="Message attachments">
-      {item.attachments.map(file => <li key={file.id}>{file.name}</li>)}
+      {item.attachments.map((file, index) => {
+        const localFile = item.files?.[index];
+        const previewImage = localFile && isPreviewableImageFile(localFile) && typeof URL.createObjectURL === 'function';
+        return <li key={file.id}>
+          {previewImage ? <DraftAttachmentIcon file={localFile} draft={false} /> : <span className="message-file-link">{file.name}</span>}
+        </li>;
+      })}
     </ul>}
     {item.error && <div className="delivery-error">
       <span id={errorId} role="status">{item.error}</span>

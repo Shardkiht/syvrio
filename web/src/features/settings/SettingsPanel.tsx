@@ -158,6 +158,14 @@ function readThink(result: CommandResponse): ThinkState | null {
   };
 }
 
+function thinkFromHealth(health: HealthResponse | null): ThinkState | null {
+  if (!health || !Array.isArray(health.thinking_options)) return null;
+  return {
+    current: health.thinking_effort ?? '',
+    options: thinkingOptions(health.thinking_options),
+  };
+}
+
 function readContext(result: CommandResponse): ContextState | null {
   const data = asRecord(result.data);
   if (!data || typeof data.current !== 'number' || !Array.isArray(data.options)) return null;
@@ -191,9 +199,10 @@ export function SettingsPanel({
 }) {
   const [selectedSection, setSection] = useState<SectionKey | null>(null);
   const section = selectedSection ?? initialSection;
-  const [think, setThink] = useState<ThinkState | null>(null);
+  const [think, setThink] = useState<ThinkState | null>(() => thinkFromHealth(health));
   const [context, setContext] = useState<ContextState | null>(null);
   const [customContext, setCustomContext] = useState('');
+  const [optimisticModel, setOptimisticModel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(initialNotice);
@@ -257,7 +266,13 @@ export function SettingsPanel({
     void loadThinking();
   }, [loadThinking]);
 
-  const run = async (line: string, after?: () => void) => {
+  useEffect(() => {
+    if (!health) return;
+    setOptimisticModel(current => (current === `${health.provider}/${health.model}` ? null : current));
+    setThink(current => current ?? thinkFromHealth(health));
+  }, [health]);
+
+  const run = async (line: string, after?: () => void, onError?: () => void) => {
     setBusy(true);
     setNotice('');
     setError('');
@@ -268,10 +283,12 @@ export function SettingsPanel({
         after?.();
         onChanged();
       } else {
+        onError?.();
         setError(result.message);
       }
       return result;
     } catch (failure) {
+      onError?.();
       setError(describeError(failure));
       return null;
     } finally {
@@ -279,30 +296,41 @@ export function SettingsPanel({
     }
   };
 
-  const applyContext = (value: number) => void run(`/context ${value}`, () => {
-    setCustomContext('');
-    void loadThinking();
-  });
+  const applyContext = (value: number) => {
+    const previous = context;
+    setContext(current => current ? { ...current, current: value } : current);
+    void run(`/context ${value}`, () => {
+      setCustomContext('');
+      void loadThinking();
+    }, () => setContext(previous));
+  };
   const customContextValue = Number(customContext);
   const minimumContext = context?.minimum ?? 50_000;
   const validCustomContext = /^\d+$/.test(customContext.trim())
     && Number.isSafeInteger(customContextValue) && customContextValue >= minimumContext;
 
-  const currentLabel = health ? `${health.provider}/${health.model}` : '(loading)';
-  const renderModelOption = (item: ModelSearchResponse['items'][number]) => (
-    <button
-      key={`${item.provider}/${item.model}`}
-      type="button"
-      className="model-choice"
-      disabled={busy}
-      aria-pressed={item.current}
-      data-testid={`model-${item.provider}-${item.model}`}
-      onClick={() => void run(`/model ${item.provider}/${item.model}`)}
-    >
-      {item.current && <CheckIcon size={15} />}
-      <span>{item.label || `${item.provider}/${item.model}`}</span>
-    </button>
-  );
+  const currentLabel = optimisticModel ?? (health ? `${health.provider}/${health.model}` : '(loading)');
+  const renderModelOption = (item: ModelSearchResponse['items'][number]) => {
+    const key = `${item.provider}/${item.model}`;
+    const selected = optimisticModel ? optimisticModel === key : item.current;
+    return (
+      <button
+        key={key}
+        type="button"
+        className="model-choice"
+        disabled={busy}
+        aria-pressed={selected}
+        data-testid={`model-${item.provider}-${item.model}`}
+        onClick={() => {
+          setOptimisticModel(key);
+          void run(`/model ${key}`, () => { void loadThinking(); }, () => setOptimisticModel(null));
+        }}
+      >
+        {selected && <CheckIcon size={15} />}
+        <span>{item.label || key}</span>
+      </button>
+    );
+  };
   const refreshButton = (
     <button ref={refreshControl} type="button" className={section === 'model' ? 'model-refresh icon-button' : 'model-refresh'}
       aria-label="Refresh model list" title="Refresh model list" aria-busy={refreshing}
@@ -477,9 +505,13 @@ export function SettingsPanel({
                       aria-pressed={think.current === value}
                       disabled={busy}
                       data-testid={`think-${value || 'default'}`}
-                      onClick={() => void run(`/think ${value || 'default'}`, () => {
-                        void loadThinking();
-                      })}
+                      onClick={() => {
+                        const previous = think;
+                        setThink(current => current ? { ...current, current: value } : current);
+                        void run(`/think ${value || 'default'}`, () => {
+                          void loadThinking();
+                        }, () => setThink(previous));
+                      }}
                     >
                       {think.current === value && <CheckIcon size={14} />}
                       <span>{value || 'default'}</span>

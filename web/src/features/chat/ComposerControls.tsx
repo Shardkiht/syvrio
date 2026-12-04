@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api } from '../../api/client';
+import { api, NetworkError } from '../../api/client';
 import { describeError } from '../../shared/errors';
 import { CheckIcon, ChevronDownIcon, SparkleIcon } from '../../shared/Icons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 import type { HealthResponse, ModelSearchResponse } from '../../types';
 import { moveOption } from '../commands/CommandUI';
 import { thinkingOptions } from '../commands/commands';
+import { catalogCacheKey, syncActiveModel, useModelCatalogCache } from '../settings/modelCatalogCache';
 
 type OpenMenu = 'model' | 'thinking' | null;
 type ModelItem = ModelSearchResponse['items'][number];
 
 const NO_THINKING_HINT = 'This model exposes no reasoning options';
+const DEFAULT_CATALOG_KEY = catalogCacheKey(false, '');
+
+function pickRecentModels(result: ModelSearchResponse): ModelItem[] {
+  const recent = result.items.filter((item) => item.recent).slice(0, 5);
+  return recent.length > 0 ? recent : result.items.slice(0, 5);
+}
 
 export function ComposerControls({
   health,
@@ -23,13 +30,16 @@ export function ComposerControls({
   onSettingsChanged?: () => void;
   onError?: (message: string) => void;
 }) {
+  const cache = useModelCatalogCache();
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [saving, setSaving] = useState<'model' | 'thinking' | null>(null);
   const [optimisticModel, setOptimisticModel] = useState<{ key: string; label: string } | null>(null);
   const [optimisticEffort, setOptimisticEffort] = useState<{ key: string; value: string } | null>(null);
 
-  const [modelsKey, setModelsKey] = useState('');
-  const [models, setModels] = useState<ModelItem[] | null>(null);
+  const [models, setModels] = useState<ModelItem[] | null>(() => {
+    const cached = syncActiveModel(cache.get(DEFAULT_CATALOG_KEY) ?? null, health);
+    return cached ? pickRecentModels(cached) : null;
+  });
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelsError, setModelsError] = useState('');
 
@@ -56,19 +66,34 @@ export function ComposerControls({
     setOptimisticEffort(null);
   }, [health.provider, health.model, health.thinking_effort]);
 
+  const { provider, model } = health;
   const loadRecentModels = useCallback(async (force = false) => {
-    if (!force && models !== null && modelsKey === activeKey) return;
+    const cached = !force ? syncActiveModel(cache.get(DEFAULT_CATALOG_KEY) ?? null, { provider, model }) : null;
+    if (cached) {
+      cache.set(DEFAULT_CATALOG_KEY, cached);
+      setModels(pickRecentModels(cached));
+      setModelsError('');
+      setLoadingModels(false);
+      return;
+    }
     loadAbort.current?.abort();
     const controller = new AbortController();
     loadAbort.current = controller;
     setLoadingModels(true);
     setModelsError('');
     try {
-      const result = await api.searchModels('', false, controller.signal);
+      let result: ModelSearchResponse;
+      try {
+        result = await api.searchModels('', false, controller.signal);
+      } catch (failure) {
+        if (controller.signal.aborted || !(failure instanceof NetworkError)) throw failure;
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (controller.signal.aborted) return;
+        result = await api.searchModels('', false, controller.signal);
+      }
       if (controller.signal.aborted) return;
-      const recent = result.items.filter((item) => item.recent).slice(0, 5);
-      setModels(recent.length > 0 ? recent : result.items.slice(0, 5));
-      setModelsKey(activeKey);
+      cache.set(DEFAULT_CATALOG_KEY, result);
+      setModels(pickRecentModels(result));
     } catch (failure) {
       if (controller.signal.aborted) return;
       setModelsError(describeError(failure));
@@ -78,7 +103,7 @@ export function ComposerControls({
         setLoadingModels(false);
       }
     }
-  }, [activeKey, models, modelsKey]);
+  }, [cache, provider, model]);
 
   useEffect(() => {
     if (openMenu === 'model') {

@@ -921,6 +921,30 @@ describe('Web client interactions', () => {
     expect(await row.findByRole('button', { name: 'Retry delivery' })).toBeTruthy();
     expect(row.getByRole('status').textContent).toContain('Network error');
     expect(screen.getByTestId('connection').textContent).toContain('Offline');
+
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => {
+      expect(screen.getByTestId('connection').textContent).toContain('Connected');
+    });
+  });
+
+  it('does not leave the connection stuck offline after switching apps in the background', async () => {
+    installFetch();
+    render(<App />);
+    await ready();
+    expect(screen.getByTestId('connection').textContent).toContain('Connected');
+    try {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      fireEvent(window, new Event('offline'));
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      fireEvent(document, new Event('visibilitychange'));
+      await waitFor(() => {
+        expect(screen.getByTestId('connection').textContent).toContain('Connected');
+      });
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
   });
 
   it('keeps the sidebar off-screen on mobile until requested', async () => {
@@ -2040,6 +2064,38 @@ describe('Session archive', () => {
 
     fireEvent.click(screen.getByTestId('sidebar-pending'));
     expect(await screen.findByRole('dialog', { name: 'Pending review' })).toBeTruthy();
+  });
+
+  it('reuses cached model list across reopening Settings and Composer popover without refetching', async () => {
+    let modelFetches = 0;
+    installFetch({
+      'GET /api/settings/models': () => {
+        modelFetches++;
+        return json({
+          items: [
+            { provider: 'deepseek', model: 'deepseek-flash', label: 'deepseek/deepseek-flash', current: true, recent: true },
+            { provider: 'deepseek', model: 'deepseek-pro', label: 'deepseek/deepseek-pro', current: false, recent: true },
+          ],
+          unavailable_providers: [],
+        });
+      },
+    });
+    render(<App />);
+    await ready();
+
+    fireEvent.click(screen.getByTestId('settings-toggle'));
+    expect(await screen.findByTestId('model-deepseek-deepseek-pro')).toBeTruthy();
+    expect(modelFetches).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByTestId('settings-toggle'));
+    expect(screen.getByTestId('model-deepseek-deepseek-pro')).toBeTruthy();
+    expect(modelFetches).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByTestId('composer-model-trigger'));
+    expect(await screen.findByRole('menuitemradio', { name: 'deepseek/deepseek-pro' })).toBeTruthy();
+    expect(modelFetches).toBe(1);
   });
 });
 

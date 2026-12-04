@@ -648,3 +648,30 @@ def test_readers_wait_only_for_the_session_published_by_transaction(tmp_path, re
                 assert waiting.result(3).user_texts() == ["before"]
                 raise RuntimeError("rollback")
         assert waiting.result(3).user_texts() == ["before"]
+
+
+def test_latest_turn_inputs_matches_full_session_load(tmp_path):
+    store, session = make_store(tmp_path)
+    assert store.latest_turn_inputs(session.id) == []
+
+    store.append(session, {"type": "message", "id": "m1", "role": "user", "content": "first"})
+    store.append(session, {"type": "assistant", "id": "a1", "content": "reply 1"})
+    assert store.latest_turn_inputs(session.id) == [{"id": "m1", "content": "first"}]
+
+    store.append(session, {"type": "message", "id": "m2", "role": "user", "content": "root"})
+    store.append(
+        session,
+        {"type": "message", "id": "m3", "role": "user", "content": "inserted", "turn_root": "m2"},
+    )
+    store.append(session, {"type": "assistant", "id": "a2", "content": "reply 2"})
+    assert store.latest_turn_inputs(session.id) == [
+        {"id": "m2", "content": "root"},
+        {"id": "m3", "content": "inserted"},
+    ]
+
+    store.append(session, {"type": "undo", "message_id": "m2"})
+    assert store.latest_turn_inputs(session.id) == [{"id": "m1", "content": "first"}]
+
+    store.set_archived(session.id, True)
+    with pytest.raises(KeyError):
+        store.latest_turn_inputs(session.id)

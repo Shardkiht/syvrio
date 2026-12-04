@@ -9,7 +9,7 @@ import { CommandSuggestions } from '../commands/CommandUI';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 import { clipboardFiles, uniqueDraftFiles } from './draftAttachments';
 import { schedulePersist } from './drafts';
-import { DraftAttachmentIcon } from './AttachmentImage';
+import { DraftAttachmentIcon, isPreviewableImageFile } from './AttachmentImage';
 import { PlusIcon, SendIcon, StopIcon } from '../../shared/Icons';
 
 /** 首页输入框下的快捷命令，按显示顺序排列。 */
@@ -353,14 +353,21 @@ export function Composer({
       {files.length > 0 && (
         <ul className="attachment-list" aria-label="Attachments">
           {files.map((file, index) => {
+            const imageFile = isPreviewableImageFile(file);
             const extension = file.name.match(/^.+(\.[a-z0-9]{1,10})$/i)?.[1] ?? '';
             const stem = file.name.slice(0, file.name.length - extension.length);
             return (
-              <li className="attachment-preview" key={index}>
+              <li
+                className={imageFile ? 'attachment-preview attachment-preview-image' : 'attachment-preview'}
+                title={imageFile ? file.name : undefined}
+                key={index}
+              >
                 <DraftAttachmentIcon file={file} />
-                <span className="attachment-name" title={file.name}>
-                  <bdi className="attachment-stem">{stem}</bdi>{extension}
-                </span>
+                {!imageFile && (
+                  <span className="attachment-name" title={file.name}>
+                    <bdi className="attachment-stem">{stem}</bdi>{extension}
+                  </span>
+                )}
                 <button type="button" className="attachment-remove" disabled={waitingToSend || checkingFiles}
                   aria-label={`Remove ${file.name}`}
                   onClick={() => setFiles(current => current.filter((_, position) => position !== index))}>

@@ -1,12 +1,15 @@
 import { describeError } from '../../shared/errors';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../../api/client';
+import { api, NetworkError } from '../../api/client';
 import type { ActionFeedback } from '../../shared/ActionFeedback';
 import type { HealthResponse, ModelSearchResponse, ModelType } from '../../types';
+import { catalogCacheKey, syncActiveModel, useModelCatalogCache } from './modelCatalogCache';
 
 export function useModelCatalog(visible: boolean, query: string, health: HealthResponse | null, showAll: boolean, modelType: ModelType | '') {
-  const [catalog, setCatalog] = useState<ModelSearchResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cache = useModelCatalogCache();
+  const key = catalogCacheKey(showAll, modelType);
+  const [catalog, setCatalog] = useState<ModelSearchResponse | null>(() => cache.get(key) ?? null);
+  const [loading, setLoading] = useState(() => !cache.has(key));
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -17,12 +20,13 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
     active.current?.abort();
     active.current = null;
     refreshActive.current = false;
+    cache.clear();
     setGeneration(value => value + 1);
     setCatalog(null);
     setLoading(true);
     setError('');
     setFeedback(null);
-  }, []);
+  }, [cache]);
 
   const load = useCallback(async (refresh: boolean) => {
     if (active.current && (!refresh || refreshActive.current)) return;
@@ -33,10 +37,20 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
     setError('');
     if (refresh) setFeedback({ kind: 'pending', message: 'Refreshing model list…' });
     try {
-      const result = await (showAll || modelType
+      const fetchCatalog = () => (showAll || modelType
         ? api.searchModels('', refresh, request.signal, showAll, modelType)
         : api.searchModels('', refresh, request.signal));
+      let result: ModelSearchResponse;
+      try {
+        result = await fetchCatalog();
+      } catch (failure) {
+        if (request.signal.aborted || !(failure instanceof NetworkError)) throw failure;
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (request.signal.aborted) return;
+        result = await fetchCatalog();
+      }
       if (request.signal.aborted) return;
+      cache.set(key, result);
       setCatalog(result);
       if (refresh) {
         const unavailable = result.unavailable_providers;
@@ -56,23 +70,37 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
         setLoading(false);
       }
     }
-  }, [showAll, modelType]);
+  }, [cache, key, showAll, modelType]);
 
   useEffect(() => {
-    invalidate();
-    return () => active.current?.abort();
-  }, [health?.provider, health?.model, invalidate, showAll, modelType]);
+    active.current?.abort();
+    active.current = null;
+    refreshActive.current = false;
+    const cached = cache.get(key) ?? null;
+    setCatalog(cached);
+    setLoading(cached === null);
+    setError('');
+    setFeedback(null);
+    return () => { active.current?.abort(); };
+  }, [cache, key]);
 
   useEffect(() => {
     if (visible && loading && !active.current) void load(false);
-  }, [visible, loading, health?.provider, health?.model, generation, load]);
+  }, [visible, loading, generation, load]);
+
+  const activeProvider = health?.provider;
+  const activeModel = health?.model;
+  const synced = useMemo(
+    () => syncActiveModel(catalog, activeProvider && activeModel ? { provider: activeProvider, model: activeModel } : null),
+    [catalog, activeProvider, activeModel],
+  );
 
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!catalog || !needle) return catalog;
-    return { ...catalog, items: catalog.items.filter(item =>
+    if (!synced || !needle) return synced;
+    return { ...synced, items: synced.items.filter(item =>
       `${item.provider}/${item.model}`.toLowerCase().includes(needle) || item.label.toLowerCase().includes(needle)) };
-  }, [catalog, query]);
+  }, [synced, query]);
 
   return { results, loading, error, feedback, invalidate, refresh: () => load(true) };
 }

@@ -48,14 +48,18 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: 
   }
   async function restore() {
     if (!selected || restoring) return;
+    const target = selected;
+    const previousRows = rows;
     setRestoring(true);
+    setRows(previous => previous.filter(row => row.id !== target.id));
+    setSelected(null);
+    setError('');
     try {
-      await api.restoreSession(selected.id);
-      setRows(previous => previous.filter(row => row.id !== selected.id));
-      setSelected(null);
-      setError('');
-      await onRestore();
+      await api.restoreSession(target.id);
+      void onRestore();
     } catch (e) {
+      setRows(previousRows);
+      setSelected(target);
       setError(describeError(e));
     } finally { setRestoring(false); }
   }

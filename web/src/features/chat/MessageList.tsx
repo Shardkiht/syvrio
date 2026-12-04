@@ -118,12 +118,19 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ch
         <ul className="message-attachments" aria-label="Message attachments">
           {message.attachments.map(file => {
             const messageId = message.savedId || message.id;
+            const downloadHref = attachmentUrl(sessionId, messageId, file.id, archived);
             return <li key={file.id}>
-              {isPreviewImage(file.media_type) && <ImagePreview name={file.name}
-                src={attachmentUrl(sessionId, messageId, file.id, archived, true)} />}
-              <a download={file.name} href={attachmentUrl(sessionId, messageId, file.id, archived)}>
-                {file.name}
-              </a>
+              {isPreviewImage(file.media_type) ? (
+                <ImagePreview
+                  name={file.name}
+                  src={attachmentUrl(sessionId, messageId, file.id, archived, true)}
+                  downloadHref={downloadHref}
+                />
+              ) : (
+                <a className="message-file-link" download={file.name} href={downloadHref}>
+                  {file.name}
+                </a>
+              )}
             </li>;
           })}
         </ul>
