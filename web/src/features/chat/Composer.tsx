@@ -2,8 +2,9 @@ import { describeError } from '../../shared/errors';
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject, type KeyboardEvent } from 'react';
 import { canOpenDuringSelection, isCommandLine, suggestionsFor, type Suggestion } from '../commands/commands';
 import { isComposing } from '../../shared/shortcuts';
-import type { AttachmentPolicy, CommandInfo, CompactionPhase, ContextUsage } from '../../types';
+import type { AttachmentPolicy, CommandInfo, CompactionPhase, ContextUsage, HealthResponse } from '../../types';
 import { ContextMeter, type MeterReading } from './ContextMeter';
+import { ComposerControls } from './ComposerControls';
 import { CommandSuggestions } from '../commands/CommandUI';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 import { clipboardFiles, uniqueDraftFiles } from './draftAttachments';
@@ -42,6 +43,9 @@ export function Composer({
   focusSignal = 0,
   onInputMount,
   hero = false,
+  health,
+  onOpenMoreModels,
+  onSettingsChanged,
 }: {
   sessionId?: string | null;
   drafts?: Map<string | null, ComposerDraft>;
@@ -70,6 +74,9 @@ export function Composer({
   onInputMount?: (input: HTMLTextAreaElement) => void;
   /** 首页使用居中布局，较窄的输入框下方是一行快捷命令。 */
   hero?: boolean;
+  health?: HealthResponse | null;
+  onOpenMoreModels?: () => void;
+  onSettingsChanged?: () => void;
 }) {
   const [value, setValue] = useState(() => drafts?.get(sessionId)?.text ?? '');
   const [files, setFiles] = useState<File[]>(() => drafts?.get(sessionId)?.files ?? []);
@@ -96,6 +103,7 @@ export function Composer({
   const [waitingToSend, setWaitingToSend] = useState(false);
   const [index, setIndex] = useState(-1);
   const [commandHint, setCommandHint] = useState('');
+  const [settingsError, setSettingsError] = useState('');
   const [dismissed, setDismissed] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastFocusSignal = useRef(focusSignal);
@@ -365,6 +373,7 @@ export function Composer({
       )}
       {fileError && <div className="progress" role="alert"><span>{fileError}</span></div>}
       {commandHint && <div className="progress" role="status"><span>{commandHint}</span></div>}
+      {settingsError && <div className="progress" role="alert"><span>{settingsError}</span></div>}
       <div className="composer-lane">
         <SurfacePresence>
           {showSuggestions && suggestions.length > 0 && <CommandSuggestions
@@ -389,16 +398,27 @@ export function Composer({
             onChange={(event) => {
               setValue(event.target.value);
               setCommandHint('');
+              setSettingsError('');
               setDismissed(false);
               setIndex(-1);
             }}
             onKeyDown={onKeyDown}
           />
           <div className="composer-bar">
-            <button type="button" className="icon-button composer-attach"
-              disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label="Attach files" title="Attach files" onClick={openFiles ?? (() => picker.current?.click())}>
-              <PlusIcon size={18} />
-            </button>
+            <div className="composer-left">
+              <button type="button" className="icon-button composer-attach"
+                disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label="Attach files" title="Attach files" onClick={openFiles ?? (() => picker.current?.click())}>
+                <PlusIcon size={18} />
+              </button>
+              {health && (
+                <ComposerControls
+                  health={health}
+                  onOpenMoreModels={onOpenMoreModels}
+                  onSettingsChanged={onSettingsChanged}
+                  onError={setSettingsError}
+                />
+              )}
+            </div>
             <div className="composer-actions">
               {busy && commandDraft && (
                 <button type="button" className="composer-secondary" disabled={checkingFiles || (checkingSelection && !canOpenDuringSelection(value))} onClick={submit}>Run</button>

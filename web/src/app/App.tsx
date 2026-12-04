@@ -3,7 +3,7 @@ import { CommandPalette, CommandResultDialog, ConfirmDialog, SessionCommandDialo
 import { Composer } from '../features/chat/Composer';
 import { flushDrafts, loadDrafts } from '../features/chat/drafts';
 import type { MeterReading } from '../features/chat/ContextMeter';
-import { CommandsIcon, FileIcon, InboxIcon, PanelIcon, SettingsIcon } from '../shared/Icons';
+import { CommandsIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SettingsIcon } from '../shared/Icons';
 import { RecoveredEdit } from '../features/chat/MessageActions';
 import { MessageList } from '../features/chat/MessageList';
 import { OutgoingMessage } from '../features/chat/OutgoingMessage';
@@ -240,6 +240,9 @@ export default function App() {
           onSelect={(id) => void selectSession(id)}
           onArchive={(session, trigger) => openDialog({ kind: 'archive-confirm', session }, trigger)}
           onOpenArchive={() => openDialog({ kind: 'archive' })}
+          onOpenDocuments={() => void runCommand('/topics')}
+          onOpenPending={() => void runCommand('/pending')}
+          onOpenSettings={() => openDialog({ kind: 'settings', section: 'model' })}
           onClose={() => setSidebarOpen(false)}
         />
         <main className={`main${home ? ' is-empty' : ''}`}>
@@ -314,6 +317,16 @@ export default function App() {
                 <InboxIcon size={22} /><span>Pending</span>
               </button>
             </div>
+            <button
+              type="button"
+              className="icon-button topbar-new-chat"
+              data-testid="topbar-new-chat"
+              onClick={() => void newSession()}
+              aria-label="Start new chat"
+              title="New chat"
+            >
+              <PlusIcon size={22} />
+            </button>
           </header>
           {chat.error && (
             <div className="error-banner" role="alert" data-testid="error-banner">
@@ -358,6 +371,9 @@ export default function App() {
               focusSignal={focusSignal}
               onInputMount={onComposerMount}
               hero={home}
+              health={health}
+              onOpenMoreModels={() => openDialog({ kind: 'settings', section: 'model' })}
+              onSettingsChanged={() => void refreshHealth()}
             />
           </div>
         </main>

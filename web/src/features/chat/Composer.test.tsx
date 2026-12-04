@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../api/client';
 import { testAttachmentPolicy } from '../../test/attachmentPolicy';
+import type { HealthResponse } from '../../types';
 import { Composer, type ComposerDraft } from './Composer';
 import { loadDrafts } from './drafts';
 
@@ -257,4 +259,167 @@ it('applies the backend policy to selection and keeps previous files on an inval
   }
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   expect(send).toHaveBeenCalledWith('Analyze the attached files.', [first, second]);
+});
+
+describe('Composer model and thinking controls', () => {
+  const baseHealth: HealthResponse = {
+    attachment_policy: testAttachmentPolicy,
+    status: 'ok',
+    version: '0.8.51',
+    provider: 'openai',
+    model: 'gpt-5',
+    thinking_effort: 'medium',
+    thinking_options: ['', 'low', 'medium', 'high'],
+    busy: false,
+    active_turn_id: null,
+    single_client: false,
+    static_ready: true,
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('switches recent models and opens Settings via More models…', async () => {
+    const searchModels = vi.spyOn(api, 'searchModels').mockResolvedValue({
+      items: [
+        { provider: 'openai', model: 'gpt-5', label: 'openai/gpt-5', current: true, recent: true },
+        { provider: 'deepseek', model: 'deepseek-chat', label: 'deepseek/deepseek-chat', current: false, recent: true },
+        { provider: 'openai', model: 'gpt-4o', label: 'openai/gpt-4o', current: false, recent: false },
+      ],
+      unavailable_providers: [],
+    });
+    const runCommand = vi.spyOn(api, 'runCommand').mockResolvedValue({
+      status: 'ok',
+      command: 'model',
+      intent: 'model',
+      message: 'Model switched: deepseek/deepseek-chat · applies next turn.',
+      data: { model_changed: true },
+      session_id: null,
+      refresh_sessions: false,
+      refresh_history: false,
+    });
+    const onSettingsChanged = vi.fn();
+    const onOpenMoreModels = vi.fn();
+
+    render(
+      <Composer
+        busy={false}
+        progress=""
+        health={baseHealth}
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+        onSettingsChanged={onSettingsChanged}
+        onOpenMoreModels={onOpenMoreModels}
+      />,
+    );
+
+    const modelBtn = screen.getByTestId('composer-model-trigger');
+    expect(modelBtn.textContent).toBe('gpt-5');
+    fireEvent.click(modelBtn);
+    const menu = await screen.findByTestId('composer-model-menu');
+    expect(searchModels).toHaveBeenCalledOnce();
+    expect(menu.textContent).toContain('deepseek/deepseek-chat');
+    expect(menu.textContent).not.toContain('gpt-4o');
+
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'deepseek/deepseek-chat' }));
+    await waitFor(() => expect(onSettingsChanged).toHaveBeenCalledOnce());
+    expect(modelBtn.textContent).toBe('deepseek-chat');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(runCommand).toHaveBeenCalledWith({
+      line: '/model deepseek/deepseek-chat',
+      session_id: null,
+      confirmed: false,
+    });
+
+    fireEvent.click(modelBtn);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'More models…' }));
+    expect(onOpenMoreModels).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('composer-model-menu')).toBeNull();
+  });
+
+  it('switches reasoning effort immediately even while busy and keeps disabled chip when unsupported', async () => {
+    const runCommand = vi.spyOn(api, 'runCommand').mockResolvedValue({
+      status: 'ok',
+      command: 'think',
+      intent: 'think',
+      message: 'Reasoning effort: high · applies next turn.',
+      data: { model_changed: true },
+      session_id: null,
+      refresh_sessions: false,
+      refresh_history: false,
+    });
+    const onSettingsChanged = vi.fn();
+
+    const { rerender } = render(
+      <Composer
+        busy={true}
+        progress="Thinking"
+        health={baseHealth}
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+        onSettingsChanged={onSettingsChanged}
+      />,
+    );
+
+    const thinkBtn = screen.getByTestId('composer-think-trigger') as HTMLButtonElement;
+    expect(thinkBtn.disabled).toBe(false);
+    expect(thinkBtn.textContent).toBe('medium');
+
+    fireEvent.click(thinkBtn);
+    const menu = screen.getByTestId('composer-think-menu');
+    expect(menu.querySelector('[aria-checked="true"]')?.textContent).toBe('medium');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'high' }));
+    await waitFor(() => expect(onSettingsChanged).toHaveBeenCalledOnce());
+    expect(thinkBtn.textContent).toBe('high');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(runCommand).toHaveBeenCalledWith({
+      line: '/think high',
+      session_id: null,
+      confirmed: false,
+    });
+
+    rerender(
+      <Composer
+        busy={false}
+        progress=""
+        health={{ ...baseHealth, model: 'plain-chat', thinking_effort: '', thinking_options: [] }}
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+      />,
+    );
+    const disabledBtn = screen.getByTestId('composer-think-trigger') as HTMLButtonElement;
+    expect(disabledBtn.disabled).toBe(true);
+    expect(disabledBtn.title).toBe('This model exposes no reasoning options');
+  });
+
+  it('retries recent model load errors in place and closes menus on Escape', async () => {
+    const searchModels = vi.spyOn(api, 'searchModels')
+      .mockRejectedValueOnce(new Error('Catalog offline.'))
+      .mockResolvedValueOnce({
+        items: [{ provider: 'openai', model: 'gpt-5', label: 'openai/gpt-5', current: true, recent: true }],
+        unavailable_providers: [],
+      });
+
+    render(
+      <Composer
+        busy={false}
+        progress=""
+        health={baseHealth}
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+      />,
+    );
+
+    const modelBtn = screen.getByTestId('composer-model-trigger');
+    fireEvent.click(modelBtn);
+    expect((await screen.findByRole('alert')).textContent).toContain('Catalog offline.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('menuitemradio', { name: 'openai/gpt-5' })).toBeTruthy();
+    expect(searchModels).toHaveBeenCalledTimes(2);
+
+    fireEvent.keyDown(screen.getByTestId('composer-model-menu'), { key: 'Escape' });
+    expect(screen.queryByTestId('composer-model-menu')).toBeNull();
+    expect(document.activeElement).toBe(modelBtn);
+  });
 });
