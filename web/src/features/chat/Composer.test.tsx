@@ -121,6 +121,9 @@ it('previews draft images locally and releases their URLs when removed or sent',
     fireEvent.change(screen.getByLabelText('Select attachments'), { target: { files: [png, gif, note] } });
     const thumb = await screen.findByRole('button', { name: 'Preview one.png' });
     expect(create).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('one.png')).toBeNull();
+    expect(screen.queryByText('two.gif')).toBeNull();
+    expect(screen.getByTitle('notes.txt')).toBeTruthy();
     fireEvent.click(thumb);
     const dialog = screen.getByRole('dialog', { name: 'Preview one.png' });
     expect(dialog.querySelector('img')?.getAttribute('src')).toBe('blob:one.png');

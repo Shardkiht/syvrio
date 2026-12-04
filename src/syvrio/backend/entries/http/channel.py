@@ -178,8 +178,7 @@ class APIChannel(ResidentChannel):
     def edit_draft(self, session_id: str, message_id: str) -> MessageDraft:
         self._validate_session_id(session_id)
         self.scheduling.check_session(session_id, exact=True)
-        session = self._sessions.load(session_id, include_reasoning=False)
-        inputs = session.latest_turn_inputs()
+        inputs = self._sessions.latest_turn_inputs(session_id)
         if not inputs or inputs[-1]["id"] != message_id:
             raise APIError(
                 ErrorCode.STALE_MESSAGE,

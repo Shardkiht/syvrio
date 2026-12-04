@@ -9,6 +9,7 @@ import { MessageList } from '../features/chat/MessageList';
 import { OutgoingMessage } from '../features/chat/OutgoingMessage';
 import { PendingReview } from '../features/commands/PendingReview';
 import { SettingsPanel } from '../features/settings/SettingsPanel';
+import { ModelCatalogCacheProvider } from '../features/settings/modelCatalogCache';
 import { SurfacePresence } from '../shared/SurfacePresence';
 import { Sidebar } from '../features/sessions/Sidebar';
 import { SessionTitle, sessionPreviewTitle, useSessionTitleEdits } from '../features/sessions/SessionTitle';
@@ -225,7 +226,7 @@ export default function App() {
   }, [chat.busy, handleEscape, modalOpen, openDialog, runCommand, stop, toggleSidebar]);
 
   return (
-    <>
+    <ModelCatalogCacheProvider>
       <div ref={(node) => { node?.toggleAttribute('inert', modalOpen); }} className={`app${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
         <Sidebar
           sessions={sessions}
@@ -481,6 +482,6 @@ export default function App() {
             onBack={panel.title === readPanelTitle('/profile') ? () => void runCommand('/topics') : undefined} />
         ))}
       </SurfacePresence>
-    </>
+    </ModelCatalogCacheProvider>
   );
 }

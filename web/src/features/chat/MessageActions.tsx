@@ -1,15 +1,14 @@
-import { describeError } from '../../shared/errors';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api } from '../../api/client';
+import { attachmentUrl } from '../../api/client';
+import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import type { EditedDraft, FailedEdit } from './editRecovery';
-import type { MessageDraft } from '../../types';
 import { EditIcon, UndoIcon } from '../../shared/Icons';
 
 export type MessageActionHandler = (
   sessionId: string, messageId: string, replacement?: EditedDraft,
 ) => Promise<boolean>;
 
-export type OpenEditor = (sessionId: string, messageId: string, draft: EditedDraft, warning?: string) => void;
+export type OpenEditor = (sessionId: string, messageId: string) => void;
 
 export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit }: {
   sessionId: string;
@@ -18,39 +17,30 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
   onAction: MessageActionHandler;
   onEdit?: OpenEditor;
 }) {
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState('');
-  const disabled = working || undoing;
+  const [undoPending, setUndoPending] = useState(false);
+  const disabled = undoing || undoPending;
 
-  async function edit() {
-    setWorking(true);
-    setError('');
+  async function undo() {
+    setUndoPending(true);
     try {
-      const draft: MessageDraft = await api.editDraft(sessionId, messageId);
-      try {
-        const files = await Promise.all(draft.attachments.map(item => api.readUpload(sessionId, item)));
-        onEdit?.(sessionId, messageId, { ...draft, files });
-      } catch (reason) {
-        onEdit?.(sessionId, messageId, draft, describeError(reason));
-      }
-    } catch (reason) {
-      setError(describeError(reason));
+      await onAction(sessionId, messageId);
     } finally {
-      setWorking(false);
+      setUndoPending(false);
     }
   }
 
   return <>
     <div className="message-actions" role="group" aria-label="Last message actions">
       <button type="button" className="icon-button" aria-label="Edit and resend last message"
-        title="Edit and resend last message" disabled={disabled} aria-busy={working} onClick={() => void edit()}>
-        {working ? <span className="message-draft-spinner" aria-hidden="true" /> : <EditIcon size={16} />}
+        title="Edit and resend last message" disabled={disabled} onClick={() => onEdit?.(sessionId, messageId)}>
+        <EditIcon size={16} />
       </button>
       <button type="button" className="icon-button" aria-label="Undo last turn" title="Undo last turn"
-        disabled={disabled} onClick={() => void onAction(sessionId, messageId)}><UndoIcon size={16} /></button>
+        disabled={disabled} aria-busy={undoPending} onClick={() => void undo()}>
+        {undoPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <UndoIcon size={16} />}
+      </button>
     </div>
-    {working && <div className="sr-only" role="status">Loading message draft…</div>}
-    {error && <div className="message-action-error" role="alert">{error}</div>}
+    {undoPending && <div className="sr-only" role="status">Undoing last turn…</div>}
   </>;
 }
 
@@ -62,6 +52,33 @@ function DownloadEditFile({ file }: { file: File }) {
     return () => URL.revokeObjectURL(link);
   }, [file]);
   return <a href={url} download={file.name}>{file.name}</a>;
+}
+
+function EditImagePreview({ file, fallbackSrc, fallbackDownload, name, compact }: {
+  file?: File;
+  fallbackSrc: string;
+  fallbackDownload: string;
+  name: string;
+  compact: boolean;
+}) {
+  const [blobUrl, setBlobUrl] = useState('');
+  useEffect(() => {
+    if (!file || typeof URL.createObjectURL !== 'function') {
+      setBlobUrl('');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setBlobUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return (
+    <ImagePreview
+      draft={compact}
+      name={name}
+      src={blobUrl || fallbackSrc}
+      downloadHref={blobUrl || fallbackDownload}
+    />
+  );
 }
 
 export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
@@ -103,14 +120,42 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
     {edit.error && <div role="alert">{edit.error}</div>}
     {edit.warning && <div role="status">{edit.warning}</div>}
     {!composing && input}
-    {draft.attachments.map((file, index) => (
-      <span key={file.id} className="attachment-chip">
-        {draft.files?.[index] ? <DownloadEditFile file={draft.files[index]} /> : file.name}
-        {mode !== 'retry' && <button type="button" disabled={busy} aria-label={`Remove ${file.name}`}
-          onClick={() => onChange({ ...draft, attachments: draft.attachments.filter((_, i) => i !== index),
-            files: draft.files?.filter((_, i) => i !== index) })}>×</button>}
-      </span>
-    ))}
+    {draft.attachments.length > 0 && (
+      <div className="message-editor-attachments">
+        {draft.attachments.map((file, index) => {
+          const isImage = isPreviewImage(file.media_type);
+          const removeButton = mode !== 'retry' && (
+            <button type="button" className="attachment-remove" disabled={busy} aria-label={`Remove ${file.name}`}
+              onClick={() => onChange({ ...draft, attachments: draft.attachments.filter((_, i) => i !== index),
+                files: draft.files?.filter((_, i) => i !== index) })}>
+              <span aria-hidden="true">×</span>
+            </button>
+          );
+          if (isImage) {
+            return (
+              <span key={file.id} className="attachment-chip attachment-chip-image" title={file.name}>
+                <EditImagePreview
+                  file={draft.files?.[index]}
+                  name={file.name}
+                  compact={!composing}
+                  fallbackSrc={attachmentUrl(edit.sessionId, file.message_id, file.id, false, true)}
+                  fallbackDownload={attachmentUrl(edit.sessionId, file.message_id, file.id, false)}
+                />
+                {removeButton}
+              </span>
+            );
+          }
+          return (
+            <span key={file.id} className="attachment-chip">
+              <span className="attachment-chip-name">
+                {draft.files?.[index] ? <DownloadEditFile file={draft.files[index]} /> : file.name}
+              </span>
+              {removeButton}
+            </span>
+          );
+        })}
+      </div>
+    )}
     <div className="message-editor-buttons">
       <button type="button" disabled={busy} onClick={onDiscard}>{composing ? 'Cancel' : 'Discard edit'}</button>
       {!composing && navigator.clipboard && <button type="button" onClick={() =>

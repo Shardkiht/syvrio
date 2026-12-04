@@ -89,6 +89,75 @@ class SessionQuery:
                 records.append(self._record(row, event_attachments))
             return Session(id=session_id, started_at=session[0], records=records)
 
+    def latest_turn_inputs(self, session_id: str) -> list[dict]:
+        """仅读取最后一轮活跃用户输入及其附件，避免编辑草稿时加载整条会话历史。"""
+        self._validate_session_id(session_id)
+        with transaction(self.paths, write=False) as db:
+            exists = db.execute(
+                "SELECT 1 FROM sessions WHERE id=? AND archived=0", (session_id,)
+            ).fetchone()
+            if not exists:
+                raise KeyError(session_id)
+            tail = db.execute(
+                """SELECT seq, message_id, content, json_extract(payload, '$.turn_root') AS turn_root
+                FROM session_events
+                WHERE session_id=? AND active=1 AND kind='message' AND role='user'
+                ORDER BY seq DESC LIMIT 1""",
+                (session_id,),
+            ).fetchone()
+            if tail is None:
+                return []
+            root = tail["turn_root"] or tail["message_id"]
+            if not tail["turn_root"]:
+                selected = [tail]
+            else:
+                selected = []
+                matched_root = False
+                for row in db.execute(
+                    """SELECT seq, message_id, content, json_extract(payload, '$.turn_root') AS turn_root
+                    FROM session_events
+                    WHERE session_id=? AND active=1 AND kind='message' AND role='user' AND seq<=?
+                    ORDER BY seq DESC""",
+                    (session_id, tail["seq"]),
+                ):
+                    if row["turn_root"] == root:
+                        selected.append(row)
+                        continue
+                    if row["message_id"] == root:
+                        selected.append(row)
+                        matched_root = True
+                    break
+                else:
+                    matched_root = bool(selected and selected[-1]["message_id"] == root)
+                if not matched_root:
+                    return []
+                selected.reverse()
+
+            message_ids = [row["message_id"] for row in selected if row["message_id"] is not None]
+            by_message: dict[str, list[dict]] = {}
+            if message_ids:
+                placeholders = ",".join("?" for _ in message_ids)
+                for attachment in db.execute(
+                    f"""SELECT message_id, id, name, media_type, sha256, size
+                    FROM attachments
+                    WHERE session_id=? AND message_id IN ({placeholders})
+                    ORDER BY rowid""",
+                    (session_id, *message_ids),
+                ):
+                    meta = dict(attachment)
+                    by_message.setdefault(meta.pop("message_id"), []).append(meta)
+
+            result: list[dict] = []
+            for row in selected:
+                item: dict = {
+                    "id": row["message_id"],
+                    "content": "" if row["content"] is None else row["content"],
+                }
+                if parts := by_message.get(row["message_id"]):
+                    item["attachments"] = parts
+                result.append(item)
+            return result
+
     @staticmethod
     def _record(row, attachments):
         record = json.loads(row["payload"])

@@ -52,6 +52,7 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
     };
     const receive = (event: StreamEvent) => {
       if (!current() || event.seq <= seq) return;
+      setOnline(true);
       seq = event.seq;
       if (event.type === 'start' && event.turn_id != null) subscription.turnId = event.turn_id;
       if (event.type === 'compaction') {
@@ -92,6 +93,28 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
           if (!ended && current()) throw new Error('Stream interrupted');
         } catch (error) {
           if (!current() || error instanceof ApiError) break;
+          if (document.visibilityState === 'hidden') {
+            // 移动端切后台时系统会挂起连接，不误报离线，回前台立即无缝续接。
+            await new Promise<void>(resolve => {
+              if (document.visibilityState !== 'hidden' || controller.signal.aborted) {
+                resolve();
+                return;
+              }
+              const done = () => {
+                document.removeEventListener('visibilitychange', onWake);
+                window.removeEventListener('pageshow', done);
+                controller.signal.removeEventListener('abort', done);
+                resolve();
+              };
+              const onWake = () => {
+                if (document.visibilityState !== 'hidden') done();
+              };
+              document.addEventListener('visibilitychange', onWake);
+              window.addEventListener('pageshow', done);
+              controller.signal.addEventListener('abort', done, { once: true });
+            });
+            continue;
+          }
           setOnline(false);
           await new Promise(resolve => setTimeout(resolve, 1000));
         }

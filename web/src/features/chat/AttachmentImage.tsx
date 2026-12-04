@@ -8,8 +8,12 @@ export function isPreviewImage(mediaType: string) {
   return ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mediaType);
 }
 
-export function ImagePreview({ src, name, draft = false, linked = false, title }: {
-  src: string; name: string; draft?: boolean; linked?: boolean; title?: string;
+export function isPreviewableImageFile(file: File) {
+  return isPreviewImage(file.type) || (!file.type && /\.(?:png|jpe?g|webp|gif)$/i.test(file.name));
+}
+
+export function ImagePreview({ src, name, draft = false, linked = false, title, downloadHref }: {
+  src: string; name: string; draft?: boolean; linked?: boolean; title?: string; downloadHref?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState(false);
@@ -20,7 +24,12 @@ export function ImagePreview({ src, name, draft = false, linked = false, title }
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   };
-  if (failed) return <span className="image-unavailable" title={name}>Preview unavailable</span>;
+  if (failed) {
+    return <>
+      <span className="image-unavailable" title={name}>Preview unavailable</span>
+      {downloadHref && <a className="message-file-link" download={name} href={downloadHref}>{name}</a>}
+    </>;
+  }
   const image = <img src={src} alt={linked ? name : ''} title={title}
     loading={draft ? 'eager' : 'lazy'} decoding="async" onError={() => setFailed(true)} />;
   if (linked) return <span className="message-image">{image}</span>;
@@ -34,6 +43,7 @@ export function ImagePreview({ src, name, draft = false, linked = false, title }
       {open && <CommandDialog title={`Preview ${name}`} className="command-panel attachment-viewer"
         onKeyDown={event => event.stopPropagation()} onClose={close}>
         <header><strong title={name}>{name}</strong>
+          {downloadHref && <a className="image-download" download={name} href={downloadHref}>Download</a>}
           <button type="button" className="image-size-toggle" aria-pressed={actualSize}
             onClick={() => setActualSize(value => !value)}>{actualSize ? 'Fit to screen' : 'Actual size'}</button>
           <button type="button" className="icon-button" aria-label="Close image preview" onClick={close}>×</button>
@@ -48,16 +58,15 @@ export function ImagePreview({ src, name, draft = false, linked = false, title }
   </>;
 }
 
-export function DraftAttachmentIcon({ file }: { file: File }) {
+export function DraftAttachmentIcon({ file, draft = true }: { file: File; draft?: boolean }) {
   const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
   useEffect(() => {
-    const image = isPreviewImage(file.type) || (!file.type && /\.(?:png|jpe?g|webp|gif)$/i.test(file.name));
-    if (!image || typeof URL.createObjectURL !== 'function') return;
+    if (!isPreviewableImageFile(file) || typeof URL.createObjectURL !== 'function') return;
     const url = URL.createObjectURL(file);
     setPreview({ file, url });
     return () => URL.revokeObjectURL(url);
   }, [file]);
   return preview?.file === file
-    ? <ImagePreview key={preview.url} src={preview.url} name={file.name} draft />
+    ? <ImagePreview key={preview.url} src={preview.url} name={file.name} draft={draft} />
     : <FileIcon size={18} />;
 }

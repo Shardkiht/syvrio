@@ -47,7 +47,7 @@ function measureList() {
   return { list, scrollTo };
 }
 
-it.each([false, true])('previews stored images and keeps their download links (archived=%s)', archived => {
+it.each([false, true])('previews stored images without showing their filename below and keeps download in viewer/fallback (archived=%s)', archived => {
   const attachments = [
     { id: 'i', name: 'photo.jpg', size: 42, media_type: 'image/jpeg' },
     { id: 'p', name: 'notes.pdf', size: 3, media_type: 'application/pdf' },
@@ -55,18 +55,20 @@ it.each([false, true])('previews stored images and keeps their download links (a
   render(<MessageList messages={[{ id: 'local', savedId: 'saved', role: 'user', content: 'Look', attachments }]}
     sessionId="session" archived={archived} onToggle={() => {}} />);
   const thumb = screen.getByRole('button', { name: 'Preview photo.jpg' });
-  const file = screen.getByRole('link', { name: 'photo.jpg' });
+  expect(screen.queryByRole('link', { name: 'photo.jpg' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'notes.pdf' })).toBeTruthy();
   const url = '/api/sessions/session/messages/saved/attachments/i';
-  expect(file.getAttribute('href')).toBe(url + (archived ? '?archived=true' : ''));
+  const expectedDownload = url + (archived ? '?archived=true' : '');
   const src = url + (archived ? '?archived=true&' : '?') + 'preview=true';
   expect(thumb.querySelector('img')?.getAttribute('src')).toBe(src);
   expect(screen.queryByRole('button', { name: 'Preview notes.pdf' })).toBeNull();
   fireEvent.click(thumb);
   expect(screen.getByRole('img', { name: 'photo.jpg' }).getAttribute('src')).toBe(src);
+  expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe(expectedDownload);
   fireEvent.click(screen.getByRole('button', { name: 'Close image preview' }));
   fireEvent.error(thumb.querySelector('img')!);
   expect(screen.getByText('Preview unavailable')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'photo.jpg' })).toBe(file);
+  expect(screen.getByRole('link', { name: 'photo.jpg' }).getAttribute('href')).toBe(expectedDownload);
 });
 
 it.each([false, true])('loads the full persisted tool result only when expanded (archived=%s)', async archived => {

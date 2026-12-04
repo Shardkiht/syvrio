@@ -104,7 +104,7 @@ afterEach(() => {
 });
 
 describe('recovering a message edit', () => {
-  it('keeps draft loading in the existing actions row and focuses without scrolling', async () => {
+  it('opens the inline editor immediately while draft hydrates and focuses without scrolling', async () => {
     let resolveDraft!: () => void;
     fixture('lost', new Promise<void>(resolve => { resolveDraft = resolve; }));
     mockFileStore();
@@ -113,13 +113,12 @@ describe('recovering a message edit', () => {
     const button = await screen.findByRole('button', { name: 'Edit and resend last message' });
     const row = screen.getByTestId('user-message');
     fireEvent.click(button);
-    expect(button.getAttribute('aria-busy')).toBe('true');
-    expect(within(row).getByRole('status').classList.contains('sr-only')).toBe(true);
-    expect(within(row).queryByRole('textbox')).toBeNull();
+    const editor = within(row).getByRole('textbox', { name: 'Edit last message' });
+    expect(editor).toHaveProperty('value', 'original question');
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
 
     resolveDraft();
-    await within(row).findByRole('textbox', { name: 'Edit last message' });
-    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    expect(await within(row).findByRole('link', { name: 'notes.txt' })).toBeTruthy();
   });
 
   it('replaces the original bubble with the edit form and restores it on cancel', async () => {
@@ -140,7 +139,7 @@ describe('recovering a message edit', () => {
     expect(editor).toHaveProperty('selectionStart', 'original question'.length);
     expect(editor).toHaveProperty('selectionEnd', 'original question'.length);
 
-    expect(within(row).getByRole('link', { name: 'notes.txt' })).toBeTruthy();
+    expect(await within(row).findByRole('link', { name: 'notes.txt' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Saved message edit' })).toBeNull();
 
     fireEvent.change(editor, { target: { value: 'first line\nsecond line\n' } });

@@ -34,7 +34,13 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const [usage, setUsage] = useState<{ sessionId: string | null; value: ContextUsage | null }>();
   const [compaction, setCompaction] = useState<CompactionPhase | null>(null);
   const [historyRevision, setHistoryRevision] = useState(0);
-  const [online, setOnline] = useState(true);
+  const [online, setOnlineState] = useState(true);
+  const onlineRef = useRef(true);
+  const needsForegroundRefresh = useRef(false);
+  const setOnline = useCallback((value: boolean) => {
+    onlineRef.current = value;
+    setOnlineState(value);
+  }, []);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     // 桌面端沿用上次选择，移动端抽屉初始总是关闭。
     if (window.innerWidth < 768) return false;
@@ -149,15 +155,23 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       if (version === sessionsVersion.current) {
         setSessions(result.items);
         setOnline(true);
+        update((prev) => (
+          prev.error === 'Could not refresh conversations.' || prev.error === 'Could not reach the backend.'
+            ? { ...prev, error: null } : prev
+        ));
       }
     } catch {
       if (version === sessionsVersion.current) {
+        if (document.visibilityState === 'hidden') {
+          needsForegroundRefresh.current = true;
+          return;
+        }
         setOnline(false);
         errorRetry.current = () => void refreshSessionsRef.current();
         update((prev) => ({ ...prev, error: 'Could not refresh conversations.' }));
       }
     }
-  }, [update]);
+  }, [setOnline, update]);
   refreshSessionsRef.current = refreshSessions;
 
   const { replyingSessionIds, readQueue } = useSessionActivity(sessions, refreshSessions);
@@ -171,10 +185,12 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const refreshHealth = useCallback(async () => {
     try {
       setHealth(await api.health());
+      setOnline(true);
+      update((prev) => (prev.error === 'Could not reach the backend.' ? { ...prev, error: null } : prev));
     } catch {
       // 探测失败时保留上次的标签，输入框仍可用。
     }
-  }, []);
+  }, [setOnline, update]);
 
   useEffect(() => {
     if (!health || compaction === 'running' || compaction === 'failed') return;
@@ -489,6 +505,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       return null;
     });
     if (!response || (response.stale && !receipt)) return;
+    setOnline(true);
     const { state } = response;
     if (version !== navigationVersion.current || navigation.current) return;
     const wasBusy = serverQueueBusy.current;
@@ -515,17 +532,30 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       return;
     }
     revision.current = { session: state.session_id, value: state.revision };
-  }, [changeQueue, forget, navigation, observe, readQueue, reconcileSelection, refreshSessions, reloadHistory, stream, update]);
+  }, [changeQueue, forget, navigation, observe, readQueue, reconcileSelection, refreshSessions, reloadHistory, setOnline, stream, update]);
 
   syncRef.current = syncQueue;
   const removeQueued = useCallback((index: number) => {
     const item = queueRef.current[index];
-    if (item) void removeQueuedTurn(item.turn_id).then(() => syncQueue()).catch(() => undefined);
-  }, [syncQueue]);
+    if (!item) return;
+    changeQueue(queueRef.current.filter(entry => entry.turn_id !== item.turn_id));
+    void removeQueuedTurn(item.turn_id)
+      .then(() => syncQueue())
+      .catch(() => void syncQueue().catch(() => undefined));
+  }, [changeQueue, syncQueue]);
+
+  const draftHydration = useRef<Record<string, {
+    token: number;
+    messageId: string;
+    removedIds: Set<string>;
+    promise: Promise<{ draft: EditedDraft; warning?: string } | null>;
+  }>>({});
+  const draftHydrationSeq = useRef(0);
 
   const discardFailedEdit = useCallback((sessionId: string, editId?: string) => {
     const saved = failedEditsRef.current[sessionId];
     if (editId && saved?.draft.editId && saved.draft.editId !== editId) return;
+    delete draftHydration.current[sessionId];
     forgetEdit(sessionId, editId ?? saved?.draft.editId);
     const next = { ...failedEditsRef.current };
     delete next[sessionId];
@@ -533,18 +563,83 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     setFailedEdits(next);
   }, []);
 
-  const openMessageEditor = useCallback((
-    sessionId: string, messageId: string, draft: EditedDraft, warning?: string,
-  ) => {
+  const openMessageEditor = useCallback((sessionId: string, messageId: string) => {
     const state = chatRef.current;
-    if (state.sessionId !== sessionId || findLastUserMessage(state.messages)?.savedId !== messageId
+    const latest = findLastUserMessage(state.messages);
+    if (state.sessionId !== sessionId || latest?.savedId !== messageId
         || failedEditsRef.current[sessionId]) return;
-    showFailedEdit({ sessionId, messageId, draft, mode: 'compose', dirty: false, error: '', warning });
+    const initialDraft: EditedDraft = {
+      text: latest.content,
+      attachments: (latest.attachments ?? []).map(item => ({ ...item, message_id: messageId })),
+    };
+    showFailedEdit({ sessionId, messageId, draft: initialDraft, mode: 'compose', dirty: false, error: '' });
+
+    const token = ++draftHydrationSeq.current;
+    const removedIds = new Set<string>();
+    const promise = (async () => {
+      try {
+        const draft = await api.editDraft(sessionId, messageId);
+        let files: File[] | undefined;
+        let warning: string | undefined;
+        if (draft.attachments.length) {
+          try {
+            files = await Promise.all(draft.attachments.map(item => api.readUpload(sessionId, item)));
+          } catch (reason) {
+            warning = describeError(reason);
+          }
+        }
+        const hydrated: EditedDraft = files ? { ...draft, files } : draft;
+        const current = failedEditsRef.current[sessionId];
+        if (draftHydration.current[sessionId]?.token === token
+            && current?.messageId === messageId && current.mode === 'compose') {
+          const kept = draft.attachments
+            .map((item, idx) => ({ item, file: files?.[idx] }))
+            .filter(({ item }) => !removedIds.has(item.id));
+          showFailedEdit({
+            ...current,
+            draft: {
+              ...current.draft,
+              text: current.dirty ? current.draft.text : draft.text,
+              attachments: kept.map(entry => entry.item),
+              files: files ? kept.map(entry => entry.file!).filter(Boolean) : current.draft.files,
+            },
+            warning: warning ?? current.warning,
+          });
+        }
+        return { draft: hydrated, warning };
+      } catch (reason) {
+        const current = failedEditsRef.current[sessionId];
+        if (draftHydration.current[sessionId]?.token === token
+            && current?.messageId === messageId && current.mode === 'compose') {
+          const stale = reason instanceof ApiError
+            && (reason.code === ErrorCode.STALE_MESSAGE || reason.code === ErrorCode.SESSION_MISMATCH
+              || reason.code === ErrorCode.SESSION_NOT_FOUND);
+          showFailedEdit({
+            ...current,
+            mode: stale ? 'stale' : current.mode,
+            error: describeError(reason),
+          });
+        }
+        return null;
+      } finally {
+        if (draftHydration.current[sessionId]?.token === token) {
+          delete draftHydration.current[sessionId];
+        }
+      }
+    })();
+    draftHydration.current[sessionId] = { token, messageId, removedIds, promise };
   }, [showFailedEdit]);
 
   const reviseFailedEdit = useCallback((sessionId: string, draft: EditedDraft) => {
     const saved = failedEditsRef.current[sessionId];
     if (!saved || saved.mode === 'retry') return;
+    const hydration = draftHydration.current[sessionId];
+    if (hydration && hydration.messageId === saved.messageId) {
+      const remaining = new Set(draft.attachments.map(item => item.id));
+      for (const item of saved.draft.attachments) {
+        if (!remaining.has(item.id)) hydration.removedIds.add(item.id);
+      }
+    }
     const next = { ...saved, draft, dirty: true };
     showFailedEdit(saved.mode !== 'compose' && draft.editId ? persistEdit(next) : next);
   }, [showFailedEdit]);
@@ -572,11 +667,29 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const editId = replacement.editId ?? newRequestId();
     let draft: EditedDraft = { ...replacement, editId };
     const previous = failedEditsRef.current[sessionId];
+    const pendingHydration = draftHydration.current[sessionId]?.messageId === messageId
+      ? draftHydration.current[sessionId] : undefined;
     const pending = 'Delivery could not be confirmed. Retry this edit to check its receipt.';
-    let warning = persistEdit(previous?.mode === 'retry' ? previous : {
-      sessionId, messageId, draft, mode: 'edit', error: 'This edit was interrupted before it was submitted.',
-    }).warning;
+    let warning: string | undefined;
     try {
+      if (pendingHydration) {
+        const hydrated = await pendingHydration.promise;
+        if (!hydrated) {
+          return true;
+        }
+        const kept = hydrated.draft.attachments
+          .map((item, idx) => ({ item, file: hydrated.draft.files?.[idx] }))
+          .filter(({ item }) => !pendingHydration.removedIds.has(item.id));
+        draft = {
+          ...draft,
+          text: previous?.dirty ? draft.text : hydrated.draft.text,
+          attachments: kept.map(entry => entry.item),
+          files: hydrated.draft.files ? kept.map(entry => entry.file!).filter(Boolean) : draft.files,
+        };
+      }
+      warning = persistEdit(previous?.mode === 'retry' ? previous : {
+        sessionId, messageId, draft, mode: 'edit', error: 'This edit was interrupted before it was submitted.',
+      }).warning;
       // 替换成功可能使原下载链接失效，应提前保存可恢复的原文件，
       // 也要覆盖标签页在 POST 期间重载的情况。
       if (offlineRecoverySession.current === sessionId) {
@@ -716,6 +829,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('pageshow', onFocus);
     if (!suspended) void refresh();
     return () => {
       stopped = true;
@@ -723,6 +837,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       accelerateQueuePolling.current = () => {};
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pageshow', onFocus);
     };
   }, [chat.sessionId, checkingSelection, sidebarOpen, syncQueue]);
 
@@ -784,19 +899,32 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   }, [checkingSelection, navigate, navigation]);
 
   const archiveSession = useCallback(async (session: SessionInfo) => {
+    const wasCurrent = chatRef.current.sessionId === session.id;
+    const previousChat = wasCurrent ? chatRef.current : null;
+    const previousQueue = wasCurrent ? queueRef.current : null;
+    const previousPaused = wasCurrent ? queuePaused : false;
+    ++sessionsVersion.current;
+    setSessions(rows => rows.filter(row => row.id !== session.id));
+    forget(session.id);
+    if (wasCurrent) {
+      update(() => addInfo(initialChatState, 'This conversation was moved to Archive.'));
+      changeQueue([]);
+      setQueuePaused(false);
+    }
     try {
       await api.archiveSession(session.id);
-      forget(session.id);
-      if (chatRef.current.sessionId === session.id) {
-        update(() => addInfo(initialChatState, 'This conversation was moved to Archive.'));
-        changeQueue([]);
-        setQueuePaused(false);
-      }
-      await refreshSessions();
+      void refreshSessions();
     } catch (error) {
-      update(prev => ({ ...prev, error: describeError(error) }));
+      void refreshSessions();
+      if (wasCurrent && previousChat && chatRef.current.sessionId === null) {
+        update(() => ({ ...previousChat, error: describeError(error) }));
+        if (previousQueue) changeQueue(previousQueue);
+        setQueuePaused(previousPaused);
+      } else {
+        update(prev => ({ ...prev, error: describeError(error) }));
+      }
     }
-  }, [changeQueue, forget, refreshSessions, update]);
+  }, [changeQueue, forget, queuePaused, refreshSessions, update]);
 
   const requestDeleteSession = useCallback((session: SessionInfo, notice = '', previous?: DeleteTarget) => {
     const target: DeleteTarget = { ...session, preview: null, notice };
@@ -907,22 +1035,62 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         }
       }
     })();
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
+    const isHidden = () => document.visibilityState === 'hidden';
+    const recoverOnForeground = async () => {
+      try {
+        setHealth(await api.health());
+        setOnline(true);
+      } catch (error) {
+        if (error instanceof NetworkError && !isHidden()) {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          if (!alive || isHidden()) return;
+          try {
+            setHealth(await api.health());
+            setOnline(true);
+          } catch {
+            return;
+          }
+        } else {
+          return;
+        }
+      }
+      if (!alive) return;
+      update((prev) => (prev.error === 'Could not reach the backend.' ? { ...prev, error: null } : prev));
+      void refreshSessions();
+      if (catalogStale.current) void loadCatalog();
+    };
+    const onForeground = (event: Event) => {
+      if (document.visibilityState === 'hidden') return;
+      if (!onlineRef.current || needsForegroundRefresh.current || event.type === 'pageshow' || event.type === 'online') {
+        needsForegroundRefresh.current = false;
+        void recoverOnForeground();
+      }
+    };
+    const goOffline = () => {
+      if (document.visibilityState === 'hidden') {
+        needsForegroundRefresh.current = true;
+        return;
+      }
+      setOnline(false);
+    };
     const onPageHide = (event: PageTransitionEvent) => {
       if (!event.persisted) void api.disconnect().catch(() => undefined);
     };
     window.addEventListener('pagehide', onPageHide);
-    window.addEventListener('online', goOnline);
+    window.addEventListener('pageshow', onForeground);
+    window.addEventListener('online', onForeground);
     window.addEventListener('offline', goOffline);
+    document.addEventListener('visibilitychange', onForeground);
     return () => {
       alive = false;
-      window.removeEventListener('online', goOnline);
+      window.removeEventListener('online', onForeground);
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onForeground);
+      document.removeEventListener('visibilitychange', onForeground);
       detach();
     };
-  }, [detach, loadCatalog, loadSelectionHistory, navigate, observe, readQueue, refreshHealth, refreshSessions, remember, update]);
+  }, [detach, loadCatalog, loadSelectionHistory, navigate, observe, readQueue, refreshHealth, refreshSessions, remember, setOnline, update]);
 
   const toggleSidebar = useCallback(() => setSidebarOpen((open) => !open), []);
   const openDialog = useCallback((next: Parameters<typeof open>[0], trigger?: HTMLElement) => {
