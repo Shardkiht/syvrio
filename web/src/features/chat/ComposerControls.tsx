@@ -19,6 +19,12 @@ function pickRecentModels(result: ModelSearchResponse): ModelItem[] {
   return recent.length > 0 ? recent : result.items.slice(0, 5);
 }
 
+function effortDisplayLabel(value: string): string {
+  if (!value || value === 'default') return 'Dflt';
+  if (value === 'medium' || value === 'middle') return 'Mid';
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 export function ComposerControls({
   health,
   onOpenMoreModels,
@@ -59,7 +65,7 @@ export function ComposerControls({
   const currentEffort = optimisticEffort && optimisticEffort.key === activeKey
     ? optimisticEffort.value
     : (health.thinking_effort ?? '');
-  const effortLabel = hasThinking ? (currentEffort || 'default') : 'Thinking';
+  const effortLabel = hasThinking ? effortDisplayLabel(currentEffort) : 'Thinking';
 
   useEffect(() => {
     setOptimisticModel(null);
@@ -352,7 +358,7 @@ export function ComposerControls({
             >
               <div className="composer-popover-title">Reasoning effort</div>
               {options.map((value) => {
-                const label = value || 'default';
+                const label = effortDisplayLabel(value);
                 const isCurrent = currentEffort === value;
                 return (
                   <button
