@@ -1086,9 +1086,9 @@ button.fold-summary:hover {
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 500;
-  line-height: 1;
+  line-height: 1.35;
   outline: none;
   -webkit-tap-highlight-color: transparent;
   transition: border-color .16s ease, background-color .16s ease, color .16s ease, box-shadow .16s ease, scale .12s ease;
@@ -1187,7 +1187,7 @@ button.fold-summary:hover {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 14.5px;
+  font-size: 15.5px;
   text-align: start;
   outline: none;
   -webkit-tap-highlight-color: transparent;
@@ -1417,7 +1417,7 @@ button.fold-summary:hover {
     margin-inline-end: 6px;
   }
   .composer-attach { width: 38px; height: 38px; }
-  .composer-chip { height: 38px; padding: 0 14px; font-size: 14.5px; }
+  .composer-chip { height: 38px; padding: 0 14px; font-size: 16.5px; }
   .composer-actions .context-meter { margin-inline-end: 6px; }
   .context-value { font-size: 12px; }
 }
@@ -2496,7 +2496,7 @@ button.fold-summary:hover {
     border: 1px solid var(--border);
     background: var(--panel-2);
     color: var(--text);
-    font-size: 12.5px;
+    font-size: 15px;
     gap: 4px;
   }
   .composer-chip[aria-expanded="true"] {
@@ -2505,7 +2505,7 @@ button.fold-summary:hover {
     color: var(--accent);
     box-shadow: none;
   }
-  .composer-think-chip { max-width: 88px; padding: 0 9px; }
+  .composer-think-chip { max-width: 112px; padding: 0 9px; }
   .composer-think-chip .composer-chip-chevron { display: none; }
   .composer-think-chip svg { width: 14px; height: 14px; }
   .composer-chips { gap: 6px; margin-top: 12px; }

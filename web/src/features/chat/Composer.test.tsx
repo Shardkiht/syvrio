@@ -367,14 +367,14 @@ describe('Composer model and thinking controls', () => {
 
     const thinkBtn = screen.getByTestId('composer-think-trigger') as HTMLButtonElement;
     expect(thinkBtn.disabled).toBe(false);
-    expect(thinkBtn.textContent).toBe('medium');
+    expect(thinkBtn.textContent).toBe('Mid');
 
     fireEvent.click(thinkBtn);
     const menu = screen.getByTestId('composer-think-menu');
-    expect(menu.querySelector('[aria-checked="true"]')?.textContent).toBe('medium');
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'high' }));
+    expect(menu.querySelector('[aria-checked="true"]')?.textContent).toBe('Mid');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'High' }));
     await waitFor(() => expect(onSettingsChanged).toHaveBeenCalledOnce());
-    expect(thinkBtn.textContent).toBe('high');
+    expect(thinkBtn.textContent).toBe('High');
     expect(screen.queryByRole('status')).toBeNull();
     expect(runCommand).toHaveBeenCalledWith({
       line: '/think high',
