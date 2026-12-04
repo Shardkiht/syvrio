@@ -570,7 +570,8 @@ class MemoryService:
             if exact := self.current_field(query, snapshot=snapshot):
                 return [exact]
         entries = snapshot.by_id
-        depth = max(len(entries), limit)
+        has_filter = bool(period or location or emotion)
+        depth = max(len(entries), limit) if has_filter else limit
         hits = self.retriever.search(query, depth, snapshot=snapshot)
         if original_query and original_query != query:
             original = self.retriever.search(original_query, depth, snapshot=snapshot)

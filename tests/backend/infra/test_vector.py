@@ -977,3 +977,92 @@ def test_local_embedder_query_prefix_applies_only_to_queries(monkeypatch):
         ("query", [f"{prefix}用户问句"]),
         ("query", [f"{prefix}已带前缀"]),
     ]
+
+
+def test_warm_vector_retriever_reuses_memory_without_full_cache_reload_or_rehash(
+    tmp_path, monkeypatch
+):
+    from syvrio.backend.modules.retrieval.repo import vector as vector_module
+
+    store = seeded_store(tmp_path)
+    embedder = FakeEmbedder(GROUPS)
+    retriever = persisted_vector(store, embedder)
+
+    full_loads = 0
+    real_load = retriever._load_cache
+
+    def counted_load():
+        nonlocal full_loads
+        full_loads += 1
+        return real_load()
+
+    hashed: list[str] = []
+    real_hash = vector_module.text_hash
+
+    def counted_hash(text: str) -> str:
+        hashed.append(text)
+        return real_hash(text)
+
+    monkeypatch.setattr(retriever, "_load_cache", counted_load)
+    monkeypatch.setattr(vector_module, "text_hash", counted_hash)
+
+    assert retriever.search("房子", 3)
+    assert full_loads == 1
+    assert len(hashed) == 2
+
+    # 写入新条目后：不再全表重载 SQLite，也不重算未变更条目的 SHA-256。
+    hashed.clear()
+    added = store.append("career", "在找后端工作")
+    hits = retriever.search("后端", 3)
+    assert hits and hits[0].id == added.id
+    assert full_loads == 1
+    assert hashed == [added.embedding_text]
+
+    # 删除条目后清理 _digest_cache。
+    store.set_status(added.id, "deprecated")
+    assert all(hit.id != added.id for hit in retriever.search("后端", 3))
+    assert added.id not in retriever._digest_cache
+
+
+def test_warm_vector_retriever_reuses_rows_cached_by_another_writer(tmp_path):
+    store = seeded_store(tmp_path)
+    warm_embedder = FakeEmbedder(GROUPS)
+    warm = persisted_vector(store, warm_embedder)
+    assert warm.search("房子", 3)
+    warm_embedder.passages.clear()
+
+    # 另一实例写入新条目并落盘向量；热态实例应定点复用 SQLite 缓存而不重算 embedding。
+    added = store.append("career", "在找后端工作")
+    persisted_vector(store, FakeEmbedder(GROUPS)).sync()
+
+    hits = warm.search("后端", 3)
+    assert hits and hits[0].id == added.id
+    assert warm_embedder.passages == []
+
+
+def test_vector_top_rows_matches_full_sort_on_large_array():
+    from syvrio.backend.modules.retrieval.repo.vector import _top_rows
+
+    rng = np.random.default_rng(7)
+    scores = rng.standard_normal(500).astype(np.float32)
+    for limit in (1, 5, 10, 64, 500):
+        expected = np.argsort(-scores, kind="stable")[:limit]
+        actual = _top_rows(scores, limit)
+        assert np.array_equal(actual, expected)
+
+
+def test_recall_passes_limit_when_unfiltered_and_full_depth_when_filtered(service):
+    for index in range(10):
+        service.note(f"合成咖啡记录 {index}", topic="preferences")
+
+    seen_limits: list[int] = []
+
+    class SpyRetriever:
+        def search(self, query, limit=10, *, snapshot=None):
+            seen_limits.append(limit)
+            return []
+
+    service.retriever = SpyRetriever()
+    service.recall("咖啡", limit=3)
+    service.recall("咖啡", limit=3, location="上海")
+    assert seen_limits == [3, 10]

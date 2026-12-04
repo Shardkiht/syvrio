@@ -133,3 +133,162 @@ def test_hybrid_keeps_keyword_hits_for_non_cjk_query():
 
     hits = hybrid.search("Neovim", 5)
     assert [hit.text for hit in hits] == [target.text]
+
+
+def test_keyword_token_cache_reuses_unchanged_retokenizes_updates_and_prunes_deleted(monkeypatch):
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+
+    from syvrio.backend.modules.retrieval.repo import keyword as keyword_module
+
+    @dataclass(frozen=True)
+    class Record:
+        id: str
+        text: str
+        index_text: str
+        topic: str = "notes"
+        timestamp: str = "2026-01-01"
+        embedding_text: str = ""
+
+    class Source:
+        def __init__(self, rows, revision=1):
+            self.rows = rows
+            self.revision = revision
+
+        def snapshot(self):
+            return SimpleNamespace(records=tuple(self.rows), revision=self.revision)
+
+    calls: list[str] = []
+    real_tokenize = keyword_module.tokenize
+
+    def counting_tokenize(text: str) -> tuple[str, ...]:
+        calls.append(text)
+        return real_tokenize(text)
+
+    monkeypatch.setattr(keyword_module, "tokenize", counting_tokenize)
+
+    first = Record(id="m1", text="喜欢清淡茶饮", index_text="喜欢清淡茶饮")
+    second = Record(id="m2", text="使用手冲滤纸", index_text="使用手冲滤纸")
+    source = Source([first, second], revision=1)
+    retriever = KeywordRetriever(source)
+
+    assert retriever.search("清淡")[0].id == "m1"
+    assert calls == ["清淡", "喜欢清淡茶饮", "使用手冲滤纸"]
+
+    # 新增一条：仅新条目和查询词被分词，m1/m2 直接复用缓存。
+    calls.clear()
+    third = Record(id="m3", text="喜欢冰美式", index_text="喜欢冰美式")
+    source.rows = [first, second, third]
+    source.revision = 2
+    assert retriever.search("冰美式")[0].id == "m3"
+    assert calls == ["冰美式", "喜欢冰美式"]
+
+    # 同 id 内容变更：仅变更条目被重新分词。
+    calls.clear()
+    updated_second = Record(id="m2", text="使用法压壶冲泡", index_text="使用法压壶冲泡")
+    source.rows = [first, updated_second, third]
+    source.revision = 3
+    assert retriever.search("法压壶")[0].id == "m2"
+    assert calls == ["法压壶", "使用法压壶冲泡"]
+
+    # 删除条目且主版本推进：过期 id 从缓存清理。
+    calls.clear()
+    source.rows = [first, updated_second]
+    source.revision = 4
+    assert retriever.search("冰美式") == []
+    assert calls == ["冰美式"]
+    assert set(retriever._doc_cache) == {"m1", "m2"}
+    assert set(retriever._committed_docs) == {"m1", "m2"}
+
+
+def test_keyword_uncommitted_and_stale_snapshots_reuse_cache_without_polluting_index(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from syvrio.backend.infra.persistence.database import transaction
+    from syvrio.backend.modules.retrieval.repo import keyword as keyword_module
+
+    store = MemoryStore(tmp_path)
+    committed = store.append("preferences", "喜欢清淡乌龙茶")
+    retriever = KeywordRetriever(store)
+    assert retriever.search("乌龙茶")[0].id == committed.id
+    committed_revision = retriever._revision
+
+    calls: list[str] = []
+    real_tokenize = keyword_module.tokenize
+
+    def counting_tokenize(text: str) -> tuple[str, ...]:
+        calls.append(text)
+        return real_tokenize(text)
+
+    monkeypatch.setattr(keyword_module, "tokenize", counting_tokenize)
+
+    # 写事务内 snapshot.revision 为 None：复用分词缓存，不污染共享索引，也不误删已提交缓存。
+    with pytest.raises(RuntimeError, match="rollback"):
+        with transaction(store.paths):
+            temp = store.append("preferences", "临时事务记录抹茶拿铁")
+            store.set_status(committed.id, "deprecated")
+            tx_snapshot = store.snapshot()
+            assert tx_snapshot.revision is None
+            assert retriever.search("抹茶拿铁", snapshot=tx_snapshot)[0].id == temp.id
+            assert retriever.search("乌龙茶", snapshot=tx_snapshot) == []
+            assert committed.id in retriever._doc_cache
+            # 第二次检索同一事务快照不应重新分词 temp 条目。
+            assert calls.count(temp.index_text) == 1
+            raise RuntimeError("rollback")
+
+    # 回滚后共享索引仍停留在已提交版本，不会读到未提交/已回滚数据。
+    assert retriever._revision == committed_revision
+    assert retriever.search("乌龙茶")[0].id == committed.id
+    assert retriever.search("抹茶拿铁") == []
+
+    # 旧版本快照同样不覆盖共享索引，也不误删新版本条目的分词缓存。
+    stale = SimpleNamespace(records=(), revision=committed_revision - 1)
+    assert retriever.search("乌龙茶", snapshot=stale) == []
+    assert retriever._revision == committed_revision
+    assert committed.id in retriever._doc_cache
+
+
+def test_keyword_incremental_bm25_matches_rank_bm25_scores(tmp_path):
+    import math
+
+    from rank_bm25 import BM25Okapi
+
+    store = MemoryStore(tmp_path)
+    first = store.append("preferences", "喜欢手冲咖啡和清淡乌龙茶")
+    second = store.append("preferences", "平时喝无糖乌龙茶，不加奶")
+    third = store.append("devices", "使用手冲滤纸和磨豆机制作咖啡")
+    retriever = KeywordRetriever(store)
+    # 先触发一次初始建索引，再经过增删改检验增量维护与全量 BM25Okapi 完全等价。
+    retriever.search("咖啡")
+    store.set_status(second.id, "deprecated")
+    store.append("preferences", "周末常去喝手冲咖啡，也喜欢冷萃咖啡")
+
+    entries = store.snapshot().records
+    corpus = [list(tokenize(entry.index_text)) for entry in entries]
+    bm25 = BM25Okapi(corpus, k1=retriever.k1, b=retriever.b)
+    frequencies: dict[str, int] = {}
+    for document in corpus:
+        for token in set(document):
+            frequencies[token] = frequencies.get(token, 0) + 1
+    bm25.idf = {
+        token: math.log1p((len(corpus) - count + 0.5) / (count + 0.5))
+        for token, count in frequencies.items()
+    }
+
+    for query in ("手冲咖啡", "咖啡 咖啡 滤纸", "乌龙茶"):
+        expected_raw = bm25.get_scores(list(tokenize(query)))
+        lowered = query.lower()
+        expected = {
+            entry.id: float(score) + (2.0 if lowered in entry.index_text.lower() else 0.0)
+            for entry, score in zip(entries, expected_raw, strict=True)
+            if score > 0 or lowered in entry.index_text.lower()
+        }
+        hits = retriever.search(query, limit=10)
+        assert {hit.id for hit in hits} == set(expected)
+        for hit in hits:
+            assert hit.score == pytest.approx(round(expected[hit.id], 4), abs=1e-9)
+    assert first.id in retriever._committed_docs
+    assert third.id in retriever._committed_docs
+    assert second.id not in retriever._committed_docs

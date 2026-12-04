@@ -75,7 +75,18 @@ class LocalEmbedder:
 class _VectorIndex:
     revision: int | None
     entries: list[SearchRecord]
+    digests: tuple[str, ...]
     matrix: np.ndarray | None
+
+
+def _top_rows(scores: np.ndarray, limit: int) -> np.ndarray:
+    count = scores.size
+    if limit <= 0 or count == 0:
+        return np.empty(0, dtype=np.intp)
+    if limit >= count or count <= 64:
+        return np.argsort(-scores, kind="stable")[:limit]
+    candidates = np.argpartition(-scores, limit - 1)[:limit]
+    return candidates[np.argsort(-scores[candidates], kind="stable")]
 
 
 class VectorRetriever:
@@ -97,7 +108,9 @@ class VectorRetriever:
         self.embedder = embedder
         self._cache_id = getattr(embedder, "cache_id", embedder.model_id)
         self.batch_size = batch_size
-        self._index = _VectorIndex(-1, [], None)
+        self._index = _VectorIndex(-1, [], (), None)
+        self._cache_available = True
+        self._digest_cache: dict[str, tuple[str, str]] = {}
         self._degraded = False
         self._clock = clock
         self._retry_at = 0.0
@@ -143,6 +156,10 @@ class VectorRetriever:
             if index.revision is None or index.revision < self._index.revision:
                 return index
             self._index = index
+            if len(self._digest_cache) > len(index.entries):
+                active_ids = {entry.id for entry in index.entries}
+                for stale_id in list(self._digest_cache.keys() - active_ids):
+                    del self._digest_cache[stale_id]
 
         # 提交后才发布衍生数据，且不在等待磁盘时持有内存索引锁。
         if self.paths is not None and (fresh or removed):
@@ -171,38 +188,85 @@ class VectorRetriever:
         for entry in entries:
             unique.setdefault(entry.id, entry)
         entries = list(unique.values())
-        cache_available = True
-        try:
-            ids, hashes, cached = self._load_cache()
-        except (sqlite3.Error, OSError, DatabaseError) as exc:
-            # 磁盘缓存不可用时按输入摘要复用上次成功的内存向量。不覆盖未知文件。
-            record_once("degraded.vector_cache", exc)
-            cache_available = False
+
+        # 冷启动读一次 SQLite 全表预热内存；已有已提交内存索引时直接复用，避免每次写入全表读盘。
+        warm_memory = self._index.revision >= 0
+        if not warm_memory and self._cache_available:
+            try:
+                ids, hashes, cached = self._load_cache()
+            except (sqlite3.Error, OSError, DatabaseError) as exc:
+                # 磁盘缓存不可用时按输入摘要复用上次成功的内存向量。不覆盖未知文件。
+                record_once("degraded.vector_cache", exc)
+                self._cache_available = False
+                cached = self._index.matrix
+                ids = [entry.id for entry in self._index.entries]
+                hashes = list(self._index.digests)
+        else:
             cached = self._index.matrix
             ids = [entry.id for entry in self._index.entries]
-            hashes = [digest_for(entry.embedding_text) for entry in self._index.entries]
+            hashes = list(self._index.digests)
+
+        cache_available = self._cache_available
         removed = set(ids).difference(unique)
         if expected_dim is not None and cached is not None and cached.shape[1] != expected_dim:
             cached = None
         current = dict(zip(ids, hashes, strict=True)) if cached is not None else {}
-        vectors = dict(zip(hashes, cached, strict=True)) if cached is not None else {}
+        row_by_digest: dict[str, int] = {}
+        if cached is not None:
+            for row_idx, digest in enumerate(hashes):
+                row_by_digest[digest] = row_idx
 
-        kept = []
-        fresh = []
-        missing = {}
+        kept: list[tuple[SearchRecord, str]] = []
+        kept_rows: list[int] = []
+        fresh: list[tuple[SearchRecord, str]] = []
+        missing: dict[str, str] = {}
         for entry in entries:
-            digest = digest_for(entry.embedding_text)
-            if current.get(entry.id) == digest:
+            cached_digest = self._digest_cache.get(entry.id)
+            if cached_digest is not None and cached_digest[0] == entry.embedding_text:
+                digest = cached_digest[1]
+            else:
+                digest = digest_for(entry.embedding_text)
+                self._digest_cache[entry.id] = (entry.embedding_text, digest)
+            if current.get(entry.id) == digest and digest in row_by_digest:
                 kept.append((entry, digest))
+                kept_rows.append(row_by_digest[digest])
             else:
                 fresh.append((entry, digest))
-            if digest not in vectors:
-                missing.setdefault(digest, entry.embedding_text)
+                if digest not in row_by_digest:
+                    missing.setdefault(digest, entry.embedding_text)
+
+        # 热态增量时若存在变更条目，按主键定点查 SQLite 以复用其他进程已算好的向量。
+        extra_vectors: dict[str, np.ndarray] = {}
+        if missing and warm_memory and cache_available and self.paths is not None:
+            missing_ids = [entry.id for entry, digest in fresh if digest in missing]
+            target_dim = (
+                expected_dim
+                if expected_dim is not None
+                else (cached.shape[1] if cached is not None and kept_rows else None)
+            )
+            try:
+                loaded = self._load_cache_rows(missing_ids, expected_dim=target_dim)
+            except (sqlite3.Error, OSError, DatabaseError) as exc:
+                record_once("degraded.vector_cache", exc)
+                self._cache_available = False
+                cache_available = False
+            else:
+                for digest, vec in loaded.items():
+                    if digest in missing:
+                        extra_vectors[digest] = vec
+                        del missing[digest]
 
         # 相同输入可以共用一次嵌入，每个事实仍保留自己的 ID 和检索结果。
         inputs = list(missing.items())
-        uses_cached = any(digest in vectors for _, digest in kept + fresh)
-        dimensions = cached.shape[1] if uses_cached else None
+        uses_cached = bool(kept_rows) or any(
+            digest in row_by_digest or digest in extra_vectors for _, digest in fresh
+        )
+        if cached is not None and (kept_rows or any(d in row_by_digest for _, d in fresh)):
+            dimensions: int | None = cached.shape[1]
+        elif extra_vectors:
+            dimensions = next(iter(extra_vectors.values())).size
+        else:
+            dimensions = None
         try:
             for start in range(0, len(inputs), self.batch_size):
                 batch = inputs[start : start + self.batch_size]
@@ -233,15 +297,51 @@ class VectorRetriever:
                         ErrorMessage.EMBEDDING_DIMENSIONS_DO_NOT_MATCH_THE_EXPECTED_OR_EXISTING_VECTORS
                     )
                 dimensions = values.shape[1]
-                vectors.update(zip((digest for digest, _ in batch), _unit(values), strict=True))
+                extra_vectors.update(
+                    zip((digest for digest, _ in batch), _unit(values), strict=True)
+                )
             ordered = kept + fresh
-            matrix = np.stack([vectors[digest] for _, digest in ordered]) if ordered else None
+            if not ordered:
+                matrix = None
+            elif not fresh and cached is not None:
+                if len(kept_rows) == cached.shape[0] and kept_rows == list(range(len(kept_rows))):
+                    matrix = cached
+                else:
+                    matrix = cached[kept_rows]
+            elif not kept_rows:
+                matrix = np.stack(
+                    [
+                        cached[row_by_digest[digest]]
+                        if cached is not None and digest in row_by_digest
+                        else extra_vectors[digest]
+                        for _, digest in fresh
+                    ]
+                )
+            else:
+                assert cached is not None
+                n_kept = len(kept_rows)
+                matrix = np.empty((n_kept + len(fresh), cached.shape[1]), dtype=cached.dtype)
+                if n_kept == cached.shape[0] and kept_rows == list(range(n_kept)):
+                    matrix[:n_kept] = cached
+                else:
+                    np.take(cached, kept_rows, axis=0, out=matrix[:n_kept])
+                for offset, (_, digest) in enumerate(fresh):
+                    matrix[n_kept + offset] = (
+                        cached[row_by_digest[digest]]
+                        if digest in row_by_digest
+                        else extra_vectors[digest]
+                    )
         except Exception:
             # 冷却内停用整条向量路；不覆盖成功缓存，恢复后仍可增量复用。
             self._mark_degraded()
             return
 
-        index = _VectorIndex(snapshot.revision, [entry for entry, _ in ordered], matrix)
+        index = _VectorIndex(
+            snapshot.revision,
+            [entry for entry, _ in ordered],
+            tuple(digest for _, digest in ordered),
+            matrix,
+        )
         if not cache_available:
             return index, [], set()
         return index, fresh, removed
@@ -272,13 +372,47 @@ class VectorRetriever:
                 self._mark_degraded()
             return []
         hits: list[SearchHit] = []
-        for row in np.argsort(-scores)[:limit]:
+        for row in _top_rows(scores, limit):
             score = float(scores[row])
             if score <= MIN_SCORE:
-                continue
+                break
             entry = index.entries[row]
             hits.append(SearchHit.from_record(entry, score))
         return hits
+
+    def _load_cache_rows(
+        self, memory_ids: list[str], *, expected_dim: int | None
+    ) -> dict[str, np.ndarray]:
+        if self.paths is None or not memory_ids:
+            return {}
+        result: dict[str, np.ndarray] = {}
+        dims = expected_dim
+        with cache_transaction(self.paths, "vectors", write=False) as db:
+            for start in range(0, len(memory_ids), 500):
+                chunk = memory_ids[start : start + 500]
+                placeholders = ",".join("?" * len(chunk))
+                rows = db.execute(
+                    f"SELECT input_digest,dimensions,vector FROM vectors WHERE model=? AND memory_id IN ({placeholders})",
+                    (self._cache_id, *chunk),
+                ).fetchall()
+                for row in rows:
+                    row_dim = row["dimensions"]
+                    raw = row["vector"]
+                    if (
+                        not isinstance(row_dim, int)
+                        or row_dim <= 0
+                        or not isinstance(raw, bytes)
+                        or len(raw) != row_dim * 4
+                    ):
+                        continue
+                    if dims is not None and row_dim != dims:
+                        continue
+                    vec = np.frombuffer(raw, dtype="<f4").copy()
+                    if not np.isfinite(vec).all():
+                        continue
+                    dims = row_dim
+                    result[row["input_digest"]] = vec
+        return result
 
     def _load_cache(self) -> tuple[list[str], list[str], np.ndarray | None]:
         if self.paths is None:
