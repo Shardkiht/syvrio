@@ -231,7 +231,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const deliveryFailed = useCallback((error: unknown) => {
     if (error instanceof NetworkError) setOnline(false);
     update(prev => ({ ...prev, error: describeError(error) }));
-  }, [update]);
+  }, [setOnline, update]);
   const onSelected = useCallback((sessionId: string | null, latest: boolean, confirmed?: ChatState) => {
     // 后端提交当前视图的新绑定后才解除原关联。
     ++navigationVersion.current;
@@ -755,7 +755,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   }, [assignDraft, blankDraftId, navigation, reloadHistory, syncQueue, update]);
   const onSendFailure = useCallback((error: unknown) => {
     if (error instanceof NetworkError) setOnline(false);
-  }, []);
+  }, [setOnline]);
   const deliveries = useDeliveries(currentSession, showReceipt, onSendFailure, queueSubmission, trackDelivery);
   // 队列轮询可能先于 POST 回执返回。按提交 ID 交接，同文的不同消息各自保留。
   const { items: outbox, discard } = deliveries;

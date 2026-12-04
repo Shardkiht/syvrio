@@ -66,8 +66,9 @@ export function ComposerControls({
     setOptimisticEffort(null);
   }, [health.provider, health.model, health.thinking_effort]);
 
+  const { provider, model } = health;
   const loadRecentModels = useCallback(async (force = false) => {
-    const cached = !force ? syncActiveModel(cache.get(DEFAULT_CATALOG_KEY) ?? null, health) : null;
+    const cached = !force ? syncActiveModel(cache.get(DEFAULT_CATALOG_KEY) ?? null, { provider, model }) : null;
     if (cached) {
       cache.set(DEFAULT_CATALOG_KEY, cached);
       setModels(pickRecentModels(cached));
@@ -102,7 +103,7 @@ export function ComposerControls({
         setLoadingModels(false);
       }
     }
-  }, [cache, health.provider, health.model]);
+  }, [cache, provider, model]);
 
   useEffect(() => {
     if (openMenu === 'model') {

@@ -88,9 +88,11 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
     if (visible && loading && !active.current) void load(false);
   }, [visible, loading, generation, load]);
 
+  const activeProvider = health?.provider;
+  const activeModel = health?.model;
   const synced = useMemo(
-    () => syncActiveModel(catalog, health),
-    [catalog, health?.provider, health?.model],
+    () => syncActiveModel(catalog, activeProvider && activeModel ? { provider: activeProvider, model: activeModel } : null),
+    [catalog, activeProvider, activeModel],
   );
 
   const results = useMemo(() => {
