@@ -20,6 +20,7 @@ uv run syvrio setup      # 配置模型与 API Key
 ```
 
 Python 依赖用 `uv` 管理，新增依赖写进 `pyproject.toml`。Web 依赖在 `web/` 使用 Corepack 与锁定的 pnpm；仓库不提交前端构建产物。
+前端改动必须让运行中的 Web 立即反映本地代码：`syvrio web` 服务的是包内 `src/syvrio/clients/web/static`，不是 `web/dist`。改完 `web/` 运行 `python scripts/build_web.py`（构建、复制进包内静态目录并校验；该目录被 gitignore），无需重启网关，随后告知用户强制刷新；开发期实时预览用 vite dev server。
 本地开发使用仓库外的虚拟环境做 editable 安装：只同步代码、**不同步依赖**。改动依赖后必须在同一环境重跑
 `uv pip install -e '.[local-embed]'`，否则命令启动时可能因旧环境缺依赖而失败（ModuleNotFoundError）。
 
