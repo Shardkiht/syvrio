@@ -170,9 +170,6 @@
 @media (prefers-reduced-motion: no-preference) {
   /* 分区每次显示时淡入，与其他设置分区切换时的观感一致。 */
   .search-section:not([hidden]) > .search-body { animation: surface-fade-in var(--view-motion); }
-  .search-tab-ink {
-    transition: transform 220ms cubic-bezier(.2, .8, .2, 1), width 220ms cubic-bezier(.2, .8, .2, 1);
-  }
   .search-tab-body { animation: search-rise-in var(--view-motion); }
   .search-switch { transition: background-color var(--control-motion), border-color var(--control-motion); }
   .search-switch::before {
