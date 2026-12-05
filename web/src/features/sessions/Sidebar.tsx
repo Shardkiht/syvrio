@@ -2,6 +2,7 @@ import { memo } from 'react';
 import type { SessionInfo } from '../../types';
 import { ResizableSidebar } from './ResizableSidebar';
 import { ChatSearchField, ChatSearchPanel, useChatSearch } from './ChatSearchPanel';
+import { groupSessions } from './sessionGroups';
 import { ArchiveIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SearchIcon, SettingsIcon } from '../../shared/Icons';
 
 // 会话列表在流式回复期间不应随聊天状态重绘：App 传入的回调保持稳定后即可整体跳过。
@@ -75,40 +76,44 @@ export const Sidebar = memo(function Sidebar({
         </button>
 
         <ChatSearchPanel onOpen={onSelect} search={search}>
-          <div className="sidebar-section">Chats</div>
           <div className="session-list">
             {sessions.length === 0 && <div className="empty">No conversations yet</div>}
-            {sessions.map((session) => (
-              <div
-                key={session.id}
-                className={`session-row${session.id === currentId ? ' active' : ''}`}
-              >
-                <button
-                  type="button"
-                  className="session"
-                  onMouseDown={keepComposerFocus}
-                  onClick={() => onSelect(session.id)}
-                  data-testid={`session-${session.id}`}
-                  aria-current={session.id === currentId ? 'page' : undefined}
-                  title={`${previewTitle(session)} · ${session.messages} messages`}
-                >
-                  {replyingSessionIds.has(session.id) && (
-                    <span className="session-reply-dot" role="img" aria-label="Generating a reply" title="Generating a reply" />
-                  )}
-                  <span className="session-title">{previewTitle(session)}</span>
-                </button>
-                <button
-                  type="button"
-                  className="session-delete"
-                  aria-haspopup="dialog"
-                  onClick={event => onArchive(session, event.currentTarget)}
-                  aria-label={`Archive ${session.title}`}
-                  title="Move to Archive"
-                  data-testid={`archive-${session.id}`}
-                >
-                  <ArchiveIcon size={15} />
-                </button>
-              </div>
+            {groupSessions(sessions).map((group) => (
+              <section className="session-group" key={group.key} aria-label={group.label}>
+                <div className="sidebar-section">{group.label}</div>
+                {group.rows.map((session) => (
+                  <div
+                    key={session.id}
+                    className={`session-row${session.id === currentId ? ' active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="session"
+                      onMouseDown={keepComposerFocus}
+                      onClick={() => onSelect(session.id)}
+                      data-testid={`session-${session.id}`}
+                      aria-current={session.id === currentId ? 'page' : undefined}
+                      title={`${previewTitle(session)} · ${session.messages} messages`}
+                    >
+                      {replyingSessionIds.has(session.id) && (
+                        <span className="session-reply-dot" role="img" aria-label="Generating a reply" title="Generating a reply" />
+                      )}
+                      <span className="session-title">{previewTitle(session)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="session-delete"
+                      aria-haspopup="dialog"
+                      onClick={event => onArchive(session, event.currentTarget)}
+                      aria-label={`Archive ${session.title}`}
+                      title="Move to Archive"
+                      data-testid={`archive-${session.id}`}
+                    >
+                      <ArchiveIcon size={15} />
+                    </button>
+                  </div>
+                ))}
+              </section>
             ))}
           </div>
         </ChatSearchPanel>
