@@ -1,5 +1,6 @@
 import { describeError, ErrorCode } from '../../shared/errors';
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
+import { TabBar } from '../../shared/TabBar';
 import { ApiError, api } from '../../api/client';
 import type { SearchProviderInfo, SearchRoutingRequest, SearchSettings, SearchSettingsUpdate } from '../../types';
 import { SearchCredentials, type SearchKeyPrompt } from './SearchCredentials';
@@ -59,27 +60,9 @@ export function SearchSection({ active }: { active: boolean }) {
   const [error, setError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [keyPrompt, setKeyPrompt] = useState<SearchKeyPrompt | null>(null);
-  const tablist = useRef<HTMLDivElement | null>(null);
-  // 页签下划线的位置：跟随选中的页签滑动。
-  const [ink, setInk] = useState({ left: 0, width: 0 });
-
   useEffect(() => {
     if (settings && draft === null) setDraft(draftFrom(settings));
   }, [settings, draft]);
-
-  const ready = draft !== null;
-  useLayoutEffect(() => {
-    if (!active || !ready) return;
-    const measure = () => {
-      const selected = tablist.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-      if (selected) setInk({ left: selected.offsetLeft, width: selected.offsetWidth });
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined' || !tablist.current) return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(tablist.current);
-    return () => observer.disconnect();
-  }, [active, ready, tab]);
 
   const saved = settings ? draftFrom(settings) : null;
   const dirty = draft !== null && saved !== null && !sameDraft(draft, saved);
@@ -200,15 +183,6 @@ export function SearchSection({ active }: { active: boolean }) {
     });
   }
 
-  function tabKeys(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    const index = TABS.findIndex((item) => item.key === tab);
-    const next = TABS[(index + (event.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length];
-    setTab(next.key);
-    tablist.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[TABS.indexOf(next)]?.focus();
-  }
-
   const notice = draft && blocked.length > 0
     ? `${byId.get(blocked[0])?.label} needs an API key before it can be enabled.`
     : draft && draft.order.length === 0
@@ -258,25 +232,7 @@ export function SearchSection({ active }: { active: boolean }) {
               <p className="settings-hint search-off-hint">When off, conversations and MCP no longer register search tools.</p>
             )}
 
-            <div className="search-tabs" role="tablist" aria-label="Search settings views" onKeyDown={tabKeys} ref={tablist}>
-              {TABS.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="tab"
-                  id={`search-tab-${item.key}`}
-                  aria-selected={tab === item.key}
-                  aria-controls="search-tabpanel"
-                  tabIndex={tab === item.key ? 0 : -1}
-                  data-testid={`search-tab-${item.key}`}
-                  onClick={() => setTab(item.key)}
-                >
-                  {item.label}
-                </button>
-              ))}
-              <span className="search-tab-ink" aria-hidden="true"
-                style={{ transform: `translateX(${ink.left}px)`, width: ink.width }} />
-            </div>
+            <TabBar tabs={TABS} active={tab} onChange={setTab} idPrefix="search" ariaLabel="Search settings views" />
             <div id="search-tabpanel" role="tabpanel" aria-labelledby={`search-tab-${tab}`} data-testid="search-tabpanel">
               <div className="search-tab-body" key={tab}>
                 {tab === 'routing' ? (

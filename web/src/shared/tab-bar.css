@@ -1,0 +1,19 @@
+/* 共享页签条：下划线跟随选中的页签滑动，过渡尊重系统减少动态效果设置。 */
+.tab-bar { position: relative; display: flex; gap: var(--space-1); border-bottom: 1px solid var(--border); }
+.tab-bar [role="tab"] {
+  min-height: 36px; padding: var(--space-2) var(--space-5);
+  border: 0; background: none;
+  color: var(--muted); font-size: var(--text-base); font-weight: 600;
+}
+.tab-bar [role="tab"]:hover { color: var(--text); }
+.tab-bar [role="tab"][aria-selected="true"] { color: var(--accent); }
+.tab-bar-ink {
+  position: absolute; bottom: -1px; left: 0; height: 2px; border-radius: 2px;
+  background: var(--accent); pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tab-bar-ink { transition: transform .18s ease-out, width .18s ease-out; }
+}
+@media (max-width: 767px) {
+  .tab-bar [role="tab"] { min-height: 40px; padding: var(--space-2) var(--space-4); font-size: var(--text-md); }
+}
