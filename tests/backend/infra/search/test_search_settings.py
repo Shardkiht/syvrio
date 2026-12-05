@@ -26,6 +26,7 @@ from syvrio.backend.modules.search.service.providers import open_websearch as we
 from syvrio.backend.modules.search.service.providers import searxng as searxng_module
 from syvrio.backend.modules.search.service.providers.open_websearch import launcher_available
 from syvrio.backend.modules.search.service.providers.searxng import instance_reachable
+from syvrio.backend.modules.search.service.quota import CACHE_TTL
 from syvrio.backend.modules.search.service.settings import (
     PROBE_TTL,
     key_check,
@@ -328,6 +329,34 @@ def test_view_reports_transport_pause_usage_and_cached_quota(tmp_path):
     )
     assert (rows["tavily"].quota_supported, rows["tavily"].quota) == (True, None)
     assert source.calls == 0  # 首屏只读缓存，从不访问上游
+
+
+def test_headers_never_overwrite_fresh_upstream_quota_and_back_it_up_after_expiry(tmp_path):
+    rig = Rig(tmp_path, ALL_KEYS)
+    upstream = QuotaSnapshot("tavily", 1000, 896, None, "", "upstream", NOW)
+    rig.quotas.register(Source("tavily", upstream))
+    assert rig.quotas.refresh("tavily") == (True, upstream)
+    rig.quotas.note_headers("tavily", {"x-ratelimit-limit": "60", "x-ratelimit-remaining": "7"})
+    assert rig.quotas.current("tavily") is upstream
+    rig.now = NOW + CACHE_TTL + 1
+    fallback = rig.quotas.current("tavily")
+    assert fallback is not None and (fallback.source, fallback.remaining) == ("headers", 7)
+
+
+def test_changing_or_removing_a_key_clears_the_cached_quota(tmp_path):
+    rig = Rig(tmp_path, ALL_KEYS)
+    rig.quotas.register(
+        Source("tavily", QuotaSnapshot("tavily", 1000, 896, None, "", "upstream", NOW))
+    )
+    rig.quotas.refresh("tavily")
+    rig.quotas.note_headers("tavily", {"x-ratelimit-limit": "60", "x-ratelimit-remaining": "7"})
+    assert rig.by_id()["tavily"].quota is not None
+    rig.service.set_key("tavily", "synthetic-new-key")
+    assert rig.by_id()["tavily"].quota is None
+    rig.quotas.refresh("tavily")
+    rig.quotas.note_headers("tavily", {"x-ratelimit-limit": "60", "x-ratelimit-remaining": "7"})
+    rig.service.remove_key("tavily")
+    assert rig.by_id()["tavily"].quota is None
 
 
 # ---------- 路由保存与恢复默认 ----------

@@ -276,7 +276,7 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
                   <button type="button" autoFocus={mode === 'remove'} disabled={busy}
                     onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
                   <button type="submit" className={mode === 'remove' ? 'danger' : undefined}
-                    disabled={mode !== 'remove' && !value.trim()}>
+                    disabled={busy || (mode !== 'remove' && !value.trim())}>
                     {busy ? keyLabels[mode].pending : keyLabels[mode].submit}
                   </button>
                 </div>

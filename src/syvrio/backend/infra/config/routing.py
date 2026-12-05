@@ -235,17 +235,46 @@ def apply_routing(text: str, values: Mapping[str, Mapping[str, object | None]]) 
     return newline.join(output)
 
 
+def _explicit_tables(text: str) -> set[str]:
+    """原文中显式声明了 [table] 表头的表名；仅靠根表点分键隐式创建的表不计入。"""
+    tables: set[str] = set()
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        header = _HEADER.match(line)
+        if header:
+            tables.add(header.group(1).replace(" ", ""))
+            index += 1
+            continue
+        stripped = line.strip()
+        match = _KEY.match(line) if stripped and not stripped.startswith("#") else None
+        if match is not None:
+            block = [line]
+            while not _closed("\n".join(block)[match.start("value") :]) and index + 1 < len(lines):
+                index += 1
+                block.append(lines[index])
+        index += 1
+    return tables
+
+
 def _verify(before: str, after: str, values: Mapping[str, Mapping[str, object | None]]) -> None:
     """复核新原文：除本次改写的键以外，解析结果必须与原文完全一致。"""
     try:
         expected = tomllib.loads(before)
+        explicit = _explicit_tables(before)
         for table, keys in values.items():
+            removed = False
             for key, value in keys.items():
                 if value is None:
-                    if isinstance(expected.get(table), dict):
+                    if isinstance(expected.get(table), dict) and key in expected[table]:
                         expected[table].pop(key, None)
+                        removed = True
                 else:
                     expected.setdefault(table, {})[key] = deepcopy(value)
+            # 仅由根表点分键隐式建出的表，在删空全部键后会随行消失，不再保留空字典。
+            if removed and table not in explicit and expected.get(table) == {}:
+                expected.pop(table, None)
         if tomllib.loads(after) != expected:
             raise ConfigError("无法在保留注释的前提下更新联网搜索路由，配置文件未被修改。")
     except tomllib.TOMLDecodeError as exc:

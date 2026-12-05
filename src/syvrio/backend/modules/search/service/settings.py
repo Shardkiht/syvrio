@@ -171,8 +171,8 @@ class SearchSettingsService:
         self.pauses = pauses if pauses is not None else ProviderPauses(paths, clock=clock)
         self.usage = usage if usage is not None else ProviderUsage(paths, clock=clock)
         self.quotas = quotas if quotas is not None else quota_snapshots()
-        # 本地服务可用性的探测结果：{供应商: (探测时刻, 是否就绪)}。
-        self._probes: dict[str, tuple[float, bool]] = {}
+        # 本地服务可用性的探测结果：{供应商: (探测时刻, 未就绪原因)}。
+        self._probes: dict[str, tuple[float, str]] = {}
 
     # ---------- 查询 ----------
 
@@ -311,6 +311,7 @@ class SearchSettingsService:
             )
         if not self.save_key(spec.key_env, key):
             raise SearchSettingsError("key_save_failed", provider=provider_id)
+        self.quotas.clear(provider_id)
         # 换 Key 通常意味着额度或账号已恢复：清掉此前因额度不足留下的暂停。
         if self.pauses.get(provider_id):
             self.pauses.resume(provider_id)
@@ -322,6 +323,7 @@ class SearchSettingsService:
             raise SearchSettingsError("key_not_supported", provider=provider_id)
         if self.read_key(spec.key_env) and not self.delete_key(spec.key_env):
             raise SearchSettingsError("key_delete_failed", provider=provider_id)
+        self.quotas.clear(provider_id)
         if self.pauses.get(provider_id):
             self.pauses.resume(provider_id)
         if spec.optional_key:

@@ -72,7 +72,8 @@ class QuotaSnapshots:
         self._ttl = ttl
         self._clock = clock
         self._lock = threading.Lock()
-        self._items: dict[str, QuotaSnapshot] = {}
+        self._upstream: dict[str, QuotaSnapshot] = {}
+        self._headers: dict[str, QuotaSnapshot] = {}
         self._sources: dict[str, QuotaQueryable] = {}
 
     def register(self, source: QuotaQueryable) -> None:
@@ -81,7 +82,14 @@ class QuotaSnapshots:
             self._sources[source.name] = source
 
     def supports(self, provider: str) -> bool:
-        return provider in self._sources
+        with self._lock:
+            return provider in self._sources
+
+    def clear(self, provider: str) -> None:
+        """清除某供应商的全部缓存快照；换 Key 或删 Key 后调用，避免展示旧账号额度。"""
+        with self._lock:
+            self._upstream.pop(provider, None)
+            self._headers.pop(provider, None)
 
     def note_headers(self, provider: str, headers: Mapping[str, object]) -> None:
         """被动采集：HTTP 客户端收到响应后调用，自身绝不抛出异常。"""
@@ -89,27 +97,27 @@ class QuotaSnapshots:
             snapshot = parse_rate_headers(provider, headers, now=self._clock())
             if snapshot is not None:
                 with self._lock:
-                    self._items[provider] = snapshot
+                    self._headers[provider] = snapshot
         except Exception:
             pass
 
     def current(self, provider: str) -> QuotaSnapshot | None:
-        """缓存里的快照；没有或不适用时返回 None，不访问上游。"""
-        snapshot = self._items.get(provider)
-        if snapshot is None:
-            return None
+        """缓存里的快照；优先返回未过期的官方额度，其次回退到响应头快照，不访问上游。"""
+        with self._lock:
+            upstream = self._upstream.get(provider)
+            headers = self._headers.get(provider)
         now = self._clock()
-        if snapshot.source == "upstream":
-            # 官方接口的快照有时效，过期后等用户显式刷新。
-            return snapshot if now - snapshot.at <= self._ttl else None
+        if upstream is not None and now - upstream.at <= self._ttl:
+            return upstream
         # 响应头快照每次真实请求都会覆盖，保留到下一次请求；已知重置时间的，过了就作废。
-        if snapshot.reset_at is not None and now >= snapshot.reset_at:
-            return None
-        return snapshot
+        if headers is not None and (headers.reset_at is None or now < headers.reset_at):
+            return headers
+        return None
 
     def refresh(self, provider: str) -> tuple[bool, QuotaSnapshot | None]:
         """显式刷新。返回 (是否支持官方查询, 快照)；不支持时只回缓存，不发请求。"""
-        source = self._sources.get(provider)
+        with self._lock:
+            source = self._sources.get(provider)
         if source is None:
             return False, self.current(provider)
         try:
@@ -117,7 +125,7 @@ class QuotaSnapshots:
         except Exception as exc:
             raise SearchSettingsError("quota_unavailable", provider=provider) from exc
         with self._lock:
-            self._items[provider] = snapshot
+            self._upstream[provider] = snapshot
         return True, snapshot
 
 
