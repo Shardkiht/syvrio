@@ -12,6 +12,8 @@ from syvrio.backend.modules.search import (
     PROVIDERS,
     ProviderPause,
     ProviderPauses,
+    key_check,
+    missing_setup,
     normalize_base_url,
     supports_fetch,
 )
@@ -115,12 +117,20 @@ class SetupSession:
         if name in names:
             names.remove(name)
             return ""
-        env = SEARCH_KEY_ENVS.get(name)
-        available = not env or self.has_key(env)
-        if not available and name not in ANONYMOUS_SEARCH_PROVIDERS:
-            return f"{name} 未在凭据库中找到 API Key，无法启用。"
-        names.append(name)
-        return "" if available else f"{name} 未配置 Key，将以匿名模式运行。"
+        # 本地与自托管服务要先具备运行条件；判断与 Web 设置面板共用同一条规则。
+        reason = missing_setup(name, self._config.search)
+        if reason == "instance_url":
+            return "searxng 未配置：实例地址仍是默认值，且该地址上没有服务在应答。请先填写实例地址。"
+        if reason == "daemon":
+            return (
+                "open-websearch 无法在本机运行：daemon 未在运行，也找不到 open-websearch 或 npx。"
+                "请先启动 daemon 或安装 Node.js。"
+            )
+        # Key 检查与 Web 设置面板共用同一条规则和同一份提示。
+        allowed, hint = key_check(name, self.has_key)
+        if allowed:
+            names.append(name)
+        return hint
 
     def move(self, capability: str, name: str, offset: int) -> None:
         names = self._sources(capability)

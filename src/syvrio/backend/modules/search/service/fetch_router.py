@@ -24,6 +24,8 @@ from syvrio.backend.shared.errors import ErrorMessage
 from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..repo.pauses import ProviderPauses, paused_failure, provider_failure
+from ..repo.usage import ProviderUsage
+from .attempts import count_upstream
 from .providers.catalog import OPEN_WEBSEARCH, PROVIDERS, supports_fetch
 from .providers.open_websearch import OpenWebSearchProvider
 
@@ -37,10 +39,12 @@ class FetchRouter:
         *,
         order: list[str] | None = None,
         provider_pauses: ProviderPauses | None = None,
+        usage: ProviderUsage | None = None,
     ):
         self.registry = dict(registry or {})
         self.order = list(dict.fromkeys(order or list(self.registry)))
         self.provider_pauses = provider_pauses
+        self.usage = usage
 
     @property
     def supports_fetch(self) -> bool:
@@ -64,11 +68,14 @@ class FetchRouter:
             try:
                 result = provider.fetch(FetchQuery(text, max_chars))
             except ProviderError as exc:
+                count_upstream(self.usage, name, "fetch")
                 failures.append(provider_failure(name, exc, self.provider_pauses))
                 continue
             except Exception as exc:
+                count_upstream(self.usage, name, "fetch")
                 failures.append(SearchFailure(name, "unavailable", str(exc)))
                 continue
+            count_upstream(self.usage, name, "fetch")
             result.provider = name
             if result.final_url and result.final_url != text:
                 # 外部服务未必披露跳转链；拒绝已知的非公网最终地址。
@@ -157,12 +164,15 @@ def build_fetch_router(
     read_key: Callable[[str], str] = read_api_key,
 ) -> FetchRouter:
     pauses = None
+    usage = None
     if vault is not None:
         paths = vault if isinstance(vault, SyvrioPaths) else vault_paths(vault)
         validate_paths(paths)
         pauses = ProviderPauses(paths)
+        usage = ProviderUsage(paths)
     return FetchRouter(
         build_fetch_registry(fetch_config, search_config, read_key),
         order=fetch_config.providers,
         provider_pauses=pauses,
+        usage=usage,
     )

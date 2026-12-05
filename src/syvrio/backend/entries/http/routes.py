@@ -17,6 +17,7 @@ from syvrio.backend.entries.mcp.writes import MCPWrites
 from syvrio.backend.infra.llm.models import ModelType
 from syvrio.backend.modules.agent import register_agent_routes
 from syvrio.backend.modules.memory import register_memory_routes
+from syvrio.backend.modules.search import register_search_routes
 from syvrio.backend.modules.sessions import register_sessions_routes
 from syvrio.backend.modules.updates import register_update_routes
 from syvrio.backend.modules.vault import register_vault_routes
@@ -276,6 +277,13 @@ def create_api(
         app,
         directory=owner.directory,
         attachments_dir=owner.service.paths.attachments_dir,
+    )
+
+    register_search_routes(
+        app,
+        settings=owner.app_service.search_settings,
+        guarded=owner.search_settings_operation,
+        daemon_needed=owner.warm_search_later,
     )
 
     return app

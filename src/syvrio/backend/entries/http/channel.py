@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
+from typing import TypeVar
 
 from syvrio.backend.bootstrap.conversation.turns import ConversationTurn
 from syvrio.backend.infra.llm.models import ModelType
@@ -48,6 +50,7 @@ from .models import (
 from .turns import stream_frames
 
 TOOL_CONTENT_LIMIT = 300
+_T = TypeVar("_T")
 
 
 class APIChannel(ResidentChannel):
@@ -463,6 +466,17 @@ class APIChannel(ResidentChannel):
             message=result.message,
             refresh_health=result.ok and result.config_changed,
         )
+
+    def search_settings_operation(self, function: Callable[..., _T], *args) -> _T:
+        """联网搜索设置写入与其他命令串行。
+
+        不要求回合空闲：进行中的回合沿用开始时的路由快照，新回合读到最新路由。
+        """
+        with (
+            self.scheduling.operation("search_settings", require_idle=False),
+            self.scheduling.settings_lock,
+        ):
+            return function(*args)
 
     # 聊天流式传输
 

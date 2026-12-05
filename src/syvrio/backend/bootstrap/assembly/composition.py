@@ -7,7 +7,12 @@ from threading import RLock
 from syvrio.backend.bootstrap.commands.reflection import DreamCommandHandler
 from syvrio.backend.modules.agent import AgentRuntime
 from syvrio.backend.modules.memory import MemoryService, MemoryUseCases
-from syvrio.backend.modules.search import warm_search_daemon
+from syvrio.backend.modules.search import (
+    SearchSettingsService,
+    official_quota_sources,
+    quota_snapshots,
+    warm_search_daemon,
+)
 from syvrio.backend.modules.vault import GitSyncService
 
 from ...infra.llm.settings import SettingsManager
@@ -35,6 +40,15 @@ class ApplicationService:
         )
         self.memory = MemoryUseCases(service)
         self.settings = SettingsManager(service.config, runtime, config_path=service.config_path)
+        # 与 SettingsManager 共用同一份 Config：保存后原位替换 search/fetch，
+        # 进行中的回合沿用开始时的快照，新回合与新请求读到最新路由。
+        # 额度快照是进程内单例：官方查询与响应头被动采集共用同一份缓存，这里只登记已核实的官方接口。
+        quotas = quota_snapshots()
+        for source in official_quota_sources():
+            quotas.register(source)
+        self.search_settings = SearchSettingsService(
+            service.config, service.paths, config_path=service.config_path, quotas=quotas
+        )
         self.reflection = DreamCommandHandler(background)
         self.git = git
         self.config = service.config

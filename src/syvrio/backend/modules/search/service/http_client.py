@@ -14,6 +14,8 @@ import httpx
 
 from syvrio.backend.modules.search.models import ProviderError, ProviderErrorKind
 
+from .quota import note_response_headers
+
 
 def _status_kind(status: int) -> ProviderErrorKind | None:
     # 非 2xx 一律失败：400/404/422 等也必须抛 ProviderError，
@@ -41,7 +43,7 @@ def safe_error_code(payload: dict) -> str:
 
 
 class JsonApiClient:
-    """同步 JSON POST 客户端；client_factory 可注入 MockTransport 测试。"""
+    """同步 JSON 客户端：POST 为主，另有只读的 GET；client_factory 可注入 MockTransport 测试。"""
 
     def __init__(
         self,
@@ -69,9 +71,29 @@ class JsonApiClient:
         headers: dict[str, str],
         timeout: float | None = None,
     ) -> httpx.Response:
+        return self._request("POST", path, body, headers, timeout)
+
+    def get_json(
+        self,
+        path: str,
+        headers: dict[str, str],
+        timeout: float | None = None,
+    ) -> httpx.Response:
+        """只读的 GET，例如官方额度接口；与 POST 共用超时、错误分级与限流头采集。"""
+        return self._request("GET", path, None, headers, timeout)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None,
+        headers: dict[str, str],
+        timeout: float | None,
+    ) -> httpx.Response:
         try:
             with self._client_factory() as client:
-                response = client.post(
+                response = client.request(
+                    method,
                     f"{self.base_url}{path}",
                     json=body,
                     headers=headers,
@@ -83,6 +105,8 @@ class JsonApiClient:
             raise ProviderError(self.provider_name, ProviderErrorKind.NETWORK, str(exc)) from exc
         except httpx.HTTPError as exc:
             raise ProviderError(self.provider_name, ProviderErrorKind.NETWORK, str(exc)) from exc
+        # 被动采集限流头（含错误响应）：所有云端 REST 供应商的唯一出口，不产生额外请求。
+        note_response_headers(self.provider_name, response.headers)
         payload = {}
         if self.error_mapper is not None or response.status_code >= 300:
             try:
