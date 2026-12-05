@@ -218,7 +218,7 @@ describe('search settings section', () => {
       const { rerender } = render(<SearchSection active={false} />);
       rerender(<SearchSection active />);
       await screen.findByTestId('search-route-open_websearch');
-      const ink = screen.getByTestId('settings-search').querySelector<HTMLElement>('.search-tab-ink');
+      const ink = screen.getByTestId('settings-search').querySelector<HTMLElement>('.tab-bar-ink');
       expect(ink?.style.width).toBe('74px');
       expect(ink?.style.transform).toBe('translateX(0px)');
     } finally {
