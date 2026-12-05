@@ -149,6 +149,24 @@ def test_root_dotted_keys_are_edited_in_place():
     }
 
 
+def test_reset_with_only_root_dotted_keys_removes_them_without_error(tmp_path):
+    text = (
+        "# 保留注释\n"
+        'vault = "/data/vault"\n'
+        "search.enabled = false  # 行内\n"
+        'search.providers = ["exa"]\n'
+        'fetch.providers = ["exa"]\n'
+        "\n[git]\nauto_sync = false\n"
+    )
+    path = entry(tmp_path, text)
+    update_search_routing(path, Config(vault=tmp_path / "vault"), None)
+    after = path.read_text(encoding="utf-8")
+    assert "search.enabled" not in after and "search.providers" not in after
+    assert "fetch.providers" not in after
+    assert "# 保留注释" in after
+    assert parsed(path) == {"vault": "/data/vault", "git": {"auto_sync": False}}
+
+
 def test_crlf_line_endings_and_untouched_values_are_preserved():
     text = '# 说明\r\n[search]\r\nproviders = [\r\n  "tavily",\r\n]\r\nenabled = true\r\n'
     updated = apply_routing(text, {"search": {"enabled": False}})
