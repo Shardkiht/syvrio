@@ -182,7 +182,7 @@ function spyCommands(
 }
 
 const ready = () =>
-  waitFor(() => expect(screen.getByTestId('model-info').textContent).toContain('deepseek'));
+  waitFor(() => expect(screen.getByTestId('composer-model-trigger').textContent).toContain('deepseek'));
 
 const send = (text: string) => {
   fireEvent.change(screen.getByTestId('composer-input'), { target: { value: text } });
@@ -908,11 +908,9 @@ describe('Web client interactions', () => {
     const row = within(screen.getByTestId('user-message'));
     expect(await row.findByRole('button', { name: 'Retry delivery' })).toBeTruthy();
     expect(row.getByRole('status').textContent).toBe('Model unavailable');
-    // HTTP 500 表示服务器仍可访问，只有传输失败才视为离线。
-    expect(screen.getByTestId('connection').textContent).toContain('Connected');
   });
 
-  it('marks the connection offline when the transport fails', async () => {
+  it('surfaces a network error when the transport fails', async () => {
     installFetch({
       '/api/chat': () => { throw new TypeError('Failed to fetch'); },
     });
@@ -922,31 +920,6 @@ describe('Web client interactions', () => {
     const row = within(screen.getByTestId('user-message'));
     expect(await row.findByRole('button', { name: 'Retry delivery' })).toBeTruthy();
     expect(row.getByRole('status').textContent).toContain('Network error');
-    expect(screen.getByTestId('connection').textContent).toContain('Offline');
-
-    fireEvent(document, new Event('visibilitychange'));
-    await waitFor(() => {
-      expect(screen.getByTestId('connection').textContent).toContain('Connected');
-    });
-  });
-
-  it('does not leave the connection stuck offline after switching apps in the background', async () => {
-    installFetch();
-    render(<App />);
-    await ready();
-    expect(screen.getByTestId('connection').textContent).toContain('Connected');
-    try {
-      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-      fireEvent(document, new Event('visibilitychange'));
-      fireEvent(window, new Event('offline'));
-      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-      fireEvent(document, new Event('visibilitychange'));
-      await waitFor(() => {
-        expect(screen.getByTestId('connection').textContent).toContain('Connected');
-      });
-    } finally {
-      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-    }
   });
 
   it('keeps the sidebar off-screen on mobile until requested', async () => {
@@ -1115,11 +1088,14 @@ describe('Slash commands and shortcuts', () => {
       data: { kind: 'inferences', count: labels.length, rows: labels.map(text => ({ id: text, text, topic: 'test', status: 'hypothesis' })) } }));
     render(<App />);
     await ready();
-    const open = () => {
+    // Documents 面板按需加载：窗口要等代码块到位，且这次打开的请求确实发出后再返回。
+    const open = async (requests: number) => {
       send('/inferences');
-      return screen.getByRole('dialog', { name: 'Inference review' });
+      const dialog = await screen.findByRole('dialog', { name: 'Documents' });
+      await waitFor(() => expect(replies).toHaveLength(requests));
+      return dialog;
     };
-    const first = open();
+    const first = await open(1);
     expect(within(first).getByRole('status').textContent).toBe('Loading inferences…');
     expect(within(first).queryByText('No inferences')).toBeNull();
     await act(async () => replies[0](json(commandResult({ status: 'error', message: 'Read failed' }))));
@@ -1129,10 +1105,10 @@ describe('Slash commands and shortcuts', () => {
     await act(async () => replies[1](reply(['Cached inference'])));
     expect(within(first).getByText('Cached inference')).toBeTruthy();
     fireEvent.keyDown(first, { key: 'Escape' });
-    const second = open();
+    const second = await open(3);
     expect(within(second).getByText('Cached inference')).toBeTruthy();
     fireEvent.keyDown(second, { key: 'Escape' });
-    const third = open();
+    const third = await open(4);
     await act(async () => replies[3](reply([])));
     expect(within(third).getByRole('status').textContent).toBe('No inferences');
     await act(async () => replies[2](reply(['Late response'])));
@@ -1150,7 +1126,7 @@ describe('Slash commands and shortcuts', () => {
     render(<App />);
     await ready();
     send('/inferences');
-    const dialog = within(await screen.findByRole('dialog', { name: 'Inference review' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Documents' }));
     const list = within(await dialog.findByRole('group', { name: 'Inferences' }));
     expect(dialog.queryByRole('button', { name: 'All' })).toBeNull();
     expect(dialog.getByRole('button', { name: 'Pending', pressed: true })).toBeTruthy();
@@ -1291,7 +1267,7 @@ describe('Slash commands and shortcuts', () => {
     render(<App />);
     await ready();
     send('/inferences');
-    const surface = await screen.findByRole('dialog', { name: 'Inference review' });
+    const surface = await screen.findByRole('dialog', { name: 'Documents' });
     const dialog = within(surface);
     await dialog.findByRole('group', { name: 'Inferences' });
     fireEvent.keyDown(surface, { key: 'ArrowLeft' });
@@ -1526,22 +1502,20 @@ describe('Slash commands and shortcuts', () => {
     // 面板按需加载：首次打开要等代码块到位。
     await screen.findByRole('dialog', { name: 'Documents' });
     const directory = () => screen.getByRole('dialog', { name: 'Documents' });
-    fireEvent.click(within(directory()).getByRole('button', { name: 'Profile' }));
-    const profile = await screen.findByRole('dialog', { name: 'Memory profile' });
-    await within(profile).findByRole('heading', { name: 'Published profile' });
-    expect(profile.parentElement?.classList.contains('fixed-panel-overlay')).toBe(true);
-    fireEvent.click(within(profile).getByRole('button', { name: 'Back to documents' }));
-    fireEvent.click(within(directory()).getByRole('button', { name: 'Inferences' }));
-    const inferences = await screen.findByRole('dialog', { name: 'Inference review' });
-    expect(inferences.parentElement?.classList.contains('fixed-panel-overlay')).toBe(true);
-    fireEvent.click(await within(inferences).findByRole('button', { name: /Original inference/ }));
-    fireEvent.click(within(inferences).getByRole('button', { name: 'Edit' }));
-    fireEvent.change(within(inferences).getByRole('textbox', { name: 'Edit inference' }), { target: { value: 'Corrected inference.' } });
-    fireEvent.click(within(inferences).getByRole('button', { name: 'Save correction' }));
-    fireEvent.click(within(inferences).getByRole('button', { name: 'Confirm' }));
-    await within(inferences).findByText('No inferences');
+    // Profile 与 Inferences 在同一窗口内左右切换，不再另开弹窗。
+    fireEvent.click(within(directory()).getByRole('tab', { name: 'Profile' }));
+    await within(directory()).findByRole('heading', { name: 'Published profile' });
+    expect(screen.queryByRole('dialog', { name: 'Memory profile' })).toBeNull();
+    fireEvent.click(within(directory()).getByRole('tab', { name: 'Inferences' }));
+    const inferences = within(directory());
+    expect(screen.queryByRole('dialog', { name: 'Inference review' })).toBeNull();
+    fireEvent.click(await inferences.findByRole('button', { name: /Original inference/ }));
+    fireEvent.click(inferences.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(inferences.getByRole('textbox', { name: 'Edit inference' }), { target: { value: 'Corrected inference.' } });
+    fireEvent.click(inferences.getByRole('button', { name: 'Save correction' }));
+    fireEvent.click(inferences.getByRole('button', { name: 'Confirm' }));
+    await inferences.findByText('No inferences');
     expect(spy.lines).toContain('/inferences correct inf-review');
-    fireEvent.click(within(inferences).getByRole('button', { name: 'Back to documents' }));
     fireEvent.click(within(directory()).getByRole('button', { name: 'Close documents' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open pending review' }));
     const pending = screen.getByRole('dialog', { name: 'Pending review' });

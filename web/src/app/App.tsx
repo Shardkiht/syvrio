@@ -137,7 +137,6 @@ export default function App() {
     sessions,
     replyingSessionIds,
     health,
-    online,
     sidebarOpen,
     setSidebarOpen,
     toggleSidebar,
@@ -182,7 +181,6 @@ export default function App() {
     onChange={draft => reviseFailedEdit(messageEdit.sessionId, draft)}
     onRetry={() => void actOnLastMessage(messageEdit.sessionId, messageEdit.messageId, messageEdit.draft)}
     onDiscard={() => discardFailedEdit(messageEdit.sessionId)} />;
-  const model = health ? `${health.provider}/${health.model}` : 'Loading...';
   const outgoing = preview ? [] : deliveries.items.filter(item => (item.displaySessionId ?? item.sessionId) === chat.sessionId);
   const home = chat.sessionId === null && chat.messages.length === 0 && !loadingHistory && !outgoing.length;
   const thread = useComposerTransition(home, selectionVersion);
@@ -331,31 +329,6 @@ export default function App() {
               {currentSession
                 ? <SessionTitle key={currentSession.id} session={currentSession} editor={titleEditor} />
                 : <div className="topbar-title">{title}</div>}
-              <div className="topbar-model">
-                <div
-                  className={`connection ${online ? 'online' : 'offline'}`}
-                  data-testid="connection"
-                  title={online ? 'Connected' : 'Offline'}
-                >
-                  <span className="dot" />
-                  <span className="connection-label">{online ? 'Connected' : 'Offline'}</span>
-                </div>
-                <button
-                  type="button"
-                  className="model-info"
-                  data-testid="model-info"
-                  aria-label={`Open model choices: ${model}`}
-                  title={`${model} · Open model choices (Alt+M)`}
-                  onClick={() => void runCommand('/model')}
-                >
-                  <span>{health?.model || model}</span>
-                  <svg className="model-chevron" width="12" height="8" viewBox="0 0 12 8"
-                    fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-                    strokeLinejoin="round" aria-hidden="true" focusable="false">
-                    <path d="m2 2 4 4 4-4" />
-                  </svg>
-                </button>
-              </div>
             </div>
             <div className="topbar-actions">
               <button type="button" className="icon-button" aria-haspopup="dialog" aria-label="Read documents"
@@ -555,6 +528,7 @@ export default function App() {
           <DialogBoundary key={panel.topic ?? 'topics'} onDismiss={closeDialog}>
             <Suspense fallback={<PanelLoading />}>
               <TopicBrowser initialTopics={panel.topics} initialTopic={panel.topic ?? panel.document?.topic}
+                initialView={panel.view}
                 loading={panel.loading} loadError={panel.loadError} onRetryTopics={() => void runCommand('/topics')}
                 readTopics={async () => {
                   const list = await readTopicPanel('/topics', null);
@@ -562,7 +536,7 @@ export default function App() {
                   saveTopics(list.topics);
                   return list.topics;
                 }}
-                onOpenDocument={line => void runCommand(line)}
+                onRun={runCommand}
                 onClose={closeDialog} />
             </Suspense>
           </DialogBoundary>

@@ -16,6 +16,7 @@ import {
 } from './chat';
 import { isCommandLine, panelFor, resultPanelFor, readPanelTitle, panelMatches, type PendingAction, type ReviewPanel, type TopicsPanel } from '../commands/commands';
 import { cachedTopics, saveTopics } from '../commands/topicsCache';
+import { cachedReview, saveReview } from '../commands/reviewCache';
 import type { CommandInfo, CompactionPhase, ContextUsage, HealthResponse, SessionInfo } from '../../types';
 
 import { readEditFiles, saveEditFiles } from './editFiles';
@@ -114,7 +115,6 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const sessionsVersion = useRef(0);
   const commandSequence = useRef(0);
   const commandWaitingForSwitch = useRef<number | null>(null);
-  const reviewCache = useRef<Partial<Record<ReviewPanel['kind'], Pick<ReviewPanel, 'rows' | 'count'>>>>({});
 
   // 跨入移动端宽度时收起抽屉，避免桌面窗口缩窄后遮罩仍覆盖对话。
   useEffect(() => {
@@ -274,7 +274,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const sequence = ++commandSequence.current;
     const opening: ReviewPanel = {
       kind, title: kind === 'pending' ? 'Pending review' : 'Inference review',
-      rows: [], count: 0, ...reviewCache.current[kind], loading: true,
+      rows: [], count: 0, ...cachedReview(kind), loading: true,
     };
     setPanel(opening);
     try {
@@ -285,7 +285,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         throw new Error(result.message || 'Unable to load the list.');
       }
       if (sequence !== commandSequence.current) return;
-      reviewCache.current[kind] = { rows: next.rows, count: next.count };
+      saveReview(kind, { rows: next.rows, count: next.count });
       setPanel(current => current === opening ? next : current);
     } catch (error) {
       if (sequence !== commandSequence.current) return;
@@ -326,11 +326,23 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const requestLine = line.trim();
     if (!requestLine) return;
     const bare = requestLine.toLowerCase();
-    if (bare === '/pending' || bare === '/inferences') {
-      return openReview(bare === '/pending' ? 'pending' : 'inferences');
+    if (bare === '/pending') {
+      return openReview('pending');
     }
     if (bare === '/topics') {
       return openTopics();
+    }
+    // Documents 打开期间，Profile 与 Inferences 在窗口内切换页签，不再另开弹窗。
+    const documentTab = bare === '/profile' ? 'profile' : bare === '/inferences' ? 'inferences' : null;
+    if (documentTab && dialog?.kind === 'panel' && 'kind' in dialog.panel && dialog.panel.kind === 'topics') {
+      setPanel(current => current && 'kind' in current && current.kind === 'topics'
+        ? { ...current, view: documentTab } : current);
+      return;
+    }
+    if (bare === '/inferences' || bare === '/profile') {
+      // 独立命令直达 Documents 对应页签，目录列表随窗口加载。
+      setPanel({ kind: 'topics', view: bare === '/profile' ? 'profile' : 'inferences' });
+      return;
     }
     // 原生文件选择器必须在键盘或指针事件触发时打开。
     const native = catalog.find((entry) => entry.support === 'client' && entry.intent === 'pick_attachments'
@@ -408,7 +420,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       }
       const commandPanel = panelFor(result);
       if (result.status === 'ok' && commandPanel && 'rows' in commandPanel && canPresent()) {
-        reviewCache.current[commandPanel.kind] = { rows: commandPanel.rows, count: commandPanel.count };
+        saveReview(commandPanel.kind, { rows: commandPanel.rows, count: commandPanel.count });
       }
       if (review) {
         if (result.status !== 'ok' || !commandPanel || !('rows' in commandPanel) || commandPanel.kind !== review.kind) {

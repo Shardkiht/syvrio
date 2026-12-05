@@ -27,13 +27,13 @@ describe('TopicBrowser', () => {
   it('groups by category, filters by title or path, and reopens the list at the selected row', async () => {
     const readTopics = vi.fn();
     const readTopic = vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={readTopics} onClose={vi.fn()} />);
-    expect(screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent)).toEqual(['library', 'crafts']);
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} readTopics={readTopics} onClose={vi.fn()} />);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent)).toEqual(['library 1', 'crafts 2']);
     expect(screen.getByRole('button', { name: 'Materials 0 entries' })).toBeTruthy();
     const input = screen.getByRole<HTMLInputElement>('searchbox');
     fireEvent.change(input, { target: { value: 'CRAFTS' } });
     expect(screen.queryByRole('button', { name: /Reading notes/ })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'crafts' }).querySelector('mark')?.textContent).toBe('crafts');
+    expect(screen.getByRole('heading', { name: /^crafts/ }).querySelector('mark')?.textContent).toBe('crafts');
     fireEvent.change(input, { target: { value: 'TS/REA' } });
     const pathMatch = screen.getByRole('button', { name: /Pattern reading/ });
     expect(pathMatch.querySelector('small mark')?.textContent).toBe('ts/rea');
@@ -64,7 +64,7 @@ describe('TopicBrowser', () => {
     const readTopics = vi.fn(() => catalog.promise);
     const readTopic = vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
     const close = vi.fn();
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="library/reading" readTopics={readTopics} onClose={close} />);
+    render(<TopicBrowser onRun={vi.fn()} initialTopic="library/reading" readTopics={readTopics} onClose={close} />);
     expect(screen.getByRole('heading', { name: 'reading' })).toBeTruthy();
     expect(await screen.findByText(reading.entries[1].text)).toBeTruthy();
     expect(readTopics).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe('TopicBrowser', () => {
     const first = deferred<MemoryPage>();
     const second = deferred<MemoryPage>();
     vi.spyOn(api, 'memories').mockReset().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Reading notes/ }));
     expect(screen.getByRole('status').textContent).toBe('Loading entries…');
     fireEvent.click(screen.getByRole('button', { name: 'Back to documents' }));
@@ -97,7 +97,7 @@ describe('TopicBrowser', () => {
     const readTopics = vi.fn().mockRejectedValueOnce(new Error('Temporary outage.')).mockResolvedValueOnce(topics);
     const readTopic = vi.spyOn(api, 'memories').mockReset().mockRejectedValueOnce(new Error('Try again.')).mockResolvedValueOnce(reading);
     const onClose = vi.fn();
-    render(<TopicBrowser onOpenDocument={vi.fn()} readTopics={readTopics} onClose={onClose} />);
+    render(<TopicBrowser onRun={vi.fn()} readTopics={readTopics} onClose={onClose} />);
     expect(screen.getByRole('status').textContent).toBe('Loading topics…');
     expect((await screen.findByRole('alert')).textContent).toContain('Temporary outage.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -115,16 +115,16 @@ describe('TopicBrowser', () => {
   it('keeps the cached list visible while refreshing, replaces it in place, and offers retry on failure', () => {
     const onRetryTopics = vi.fn();
     const { rerender } = render(
-      <TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} loading readTopics={vi.fn()} onClose={vi.fn()} />,
+      <TopicBrowser onRun={vi.fn()} initialTopics={topics} loading readTopics={vi.fn()} onClose={vi.fn()} />,
     );
     expect(screen.getByText('Refreshing…')).toBeTruthy();
     rerender(
-      <TopicBrowser onOpenDocument={vi.fn()} initialTopics={[...topics, { topic: 'crafts/foam', title: 'Foam', entries: 3 }]} readTopics={vi.fn()} onClose={vi.fn()} />,
+      <TopicBrowser onRun={vi.fn()} initialTopics={[...topics, { topic: 'crafts/foam', title: 'Foam', entries: 3 }]} readTopics={vi.fn()} onClose={vi.fn()} />,
     );
     expect(screen.getByRole('button', { name: 'Foam 3 entries' })).toBeTruthy();
     expect(screen.queryByText('Refreshing…')).toBeNull();
     rerender(
-      <TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} loadError="Temporary outage." onRetryTopics={onRetryTopics} readTopics={vi.fn()} onClose={vi.fn()} />,
+      <TopicBrowser onRun={vi.fn()} initialTopics={topics} loadError="Temporary outage." onRetryTopics={onRetryTopics} readTopics={vi.fn()} onClose={vi.fn()} />,
     );
     expect(screen.getByRole('button', { name: 'Materials 0 entries' })).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('Temporary outage.');
@@ -134,7 +134,7 @@ describe('TopicBrowser', () => {
 
   it('shows only the retryable error when the first load fails with nothing cached', () => {
     const onRetryTopics = vi.fn();
-    render(<TopicBrowser onOpenDocument={vi.fn()} loadError="Temporary outage." onRetryTopics={onRetryTopics} readTopics={vi.fn().mockResolvedValue([])} onClose={vi.fn()} />);
+    render(<TopicBrowser onRun={vi.fn()} loadError="Temporary outage." onRetryTopics={onRetryTopics} readTopics={vi.fn().mockResolvedValue([])} onClose={vi.fn()} />);
     expect(screen.getByRole('alert').textContent).toContain('Temporary outage.');
     expect(screen.queryByText('Loading topics…')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -143,7 +143,7 @@ describe('TopicBrowser', () => {
 
   it('searches all memory text and requests only the selected page', async () => {
     const read = vi.spyOn(api, 'memories').mockReset().mockResolvedValue({ ...reading, next: 'cursor' });
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
+    render(<TopicBrowser onRun={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'seed' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     expect(read).toHaveBeenLastCalledWith('', 'seed', 'cursor', expect.any(AbortSignal));
@@ -157,7 +157,7 @@ describe('TopicBrowser', () => {
     vi.spyOn(api, 'memories').mockReset().mockResolvedValue({
       next: null, entries: [{ ...reading.entries[0], text }],
     });
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
+    render(<TopicBrowser onRun={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' 玻璃[a].É ' } });
     const item = await screen.findByRole('listitem');
     const body = item.querySelector('p')!;
@@ -170,7 +170,7 @@ describe('TopicBrowser', () => {
   it('keeps a manual edit inline and only writes after confirmation', async () => {
     vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
     const edit = vi.spyOn(api, 'editMemory').mockResolvedValue({ id: reading.entries[0].id });
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopic="library/reading" readTopics={vi.fn()} onClose={vi.fn()} />);
+    render(<TopicBrowser onRun={vi.fn()} initialTopic="library/reading" readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
     const input = screen.getByLabelText<HTMLTextAreaElement>('Memory text');
     expect(input.value).toBe(reading.entries[0].text);
@@ -190,7 +190,7 @@ describe('TopicBrowser', () => {
   it('adds a memory from an empty library after reviewing the topic and text', async () => {
     vi.spyOn(api, 'memories').mockReset().mockResolvedValue({ entries: [], next: null });
     const add = vi.spyOn(api, 'addMemory').mockResolvedValue({ id: 'synthetic' });
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={[]} readTopics={vi.fn().mockResolvedValue([])} onClose={vi.fn()} />);
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={[]} readTopics={vi.fn().mockResolvedValue([])} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'All memories' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add memory' }));
     fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'notes' } });
@@ -204,7 +204,7 @@ describe('TopicBrowser', () => {
 
   it('distinguishes an empty catalog from an unloaded catalog', () => {
     const readTopics = vi.fn();
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={[]} readTopics={readTopics} onClose={vi.fn()} />);
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={[]} readTopics={readTopics} onClose={vi.fn()} />);
     expect(screen.getByText('No topics yet.')).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(readTopics).not.toHaveBeenCalled();
@@ -225,8 +225,8 @@ describe('TopicBrowser', () => {
       .mockResolvedValueOnce({ ...initial, text: '你是克制的架构评审助手。', tokens: 12 })
       .mockResolvedValueOnce({ ...initial, text: defaultText, tokens: 11 });
 
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Soul' }));
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Soul' }));
     expect(readSoul).toHaveBeenCalledOnce();
     const editor = await screen.findByLabelText<HTMLTextAreaElement>('SOUL.md content');
     expect(editor.value).toBe('你是研究助手。');
@@ -277,8 +277,8 @@ describe('TopicBrowser', () => {
       .mockResolvedValueOnce(initial);
     vi.spyOn(api, 'saveSoul').mockReset().mockRejectedValueOnce(new Error('Write failed.'));
 
-    render(<TopicBrowser onOpenDocument={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Soul' }));
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Soul' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Disk unavailable.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     const editor = await screen.findByLabelText<HTMLTextAreaElement>('SOUL.md content');
