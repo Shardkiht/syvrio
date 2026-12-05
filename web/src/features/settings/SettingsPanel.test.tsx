@@ -138,15 +138,16 @@ describe('settings panel', () => {
     expect(lines.some(line => line.startsWith('refresh:'))).toBe(false);
   });
 
-  it('places separate scope and type controls in the search bar and restores chat mode', async () => {
+  it('keeps the type control in the search bar and moves the scope toggle to the list header', async () => {
     installFetch();
     render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
     await screen.findByTestId('model-deepseek-deepseek-pro');
     const toolbar = within(screen.getByRole('searchbox').closest('.model-toolbar') as HTMLElement);
-    const scope = toolbar.getByRole('button', { name: 'Show all models' });
     const type = toolbar.getByRole('button', { name: 'Model type' });
-    expect(scope).not.toBe(type);
     expect(toolbar.getByRole('button', { name: 'Refresh model list' })).toBeTruthy();
+    expect(toolbar.queryByRole('button', { name: 'Show all models' })).toBeNull();
+    const scope = within(screen.getByTestId('settings-models')).getByRole('button', { name: 'Show all models' });
+    expect(scope).not.toBe(type);
 
     expect(type.textContent).toBe('');
     expect(screen.queryByRole('menu')).toBeNull();
@@ -160,7 +161,7 @@ describe('settings panel', () => {
     expect(await screen.findByTestId('model-other-specialized')).toBeTruthy();
     expect(screen.queryByTestId('model-deepseek-deepseek-pro')).toBeNull();
 
-    fireEvent.click(toolbar.getByRole('button', { name: 'Show chat models' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show chat models' }));
     expect(type.getAttribute('data-filtered')).toBe('false');
     fireEvent.keyDown(type, { key: 'ArrowDown' });
     const active = screen.getByRole('menuitemradio', { name: 'All types' });

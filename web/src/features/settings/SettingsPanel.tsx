@@ -328,6 +328,7 @@ export function SettingsPanel({
         disabled={busy}
         aria-pressed={selected}
         data-testid={`model-${item.provider}-${item.model}`}
+        title={item.label || key}
         onClick={() => {
           setOptimisticModel(key);
           void run(`/model ${key}`, () => { void loadThinking(); }, () => setOptimisticModel(null));
@@ -445,17 +446,6 @@ export function SettingsPanel({
                         onChange={event => setModelQuery(event.target.value)}
                       />
                     </label>
-                    <button
-                      type="button"
-                      className="model-filter-toggle"
-                      aria-controls="settings-model-list"
-                      aria-label={showAllModels ? 'Show chat models' : 'Show all models'}
-                      title={showAllModels ? 'Show chat models' : 'Show all models'}
-                      onClick={toggleModelScope}
-                    >
-                      {showAllModels ? 'Show chat' : 'Show all'}
-                    </button>
-                    <span className="model-filter-divider" aria-hidden="true" />
                     <ModelTypePicker value={modelType} onChange={setType} />
                     {refreshButton}
                   </div>
@@ -463,26 +453,39 @@ export function SettingsPanel({
                   {catalog.error && <p className="provider-error" role="alert">{catalog.error}</p>}
                   <div className="model-choices" id="settings-model-list" data-testid="settings-models">
                     {loadingModel && !refreshing && !results && <div className="empty" role="status">Searching models…</div>}
-                    {recentModels.length > 0 ? (
-                      <>
-                        <div className="model-group" data-testid="settings-models-recent">
-                          <div className="model-group-label">Recent</div>
-                          <div className="model-group-items">
-                            {recentModels.map(renderModelOption)}
-                          </div>
+                    {recentModels.length > 0 && (
+                      <div className="model-group" data-testid="settings-models-recent">
+                        <div className="model-group-head">
+                          <span className="model-group-label">Recent</span>
+                          <span className="model-group-count">{recentModels.length}</span>
                         </div>
-                        {otherModels.length > 0 && (
-                          <div className="model-group" data-testid="settings-models-other">
-                            <div className="model-group-label">All models</div>
-                            <div className="model-group-items">
-                              {otherModels.map(renderModelOption)}
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      otherModels.map(renderModelOption)
+                        <div className="model-group-items">
+                          {recentModels.map(renderModelOption)}
+                        </div>
+                      </div>
                     )}
+                    {/* 范围开关跟随列表标题：搜索行只留搜索、类型和刷新，列表为空时仍可点开全部模型。 */}
+                    {results && (
+                      <div className="model-group-head model-scope-head">
+                        <span className="model-group-label">{query || modelType ? 'Matches' : 'All models'}</span>
+                        <span className="model-group-count">{otherModels.length}</span>
+                        <button
+                          type="button"
+                          className="model-filter-toggle"
+                          aria-controls="settings-model-list"
+                          aria-label={showAllModels ? 'Show chat models' : 'Show all models'}
+                          title={showAllModels ? 'Show chat models' : 'Show all models'}
+                          onClick={toggleModelScope}
+                        >
+                          {showAllModels ? 'Show chat' : 'Show all'}
+                        </button>
+                      </div>
+                    )}
+                    <div className="model-group" data-testid="settings-models-other">
+                      <div className="model-group-items">
+                        {otherModels.map(renderModelOption)}
+                      </div>
+                    </div>
                     {!loadingModel && results && results.items.length === 0 && (
                       <div className="empty" role="status">
                         {query || modelType ? 'No matching models.' : 'No models available.'}
