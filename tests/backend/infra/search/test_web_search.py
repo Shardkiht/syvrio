@@ -417,6 +417,27 @@ def test_warmup_follows_configured_capabilities(
     assert calls == ([config.base_url] if warm else [])
 
 
+def test_warmup_never_spawns_local_daemon(monkeypatch):
+    """conftest 的 autouse 夹具必须拦住真实 ensure_daemon。
+
+    没有本机 daemon 时，ensure_daemon 会轮询满 START_TIMEOUT=20s，而预热线程在
+    shutdown() 里被 join()，于是每个用例的 teardown 都卡 20 秒。这里把健康检查和
+    拉起动作都换成空实现，夹具一旦被移除，本用例就会超时失败。
+    """
+    import time
+
+    monkeypatch.setattr(daemon_module, "daemon_health", lambda *args, **kwargs: False)
+    monkeypatch.setattr(daemon_module, "_spawn_daemon", lambda command, log_path: None)
+    config = SearchConfig(
+        enabled=True, providers=["open_websearch"], transport="http", auto_start=True
+    )
+    started = time.monotonic()
+    assert (
+        daemon_module.warm_search_daemon(config, FetchConfig(providers=["open_websearch"])) is None
+    )
+    assert time.monotonic() - started < 1.0
+
+
 def test_build_fetch_router_from_config_defaults_to_open_websearch(tmp_path):
     from syvrio.backend.infra.config import FetchConfig
 

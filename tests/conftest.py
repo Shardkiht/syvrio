@@ -124,6 +124,21 @@ def isolate_llm_credentials(monkeypatch, tmp_path):
     return keys
 
 
+@pytest.fixture(autouse=True)
+def isolate_search_daemon_warmup(monkeypatch):
+    """测试不启动本机 open-websearch daemon。
+
+    WebBackend.startup() 的预热线程在 shutdown() 时会被 join()；没有 daemon 的环境里
+    ensure_daemon 会轮询满 START_TIMEOUT=20s，把每个用例的 teardown 卡死 20 秒。
+    只替换 ensure_daemon，保留 warm_search_daemon 自身的路由判断；需要真实或自定义
+    ensure_daemon 的用例可在用例内自行覆盖。
+    """
+    monkeypatch.setattr(
+        "syvrio.backend.modules.search.service.daemon.ensure_daemon",
+        lambda *args, **kwargs: None,
+    )
+
+
 @pytest.fixture
 def config(tmp_path):
     # 测试默认 keyword，避免依赖 fastembed 是否安装。
