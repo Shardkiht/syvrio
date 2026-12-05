@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from threading import Lock
 from urllib.parse import quote
 
 from platformdirs import user_data_path
@@ -14,6 +15,19 @@ from ...shared.errors import SyvrioError
 from ..persistence.files import atomic_write
 
 KEYRING_SERVICE = "syvrio"
+_REVISION_LOCK = Lock()
+# 进程内凭据修订号：保存或删除成功后递增，供依赖 Key 的缓存判断是否需要重建。
+_revision = 0
+
+
+def credential_revision() -> int:
+    return _revision
+
+
+def _bump_revision() -> None:
+    global _revision
+    with _REVISION_LOCK:
+        _revision += 1
 
 
 class CredentialStoreError(SyvrioError):
@@ -111,6 +125,7 @@ def set_password(env_name: str, password: str) -> None:
 
         try:
             keyring.set_password(KEYRING_SERVICE, env_name, password)
+            _bump_revision()
             return
         except Exception as error:
             from keyring.errors import NoKeyringError
@@ -122,6 +137,7 @@ def set_password(env_name: str, password: str) -> None:
 
     assert path is not None
     _write_encrypted(path, password.encode("utf-8"))
+    _bump_revision()
     if not existing:
         from ..observability.diagnostics import record_once
 
@@ -133,11 +149,13 @@ def delete_password(env_name: str) -> None:
     if path is not None and _has_file(path):
         # 即使旧版本地密钥环重新可用，这个名称仍沿用已选的存储后端。
         atomic_write(path, b"")
+        _bump_revision()
         return
 
     import keyring
 
     keyring.delete_password(KEYRING_SERVICE, env_name)
+    _bump_revision()
 
 
 def save_api_key(env_name: str, api_key: str) -> bool:

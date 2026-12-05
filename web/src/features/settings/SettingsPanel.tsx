@@ -9,6 +9,7 @@ import type { CommandResponse, HealthResponse, ModelSearchResponse, ModelType } 
 import { useModelCatalog } from './useModelCatalog';
 import { FeedbackMessage } from '../../shared/ActionFeedback';
 import { ProvidersSection } from './ProvidersSection';
+import { SearchSection } from './SearchSection';
 import { SoftwareUpdate } from './SoftwareUpdate';
 import { CheckIcon, FilterIcon, RefreshIcon, SearchIcon } from '../../shared/Icons';
 
@@ -116,7 +117,7 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
   );
 }
 
-type SectionKey = 'model' | 'appearance' | 'thinking' | 'context' | 'providers' | 'shortcuts' | 'about';
+type SectionKey = 'model' | 'appearance' | 'thinking' | 'context' | 'providers' | 'search' | 'shortcuts' | 'about';
 
 const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
   { key: 'model', label: 'Model', description: 'Active provider and model' },
@@ -124,6 +125,7 @@ const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
   { key: 'thinking', label: 'Thinking', description: 'Reasoning effort' },
   { key: 'context', label: 'Context', description: 'Context window size' },
   { key: 'providers', label: 'Providers', description: 'API keys and endpoints' },
+  { key: 'search', label: 'Search', description: 'Web search and fetch routing' },
   { key: 'shortcuts', label: 'Shortcuts', description: 'Keyboard shortcuts' },
   { key: 'about', label: 'About', description: 'Version and status' },
 ];
@@ -229,6 +231,11 @@ export function SettingsPanel({
   const refreshing = catalog.feedback?.kind === 'pending';
   const refreshControl = useRef<HTMLButtonElement>(null);
   const earliestStop = useRef(1);
+  // Search 区首次打开后保持挂载：切换分区不丢未保存的路由草稿，也避免重复读取设置。
+  const [searchVisited, setSearchVisited] = useState(false);
+  useEffect(() => {
+    if (section === 'search') setSearchVisited(true);
+  }, [section]);
 
   useLayoutEffect(() => {
     const spin = refreshControl.current?.querySelector('svg')?.getAnimations?.()[0];
@@ -573,6 +580,8 @@ export function SettingsPanel({
                 </div>}
               />
             )}
+
+            {searchVisited && <SearchSection active={section === 'search'} />}
 
             {section === 'shortcuts' && (
               <section className="settings-section" aria-labelledby="settings-shortcuts-title">

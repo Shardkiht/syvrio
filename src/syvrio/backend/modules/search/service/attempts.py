@@ -16,6 +16,8 @@ from syvrio.backend.modules.search.models import (
 )
 
 from ..repo.pauses import ProviderPauses, paused_failure, provider_failure
+from ..repo.usage import ProviderUsage
+from .providers.catalog import CLOUD_PROVIDERS
 
 MAX_IN_FLIGHT = 4
 HEDGE_DELAY = 0.25
@@ -24,16 +26,28 @@ _POOL = ThreadPoolExecutor(max_workers=_PROCESS_LIMIT, thread_name_prefix="searc
 _SLOTS = BoundedSemaphore(_PROCESS_LIMIT)
 
 
+def count_upstream(usage: ProviderUsage | None, provider: str, kind: str) -> None:
+    """只统计云端供应商真实发出的上游请求；本地与自托管供应商不计。"""
+    if usage is not None and provider in CLOUD_PROVIDERS:
+        usage.note(provider, kind)
+
+
 def _request(
-    attempt: SearchAttempt, timeout: float, pauses: ProviderPauses | None
+    attempt: SearchAttempt,
+    timeout: float,
+    pauses: ProviderPauses | None,
+    usage: ProviderUsage | None = None,
 ) -> tuple[list[SearchResult], list[SearchFailure], bool]:
     try:
         results = attempt.provider.search(replace(attempt.query, timeout=timeout))
-        return results, list(getattr(attempt.provider, "last_partial_failures", ()) or ()), True
     except ProviderError as exc:
+        count_upstream(usage, attempt.name, "search")
         return [], [provider_failure(attempt.name, exc, pauses)], False
     except Exception as exc:
+        count_upstream(usage, attempt.name, "search")
         return [], [SearchFailure(attempt.name, "unavailable", str(exc))], False
+    count_upstream(usage, attempt.name, "search")
+    return results, list(getattr(attempt.provider, "last_partial_failures", ()) or ()), True
 
 
 class SearchRun:
@@ -44,12 +58,14 @@ class SearchRun:
         max_requests: int,
         pauses: ProviderPauses | None,
         failures: list[SearchFailure],
+        usage: ProviderUsage | None = None,
     ) -> None:
         self.pending = attempts
         self.deadline = time.perf_counter() + timeout
         self.max_requests = max_requests
         self.pauses = pauses
         self.failures = failures
+        self.usage = usage
         self.attempted: list[str] = []
         self.timed_out = False
         self.budget_exhausted = False
@@ -106,7 +122,11 @@ class SearchRun:
                             _SLOTS.release()
                             continue
                         future = _POOL.submit(
-                            _request, attempt, round(max(remaining, 0.05), 3), self.pauses
+                            _request,
+                            attempt,
+                            round(max(remaining, 0.05), 3),
+                            self.pauses,
+                            self.usage,
                         )
                     except BaseException:
                         _SLOTS.release()

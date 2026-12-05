@@ -6,6 +6,7 @@ include_answer/raw_content/images 均关闭，只取网页结果。
 
 from __future__ import annotations
 
+import time
 from typing import Any, Callable
 
 import httpx
@@ -15,15 +16,19 @@ from syvrio.backend.modules.search.models import (
     FetchResult,
     ProviderError,
     ProviderErrorKind,
+    QuotaSnapshot,
     SearchQuery,
     SearchResult,
 )
 from syvrio.backend.modules.search.service.base import truncate_fetch_content
+from syvrio.backend.modules.search.service.providers.catalog import PROVIDERS
 
 from ..http_client import JsonApiClient
 
 NAME = "tavily"
 DEFAULT_BASE_URL = "https://api.tavily.com"
+# 官方用量接口：只读账户用量，不计费。
+USAGE_PATH = "/usage"
 
 
 class TavilySearchProvider:
@@ -112,6 +117,67 @@ class TavilyFetchProvider:
             content=text,
             truncated=truncated,
         )
+
+
+class TavilyQuota:
+    """官方用量接口 GET /usage：返回账户套餐的额度与已用量，不产生搜索计费。
+
+    key.limit 为 null 表示这把 Key 不单独限量，额度以账户套餐为准。
+    Key 在查询时才读取：面板里换了 Key 立即生效。
+    """
+
+    name = NAME
+
+    def __init__(
+        self,
+        read_key: Callable[[str], str],
+        *,
+        timeout: float = 10.0,
+        base_url: str = DEFAULT_BASE_URL,
+        client_factory: Callable[[], httpx.Client] | None = None,
+        clock: Callable[[], float] = time.time,
+    ):
+        self._client = JsonApiClient(NAME, base_url, timeout, client_factory)
+        self._client.error_mapper = _api_error
+        self._read_key = read_key
+        self._clock = clock
+
+    def quota(self) -> QuotaSnapshot:
+        key = self._read_key(PROVIDERS[NAME].key_env)
+        if not key:
+            # 没有 Key 不发请求：上游只会回 401。
+            raise ProviderError(NAME, ProviderErrorKind.AUTH, "未配置 API Key")
+        response = self._client.get_json(USAGE_PATH, {"Authorization": f"Bearer {key}"})
+        payload = self._client.parse_json(response)
+        scoped = _object(payload.get("key"))
+        account = _object(payload.get("account"))
+        # Key 单独限量时以它为准，否则看账户套餐的额度与用量。
+        own_limit = _number(scoped, "limit")
+        limit = own_limit if own_limit is not None else _number(account, "plan_limit")
+        used = _number(scoped, "usage") if own_limit is not None else _number(account, "plan_usage")
+        remaining = limit - used if limit is not None and used is not None else None
+        return QuotaSnapshot(
+            provider=NAME,
+            limit=limit,
+            # 已用量可能超过额度（按量付费），剩余不记成负数。
+            remaining=max(remaining, 0) if remaining is not None else None,
+            reset_at=None,
+            window="",
+            source="upstream",
+            at=self._clock(),
+        )
+
+
+def _object(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _number(source: dict[str, Any], name: str) -> int | None:
+    value = source.get(name)
+    # JSON 里的数字可能是 int 或 float；bool 是 int 的子类，不能当额度。
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return int(value)
+    return None
 
 
 def _failed_reason(payload: dict[str, Any]) -> str:

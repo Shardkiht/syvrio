@@ -1,0 +1,17 @@
+"""官方额度查询器的登记入口。
+
+只收录已实测核实的官方接口；没有的供应商不登记，额度只靠响应头被动采集与本机实耗。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from syvrio.backend.infra.config import read_api_key
+from syvrio.backend.modules.search.protocols import QuotaQueryable
+
+from .providers.tavily import TavilyQuota
+
+
+def official_quota_sources(read_key: Callable[[str], str] = read_api_key) -> list[QuotaQueryable]:
+    return [TavilyQuota(read_key)]

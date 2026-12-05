@@ -18,7 +18,13 @@ from syvrio.backend.modules.agent.models import (
 from syvrio.backend.modules.memory import MemoryService, rename_session
 from syvrio.backend.modules.sessions import Session, SessionGateway
 
-from ....infra.config import ChatConfig, Config, LLMConfig, load_config
+from ....infra.config import (
+    ChatConfig,
+    Config,
+    LLMConfig,
+    credential_revision,
+    load_config,
+)
 from ....infra.llm.catalog import effective_context_window
 from ....infra.observability.latency import track_turn
 from ....infra.persistence.attachments import AttachmentBatch
@@ -407,9 +413,16 @@ class AgentRuntime:
             cached = self._meter_tools = settings, estimate_tool_tokens(tools.schemas())
         return cached[1]
 
-    def _tool_settings(self) -> tuple[dict, dict, int]:
+    def _tool_settings(self) -> tuple[dict, dict, int, int]:
+        # 工具规格还取决于凭据：缺少必需 Key 的供应商不会进入工具的 providers 枚举，
+        # 所以换 Key 后也要重新估算工具占用的上下文。
         config = self.app_config
-        return asdict(config.search), asdict(config.fetch), config.retrieval.default_limit
+        return (
+            asdict(config.search),
+            asdict(config.fetch),
+            config.retrieval.default_limit,
+            credential_revision(),
+        )
 
     def rename(self, title: str) -> None:
         rename_session(self.sessions, self.current, title)

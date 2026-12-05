@@ -16,7 +16,7 @@ from syvrio.backend.modules.search.models import ProviderError, ProviderErrorKin
 from syvrio.backend.modules.search.service.base import DEFAULT_FAKE_IP_CIDRS, DEFAULT_FAKE_IPV4
 
 from .providers.catalog import OPEN_WEBSEARCH, uses_websearch_daemon
-from .providers.open_websearch import npx_command
+from .providers.open_websearch import launcher_available, npx_command
 
 START_TIMEOUT = 20.0
 HEALTH_TIMEOUT = 1.5
@@ -33,6 +33,17 @@ def daemon_health(base_url: str, timeout: float = HEALTH_TIMEOUT) -> bool:
         return isinstance(payload, dict) and payload.get("status") == "ok"
     except (httpx.HTTPError, ValueError):
         return False
+
+
+def daemon_ready(search: SearchConfig) -> bool:
+    """本机能否使用 open-websearch：daemon 已在运行，或找得到启动它的命令。
+
+    先查 PATH，不发起请求；找不到启动命令（例如 daemon 跑在容器里）时，
+    才按 HTTP 传输探一次 daemon 地址。
+    """
+    if launcher_available():
+        return True
+    return uses_websearch_daemon(search.transport) and daemon_health(search.base_url)
 
 
 def ensure_daemon(

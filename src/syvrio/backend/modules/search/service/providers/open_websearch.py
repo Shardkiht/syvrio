@@ -65,6 +65,14 @@ def npx_command(
     return [resolved, *args]
 
 
+def launcher_available() -> bool:
+    """本机是否找得到能启动 open-websearch 的命令：已安装的命令，或 npx。"""
+    return any(
+        shutil.which(command) or shutil.which(f"{command}.cmd")
+        for command in ("open-websearch", "npx")
+    )
+
+
 def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 

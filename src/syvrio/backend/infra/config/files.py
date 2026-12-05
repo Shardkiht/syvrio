@@ -175,3 +175,9 @@ class ConfigFiles:
             record = {"entry": self.paths["config.toml"].name, "files": updates}
             atomic_write(self.journal, json.dumps(record, ensure_ascii=False).encode("utf-8"))
             self.recover()
+
+    def write_entry(self, content: str) -> None:
+        """只替换入口文件的原文（保留注释），与整体写入共用事务日志和原子替换。"""
+        record = {"entry": self.paths["config.toml"].name, "files": {"config.toml": content}}
+        atomic_write(self.journal, json.dumps(record, ensure_ascii=False).encode("utf-8"))
+        self.recover()

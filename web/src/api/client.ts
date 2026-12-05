@@ -24,6 +24,10 @@ import type {
   MemoryRow,
   InferenceSource,
   ChatSearchHit,
+  SearchQuotaResponse,
+  SearchRoutingRequest,
+  SearchSettings,
+  SearchSettingsUpdate,
   SessionDeletionPreview,
   SessionListResponse,
   SoulDocument,
@@ -215,6 +219,32 @@ export const api = {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(body),
+    }),
+
+  // 联网搜索设置：只在进入面板时读取一次，额度刷新必须由用户显式触发。
+  searchSettings: (signal?: AbortSignal) =>
+    jsonRequest<SearchSettings>('/api/search/settings', { signal, cache: 'no-store' }),
+  updateSearchRouting: (body: SearchRoutingRequest) =>
+    jsonRequest<SearchSettingsUpdate>('/api/search/routing', {
+      method: 'PATCH', headers: jsonHeaders, body: JSON.stringify(body),
+    }),
+  resetSearchRouting: () =>
+    jsonRequest<SearchSettingsUpdate>('/api/search/routing/reset', { method: 'POST', headers: jsonHeaders }),
+  setSearchProviderKey: (id: string, apiKey: string) =>
+    jsonRequest<SearchSettingsUpdate>(`/api/search/providers/${encodeURIComponent(id)}/key`, {
+      method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ api_key: apiKey }),
+    }),
+  deleteSearchProviderKey: (id: string) =>
+    jsonRequest<SearchSettingsUpdate>(`/api/search/providers/${encodeURIComponent(id)}/key`, {
+      method: 'DELETE', headers: jsonHeaders,
+    }),
+  refreshSearchQuota: (id: string) =>
+    jsonRequest<SearchQuotaResponse>(`/api/search/providers/${encodeURIComponent(id)}/quota/refresh`, {
+      method: 'POST', headers: jsonHeaders,
+    }),
+  resumeSearchProvider: (id: string) =>
+    jsonRequest<SearchSettingsUpdate>(`/api/search/providers/${encodeURIComponent(id)}/resume`, {
+      method: 'POST', headers: jsonHeaders,
     }),
 
   commands: () => jsonRequest<CommandCatalogResponse>('/api/commands'),

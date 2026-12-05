@@ -18,6 +18,10 @@ export const ErrorCode = {
   STALE_MESSAGE: 'stale_message',
   SESSION_MISMATCH: 'session_mismatch',
   SESSION_NOT_FOUND: 'session_not_found',
+  // 联网搜索设置：保存被拒说明服务端状态已与面板不一致，需要重新读取。
+  SEARCH_KEY_REQUIRED: 'search_key_required',
+  SEARCH_INVALID_ROUTING: 'search_invalid_routing',
+  SEARCH_UNKNOWN_PROVIDER: 'search_unknown_provider',
 } as const;
 
 /**

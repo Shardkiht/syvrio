@@ -102,6 +102,8 @@ class ErrorMessage:
     EDITED_TEXT_CANNOT_BE_BLANK = "Edited text cannot be blank."
     EDITED_TEXT_REQUIRES_ID = "Edited text requires /{} {} <id>."
     EDITING_A_MESSAGE_REQUIRES_ITS_SESSION = "Editing a message requires its session."
+    ENABLE_AT_LEAST_ONE_WEB_SEARCH_PROVIDER = "Enable at least one web search provider."
+    ENABLED_MUST_BE_A_BOOLEAN = "enabled must be a boolean."
     EMBEDDING_CONTAINS_NO_DIMENSIONS_OR_HAS_NON_FINITE_VALUES = (
         "Embedding contains no dimensions or has non-finite values."
     )
@@ -192,6 +194,13 @@ class ErrorMessage:
     )
     ONLY_THE_LATEST_TURN_CAN_BE_UNDONE = "Only the latest turn can be undone."
     ONLY_THE_LATEST_USER_MESSAGE_CAN_BE_EDITED = "Only the latest user message can be edited."
+    OPEN_WEBSEARCH_CANNOT_FETCH_PAGE_CONTENT_OVER_MCP_STDIO_TRANSPORT = (
+        "open-websearch cannot fetch page content over MCP (stdio) transport. "
+        "Switch to the HTTP transport."
+    )
+    OPEN_WEBSEARCH_CANNOT_RUN_ON_THIS_DEVICE_INSTALL_NODE_JS_OR_START_THE_DAEMON = (
+        "open-websearch cannot run on this device. Install Node.js (npx) or start the daemon."
+    )
     PENDING_ITEM_NOT_FOUND = "Pending item not found: {}"
     PENDING_REFERENCES_MUST_IDENTIFY_EXISTING_MEMORIES = (
         "Pending references must identify existing memories."
@@ -201,10 +210,16 @@ class ErrorMessage:
     PROVIDERS_MUST_BE_A_VALID_JSON_ARRAY_OR_PROVIDER_NAME = (
         "providers must be a valid JSON array or provider name"
     )
+    PROVIDER_LISTS_MAY_ONLY_CONTAIN_PROVIDER_NAMES = (
+        "Provider lists may only contain provider names."
+    )
     PROVIDE_A_FILE_COUNT_FOR_STREAMED_DOCUMENTS = "Provide a file count for streamed documents."
     PROVIDE_A_MEMORY_DRAFT_OR_AT_LEAST_ONE_UPDATE = "Provide a memory draft or at least one update."
     PROVIDE_A_NONEMPTY_RECALL_QUERY = "Provide a nonempty recall query."
     PROVIDE_A_START_OR_AN_END_FOR_A_TIME_RANGE = "Provide a start or an end for a time range."
+    QUOTA_FOR_COULD_NOT_BE_READ_TRY_AGAIN_LATER = (
+        "Quota for {} could not be read. Try again later."
+    )
     RECALL_CANDIDATES_CANNOT_BE_EMPTY = "Recall candidates cannot be empty."
     RECALL_LIMIT_MUST_BE_A_POSITIVE_INTEGER = "Recall limit must be a positive integer."
     REOPEN_THE_ORIGINAL_CONVERSATION_TO_RECOVER_THIS_MESSAGE = (
@@ -215,6 +230,9 @@ class ErrorMessage:
     )
     RESPONSE_SIZE_LIMIT_MIB = "Response exceeds the {} MiB limit."
     RESTORE_THE_MATCHING_ATTACHMENT_ARCHIVE = "Restore the matching attachment archive."
+    ROUTING_WAS_NOT_SAVED_CHECK_THAT_CONFIG_TOML_IS_WRITABLE = (
+        "Routing was not saved. Check that config.toml is writable."
+    )
     RUN_TURN_WITHOUT_BEGIN_TURN = "run_turn without begin_turn"
     SEARCH_ENGINE_ENTRIES_MUST_BE_STRINGS = "search_engine entries must be strings"
     SEARCH_ENGINE_MUST_BE_A_LIST_OF_STRINGS = "search_engine must be a list of strings"
@@ -225,6 +243,11 @@ class ErrorMessage:
         "search_engine must be a valid JSON array or engine name"
     )
     SEARCH_IS_DISABLED = "Search is disabled."
+    SEARCH_PROVIDER_CANNOT_FETCH_PAGE_CONTENT = "Search provider {} cannot fetch page content."
+    SEARCH_PROVIDER_DOES_NOT_USE_AN_API_KEY = "Search provider {} does not use an API key."
+    SEARCH_PROVIDER_NEEDS_AN_API_KEY_BEFORE_IT_CAN_BE_ENABLED = (
+        "Search provider {} needs an API key before it can be enabled."
+    )
     SEARCH_QUERY_CANNOT_BE_EMPTY = "Search query cannot be empty."
     SEARXNG_INSTANCE_URL_CANNOT_BE_EMPTY = "SearXNG instance URL cannot be empty."
     SEARXNG_INSTANCE_URL_HAS_AN_INVALID_PORT = "SearXNG instance URL has an invalid port."
@@ -236,6 +259,10 @@ class ErrorMessage:
         "SearXNG instance URL must not contain query parameters or fragments."
     )
     SEARXNG_INSTANCE_URL_MUST_USE_HTTP_OR_HTTPS = "SearXNG instance URL must use http or https."
+    SEARXNG_IS_NOT_CONFIGURED_SET_SEARXNG_BASE_URL_IN_CONFIG_TOML = (
+        "SearXNG is not configured. Start an instance at the default address or set "
+        "search.searxng_base_url in config.toml."
+    )
     SELECT_ONLY_ONE_SESSION_ACTION = "Select only one session action."
     SEND_A_JSON_CONFIRMATION = "Send a JSON confirmation."
     SEND_FILES_AS_MULTIPART_FORM_DATA = "Send files as multipart form data."
@@ -260,6 +287,15 @@ class ErrorMessage:
     )
     SUPPLY_ONLY_ONE_EDITED_TEXT_FIELD = "Supply only one edited text field."
     TEMPORARY_DOWNLOAD_STORAGE_IS_UNAVAILABLE = "Temporary download storage is unavailable."
+    THE_API_KEY_MUST_BE_1_TO_CHARACTERS_AND_CONTAIN_NO_CONTROL_CHARACTERS = (
+        "The API key must be 1 to {} characters and contain no control characters."
+    )
+    THE_SYSTEM_CREDENTIAL_STORE_IS_UNAVAILABLE_THE_API_KEY_WAS_NOT_DELETED = (
+        "The system credential store is unavailable. The API key was not deleted."
+    )
+    THE_SYSTEM_CREDENTIAL_STORE_IS_UNAVAILABLE_THE_API_KEY_WAS_NOT_SAVED = (
+        "The system credential store is unavailable. The API key was not saved."
+    )
     THE_CORRECTION_IS_EMPTY_OR_CONTAINS_CREDENTIALS = (
         "The correction is empty or contains credentials."
     )
@@ -340,6 +376,7 @@ class ErrorMessage:
     UNKNOWN_EXTERNAL_SEARCH_PROVIDER = "Unknown external search provider: {}"
     UNKNOWN_OPERATION = "Unknown operation."
     UNKNOWN_OPTIONAL_SEARCH_PROVIDER = "Unknown optional search provider: {}"
+    UNKNOWN_SEARCH_PROVIDER = "Unknown search provider: {}."
     UNKNOWN_PROVIDER = "Unknown provider."
     UNKNOWN_PROVIDER_ACTION = "Unknown provider action."
     UNKNOWN_SOURCE_MEMORY_IN_THE_SELECTED_REVISION = (
@@ -446,3 +483,13 @@ class ErrorCode:
     EDIT_CONFLICT = "edit_conflict"
     INACTIVE_TURN = "inactive_turn"
     INSERTION_UNAVAILABLE = "insertion_unavailable"
+
+    # 联网搜索设置被拒绝的原因：供应商、Key 与路由。
+    SEARCH_UNKNOWN_PROVIDER = "search_unknown_provider"
+    SEARCH_KEY_NOT_SUPPORTED = "search_key_not_supported"
+    SEARCH_KEY_REQUIRED = "search_key_required"
+    SEARCH_INVALID_ROUTING = "search_invalid_routing"
+    SEARCH_INVALID_KEY = "search_invalid_key"
+    SEARCH_CONFIG_UNWRITABLE = "search_config_unwritable"
+    SEARCH_CREDENTIAL_STORE = "search_credential_store"
+    SEARCH_QUOTA_UNAVAILABLE = "search_quota_unavailable"

@@ -15,6 +15,8 @@ __all__ = [
     "CachedSearch",
     "ProviderErrorKind",
     "ProviderError",
+    "ProviderUsageView",
+    "QuotaSnapshot",
     "SearchFailure",
     "SearchOutcome",
     "SearchAttempt",
@@ -22,8 +24,12 @@ __all__ = [
     "FetchResult",
     "ProviderPause",
     "ProviderSpec",
+    "SearchProviderView",
     "SearchQuery",
     "SearchResult",
+    "SearchSettingsError",
+    "SearchSettingsView",
+    "SettingsUpdate",
 ]
 
 if TYPE_CHECKING:
@@ -90,10 +96,15 @@ class ProviderPause:
 
 @dataclass(frozen=True)
 class ProviderSpec:
+    # 终端里展示的中文说明。
     label: str
     key_env: str | None = None
     optional_key: bool = False
     fetch: bool = True
+    # local：本地 daemon；self_hosted：自托管服务；cloud：使用 Key 的云端服务。
+    kind: str = "cloud"
+    # 供接口客户端展示的名称；留空时沿用 label。
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -209,3 +220,86 @@ class CachedSearch:
     # complete / incomplete / ""（非 compare 策略）。
     verification: str = ""
     failed: list[SearchFailure] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class QuotaSnapshot:
+    """某一时刻的额度快照；数值都来自上游，未知为 None。"""
+
+    provider: str
+    limit: int | None
+    remaining: int | None
+    reset_at: float | None
+    # 额度窗口的描述，例如 60s；未知为空串。
+    window: str
+    # upstream：官方额度接口；headers：正常请求响应头的被动采集。
+    source: str
+    at: float
+
+
+class SearchSettingsError(SyvrioError, Exception):
+    """联网搜索设置被拒绝；reason 是入口层映射状态码与文案的稳定标识。
+
+    文案不在这里拼接：入口层按 reason 从 ErrorMessage 取模板，provider 与 detail
+    只作为模板参数和排查线索。
+    """
+
+    def __init__(self, reason: str, *, provider: str = "", detail: str = "") -> None:
+        super().__init__(f"{reason}: {provider}" if provider else reason)
+        self.reason = reason
+        self.provider = provider
+        self.detail = detail
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderUsageView:
+    """本机当月的真实上游请求数；缓存命中不计。"""
+
+    month: str
+    search: int
+    fetch: int
+
+
+@dataclass(frozen=True, slots=True)
+class SearchProviderView:
+    id: str
+    label: str
+    # local：本地 daemon；self_hosted：自托管；cloud：需要或可选 Key 的云端服务。
+    kind: str
+    search: bool
+    fetch: bool
+    # 当前不能抓取的原因标识（unsupported / mcp_transport）；可抓取时为空串。
+    fetch_reason: str
+    key_env: str
+    key_required: bool
+    has_key: bool
+    # key / anonymous / local；任何视图都不携带 Key 本身。
+    auth_mode: str
+    paused: bool
+    pause_reason: str
+    resume_at: float | None
+    quota_supported: bool
+    quota: QuotaSnapshot | None
+    usage: ProviderUsageView
+    # 本地与自托管供应商是否已具备运行条件；云端供应商恒为 true。
+    configured: bool
+    # 未就绪的原因：instance_url（默认地址上没有 SearXNG 实例）、daemon（本机无法运行
+    # open-websearch）；已就绪时为空串。
+    unconfigured: str
+
+
+@dataclass(frozen=True, slots=True)
+class SearchSettingsView:
+    enabled: bool
+    transport: str
+    search_providers: list[str]
+    fetch_providers: list[str]
+    providers: list[SearchProviderView]
+
+
+@dataclass(frozen=True, slots=True)
+class SettingsUpdate:
+    """一次写入后的最新视图，以及是否需要在后台探活或启动本地 daemon。"""
+
+    view: SearchSettingsView
+    warm_daemon: bool

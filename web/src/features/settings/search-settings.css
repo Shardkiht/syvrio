@@ -1,0 +1,229 @@
+/* 联网搜索设置：沿用设置面板的卡片、标签与按钮语言（provider-*、settings-hint、confirm-actions），
+   动效统一走 styles.css 里的 motion token，并尊重系统的“减少动态效果”设置。 */
+
+/* 分区切换后保持挂载以保留草稿；必须显式隐藏，否则会被 .settings-section 的 flex 盖住。 */
+.search-section[hidden] { display: none; }
+.search-section > .search-body {
+  flex: 1;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.search-tab-body { display: flex; flex-direction: column; gap: 16px; }
+
+/* 左右切换的页签：下划线跟随选中的页签滑动。 */
+.search-tabs { position: relative; display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.search-tabs [role="tab"] {
+  min-height: 36px; padding: 6px 12px;
+  border: 0; background: none;
+  color: var(--muted); font-size: 14px; font-weight: 550;
+}
+.search-tabs [role="tab"]:hover { color: var(--text); }
+.search-tabs [role="tab"][aria-selected="true"] { color: var(--accent); }
+.search-tab-ink {
+  position: absolute; bottom: -1px; left: 0; height: 2px; border-radius: 2px;
+  background: var(--accent); pointer-events: none;
+}
+
+.search-topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+}
+.search-switch-row { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+
+/* 开关：小号用于路由行，大号用于总开关。按下时滑块会朝轨道内侧略微拉长。 */
+.search-switch {
+  flex: none; width: 34px; height: 20px; padding: 2px;
+  border: 1px solid var(--border-strong); border-radius: 999px;
+  background: var(--panel-3); cursor: pointer;
+}
+.search-switch::before {
+  content: ""; display: block; width: 14px; height: 14px; border-radius: 999px;
+  background: var(--panel); box-shadow: var(--shadow-sm);
+}
+.search-switch:active:not(:disabled)::before { width: 18px; }
+.search-switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.search-switch[aria-checked="true"]::before { transform: translateX(14px); background: var(--accent-contrast); }
+.search-switch[aria-checked="true"]:active:not(:disabled)::before { transform: translateX(10px); }
+.search-switch:disabled { opacity: .55; cursor: default; }
+.search-switch-lg { width: 42px; height: 24px; }
+.search-switch-lg::before { width: 18px; height: 18px; }
+.search-switch-lg:active:not(:disabled)::before { width: 22px; }
+.search-switch-lg[aria-checked="true"]::before { transform: translateX(18px); }
+.search-switch-lg[aria-checked="true"]:active:not(:disabled)::before { transform: translateX(14px); }
+
+.search-reset, .search-reset-confirm button, .search-refresh, .search-unsaved .confirm-actions button,
+.search-pause button {
+  min-height: 32px; padding: 5px 11px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel-2); color: var(--text); font-size: 13.5px;
+}
+.search-reset:disabled, .search-reset-confirm button:disabled, .search-refresh:disabled,
+.search-unsaved .confirm-actions button:disabled, .search-pause button:disabled { opacity: .55; cursor: default; }
+.search-reset:enabled:hover, .search-reset-confirm button:enabled:hover, .search-refresh:enabled:hover,
+.search-unsaved .confirm-actions button:enabled:hover, .search-pause button:enabled:hover { border-color: var(--border-strong); }
+.search-reset-confirm {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13.5px;
+}
+.search-reset-confirm .danger { color: var(--danger); border-color: var(--danger); }
+.search-unsaved .confirm-actions .search-save,
+.search-unsaved .confirm-actions .search-save:enabled:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- 云端凭据与额度 ---------- */
+
+.search-cards { display: flex; flex-direction: column; gap: 8px; }
+.search-card {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel);
+}
+.search-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.search-card-name { font-weight: 600; }
+.search-card-env {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font: 12px/1.5 var(--font-mono);
+}
+.search-card-buttons { margin-left: auto; }
+.search-card > .provider-editor { margin-top: 0; }
+.search-card > .action-feedback { margin: 0; }
+.search-pause {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  padding: 7px 10px; border-radius: 8px; background: var(--danger-soft);
+  color: var(--danger); font-size: 13.5px; line-height: 1.5;
+}
+.search-quota {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 4px 12px;
+  padding-top: 7px; border-top: 1px solid var(--border);
+  color: var(--muted); font-size: 13.5px; line-height: 1.5;
+}
+.search-quota-body { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.search-quota-bar {
+  height: 6px; border-radius: 999px; background: var(--panel-3); overflow: hidden;
+}
+.search-quota-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+/* 有官方接口但还没查过：轨道留空。没有官方额度接口：整条画成灰色，不编造百分比，小字说明原因。 */
+.search-quota-bar[data-state="none"] > span { background: var(--border-strong); }
+.search-quota-hint { font-size: 12.5px; }
+.search-refresh { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+
+/* ---------- 路由与优先级 ---------- */
+
+.search-routes { display: flex; flex-direction: column; gap: 10px; }
+.search-route-list { display: flex; flex-direction: column; gap: 6px; }
+.search-route {
+  display: flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 6px 8px 6px 6px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel);
+  font-size: 14px;
+}
+.search-route-off { background: transparent; border-style: dashed; color: var(--muted); }
+.search-route[data-dragging] { opacity: .55; border-style: solid; }
+/* 手柄与序号占固定的位置，未启用的行留空，名称因此始终对齐。 */
+.search-route-lead { flex: none; display: inline-flex; align-items: center; gap: 4px; width: 42px; }
+.search-route-divider {
+  display: flex; align-items: center; gap: 8px; margin-top: 4px;
+  color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+}
+.search-route-divider::before, .search-route-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.search-route-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.search-route-name small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.search-route-off .search-route-name { color: var(--muted); }
+
+.search-grip { display: inline-flex; flex: none; color: var(--muted); cursor: grab; }
+.search-grip:active { cursor: grabbing; }
+.search-index {
+  flex: none; min-width: 22px; height: 22px; padding-inline: 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.search-route-tags { flex: none; display: inline-flex; gap: 4px; }
+.search-tag {
+  flex: none; padding: 1px 8px; border-radius: 999px;
+  background: var(--panel-2); color: var(--muted); font-size: 12px; line-height: 1.6; white-space: nowrap;
+}
+.search-tag[data-kind="key"] { background: var(--accent-soft); color: var(--accent); }
+.search-tag[data-kind="local"], .search-tag[data-kind="self_hosted"] { background: var(--panel-3); }
+.search-tag[data-kind="paused"], .search-tag[data-kind="missing"] {
+  background: var(--danger-soft); color: var(--danger);
+}
+
+.search-route-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.search-steps { display: inline-flex; gap: 4px; }
+/* 未启用的行与总开关关闭时藏掉排序按钮和开关，但保留位置。 */
+.search-route-off .search-steps, .search-routes[data-locked] .search-route-actions { visibility: hidden; }
+.search-step {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
+  background: none; color: var(--muted);
+}
+.search-step:enabled:hover { background: var(--panel-2); color: var(--text); }
+.search-step:disabled { opacity: .35; cursor: default; }
+.search-routes[data-locked] .search-route { opacity: .6; }
+.search-routes[data-locked] .search-grip { cursor: default; }
+
+/* ---------- 贴底的未保存提示与报错 ---------- */
+
+.search-dock {
+  position: sticky; bottom: calc(-1 * 22px); z-index: 2;
+  display: grid; gap: 8px; margin-top: auto;
+}
+.search-unsaved {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  margin-inline: -4px; padding: 10px 12px;
+  border: 1px solid var(--border-strong); border-radius: 10px;
+  background: var(--panel); box-shadow: var(--shadow-md);
+  font-size: 13.5px; line-height: 1.5;
+}
+.search-unsaved[data-open="false"] {
+  opacity: 0; transform: translateY(10px); visibility: hidden; pointer-events: none;
+}
+.search-dock-error {
+  margin: 0; padding: 8px 10px;
+  border: 1px solid var(--danger); border-radius: 8px;
+  background: var(--panel); box-shadow: var(--shadow-md);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 分区每次显示时淡入，与其他设置分区切换时的观感一致。 */
+  .search-section:not([hidden]) > .search-body { animation: surface-fade-in var(--view-motion); }
+  .search-tab-ink {
+    transition: transform 220ms cubic-bezier(.2, .8, .2, 1), width 220ms cubic-bezier(.2, .8, .2, 1);
+  }
+  .search-tab-body { animation: search-rise-in var(--view-motion); }
+  .search-switch { transition: background-color var(--control-motion), border-color var(--control-motion); }
+  .search-switch::before {
+    transition: transform 180ms cubic-bezier(.2, .8, .2, 1), width var(--control-motion);
+  }
+  .search-route { transition: opacity var(--control-motion), border-color var(--control-motion), background-color var(--control-motion); }
+  .search-routes { transition: opacity var(--view-motion); }
+  .search-reset-confirm, .search-pause, .search-off-hint, .search-dock-error,
+  .search-card > .provider-editor {
+    animation: search-rise-in 180ms ease-out;
+  }
+  .search-unsaved {
+    transition: opacity 160ms ease-out, transform 220ms cubic-bezier(.2, .8, .2, 1), visibility 220ms;
+  }
+  .search-quota-bar > span { transition: width 360ms ease-out, background-color var(--view-motion); }
+  .search-refresh[aria-busy="true"] svg { animation: search-spin .9s linear infinite; }
+}
+
+@keyframes search-rise-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes search-spin { to { transform: rotate(360deg); } }
+
+@media (forced-colors: active) {
+  .search-switch[aria-checked="true"] { border-color: ButtonText; }
+  .search-switch[aria-checked="true"]::before { background: ButtonText; }
+  .search-quota-bar > span { background: Highlight; }
+}
+
+@media (max-width: 767px) {
+  .search-reset, .search-reset-confirm button, .search-refresh, .search-unsaved .confirm-actions button,
+  .search-pause button, .search-step { min-height: 36px; }
+  .search-step { width: 36px; }
+  .search-tabs [role="tab"] { min-height: 40px; padding: 6px 10px; font-size: 15px; }
+  .search-dock { bottom: calc(-1 * 16px); }
+  .search-route { flex-wrap: wrap; }
+  .search-route-name { flex-basis: calc(100% - 50px); }
+  .search-route-actions { margin-left: auto; }
+}

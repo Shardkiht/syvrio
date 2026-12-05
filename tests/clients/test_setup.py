@@ -23,6 +23,15 @@ from syvrio.backend.infra.llm.providers import PRESETS, provider_label
 pytestmark = pytest.mark.config
 
 
+@pytest.fixture(autouse=True)
+def local_search_services(monkeypatch):
+    """向导对本地服务的就绪判断不依赖本机是否装了 Node.js，也不探测本机端口。"""
+    from syvrio.backend.modules.search.service import settings as search_settings
+
+    monkeypatch.setattr(search_settings, "daemon_ready", lambda search: True)
+    monkeypatch.setattr(search_settings, "instance_reachable", lambda url: False)
+
+
 def test_litellm_model_names():
     assert (
         LLMConfig(provider="deepseek", model="deepseek-flash").litellm_model()
@@ -1289,6 +1298,35 @@ def test_search_setup_configures_searxng_without_key(tmp_path, monkeypatch):
     data = tomllib.loads(config_path.read_text(encoding="utf-8"))
     assert data["search"]["searxng_base_url"] == "http://127.0.0.1:9999"
     assert any("SearXNG 实例地址" in message for message in result["messages"])
+
+
+def test_setup_refuses_to_enable_local_services_that_are_not_ready(tmp_path, monkeypatch):
+    from syvrio.backend.bootstrap.lifecycle.setup import SetupSession
+    from syvrio.backend.modules.search.service import settings as search_settings
+
+    config = Config(vault=tmp_path / "vault")
+    setup = SetupSession(config, tmp_path / "syvrio.toml")
+    # SearXNG 仍是默认地址，且该地址上没有实例：不能启用，提示里说明原因。
+    assert "searxng" in setup.toggle("searxng", "search")
+    assert "searxng" not in setup.sources("search")
+    # 默认地址上有实例在应答（例如跑在容器里）即可启用，不需要改配置。
+    monkeypatch.setattr(search_settings, "instance_reachable", lambda url: True)
+    assert setup.toggle("searxng", "search") == ""
+    assert "searxng" in setup.sources("search")
+
+    # open-websearch 的 daemon 不在运行、本机也找不到启动命令：不能启用。
+    monkeypatch.setattr(search_settings, "daemon_ready", lambda search: False)
+    config.search.providers = ["open_websearch"]
+    setup.toggle("open_websearch", "search")
+    config.search.providers = []
+    assert "open-websearch" in setup.toggle("open_websearch", "search")
+    assert not setup.sources("search")
+
+    # 地址改过的 SearXNG 直接算已配置，不去连接。
+    config.search.searxng_base_url = "http://10.0.0.5:8888"
+    monkeypatch.setattr(search_settings, "instance_reachable", lambda url: pytest.fail("probed"))
+    config.search.providers = []
+    assert setup.toggle("searxng", "search") == ""
 
 
 def test_search_setup_clears_optional_key_back_to_anonymous(tmp_path, monkeypatch):

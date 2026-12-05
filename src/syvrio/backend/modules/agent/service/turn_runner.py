@@ -253,10 +253,13 @@ def run_turn(
         else []
     )
     evidence = RecallContext(runtime.service)
+    # 回合开始时固定路由快照：保存路由只影响之后的回合，进行中的回合（含插入
+    # 消息后重建的工具）沿用同一份搜索与抓取配置。
+    app_config = replace(runtime.app_config)
     tools = build_tools(
         runtime.service,
         session,
-        config=runtime.app_config,
+        config=app_config,
         timeout=config.tool_timeout,
         file_paths=paths,
         evidence=evidence,
@@ -375,7 +378,7 @@ def run_turn(
         next_tools = build_tools(
             runtime.service,
             session,
-            config=runtime.app_config,
+            config=app_config,
             timeout=config.tool_timeout,
             file_paths=document_paths(supplement) if runtime.allow_local_paths else [],
             evidence=evidence,

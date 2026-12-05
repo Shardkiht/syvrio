@@ -1,0 +1,762 @@
+import { testAttachmentPolicy } from '../../test/attachmentPolicy';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, api } from '../../api/client';
+import { formatLocalTimestamp } from '../../shared/time';
+import type { HealthResponse, SearchProviderInfo, SearchQuota, SearchSettings, SearchSettingsUpdate } from '../../types';
+import { SearchSection } from './SearchSection';
+import { SettingsPanel } from './SettingsPanel';
+
+const LABELS: Record<string, string> = {
+  open_websearch: 'open-websearch',
+  searxng: 'SearXNG',
+  anysearch: 'AnySearch',
+  parallel_mcp: 'Parallel MCP',
+  tavily: 'Tavily',
+  exa: 'Exa',
+  you: 'You.com',
+};
+const CLOUD = ['anysearch', 'parallel_mcp', 'tavily', 'exa', 'you'];
+const CLOUD_ENV: Record<string, string> = {
+  anysearch: 'ANYSEARCH_API_KEY', parallel_mcp: 'PARALLEL_API_KEY', tavily: 'TAVILY_API_KEY',
+  exa: 'EXA_API_KEY', you: 'YDC_API_KEY',
+};
+const REQUIRED = new Set(['tavily', 'exa', 'you']);
+const MONTH = '2026-12';
+const DEFAULT_ROWS = ['open_websearch', 'exa', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you'];
+const HEALTH: HealthResponse = {
+  status: 'ok', version: '0.4.0.dev0', provider: 'deepseek', model: 'deepseek-flash',
+  busy: false, active_turn_id: null, single_client: true, attachment_policy: testAttachmentPolicy,
+  static_ready: true,
+} as HealthResponse;
+
+function provider(id: string, patch: Partial<SearchProviderInfo> = {}): SearchProviderInfo {
+  const cloud = CLOUD.includes(id);
+  return {
+    id,
+    label: LABELS[id],
+    kind: id === 'open_websearch' ? 'local' : cloud ? 'cloud' : 'self_hosted',
+    search: true,
+    fetch: id !== 'searxng',
+    fetch_reason: id === 'searxng' ? 'unsupported' : '',
+    key_env: cloud ? CLOUD_ENV[id] : '',
+    key_required: REQUIRED.has(id),
+    has_key: false,
+    auth_mode: id === 'open_websearch' ? 'local' : 'anonymous',
+    paused: false,
+    pause_reason: '',
+    resume_at: null,
+    quota_supported: false,
+    quota: null,
+    usage: { month: MONTH, search: 0, fetch: 0 },
+    configured: true,
+    unconfigured: '',
+    ...patch,
+  };
+}
+
+function keyed(id: string, patch: Partial<SearchProviderInfo> = {}): SearchProviderInfo {
+  return provider(id, { has_key: true, auth_mode: 'key', ...patch });
+}
+
+function settings(patch: Partial<SearchSettings> = {}): SearchSettings {
+  return {
+    enabled: true,
+    transport: 'http',
+    search_providers: ['open_websearch', 'exa'],
+    fetch_providers: ['open_websearch', 'exa'],
+    providers: [
+      provider('open_websearch'),
+      provider('searxng'),
+      provider('anysearch'),
+      provider('parallel_mcp'),
+      keyed('tavily'),
+      keyed('exa'),
+      provider('you'),
+    ],
+    ...patch,
+  };
+}
+
+function withProviders(base: SearchSettings, ...changes: SearchProviderInfo[]): SearchSettings {
+  return {
+    ...base,
+    providers: base.providers.map(item => changes.find(change => change.id === item.id) ?? item),
+  };
+}
+
+function updateOf(value: SearchSettings, warm = false): SearchSettingsUpdate {
+  return { ...value, warm_daemon: warm };
+}
+
+function quotaOf(id: string, patch: Partial<SearchQuota> = {}): SearchQuota {
+  return { provider: id, limit: 100, remaining: 80, reset_at: null, window: '60s', source: 'upstream', at: 0, ...patch };
+}
+
+function row(scope: HTMLElement, id: string): HTMLElement {
+  return within(scope).getByTestId(`search-route-${id}`);
+}
+
+/** 路由列表自上而下的供应商顺序。 */
+function rows(scope: HTMLElement): string[] {
+  return within(scope).getAllByRole('listitem')
+    .map(item => item.getAttribute('data-testid')!.replace('search-route-', ''));
+}
+
+function card(id: string): HTMLElement {
+  return within(screen.getByTestId('search-cards')).getByTestId(`search-card-${id}`);
+}
+
+/** 进度条填充部分的宽度。 */
+function fill(progress: HTMLElement): string {
+  return (progress.firstElementChild as HTMLElement).style.width;
+}
+
+function bar(): HTMLElement {
+  return screen.getByTestId('search-unsaved');
+}
+
+function selectedTab(): string {
+  return within(screen.getByRole('tablist'))
+    .getAllByRole('tab').find(tab => tab.getAttribute('aria-selected') === 'true')!.getAttribute('data-testid')!;
+}
+
+function isDisabled(element: HTMLElement): boolean {
+  return (element as HTMLButtonElement).disabled;
+}
+
+function clock(seconds: number): string {
+  return formatLocalTimestamp(new Date(seconds * 1000).toISOString());
+}
+
+// jsdom 没有 DragEvent，clientY 不会从事件初始化参数里带进来，直接定义在事件对象上。
+function dragOver(target: HTMLElement, clientY: number) {
+  const event = createEvent.dragOver(target);
+  Object.defineProperty(event, 'clientY', { value: clientY });
+  fireEvent(target, event);
+}
+
+function dragStart(id: string) {
+  const setData = vi.fn();
+  fireEvent.dragStart(row(screen.getByTestId('settings-search'), id).querySelector('.search-grip')!, {
+    dataTransfer: { setData, effectAllowed: 'none' },
+  });
+  return setData;
+}
+
+async function openSection() {
+  const view = render(<SearchSection active />);
+  await screen.findByTestId('search-route-open_websearch');
+  return { ...view, scope: screen.getByTestId('settings-search') };
+}
+
+/** 打开分区后切到 Keys & quota 页签。 */
+async function openQuota() {
+  const { scope } = await openSection();
+  fireEvent.click(screen.getByTestId('search-tab-quota'));
+  return scope;
+}
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe('search settings section', () => {
+  it('reads the settings once and never queries upstream quota on open', async () => {
+    const read = vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const quota = vi.spyOn(api, 'refreshSearchQuota');
+    const { scope } = await openSection();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(quota).not.toHaveBeenCalled();
+    expect(selectedTab()).toBe('search-tab-routing');
+    expect(rows(scope)).toEqual(DEFAULT_ROWS);
+    expect(within(row(scope, 'open_websearch')).getByText('1')).toBeTruthy();
+    expect(within(row(scope, 'open_websearch')).getByText('Local daemon')).toBeTruthy();
+    expect(within(row(scope, 'exa')).getByText('2')).toBeTruthy();
+    expect(within(row(scope, 'exa')).getByText('Key set')).toBeTruthy();
+    expect(within(row(scope, 'searxng')).getByText('Self-hosted')).toBeTruthy();
+    expect(within(row(scope, 'searxng')).getByText('Search only')).toBeTruthy();
+    expect(within(row(scope, 'searxng')).getByText(/config\.toml/)).toBeTruthy();
+    expect(within(row(scope, 'you')).getByText('Key required')).toBeTruthy();
+    expect(within(scope).getByText('Not enabled')).toBeTruthy();
+    expect(screen.queryByTestId('search-cards')).toBeNull();
+    expect(bar().getAttribute('data-open')).toBe('false');
+  });
+
+  it('keeps routing and cloud keys & quota on separate tabs', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const { scope } = await openSection();
+
+    fireEvent.click(screen.getByTestId('search-tab-quota'));
+    expect(selectedTab()).toBe('search-tab-quota');
+    expect(screen.getByTestId('search-tab-quota').textContent).toBe('Keys & quota');
+    expect(screen.queryByTestId('search-routes')).toBeNull();
+    // 凭据与额度只列云端供应商；本地 daemon 与自托管服务没有卡片。
+    expect(within(scope).getAllByTestId(/^search-card-/).map(element => element.getAttribute('data-testid')))
+      .toEqual(CLOUD.map(id => `search-card-${id}`));
+    const cards = within(scope).getByTestId('search-cards').textContent ?? '';
+    expect(cards).not.toContain('SearXNG');
+    expect(cards).not.toContain('open-websearch');
+
+    fireEvent.click(screen.getByTestId('search-tab-routing'));
+    expect(selectedTab()).toBe('search-tab-routing');
+    expect(screen.queryByTestId('search-cards')).toBeNull();
+    expect(rows(scope)).toEqual(DEFAULT_ROWS);
+  });
+
+  it('switches tabs with the arrow keys', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    await openSection();
+    const routing = screen.getByTestId('search-tab-routing');
+    routing.focus();
+    fireEvent.keyDown(routing, { key: 'ArrowRight' });
+    expect(selectedTab()).toBe('search-tab-quota');
+    expect(document.activeElement).toBe(screen.getByTestId('search-tab-quota'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(selectedTab()).toBe('search-tab-routing');
+    expect(document.activeElement).toBe(routing);
+  });
+
+  it('does not read settings until the section is opened and keeps them afterwards', async () => {
+    const read = vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const { rerender } = render(<SearchSection active={false} />);
+    expect(read).not.toHaveBeenCalled();
+    rerender(<SearchSection active />);
+    await screen.findByTestId('search-route-open_websearch');
+    rerender(<SearchSection active={false} />);
+    expect(screen.getByTestId('settings-search').hasAttribute('hidden')).toBe(true);
+    rerender(<SearchSection active />);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps routing edits as a draft until saved or discarded', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const save = vi.spyOn(api, 'updateSearchRouting');
+    const { scope } = await openSection();
+
+    fireEvent.click(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }));
+    fireEvent.click(within(row(scope, 'anysearch')).getByRole('switch', { name: 'Enable AnySearch' }));
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'anysearch', 'searxng', 'parallel_mcp', 'tavily', 'you']);
+    expect(within(row(scope, 'anysearch')).getByText('3')).toBeTruthy();
+    expect(isDisabled(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }))).toBe(true);
+    expect(bar().getAttribute('data-open')).toBe('true');
+    expect(bar().textContent).toContain('Unsaved routing changes');
+    expect(save).not.toHaveBeenCalled();
+
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Discard' }));
+    expect(rows(scope)).toEqual(DEFAULT_ROWS);
+    expect(bar().getAttribute('data-open')).toBe('false');
+
+    fireEvent.click(within(row(scope, 'open_websearch')).getByRole('switch', { name: 'Disable open-websearch' }));
+    save.mockResolvedValue(updateOf(settings({ search_providers: ['exa'], fetch_providers: ['exa'] })));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    // 一套顺序同时写入 Search 与 Fetch，两个列表一起保存。
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      enabled: true, search_providers: ['exa'], fetch_providers: ['exa'],
+    }));
+    await waitFor(() => expect(bar().getAttribute('data-open')).toBe('false'));
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+  });
+
+  it('keeps showing the unsaved bar on the keys & quota tab', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const { scope } = await openSection();
+    fireEvent.click(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }));
+    fireEvent.click(screen.getByTestId('search-tab-quota'));
+    expect(bar().getAttribute('data-open')).toBe('true');
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Discard' }));
+    expect(bar().getAttribute('data-open')).toBe('false');
+    expect(selectedTab()).toBe('search-tab-quota');
+  });
+
+  it('routes a provider that cannot fetch for search only', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const save = vi.spyOn(api, 'updateSearchRouting');
+    const { scope } = await openSection();
+    fireEvent.click(within(row(scope, 'searxng')).getByRole('switch', { name: 'Enable SearXNG' }));
+    expect(rows(scope)).toEqual(['open_websearch', 'exa', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+    save.mockResolvedValue(updateOf(settings({
+      search_providers: ['open_websearch', 'exa', 'searxng'], fetch_providers: ['open_websearch', 'exa'],
+    })));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      enabled: true, search_providers: ['open_websearch', 'exa', 'searxng'], fetch_providers: ['open_websearch', 'exa'],
+    }));
+    await waitFor(() => expect(bar().getAttribute('data-open')).toBe('false'));
+  });
+
+  it('merges a provider that is only in the Fetch route into the shared order', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings({
+      search_providers: ['open_websearch', 'exa'], fetch_providers: ['open_websearch', 'tavily'],
+    }));
+    const save = vi.spyOn(api, 'updateSearchRouting');
+    const { scope } = await openSection();
+    expect(rows(scope)).toEqual(['open_websearch', 'exa', 'tavily', 'searxng', 'anysearch', 'parallel_mcp', 'you']);
+    expect(bar().getAttribute('data-open')).toBe('false');
+    save.mockResolvedValue(updateOf(settings()));
+    fireEvent.click(within(row(scope, 'open_websearch')).getByRole('switch', { name: 'Disable open-websearch' }));
+    fireEvent.click(within(row(scope, 'open_websearch')).getByRole('switch', { name: 'Enable open-websearch' }));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      enabled: true, search_providers: ['exa', 'tavily', 'open_websearch'],
+      fetch_providers: ['exa', 'tavily', 'open_websearch'],
+    }));
+  });
+
+  it('moves a row down with the arrow button', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const { scope } = await openSection();
+    expect(isDisabled(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa down' }))).toBe(true);
+    fireEvent.click(within(row(scope, 'open_websearch')).getByRole('button', { name: 'Move open-websearch down' }));
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+  });
+
+  it('previews the new order while dragging and keeps it on drop', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(
+      settings({ search_providers: ['open_websearch', 'exa', 'tavily'], fetch_providers: ['open_websearch', 'exa', 'tavily'] }));
+    const { scope } = await openSection();
+    const setData = dragStart('tavily');
+    expect(setData).toHaveBeenCalledWith('text/plain', 'tavily');
+    expect(bar().getAttribute('data-open')).toBe('false');
+
+    // 指针还在目标行靠上的那一半时不交换，越过中线才交换。
+    dragOver(row(scope, 'open_websearch'), 10);
+    expect(rows(scope)).toEqual(['open_websearch', 'exa', 'tavily', 'searxng', 'anysearch', 'parallel_mcp', 'you']);
+    dragOver(row(scope, 'open_websearch'), -10);
+    expect(rows(scope)).toEqual(['tavily', 'open_websearch', 'exa', 'searxng', 'anysearch', 'parallel_mcp', 'you']);
+    expect(bar().getAttribute('data-open')).toBe('true');
+
+    // 往回拖：指针越过下面那一行的中线才放回去。
+    dragOver(row(scope, 'open_websearch'), -10);
+    expect(rows(scope)).toEqual(['tavily', 'open_websearch', 'exa', 'searxng', 'anysearch', 'parallel_mcp', 'you']);
+    dragOver(row(scope, 'open_websearch'), 10);
+    expect(rows(scope)).toEqual(['open_websearch', 'tavily', 'exa', 'searxng', 'anysearch', 'parallel_mcp', 'you']);
+
+    fireEvent.drop(within(scope).getByTestId('search-routes'));
+    fireEvent.dragEnd(row(scope, 'tavily').querySelector('.search-grip')!);
+    expect(rows(scope)).toEqual(['open_websearch', 'tavily', 'exa', 'searxng', 'anysearch', 'parallel_mcp', 'you']);
+    expect(within(row(scope, 'tavily')).getByText('2')).toBeTruthy();
+  });
+
+  it('restores the order when a drag is cancelled', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(
+      settings({ search_providers: ['open_websearch', 'exa', 'tavily'], fetch_providers: ['open_websearch', 'exa', 'tavily'] }));
+    const { scope } = await openSection();
+    dragStart('tavily');
+    dragOver(row(scope, 'open_websearch'), -10);
+    expect(rows(scope)).toEqual(['tavily', 'open_websearch', 'exa', 'searxng', 'anysearch', 'parallel_mcp', 'you']);
+    // 没有 drop 就结束拖动（Esc 或拖到列表外）。
+    fireEvent.dragEnd(row(scope, 'tavily').querySelector('.search-grip')!);
+    expect(rows(scope)).toEqual(['open_websearch', 'exa', 'tavily', 'searxng', 'anysearch', 'parallel_mcp', 'you']);
+    expect(bar().getAttribute('data-open')).toBe('false');
+  });
+
+  it('greys out routing when web search is off and refuses an empty routing', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const save = vi.spyOn(api, 'updateSearchRouting');
+    const { scope } = await openSection();
+    const toggle = within(scope).getByRole('switch', { name: 'Enable web search' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(within(scope).getByText('When off, conversations and MCP no longer register search tools.')).toBeTruthy();
+    expect(isDisabled(within(row(scope, 'exa')).getByRole('switch', { name: 'Disable Exa' }))).toBe(true);
+    expect(isDisabled(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }))).toBe(true);
+
+    fireEvent.click(toggle);
+    fireEvent.click(within(row(scope, 'open_websearch')).getByRole('switch', { name: 'Disable open-websearch' }));
+    fireEvent.click(within(row(scope, 'exa')).getByRole('switch', { name: 'Disable Exa' }));
+    expect(within(bar()).getByText('Enable at least one provider.')).toBeTruthy();
+    expect(isDisabled(within(bar()).getByRole('button', { name: 'Save' }))).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('saves the global switch together with the routing', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const save = vi.spyOn(api, 'updateSearchRouting');
+    const { scope } = await openSection();
+    fireEvent.click(within(scope).getByRole('switch', { name: 'Enable web search' }));
+    save.mockResolvedValue(updateOf(settings({ enabled: false })));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      enabled: false, search_providers: ['open_websearch', 'exa'], fetch_providers: ['open_websearch', 'exa'],
+    }));
+    await waitFor(() => expect(bar().getAttribute('data-open')).toBe('false'));
+    expect(within(scope).getByRole('switch', { name: 'Enable web search' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('switches to the keys tab to ask for a missing key, then adds the provider to the routing', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const put = vi.spyOn(api, 'setSearchProviderKey');
+    const save = vi.spyOn(api, 'updateSearchRouting');
+    const { scope } = await openSection();
+
+    fireEvent.click(within(row(scope, 'you')).getByRole('switch', { name: 'Enable You.com' }));
+    const form = await screen.findByTestId('search-key-form');
+    expect(selectedTab()).toBe('search-tab-quota');
+    expect(within(card('you')).getByText(/You\.com needs an API key first\. Saving one adds it to the end of the routing\./))
+      .toBeTruthy();
+    expect(within(form).getByText('You.com API key (YDC_API_KEY)')).toBeTruthy();
+    expect(isDisabled(within(form).getByRole('button', { name: 'Save' }))).toBe(true);
+    expect(put).not.toHaveBeenCalled();
+
+    put.mockResolvedValue(updateOf(withProviders(settings(), keyed('you'))));
+    fireEvent.change(form.querySelector('input')!, { target: { value: '  synthetic-ydc-value  ' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(put).toHaveBeenCalledWith('you', 'synthetic-ydc-value'));
+    // Key 保存后回到 Routing，供应商已排在末尾等待保存。
+    expect(selectedTab()).toBe('search-tab-routing');
+    expect(rows(scope)).toEqual(['open_websearch', 'exa', 'you', 'searxng', 'anysearch', 'parallel_mcp', 'tavily']);
+    expect(within(row(scope, 'you')).getByText('Key set')).toBeTruthy();
+    expect(screen.queryByTestId('search-cards')).toBeNull();
+    expect(screen.queryByTestId('search-key-form')).toBeNull();
+
+    save.mockResolvedValue(updateOf(settings({
+      search_providers: ['open_websearch', 'exa', 'you'], fetch_providers: ['open_websearch', 'exa', 'you'],
+    }), true));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      enabled: true, search_providers: ['open_websearch', 'exa', 'you'],
+      fetch_providers: ['open_websearch', 'exa', 'you'],
+    }));
+    await waitFor(() => expect(bar().getAttribute('data-open')).toBe('false'));
+  });
+
+  it('returns to the routing unchanged when the requested key is cancelled', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const put = vi.spyOn(api, 'setSearchProviderKey');
+    const { scope } = await openSection();
+    fireEvent.click(within(row(scope, 'you')).getByRole('switch', { name: 'Enable You.com' }));
+    const form = await screen.findByTestId('search-key-form');
+    fireEvent.keyDown(form, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('search-key-form')).toBeNull());
+    expect(selectedTab()).toBe('search-tab-routing');
+    expect(bar().getAttribute('data-open')).toBe('false');
+    expect(rows(scope)).toEqual(DEFAULT_ROWS);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('keeps the key editor and shows the rejection when saving a key fails', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const message = 'The system credential store is unavailable. The API key was not saved.';
+    vi.spyOn(api, 'setSearchProviderKey').mockRejectedValue(new ApiError(message, 'search_credential_store', 503));
+    await openQuota();
+    fireEvent.click(within(card('tavily')).getByRole('button', { name: 'Update key' }));
+    const form = within(card('tavily')).getByTestId('search-key-form');
+    fireEvent.change(form.querySelector('input')!, { target: { value: 'synthetic-tavily-value' } });
+    fireEvent.submit(form);
+    await within(card('tavily')).findByText(message);
+    expect((form.querySelector('input') as HTMLInputElement).value).toBe('synthetic-tavily-value');
+    expect(bar().getAttribute('data-open')).toBe('false');
+  });
+
+  it('warns about anonymous mode before removing an optional key and keeps the routing', async () => {
+    const base = settings({ search_providers: ['open_websearch', 'exa', 'anysearch'], fetch_providers: ['open_websearch', 'exa', 'anysearch'] });
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(base, keyed('anysearch')));
+    const remove = vi.spyOn(api, 'deleteSearchProviderKey').mockResolvedValue(updateOf(base));
+    const scope = await openQuota();
+
+    fireEvent.click(within(card('anysearch')).getByRole('button', { name: 'Remove API key' }));
+    const dialog = within(card('anysearch')).getByRole('alertdialog');
+    expect(dialog.textContent).toContain('keep running anonymously with a lower quota');
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.submit(within(card('anysearch')).getByTestId('search-remove-key'));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('anysearch'));
+    await within(card('anysearch')).findByText('AnySearch API key removed.');
+    expect(within(card('anysearch')).getByText('Anonymous')).toBeTruthy();
+    expect(within(card('anysearch')).queryByRole('button', { name: 'Remove API key' })).toBeNull();
+    fireEvent.click(screen.getByTestId('search-tab-routing'));
+    expect(rows(scope)).toEqual(['open_websearch', 'exa', 'anysearch', 'searxng', 'parallel_mcp', 'tavily', 'you']);
+    expect(bar().getAttribute('data-open')).toBe('false');
+  });
+
+  it('drops a provider from the draft routing when its required key is removed', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const remove = vi.spyOn(api, 'deleteSearchProviderKey').mockResolvedValue(updateOf(withProviders(
+      settings({ search_providers: ['open_websearch'], fetch_providers: ['open_websearch'] }), provider('exa'),
+    )));
+    const { scope } = await openSection();
+    fireEvent.click(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }));
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+
+    fireEvent.click(screen.getByTestId('search-tab-quota'));
+    fireEvent.click(within(card('exa')).getByRole('button', { name: 'Remove API key' }));
+    expect(within(card('exa')).getByRole('alertdialog').textContent).toContain('also be removed from routing');
+    fireEvent.submit(within(card('exa')).getByTestId('search-remove-key'));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('exa'));
+    // 草稿里其余未保存的更改保留，exa 按服务端的规则移出，回到未启用区。
+    fireEvent.click(screen.getByTestId('search-tab-routing'));
+    expect(rows(scope)).toEqual(['open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'exa', 'you']);
+    expect(within(row(scope, 'exa')).getByText('Key required')).toBeTruthy();
+  });
+
+  it('follows the server routing when the last enabled provider loses its key', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(
+      settings({ search_providers: ['exa'], fetch_providers: ['exa'] }));
+    vi.spyOn(api, 'deleteSearchProviderKey').mockResolvedValue(
+      updateOf(withProviders(settings({ search_providers: ['open_websearch'], fetch_providers: ['open_websearch'] }), provider('exa'))));
+    const { scope } = await openSection();
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+    fireEvent.click(screen.getByTestId('search-tab-quota'));
+    fireEvent.click(within(card('exa')).getByRole('button', { name: 'Remove API key' }));
+    fireEvent.submit(within(card('exa')).getByTestId('search-remove-key'));
+    await waitFor(() => expect(within(card('exa')).getByText('Key required')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('search-tab-routing'));
+    expect(rows(scope)).toEqual(['open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'exa', 'you']);
+    expect(bar().getAttribute('data-open')).toBe('false');
+  });
+
+  it('shows the pause banner and resumes on request', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(), keyed('exa', {
+      paused: true, pause_reason: 'official_quota_exhausted',
+    })));
+    const resume = vi.spyOn(api, 'resumeSearchProvider').mockResolvedValue(updateOf(settings()));
+    await openQuota();
+    const banner = within(card('exa')).getByTestId('search-pause-exa');
+    expect(banner.textContent).toContain('Paused: Quota exhausted.');
+    expect(banner.textContent).toContain('Stays paused until resumed manually');
+
+    fireEvent.click(within(banner).getByRole('button', { name: 'Resume now' }));
+    await waitFor(() => expect(resume).toHaveBeenCalledWith('exa'));
+    await within(card('exa')).findByText('Exa resumed.');
+    expect(within(card('exa')).queryByTestId('search-pause-exa')).toBeNull();
+    expect(within(card('exa')).getByText('Key set')).toBeTruthy();
+  });
+
+  it('marks a paused provider in the routing list', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(), keyed('exa', {
+      paused: true, pause_reason: 'insufficient_credits', resume_at: Date.UTC(2026, 11, 6, 9, 30) / 1000,
+    })));
+    const resumeAt = Date.UTC(2026, 11, 6, 9, 30) / 1000;
+    const { scope } = await openSection();
+    expect(within(row(scope, 'exa')).getByText('Paused')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('search-tab-quota'));
+    const text = within(card('exa')).getByTestId('search-pause-exa').textContent ?? '';
+    expect(text).toContain('Paused: Out of credits.');
+    expect(text).toContain(`Resumes automatically at ${clock(resumeAt)}.`);
+  });
+
+  it('draws a grey bar without an official quota API, and a real one after a refresh', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(),
+      keyed('tavily', { usage: { month: MONTH, search: 4, fetch: 1 } }),
+      keyed('exa', { quota_supported: true })));
+    const refresh = vi.spyOn(api, 'refreshSearchQuota');
+    await openQuota();
+    // 没有官方额度接口：灰色进度条填满、不带数值，小字说明没有；本机实耗照常列出。
+    const grey = within(card('tavily')).getByRole('progressbar', { name: 'Remaining quota' });
+    expect(grey.getAttribute('data-state')).toBe('none');
+    expect(grey.getAttribute('aria-valuenow')).toBeNull();
+    expect(grey.getAttribute('aria-valuetext')).toBe('No official quota API.');
+    expect(fill(grey)).toBe('100%');
+    expect(within(card('tavily')).getByTestId('search-quota-hint-tavily').textContent)
+      .toBe('No official quota API.');
+    expect(within(card('tavily')).getByTestId('search-usage-tavily').textContent)
+      .toBe('This month: 4 searches · 1 fetch');
+    expect(isDisabled(within(card('tavily')).getByRole('button', { name: 'Refresh Tavily quota' }))).toBe(true);
+    expect(refresh).not.toHaveBeenCalled();
+
+    // 有官方接口、还没查过：轨道留空，提示点 Refresh。
+    const ready = within(card('exa')).getByRole('progressbar', { name: 'Remaining quota' });
+    expect(ready.getAttribute('data-state')).toBe('ready');
+    expect(fill(ready)).toBe('0%');
+    expect(within(card('exa')).getByTestId('search-quota-hint-exa').textContent)
+      .toBe('Not fetched yet. Click Refresh to get the latest quota.');
+
+    const at = Date.UTC(2026, 11, 6, 8, 0) / 1000;
+    const quota = quotaOf('exa', { remaining: 80, reset_at: at + 60, at });
+    refresh.mockResolvedValue({ supported: true, quota, provider: keyed('exa', { quota_supported: true, quota }) });
+    fireEvent.click(within(card('exa')).getByRole('button', { name: 'Refresh Exa quota' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(refresh).toHaveBeenCalledWith('exa');
+    await within(card('exa')).findByText('Quota updated.');
+    const known = within(card('exa')).getByRole('progressbar', { name: 'Remaining quota' });
+    expect(known.getAttribute('data-state')).toBe('known');
+    expect(fill(known)).toBe('80%');
+    expect(known.getAttribute('aria-valuenow')).toBe('80');
+    expect(known.getAttribute('aria-valuemax')).toBe('100');
+    expect(within(card('exa')).getByText(`Remaining 80 / 100 · window 60s · resets at ${clock(at + 60)}`)).toBeTruthy();
+    expect(within(card('exa')).queryByTestId('search-quota-hint-exa')).toBeNull();
+    expect(within(card('exa')).getByTestId('search-usage-exa').textContent)
+      .toBe(`This month: 0 searches · 0 fetches · official quota API · updated ${clock(at)}`);
+  });
+
+  it('never offers an upstream refresh for a provider without an official quota API', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(), keyed('you')));
+    const refresh = vi.spyOn(api, 'refreshSearchQuota');
+    await openQuota();
+    const button = within(card('you')).getByRole('button', { name: 'Refresh You.com quota' });
+    expect(isDisabled(button)).toBe(true);
+    expect(button.getAttribute('title')).toContain('no official quota API');
+    fireEvent.click(button);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('needs a key before it can query an official quota API', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(
+      settings(), provider('exa', { quota_supported: true }),
+    ));
+    const refresh = vi.spyOn(api, 'refreshSearchQuota');
+    await openQuota();
+    expect(isDisabled(within(card('exa')).getByRole('button', { name: 'Refresh Exa quota' }))).toBe(true);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('reports when the backend answers that a quota query is unsupported', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(), keyed('exa', { quota_supported: true })));
+    vi.spyOn(api, 'refreshSearchQuota').mockResolvedValue({ supported: false, quota: null, provider: provider('exa') });
+    await openQuota();
+    fireEvent.click(within(card('exa')).getByRole('button', { name: 'Refresh Exa quota' }));
+    await within(card('exa')).findByText('This provider has no official quota API, so nothing was queried.');
+  });
+
+  it('renders a snapshot captured from response headers', async () => {
+    const at = Date.UTC(2026, 11, 6, 8, 0) / 1000;
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(), keyed('tavily', {
+      quota: quotaOf('tavily', { limit: 1000, remaining: 250, source: 'headers', at }),
+    })));
+    await openQuota();
+    expect(within(card('tavily')).getByText('Remaining 250 / 1000 · window 60s')).toBeTruthy();
+    expect(within(card('tavily')).getByTestId('search-usage-tavily').textContent)
+      .toBe(`This month: 0 searches · 0 fetches · rate-limit headers · updated ${clock(at)}`);
+    expect(within(card('tavily')).getByRole('progressbar', { name: 'Remaining quota' }).getAttribute('aria-valuenow'))
+      .toBe('250');
+  });
+
+  it('explains why open-websearch is search only over the MCP transport', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(
+      settings({ transport: 'mcp', search_providers: ['exa'], fetch_providers: ['exa'] }),
+      provider('open_websearch', { fetch: false, fetch_reason: 'mcp_transport' }),
+    ));
+    const save = vi.spyOn(api, 'updateSearchRouting');
+    const { scope } = await openSection();
+    const daemon = row(scope, 'open_websearch');
+    expect(within(daemon).getByText('Search only')).toBeTruthy();
+    expect(daemon.textContent).toContain('Cannot fetch pages over MCP (stdio) transport');
+
+    fireEvent.click(within(daemon).getByRole('switch', { name: 'Enable open-websearch' }));
+    save.mockResolvedValue(updateOf(settings({ transport: 'mcp', search_providers: ['exa', 'open_websearch'], fetch_providers: ['exa'] })));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({
+      enabled: true, search_providers: ['exa', 'open_websearch'], fetch_providers: ['exa'],
+    }));
+  });
+
+  it('does not let an unconfigured local service be switched on', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(),
+      provider('searxng', { configured: false, unconfigured: 'instance_url' })));
+    const save = vi.spyOn(api, 'updateSearchRouting');
+    const { scope } = await openSection();
+    const searxng = row(scope, 'searxng');
+    expect(within(searxng).getByText('Not configured')).toBeTruthy();
+    expect(searxng.textContent).toContain('set search.searxng_base_url in config.toml');
+    expect(searxng.textContent).not.toContain('The instance URL is set in config.toml');
+    const toggle = within(searxng).getByRole('switch', { name: 'Enable SearXNG' });
+    expect(isDisabled(toggle)).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(bar().getAttribute('data-open')).toBe('false');
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('still lets an enabled local service be switched off while it is unavailable', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(
+      settings(), provider('open_websearch', { configured: false, unconfigured: 'daemon' }),
+    ));
+    const { scope } = await openSection();
+    const daemon = row(scope, 'open_websearch');
+    expect(within(daemon).getByText('Not configured')).toBeTruthy();
+    expect(daemon.textContent).toContain('the daemon is not running and npx was not found');
+    const toggle = within(daemon).getByRole('switch', { name: 'Disable open-websearch' });
+    expect(isDisabled(toggle)).toBe(false);
+    fireEvent.click(toggle);
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+    expect(bar().getAttribute('data-open')).toBe('true');
+  });
+
+  it('restores the default routing only after confirmation', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const reset = vi.spyOn(api, 'resetSearchRouting').mockResolvedValue(
+      updateOf(settings({ search_providers: ['open_websearch'], fetch_providers: ['open_websearch'] }), true));
+    const { scope } = await openSection();
+    fireEvent.click(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }));
+
+    fireEvent.click(within(scope).getByRole('button', { name: 'Restore defaults' }));
+    const confirm = within(scope).getByTestId('search-reset-confirm');
+    expect(confirm.textContent).toContain('Restoring defaults resets the switch and the order');
+    expect(reset).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(scope.querySelector('[data-testid="search-reset-confirm"]')).toBeNull();
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+
+    fireEvent.click(within(scope).getByRole('button', { name: 'Restore defaults' }));
+    fireEvent.click(within(within(scope).getByTestId('search-reset-confirm')).getByRole('button', { name: 'Restore defaults' }));
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(rows(scope)).toEqual(['open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'exa', 'you']));
+    expect(scope.querySelector('[data-testid="search-reset-confirm"]')).toBeNull();
+    expect(bar().getAttribute('data-open')).toBe('false');
+  });
+
+  it('re-reads the settings when the backend rejects a stale draft', async () => {
+    const read = vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const message = 'Search provider tavily needs an API key before it can be enabled.';
+    vi.spyOn(api, 'updateSearchRouting').mockRejectedValue(new ApiError(message, 'search_key_required', 422));
+    const { scope } = await openSection();
+    // 模拟服务端的 Key 在面板打开后被删掉：本地视图里 tavily 仍有 Key。
+    fireEvent.click(within(row(scope, 'tavily')).getByRole('switch', { name: 'Enable Tavily' }));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(scope).getByRole('alert').textContent).toContain(message));
+    await waitFor(() => expect(bar().getAttribute('data-open')).toBe('false'));
+    expect(rows(scope)).toEqual(DEFAULT_ROWS);
+  });
+
+  it('keeps the draft and reports the failure when saving fails on the network', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    vi.spyOn(api, 'updateSearchRouting').mockRejectedValue(new Error('Offline'));
+    const { scope } = await openSection();
+    fireEvent.click(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(scope).getByRole('alert').textContent).toContain('Offline'));
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+    expect(bar().getAttribute('data-open')).toBe('true');
+  });
+
+  it('shows a readable error when the settings cannot be read', async () => {
+    vi.spyOn(api, 'searchSettings').mockRejectedValue(new Error('Backend offline'));
+    render(<SearchSection active />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Backend offline');
+    expect(screen.queryByTestId('search-unsaved')).toBeNull();
+  });
+});
+
+describe('settings panel integration', () => {
+  it('adds the Search section and keeps its draft across section switches', async () => {
+    const searches: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const payload = url === '/api/search/settings' ? settings()
+        : url.startsWith('/api/settings/models?') ? { items: [], unavailable_providers: [] }
+          : url === '/api/commands' && method === 'POST'
+            ? { status: 'error', command: '', intent: '', message: 'unavailable', data: null, session_id: null, refresh_sessions: false, refresh_history: false }
+            : null;
+      if (url === '/api/search/settings') searches.push(method);
+      const json = async () => payload ?? { error: { code: 'not_found', message: 'Not found' } };
+      return { ok: payload !== null, status: payload ? 200 : 404, json } as unknown as Response;
+    });
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByTestId('settings-models');
+    expect(searches).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('settings-tab-search'));
+    const scope = await screen.findByTestId('settings-search', {});
+    await within(scope).findByTestId('search-route-exa');
+    expect(searches).toEqual(['GET']);
+    expect(scope.hasAttribute('hidden')).toBe(false);
+    fireEvent.click(within(scope).getByRole('button', { name: 'Move Exa up' }));
+
+    fireEvent.click(screen.getByTestId('settings-tab-model'));
+    expect(scope.hasAttribute('hidden')).toBe(true);
+    fireEvent.click(screen.getByTestId('settings-tab-search'));
+    expect(rows(scope)).toEqual(['exa', 'open_websearch', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you']);
+    expect(searches).toEqual(['GET']);
+  });
+});

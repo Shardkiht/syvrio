@@ -47,6 +47,7 @@ _EVENTS = frozenset(
         "web.startup_hook_failed",
         "backend.startup_hook_failed",
         "degraded.keyring",
+        "degraded.search_usage_count",
         "degraded.tiktoken",
         "degraded.gitsync_state",
         "degraded.web_search_cache",

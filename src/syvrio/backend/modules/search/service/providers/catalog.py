@@ -7,21 +7,34 @@ from collections.abc import Sequence
 from syvrio.backend.modules.search.models import ProviderSpec
 
 OPEN_WEBSEARCH = "open_websearch"
+SEARXNG = "searxng"
 
 
 PROVIDERS = {
-    OPEN_WEBSEARCH: ProviderSpec("open-websearch（免费，无需 Key）"),
+    OPEN_WEBSEARCH: ProviderSpec(
+        "open-websearch（免费，无需 Key）", title="open-websearch", kind="local"
+    ),
     "anysearch": ProviderSpec(
-        "AnySearch（匿名可用，可选 Key）", "ANYSEARCH_API_KEY", optional_key=True
+        "AnySearch（匿名可用，可选 Key）",
+        "ANYSEARCH_API_KEY",
+        optional_key=True,
+        title="AnySearch",
     ),
     "parallel_mcp": ProviderSpec(
-        "Parallel MCP（匿名可用，可选 Key）", "PARALLEL_API_KEY", optional_key=True
+        "Parallel MCP（匿名可用，可选 Key）",
+        "PARALLEL_API_KEY",
+        optional_key=True,
+        title="Parallel MCP",
     ),
-    "searxng": ProviderSpec("自托管 SearXNG（无需 Key）", fetch=False),
-    "tavily": ProviderSpec("Tavily", "TAVILY_API_KEY"),
-    "exa": ProviderSpec("Exa", "EXA_API_KEY"),
-    "you": ProviderSpec("You.com", "YDC_API_KEY"),
+    "searxng": ProviderSpec(
+        "自托管 SearXNG（无需 Key）", fetch=False, kind="self_hosted", title="SearXNG"
+    ),
+    "tavily": ProviderSpec("Tavily", "TAVILY_API_KEY", title="Tavily"),
+    "exa": ProviderSpec("Exa", "EXA_API_KEY", title="Exa"),
+    "you": ProviderSpec("You.com", "YDC_API_KEY", title="You.com"),
 }
+# 云端供应商：有凭据条目，才纳入 Key 管理、额度展示与实耗统计。
+CLOUD_PROVIDERS = frozenset(name for name, spec in PROVIDERS.items() if spec.key_env)
 
 
 def provider_selection_guidance(providers: Sequence[str]) -> str:

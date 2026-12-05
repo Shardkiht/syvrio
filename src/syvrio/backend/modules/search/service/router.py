@@ -26,6 +26,7 @@ from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..repo.cache import SearchCache
 from ..repo.pauses import ProviderPauses
+from ..repo.usage import ProviderUsage
 from .providers.catalog import OPEN_WEBSEARCH, PROVIDERS
 from .providers.open_websearch import OpenWebSearchProvider
 
@@ -183,12 +184,14 @@ def build_search_router(
 ) -> "SearchRouter":
     cache = None
     pauses = None
+    usage = None
     if vault is not None:
         paths = vault if isinstance(vault, SyvrioPaths) else vault_paths(vault)
         validate_paths(paths)
         if config.cache_ttl > 0:
             cache = SearchCache(paths, config.cache_ttl)
         pauses = ProviderPauses(paths)
+        usage = ProviderUsage(paths)
     return SearchRouter(
         build_registry(config, read_key),
         order=config.providers,
@@ -200,6 +203,7 @@ def build_search_router(
         timeout_budget=config.timeout_budget,
         max_requests=config.max_requests,
         provider_pauses=pauses,
+        usage=usage,
     )
 
 
@@ -223,6 +227,7 @@ class SearchRouter:
         timeout_budget: float = 18.0,
         max_requests: int = 9,
         provider_pauses: ProviderPauses | None = None,
+        usage: ProviderUsage | None = None,
     ):
         self.registry = registry
         self.order = list(dict.fromkeys(order or list(registry)))
@@ -236,6 +241,7 @@ class SearchRouter:
         # 单 Provider 的最坏情况（3 个引擎槽位 × 原始查询 + 2 个变体）。
         self.max_requests = max(1, max_requests)
         self.provider_pauses = provider_pauses
+        self.usage = usage
 
     def search(self, query: SearchQuery) -> SearchOutcome:
         text = query.query.strip()
@@ -356,7 +362,12 @@ class SearchRouter:
             variants = []
 
         run = SearchRun(
-            attempts, self.timeout_budget, self.max_requests, self.provider_pauses, failures
+            attempts,
+            self.timeout_budget,
+            self.max_requests,
+            self.provider_pauses,
+            failures,
+            self.usage,
         )
         attempt_indices = {id(attempt): index for index, attempt in enumerate(attempts)}
         successful: list[str] = []

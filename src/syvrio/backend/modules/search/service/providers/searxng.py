@@ -69,6 +69,20 @@ def normalize_base_url(value: str) -> str:
     return urlunsplit((parts.scheme.lower(), netloc, path, "", ""))
 
 
+def instance_reachable(base_url: str, timeout: float = 1.5) -> bool:
+    """实例地址上是否有服务在应答；任意状态码都算，只读响应头不下载正文。
+
+    只用于实例地址仍是内置默认值的情况：这时配置分不出「没配置」和
+    「实例就在默认地址」（例如跑在容器里的自托管实例）。
+    """
+    try:
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
+            with client.stream("GET", base_url):
+                return True
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        return False
+
+
 class SearxngProvider:
     name = NAME
     capabilities = {"search"}

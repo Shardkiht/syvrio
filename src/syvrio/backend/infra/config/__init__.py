@@ -11,6 +11,7 @@ from syvrio.backend.infra.persistence.paths import runtime_path, syvrio_home
 from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..security.credentials import KEYRING_SERVICE as KEYRING_SERVICE
+from ..security.credentials import credential_revision as credential_revision
 from ..security.credentials import stored_key
 from .files import (
     MEMORY_SECTIONS,
@@ -23,6 +24,9 @@ from .files import (
 from .files import (
     toml_literal as toml_literal,
 )
+from .routing import SearchRouting as SearchRouting
+from .routing import clear_search_routing, default_routing, write_search_routing
+from .routing import default_searxng_url as default_searxng_url
 
 DEFAULTS = package_defaults()
 DEFAULT_BASE_URL = DEFAULTS["llm"]["base_url"]
@@ -515,6 +519,36 @@ def update_config(
         config.llm = pending.llm
         config.chat.context_window = pending.chat.context_window
         config.web_share = pending.web_share
+
+
+def update_search_routing(
+    path: Path | None, config: Config, routing: SearchRouting | None
+) -> None:
+    """保存联网搜索路由并原位发布；routing 为 None 时移除本地覆盖，回到默认路由。
+
+    只改入口文件中的三个路由键并保留注释。保存后替换 config.search 与
+    config.fetch 对象：进行中的回合仍持有开始时的对象，新回合读到最新路由。
+    """
+    with config._update_lock:
+        if routing is None:
+            routing = default_routing()
+            if path is not None:
+                clear_search_routing(path)
+        elif path is not None:
+            write_search_routing(path, routing)
+        pending = replace(
+            config,
+            search=replace(
+                config.search,
+                enabled=routing.enabled,
+                providers=list(routing.search_providers),
+            ),
+            fetch=replace(config.fetch, providers=list(routing.fetch_providers)),
+        )
+        if path is not None:
+            config._baseline = _settings_data(pending)
+        config.search = pending.search
+        config.fetch = pending.fetch
 
 
 def write_example_config(path: Path, vault: Path) -> None:

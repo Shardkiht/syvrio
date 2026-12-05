@@ -150,6 +150,15 @@ class ResidentChannel:
         except Exception as exc:
             record_event("backend.startup_hook_failed", exc)
 
+    def warm_search_later(self) -> None:
+        """路由变更后让本地 daemon 在后台探活或启动，不阻塞设置保存。"""
+        try:
+            threading.Thread(
+                target=self._warm_search, name="syvrio-search-warmup", daemon=True
+            ).start()
+        except RuntimeError as exc:
+            record_event("backend.startup_hook_failed", exc)
+
     def shutdown(self) -> None:
         if self._parent is None:
             for channel in self.directory.close():

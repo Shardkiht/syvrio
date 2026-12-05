@@ -146,6 +146,81 @@ export interface ActionResponse {
   refresh_health: boolean;
 }
 
+export interface SearchQuota {
+  provider: string;
+  limit: number | null;
+  remaining: number | null;
+  /** Unix 秒。 */
+  reset_at: number | null;
+  window: string;
+  /** upstream：官方额度接口；headers：正常请求响应头的被动采集。 */
+  source: string;
+  /** 快照时间，Unix 秒。 */
+  at: number;
+}
+
+export interface SearchUsage {
+  /** 形如 2026-12，按后端所在机器的本地时区。 */
+  month: string;
+  search: number;
+  fetch: number;
+}
+
+export type SearchProviderKind = 'local' | 'self_hosted' | 'cloud';
+export type SearchAuthMode = 'key' | 'anonymous' | 'local';
+
+export interface SearchProviderInfo {
+  id: string;
+  label: string;
+  kind: SearchProviderKind;
+  search: boolean;
+  fetch: boolean;
+  /** 当前不能抓取的原因；可抓取时为空串。 */
+  fetch_reason: '' | 'unsupported' | 'mcp_transport';
+  key_env: string;
+  key_required: boolean;
+  /** 后端只报告是否已配置，永不返回 Key 本身。 */
+  has_key: boolean;
+  auth_mode: SearchAuthMode;
+  paused: boolean;
+  pause_reason: string;
+  /** Unix 秒；null 表示无限期暂停，直到手动恢复。 */
+  resume_at: number | null;
+  /** 是否存在官方额度接口；为 false 时刷新不会访问上游。 */
+  quota_supported: boolean;
+  quota: SearchQuota | null;
+  usage: SearchUsage;
+  /** 本地与自托管供应商是否已具备运行条件；云端供应商恒为 true。 */
+  configured: boolean;
+  /** 未就绪的原因；已就绪时为空串。 */
+  unconfigured: '' | 'instance_url' | 'daemon';
+}
+
+export interface SearchSettings {
+  enabled: boolean;
+  transport: string;
+  search_providers: string[];
+  fetch_providers: string[];
+  providers: SearchProviderInfo[];
+}
+
+export interface SearchSettingsUpdate extends SearchSettings {
+  /** 服务端是否已在后台探活或启动本地 daemon；仅作提示。 */
+  warm_daemon: boolean;
+}
+
+export interface SearchRoutingRequest {
+  enabled: boolean;
+  search_providers: string[];
+  fetch_providers: string[];
+}
+
+export interface SearchQuotaResponse {
+  supported: boolean;
+  quota: SearchQuota | null;
+  provider: SearchProviderInfo;
+}
+
 export interface CreateSessionResponse {
   // 新聊天先打开空视图，发送首条消息前会话 ID 为 null。
   session_id: string | null;

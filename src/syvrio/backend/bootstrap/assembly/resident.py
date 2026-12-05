@@ -34,7 +34,7 @@ from syvrio.backend.modules.search import (
 from syvrio.backend.modules.sessions import SessionGateway
 from syvrio.backend.modules.vault import GitSyncService
 
-from ...infra.config import WebShareConfig, update_config
+from ...infra.config import WebShareConfig, credential_revision, update_config
 from ...infra.system.hosts import normalize_domain
 from ...shared.errors import ErrorMessage, UnknownOperationError
 
@@ -69,6 +69,8 @@ class ResidentOperations:
         self.git = git
         self.settings_lock = settings_lock
         self.search_router = None
+        self._router_signature = None
+        self._router_lock = RLock()
 
     def dispatch(self, name: str, data: dict):
         service = self.service
@@ -165,10 +167,19 @@ class ResidentOperations:
         }
 
     def _router(self):
-        if not self.service.config.search.enabled:
+        config = self.service.config
+        if not config.search.enabled:
             raise ValueError(ErrorMessage.SEARCH_IS_DISABLED)
-        if self.search_router is None:
-            self.search_router = build_search_router(self.service.config.search, self.service.paths)
+        # 路由或凭据变化后重建：常驻进程里的本地 CLI 与 MCP 调用无需重启即可用上新路由。
+        signature = (
+            tuple(config.search.providers),
+            config.search.transport,
+            credential_revision(),
+        )
+        with self._router_lock:
+            if self.search_router is None or self._router_signature != signature:
+                self.search_router = build_search_router(config.search, self.service.paths)
+                self._router_signature = signature
         return self.search_router
 
     def search(self, query: dict):

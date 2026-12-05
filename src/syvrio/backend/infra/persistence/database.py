@@ -122,11 +122,12 @@ def _create_schema(db: sqlite3.Connection) -> None:
 
 
 def _install_projections(db: sqlite3.Connection) -> None:
-    from . import evidence_schema, projection_revisions, session_indexes
+    from . import evidence_schema, projection_revisions, session_indexes, usage_schema
 
     evidence_schema.install(db)
     session_indexes.install(db)
     projection_revisions.install(db)
+    usage_schema.install(db)
 
 
 def keep_wal_open(paths: SyvrioPaths) -> sqlite3.Connection:
