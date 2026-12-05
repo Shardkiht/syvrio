@@ -269,7 +269,15 @@ it('focuses the composer when switching or starting a session on desktop, but no
   fireEvent.click(sessionB);
   await waitFor(() => expect(document.activeElement).toBe(input()));
 
+  // 焦点已在输入框时，鼠标按下会话按钮或新建按钮应阻止默认失焦，避免外圈阴影先暗再亮。
+  const sessionMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  sessionA.dispatchEvent(sessionMouseDown);
+  expect(sessionMouseDown.defaultPrevented).toBe(true);
+
   const newChatButton = screen.getByRole('button', { name: 'New chat' });
+  const newMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  newChatButton.dispatchEvent(newMouseDown);
+  expect(newMouseDown.defaultPrevented).toBe(true);
   newChatButton.focus();
   fireEvent.click(newChatButton);
   await waitFor(() => expect(document.activeElement).toBe(input()));
