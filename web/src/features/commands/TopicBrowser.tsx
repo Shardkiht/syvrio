@@ -1,11 +1,13 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { usePanelRead } from './usePanelRead';
 import type { TopicListItem } from './commands';
 import { MemoryEntries } from './MemoryEntries';
 import { SoulEditor } from './SoulEditor';
 import { CommandDialog, moveOption } from './CommandUI';
+import { DocumentResult, InferenceReview } from './documentTabs';
 import { ArrowUpIcon, FileIcon, SearchIcon } from '../../shared/Icons';
 import { Highlight, literalPattern } from '../../shared/Highlight';
+import { TabBar } from '../../shared/TabBar';
 import './topics.css';
 
 function topicLabels(topic: string, title?: string) {
@@ -34,26 +36,37 @@ function ReadError({ label, detail, retry }: { label: string; detail: string; re
   );
 }
 
-type DocumentSubview = { kind: 'memories'; topic: string } | { kind: 'soul' };
+type DocumentSubview = { kind: 'memories'; topic: string };
+type DocumentTab = 'topics' | 'profile' | 'inferences' | 'soul';
 
-export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading, loadError, onRetryTopics, onOpenDocument, onClose }: {
+const DOCUMENT_TABS = [
+  { key: 'topics', label: 'Topics' },
+  { key: 'profile', label: 'Profile' },
+  { key: 'inferences', label: 'Inferences' },
+  { key: 'soul', label: 'Soul' },
+] as const;
+
+export function TopicBrowser({ initialTopics, initialTopic, initialView, readTopics, loading, loadError, onRetryTopics, onRun, onClose }: {
   initialTopics?: TopicListItem[];
   initialTopic?: string;
+  initialView?: 'profile' | 'inferences';
   readTopics: () => Promise<TopicListItem[]>;
   loading?: boolean;
   loadError?: string;
   onRetryTopics?: () => void;
-  onOpenDocument: (line: '/profile' | '/inferences') => void;
+  onRun: (line: string) => void | Promise<unknown>;
   onClose: () => void;
 }) {
-  const [directoryOpened, setDirectoryOpened] = useState(initialTopic === undefined);
+  const [directoryOpened, setDirectoryOpened] = useState(initialTopic === undefined && initialView === undefined);
   const [dirty, setDirty] = useState(false);
   const { value: topics, error, retry } = usePanelRead(dirty ? undefined : initialTopics, readTopics, directoryOpened);
   const [subview, setSubview] = useState<DocumentSubview | null>(
     initialTopic !== undefined ? { kind: 'memories', topic: initialTopic } : null,
   );
+  const [tab, setTab] = useState<DocumentTab>(initialView ?? 'topics');
   const [filter, setFilter] = useState('');
   const back = useRef<HTMLButtonElement>(null);
+  const inferenceKeys = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const lastRow = useRef<HTMLButtonElement | null>(null);
   const scrollPosition = useRef(0);
@@ -65,6 +78,20 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
       if (list.current) list.current.scrollTop = scrollPosition.current;
     }
   }, [subview]);
+
+  // 命令路由可以把窗口切到指定页签（如 /profile）；目录在首次离开直达页签时才加载。
+  useLayoutEffect(() => {
+    if (initialView) {
+      setTab(initialView);
+      setSubview(null);
+    }
+  }, [initialView]);
+
+  function chooseTab(next: DocumentTab) {
+    setTab(next);
+    setSubview(null);
+    if (next === 'topics') setDirectoryOpened(true);
+  }
 
   const pattern = literalPattern(filter);
   const groups = new Map<string, TopicListItem[]>();
@@ -82,27 +109,29 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
     : topics?.find((row) => row.topic === selected);
   const closeButton = <button type="button" className="icon-button topics-close" aria-label="Close documents"
     title="Close documents" onClick={onClose}>×</button>;
+  const catalogVisible = tab === 'topics' && subview === null;
 
   return (
     <CommandDialog title="Documents" className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
       onKeyDown={(event) => {
-        if (subview === null) {
+        if (catalogVisible) {
           moveOption(event, Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.topics-row') ?? []));
+        } else if (tab === 'inferences' && !event.defaultPrevented) {
+          // 页签内容收不到窗口上的按键：转发给内嵌的审核区。
+          inferenceKeys.current?.(event);
         }
       }}>
-      <div className="topics-view" hidden={subview !== null}>
-        <header className="topics-head">
-          <div className="topics-title">
-            <h2>Documents</h2>
-            {topics && <span aria-live="polite">{loading ? 'Refreshing…' : pattern ? `${matches} of ${topics.length}` : topics.length}</span>}
-          </div>
-          {closeButton}
-        </header>
+      <header className="topics-head">
+        <div className="topics-title">
+          <h2>Documents</h2>
+          {catalogVisible && topics && <span aria-live="polite">{loading ? 'Refreshing…' : pattern ? `${matches} of ${topics.length}` : topics.length}</span>}
+        </div>
+        {closeButton}
+      </header>
+      <TabBar tabs={DOCUMENT_TABS} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel="Document views" />
+      <div className="topics-view" hidden={!catalogVisible}>
         <div className="memory-actions document-actions">
           <button type="button" onClick={() => setSubview({ kind: 'memories', topic: '' })}>All memories</button>
-          <button type="button" onClick={() => onOpenDocument('/profile')}>Profile</button>
-          <button type="button" onClick={() => onOpenDocument('/inferences')}>Inferences</button>
-          <button type="button" onClick={() => setSubview({ kind: 'soul' })}>Soul</button>
         </div>
         {topics && topics.length > 0 && (
           <label className="review-search topics-search">
@@ -123,7 +152,7 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
             </p>
             : Array.from(groups, ([category, rows]) => (
               <section className="topics-group" key={category}>
-                {category && <h3><Highlight text={category} pattern={pattern} /></h3>}
+                {category && <h3><span className="topics-group-name"><Highlight text={category} pattern={pattern} /></span>{' '}<span className="topics-group-count">{rows.length}</span></h3>}
                 <ul>
                   {rows.map((row) => {
                     const { title, path } = topicLabels(row.topic, row.title);
@@ -148,19 +177,23 @@ export function TopicBrowser({ initialTopics, initialTopic, readTopics, loading,
             ))}
         </div>
       </div>
-      {subview !== null && <div className="topics-view">
+      {tab === 'topics' && subview !== null && <div className="topics-view">
         <div className="topics-head topics-nav">
           <button type="button" className="topics-back" ref={back} aria-label="Back to documents"
             onClick={() => { setDirectoryOpened(true); setSubview(null); }}><ArrowUpIcon size={16} />Documents</button>
-          {closeButton}
         </div>
-        {subview.kind === 'soul' ? <>
-          <header className="topics-reader-head"><h2>Soul</h2></header>
-          <SoulEditor />
-        </> : <>
-          <header className="topics-reader-head"><h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2></header>
-          <MemoryEntries key={subview.topic} topic={subview.topic} onChanged={() => { setDirty(true); retry(); }} />
-        </>}
+        <header className="topics-reader-head"><h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2></header>
+        <MemoryEntries key={subview.topic} topic={subview.topic} onChanged={() => { setDirty(true); retry(); }} />
+      </div>}
+      {tab === 'soul' && <div className="topics-view">
+        <header className="topics-reader-head"><h2>Soul</h2></header>
+        <SoulEditor />
+      </div>}
+      {tab === 'profile' && <div className="topics-view documents-tab-view">
+        <DocumentResult line="/profile" onRun={onRun} />
+      </div>}
+      {tab === 'inferences' && <div className="topics-view documents-tab-view">
+        <InferenceReview keyHandler={inferenceKeys} />
       </div>}
     </CommandDialog>
   );

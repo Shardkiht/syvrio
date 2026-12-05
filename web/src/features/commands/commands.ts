@@ -118,6 +118,8 @@ export interface TopicsPanel {
   topics?: TopicListItem[];
   topic?: string;
   document?: TopicDocument;
+  /** 直达 Documents 的某个页签（Profile / Inferences），由面板自行加载内容。 */
+  view?: 'profile' | 'inferences';
   loading?: boolean;
   loadError?: string;
 }
