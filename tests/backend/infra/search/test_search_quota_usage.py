@@ -28,7 +28,7 @@ from syvrio.backend.modules.search.service.quota import (
 )
 from syvrio.backend.modules.search.service.quota_sources import official_quota_sources
 from syvrio.backend.modules.search.service.router import SearchRouter
-from tests.support.search_settings import NOW, Rig, Source
+from tests.support.search_settings import NOW, Rig, Source, guard_network
 
 pytestmark = pytest.mark.search
 
@@ -43,18 +43,9 @@ PAGE = FetchResult(
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    """只放行走 MockTransport 或本机回环地址的请求，并把限流头采集引到本用例的列表里。"""
-    original = httpx.Client.request
+    """不出网，并把限流头采集引到本用例的列表里，不碰进程级的默认快照。"""
+    guard_network(monkeypatch)
     noted: list[tuple[str, dict]] = []
-
-    def guarded(self, method, url, *args, **kwargs):
-        host = httpx.URL(url).host
-        local = host in {"127.0.0.1", "localhost", "::1"}
-        if not local and not isinstance(self._transport, httpx.MockTransport):
-            raise AssertionError(f"unexpected network request to {host}")
-        return original(self, method, url, *args, **kwargs)
-
-    monkeypatch.setattr(httpx.Client, "request", guarded)
     monkeypatch.setattr(
         http_client_module,
         "note_response_headers",
@@ -409,7 +400,11 @@ def test_a_cache_hit_is_not_counted_as_a_request(tmp_path):
     assert rig.usage.month() == {("tavily", "search"): 1}
 
 
-def test_fetch_counts_each_real_cloud_request_but_not_local_ones(tmp_path):
+def test_fetch_counts_each_real_cloud_request_but_not_local_ones(tmp_path, monkeypatch):
+    # 抓取入口会先解析主机名做公网校验；固定解析结果，保证完全离线。
+    monkeypatch.setattr(
+        "socket.getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("93.184.216.34", 443))]
+    )
     rig = Rig(tmp_path)
     down = ProviderError("tavily", ProviderErrorKind.UNAVAILABLE, "down")
     providers = {
