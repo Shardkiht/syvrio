@@ -339,7 +339,7 @@ export function ComposerControls({
             }
           }}
         >
-          <SparkleIcon size={16} className="composer-chip-icon" />
+          <SparkleIcon size={20} className="composer-chip-icon" />
           <span className="composer-chip-label">{effortLabel}</span>
           {hasThinking && <ChevronDownIcon size={14} className="composer-chip-chevron" />}
         </button>
