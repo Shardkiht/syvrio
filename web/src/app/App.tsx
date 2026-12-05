@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CommandPalette, CommandResultDialog, ConfirmDialog, SessionCommandDialog } from '../features/commands/CommandUI';
+import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { Composer } from '../features/chat/Composer';
 import { flushDrafts, loadDrafts } from '../features/chat/drafts';
 import type { MeterReading } from '../features/chat/ContextMeter';
@@ -7,21 +8,30 @@ import { CommandsIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SettingsIcon } 
 import { RecoveredEdit } from '../features/chat/MessageActions';
 import { MessageList } from '../features/chat/MessageList';
 import { OutgoingMessage } from '../features/chat/OutgoingMessage';
-import { PendingReview } from '../features/commands/PendingReview';
-import { SettingsPanel } from '../features/settings/SettingsPanel';
 import { ModelCatalogCacheProvider } from '../features/settings/modelCatalogCache';
 import { SurfacePresence } from '../shared/SurfacePresence';
 import { Sidebar } from '../features/sessions/Sidebar';
 import { SessionTitle, sessionPreviewTitle, useSessionTitleEdits } from '../features/sessions/SessionTitle';
-import { ArchivePanel } from '../features/sessions/ArchivePanel';
-import { DreamPanel } from '../features/commands/DreamPanel';
-import { TopicBrowser } from '../features/commands/TopicBrowser';
 import { saveTopics } from '../features/commands/topicsCache';
 import { api } from '../api/client';
+import type { SessionInfo } from '../types';
 import { panelFor, readPanelTitle } from '../features/commands/commands';
 import { useChat } from '../features/chat/useChat';
 import { isComposing, matchShortcut } from '../shared/shortcuts';
 import { applyTheme, readTheme, watchSystemTheme, type ThemeMode } from '../shared/theme';
+
+// 这些面板只在用户主动打开时才需要：按需加载，首屏不必下载它们的代码与样式。
+// 确认类对话框保持同步加载，敏感操作的二次确认不能等网络。
+const SettingsPanel = lazy(() => import('../features/settings/SettingsPanel')
+  .then(module => ({ default: module.SettingsPanel })));
+const ArchivePanel = lazy(() => import('../features/sessions/ArchivePanel')
+  .then(module => ({ default: module.ArchivePanel })));
+const TopicBrowser = lazy(() => import('../features/commands/TopicBrowser')
+  .then(module => ({ default: module.TopicBrowser })));
+const PendingReview = lazy(() => import('../features/commands/PendingReview')
+  .then(module => ({ default: module.PendingReview })));
+const DreamPanel = lazy(() => import('../features/commands/DreamPanel')
+  .then(module => ({ default: module.DreamPanel })));
 
 async function readTopicPanel(line: string, session: string | null) {
   const response = await api.runCommand({ line, session_id: session, confirmed: false });
@@ -77,6 +87,16 @@ function focusComposerSilently(input: HTMLTextAreaElement) {
     void card.offsetWidth;
     delete card.dataset.instantFocus;
   }
+}
+
+/** 弹层内容渲染失败时只替换这一帧：聊天与输入保持可用，用户可以重试或直接关闭。 */
+function DialogBoundary({ children, onDismiss }: { children: ReactNode; onDismiss: () => void }) {
+  return <ErrorBoundary label="This panel" onDismiss={onDismiss}>{children}</ErrorBoundary>;
+}
+
+/** 面板代码按需加载期间的占位：保留弹层层级与遮罩，点击后立刻有反馈。 */
+function PanelLoading() {
+  return <div className="overlay panel-loading" role="status">Loading…</div>;
 }
 
 export default function App() {
@@ -177,6 +197,29 @@ export default function App() {
     setTitlePreviews(current => current[id] === firstMessage ? current : { ...current, [id]: firstMessage });
   }, [chat.sessionId, firstMessage]);
 
+  // 侧栏与输入框用 memo 跳过流式期间的重复渲染，这里把传给它们的回调固定下来。
+  const previewTitle = useCallback((session: SessionInfo) => {
+    const edit = titleEditor.edits[session.id];
+    return (!edit?.error && edit?.value.trim()) || sessionPreviewTitle(session, titlePreviews[session.id]);
+  }, [titleEditor.edits, titlePreviews]);
+  const startNewSession = useCallback(() => { void newSession(); }, [newSession]);
+  const pickSession = useCallback((id: string) => { void selectSession(id); }, [selectSession]);
+  const requestArchive = useCallback((session: SessionInfo, trigger: HTMLButtonElement) => {
+    openDialog({ kind: 'archive-confirm', session }, trigger);
+  }, [openDialog]);
+  const openArchive = useCallback(() => openDialog({ kind: 'archive' }), [openDialog]);
+  const openDocuments = useCallback(() => { void runCommand('/topics'); }, [runCommand]);
+  const openPending = useCallback(() => { void runCommand('/pending'); }, [runCommand]);
+  const openSettings = useCallback(() => openDialog({ kind: 'settings', section: 'model' }), [openDialog]);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), [setSidebarOpen]);
+  const sendMessage = useCallback((text: string, files?: File[]) => { void send(text, files); }, [send]);
+  const stopReply = useCallback(() => { void stop(); }, [stop]);
+  const openMoreModels = useCallback(() => openDialog({ kind: 'settings', section: 'model' }), [openDialog]);
+  const settingsChanged = useCallback(() => { void refreshHealth(); }, [refreshHealth]);
+  const undoDraftApplied = useCallback(() => {
+    if (chat.sessionId !== null) acknowledgeDraft(chat.sessionId);
+  }, [acknowledgeDraft, chat.sessionId]);
+
   const [theme, setTheme] = useState<ThemeMode>(readTheme);
   const themeBooted = useRef(false);
   useEffect(() => {
@@ -253,24 +296,23 @@ export default function App() {
   return (
     <ModelCatalogCacheProvider>
       <div ref={(node) => { node?.toggleAttribute('inert', modalOpen); }} className={`app${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
-        <Sidebar
-          sessions={sessions}
-          previewTitle={session => {
-            const edit = titleEditor.edits[session.id];
-            return (!edit?.error && edit?.value.trim()) || sessionPreviewTitle(session, titlePreviews[session.id]);
-          }}
-          replyingSessionIds={replyingSessionIds}
-          currentId={chat.sessionId}
-          open={sidebarOpen}
-          onNew={() => void newSession()}
-          onSelect={(id) => void selectSession(id)}
-          onArchive={(session, trigger) => openDialog({ kind: 'archive-confirm', session }, trigger)}
-          onOpenArchive={() => openDialog({ kind: 'archive' })}
-          onOpenDocuments={() => void runCommand('/topics')}
-          onOpenPending={() => void runCommand('/pending')}
-          onOpenSettings={() => openDialog({ kind: 'settings', section: 'model' })}
-          onClose={() => setSidebarOpen(false)}
-        />
+        <ErrorBoundary label="Sessions">
+          <Sidebar
+            sessions={sessions}
+            previewTitle={previewTitle}
+            replyingSessionIds={replyingSessionIds}
+            currentId={chat.sessionId}
+            open={sidebarOpen}
+            onNew={startNewSession}
+            onSelect={pickSession}
+            onArchive={requestArchive}
+            onOpenArchive={openArchive}
+            onOpenDocuments={openDocuments}
+            onOpenPending={openPending}
+            onOpenSettings={openSettings}
+            onClose={closeSidebar}
+          />
+        </ErrorBoundary>
         <main className={`main${home ? ' is-empty' : ''}`}>
           <header className="topbar">
             <button
@@ -369,147 +411,180 @@ export default function App() {
             </div>
           )}
           <div className="thread" ref={thread}>
-            <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} cachedSelection={cachedSelection} onToggle={toggle} loading={loadingHistory}
-              outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
-              undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={checkingSelection ? undefined : actOnLastMessage} onEdit={openMessageEditor}
-              inlineEditor={messageEdit?.mode === 'compose' ? { messageId: messageEdit.messageId, content: editor } : undefined} />
+            <ErrorBoundary label="Messages">
+              <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} cachedSelection={cachedSelection} onToggle={toggle} loading={loadingHistory}
+                outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
+                undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={checkingSelection ? undefined : actOnLastMessage} onEdit={openMessageEditor}
+                inlineEditor={messageEdit?.mode === 'compose' ? { messageId: messageEdit.messageId, content: editor } : undefined} />
+            </ErrorBoundary>
             {messageEdit?.mode !== 'compose' && editor}
-            <Composer
-              key={selectionVersion}
-              sessionId={composerDraftId}
-              drafts={drafts.current}
-              checkingSelection={checkingSelection}
-              onSendAfterSelection={sendAfterSelection}
-              pickerRef={picker}
-              attachmentPolicy={health?.attachment_policy}
-              openFiles={openFiles}
-              busy={chat.busy}
-              stopping={stopping}
-              progress={chat.progress}
-              newChat={chat.sessionId === null}
-              contextUsage={preview ? undefined : contextUsage}
-              meterReading={meterReading}
-              compaction={preview ? null : compaction}
-              onSend={(text, files) => void send(text, files)}
-              onInsert={insert}
-              queued={preview ? [] : queued}
-              queuePaused={!preview && queuePaused}
-              onRemoveQueued={removeQueued}
-              undoDraft={preview ? undefined : undoDraft}
-              onUndoDraftApplied={() => { if (chat.sessionId !== null) acknowledgeDraft(chat.sessionId); }}
-              onStop={() => void stop()}
-              catalog={catalog}
-              focusSignal={focusSignal}
-              onInputMount={onComposerMount}
-              hero={home}
-              health={health}
-              onOpenMoreModels={() => openDialog({ kind: 'settings', section: 'model' })}
-              onSettingsChanged={() => void refreshHealth()}
-            />
+            <ErrorBoundary label="Composer">
+              <Composer
+                key={selectionVersion}
+                sessionId={composerDraftId}
+                drafts={drafts.current}
+                checkingSelection={checkingSelection}
+                onSendAfterSelection={sendAfterSelection}
+                pickerRef={picker}
+                attachmentPolicy={health?.attachment_policy}
+                openFiles={openFiles}
+                busy={chat.busy}
+                stopping={stopping}
+                progress={chat.progress}
+                newChat={chat.sessionId === null}
+                contextUsage={preview ? undefined : contextUsage}
+                meterReading={meterReading}
+                compaction={preview ? null : compaction}
+                onSend={sendMessage}
+                onInsert={insert}
+                queued={preview ? [] : queued}
+                queuePaused={!preview && queuePaused}
+                onRemoveQueued={removeQueued}
+                undoDraft={preview ? undefined : undoDraft}
+                onUndoDraftApplied={undoDraftApplied}
+                onStop={stopReply}
+                catalog={catalog}
+                focusSignal={focusSignal}
+                onInputMount={onComposerMount}
+                hero={home}
+                health={health}
+                onOpenMoreModels={openMoreModels}
+                onSettingsChanged={settingsChanged}
+              />
+            </ErrorBoundary>
           </div>
         </main>
       </div>
 
       <SurfacePresence modal>
         {dialog?.kind === 'archive-confirm' && (
-          <ConfirmDialog
-            key="archive-confirm"
-            title="Archive conversation?"
-            testId="archive-confirm-overlay"
-            message={`Move “${dialog.session.title}” to Archive? You can restore it later.`}
-            focusCancel
-            confirmLabel="Archive"
-            onCancel={closeDialog}
-            onConfirm={() => {
-              closeDialog();
-              void archiveSession(dialog.session);
-              focusComposer();
-            }}
-          />
+          <DialogBoundary key="archive-confirm" onDismiss={closeDialog}>
+            <ConfirmDialog
+              title="Archive conversation?"
+              testId="archive-confirm-overlay"
+              message={`Move “${dialog.session.title}” to Archive? You can restore it later.`}
+              focusCancel
+              confirmLabel="Archive"
+              onCancel={closeDialog}
+              onConfirm={() => {
+                closeDialog();
+                void archiveSession(dialog.session);
+                focusComposer();
+              }}
+            />
+          </DialogBoundary>
         )}
         {dialog?.kind === 'palette' && (
-          <CommandPalette
-            key="palette"
-            catalog={catalog}
-            onRun={(line) => {
-              closeDialog();
-              void runCommand(line);
-            }}
-            onClose={closeDialog}
-          />
+          <DialogBoundary key="palette" onDismiss={closeDialog}>
+            <CommandPalette
+              catalog={catalog}
+              onRun={(line) => {
+                closeDialog();
+                void runCommand(line);
+              }}
+              onClose={closeDialog}
+            />
+          </DialogBoundary>
         )}
         {dialog?.kind === 'confirm' && (
-          <ConfirmDialog
-            key="command-confirm"
-            message={dialog.message}
-            onConfirm={() => void confirmCommand()}
-            onCancel={closeDialog}
-          />
+          <DialogBoundary key="command-confirm" onDismiss={closeDialog}>
+            <ConfirmDialog
+              message={dialog.message}
+              onConfirm={() => void confirmCommand()}
+              onCancel={closeDialog}
+            />
+          </DialogBoundary>
         )}
-        {dialog?.kind === 'archive' && <ArchivePanel key="archive" initialSelected={dialog.selected} onClose={closeDialog}
-          onRestore={refreshSessions} onDelete={requestDeleteSession} />}
+        {dialog?.kind === 'archive' && (
+          <DialogBoundary key="archive" onDismiss={closeDialog}>
+            <Suspense fallback={<PanelLoading />}>
+              <ArchivePanel initialSelected={dialog.selected} onClose={closeDialog}
+                onRestore={refreshSessions} onDelete={requestDeleteSession} />
+            </Suspense>
+          </DialogBoundary>
+        )}
         {deleteTarget && (
-          <ConfirmDialog
-            key="delete"
-            title="Delete session"
-            testId="delete-overlay"
-            focusCancel
-            confirmLabel="Delete permanently"
-            confirmDisabled={!deleteTarget.preview}
-            message={`Permanently delete "${deleteTarget.title}" and its uploaded files from Archive? This cannot be undone.`}
-            onConfirm={() => { void confirmDeleteSession(); }}
-            onCancel={closeDialog}
-          >
-            {deleteTarget.notice && <div role="status">{deleteTarget.notice}</div>}
-            {!deleteTarget.preview && !deleteTarget.notice && <div role="status">Reading related pending items…</div>}
-            {deleteTarget.preview && deleteTarget.preview.pending.length > 0 && (
-              <div className="deletion-pending" tabIndex={0}>
-                <strong>Pending items that will also be deleted ({deleteTarget.preview.pending.length})</strong>
-                <ul>{deleteTarget.preview.pending.map(item => <li key={item.id}>{item.text}</li>)}</ul>
-              </div>
-            )}
-          </ConfirmDialog>
+          <DialogBoundary key="delete" onDismiss={closeDialog}>
+            <ConfirmDialog
+              title="Delete session"
+              testId="delete-overlay"
+              focusCancel
+              confirmLabel="Delete permanently"
+              confirmDisabled={!deleteTarget.preview}
+              message={`Permanently delete "${deleteTarget.title}" and its uploaded files from Archive? This cannot be undone.`}
+              onConfirm={() => { void confirmDeleteSession(); }}
+              onCancel={closeDialog}
+            >
+              {deleteTarget.notice && <div role="status">{deleteTarget.notice}</div>}
+              {!deleteTarget.preview && !deleteTarget.notice && <div role="status">Reading related pending items…</div>}
+              {deleteTarget.preview && deleteTarget.preview.pending.length > 0 && (
+                <div className="deletion-pending" tabIndex={0}>
+                  <strong>Pending items that will also be deleted ({deleteTarget.preview.pending.length})</strong>
+                  <ul>{deleteTarget.preview.pending.map(item => <li key={item.id}>{item.text}</li>)}</ul>
+                </div>
+              )}
+            </ConfirmDialog>
+          </DialogBoundary>
         )}
         {dialog?.kind === 'settings' && (
-          <SettingsPanel
-            key="settings"
-            health={health}
-            initialSection={typeof dialog.section === 'object' ? dialog.section.section : dialog.section}
-            initialNotice={typeof dialog.section === 'object' ? dialog.section.notice : undefined}
-            theme={theme}
-            onTheme={setTheme}
-            onClose={closeDialog}
-            onChanged={() => { void refreshHealth(); }}
-          />
+          <DialogBoundary key="settings" onDismiss={closeDialog}>
+            <Suspense fallback={<PanelLoading />}>
+              <SettingsPanel
+                health={health}
+                initialSection={typeof dialog.section === 'object' ? dialog.section.section : dialog.section}
+                initialNotice={typeof dialog.section === 'object' ? dialog.section.notice : undefined}
+                theme={theme}
+                onTheme={setTheme}
+                onClose={closeDialog}
+                onChanged={() => { void refreshHealth(); }}
+              />
+            </Suspense>
+          </DialogBoundary>
         )}
         {panel && ('rows' in panel ? (
-          <PendingReview key={panel.kind} panel={panel}
-            onRetry={() => void runCommand('/' + panel.kind)}
-            onResolve={(action, id, text) => reviewMemory(panel.kind, action, id, text)}
-            onBack={panel.kind === 'inferences' ? () => void runCommand('/topics') : undefined}
-            onClose={closeDialog} />
+          <DialogBoundary key={panel.kind} onDismiss={closeDialog}>
+            <Suspense fallback={<PanelLoading />}>
+              <PendingReview panel={panel}
+                onRetry={() => void runCommand('/' + panel.kind)}
+                onResolve={(action, id, text) => reviewMemory(panel.kind, action, id, text)}
+                onBack={panel.kind === 'inferences' ? () => void runCommand('/topics') : undefined}
+                onClose={closeDialog} />
+            </Suspense>
+          </DialogBoundary>
         ) : 'kind' in panel && panel.kind === 'topics' ? (
-          <TopicBrowser key={panel.topic ?? 'topics'} initialTopics={panel.topics} initialTopic={panel.topic ?? panel.document?.topic}
-            loading={panel.loading} loadError={panel.loadError} onRetryTopics={() => void runCommand('/topics')}
-            readTopics={async () => {
-              const list = await readTopicPanel('/topics', null);
-              if (!list.topics) throw new Error('The topic list is unavailable.');
-              saveTopics(list.topics);
-              return list.topics;
-            }}
-            onOpenDocument={line => void runCommand(line)}
-            onClose={closeDialog} />
+          <DialogBoundary key={panel.topic ?? 'topics'} onDismiss={closeDialog}>
+            <Suspense fallback={<PanelLoading />}>
+              <TopicBrowser initialTopics={panel.topics} initialTopic={panel.topic ?? panel.document?.topic}
+                loading={panel.loading} loadError={panel.loadError} onRetryTopics={() => void runCommand('/topics')}
+                readTopics={async () => {
+                  const list = await readTopicPanel('/topics', null);
+                  if (!list.topics) throw new Error('The topic list is unavailable.');
+                  saveTopics(list.topics);
+                  return list.topics;
+                }}
+                onOpenDocument={line => void runCommand(line)}
+                onClose={closeDialog} />
+            </Suspense>
+          </DialogBoundary>
         ) : 'kind' in panel && panel.kind === 'dream' ? (
-          <DreamPanel key="dream" panel={panel} onPick={runCommand} onClose={closeDialog} />
+          <DialogBoundary key="dream" onDismiss={closeDialog}>
+            <Suspense fallback={<PanelLoading />}>
+              <DreamPanel panel={panel} onPick={runCommand} onClose={closeDialog} />
+            </Suspense>
+          </DialogBoundary>
         ) : 'kind' in panel ? (
-          <SessionCommandDialog key="sessions" sessions={sessions} currentId={chat.sessionId}
-            onNew={() => { closeDialog(); void newSession(); }}
-            onArchive={() => { openDialog({ kind: 'archive' }); }}
-            onSelect={(id) => { closeDialog(); void selectSession(id); }} onClose={closeDialog} />
+          <DialogBoundary key="sessions" onDismiss={closeDialog}>
+            <SessionCommandDialog sessions={sessions} currentId={chat.sessionId}
+              onNew={() => { closeDialog(); void newSession(); }}
+              onArchive={() => { openDialog({ kind: 'archive' }); }}
+              onSelect={(id) => { closeDialog(); void selectSession(id); }} onClose={closeDialog} />
+          </DialogBoundary>
         ) : (
-          <CommandResultDialog key={panel.title} panel={panel} title={title}
-            onRun={runCommand} onClose={closeDialog}
-            onBack={panel.title === readPanelTitle('/profile') ? () => void runCommand('/topics') : undefined} />
+          <DialogBoundary key={panel.title} onDismiss={closeDialog}>
+            <CommandResultDialog panel={panel} title={title}
+              onRun={runCommand} onClose={closeDialog}
+              onBack={panel.title === readPanelTitle('/profile') ? () => void runCommand('/topics') : undefined} />
+          </DialogBoundary>
         ))}
       </SurfacePresence>
     </ModelCatalogCacheProvider>

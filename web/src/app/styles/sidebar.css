@@ -1,0 +1,163 @@
+/* 会话侧栏、搜索与归档入口。 */
+/* 侧栏 */
+
+.sidebar {
+  width: var(--sidebar-w);
+  flex: 0 0 var(--sidebar-w);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 10px 8px;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  min-height: 0;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 12px;
+}
+
+.brand-mark {
+  display: block;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+}
+
+.new-chat {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  min-height: 42px;
+  margin-block-end: 20px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  font-size: 15px;
+  line-height: 1.4;
+  transition: background-color .15s ease;
+}
+@media (hover: hover) {
+  .new-chat:hover { background: var(--panel-2); }
+}
+.new-chat:active { background: var(--accent-soft); }
+.new-chat-icon {
+  flex: none;
+  padding: 3px;
+  border-radius: 7px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  stroke-width: 2;
+}
+.new-chat-label { flex: 1; min-width: 0; font-weight: 600; }
+.new-chat-hint { color: var(--muted); font: .75rem/1.4 var(--font-mono); }
+
+.sidebar-section {
+  padding: 2px 8px 6px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.session-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 8px; }
+
+.session-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 1px;
+  border-radius: 9px;
+  transition: background .12s ease;
+}
+
+.session-row:hover { background: var(--panel-2); }
+.session-row.active { background: var(--panel-3); }
+
+.session {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 8px 9px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.session-list .session { position: relative; padding-inline-start: 17px; }
+.session-reply-dot {
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 50%;
+  margin-top: -3.5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .session-reply-dot { animation: session-reply-pulse 1.4s ease-in-out infinite; }
+}
+@keyframes session-reply-pulse {
+  50% { opacity: .5; }
+}
+
+.session-delete {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity .12s ease, color .12s ease, background .12s ease;
+}
+
+.session-row:hover .session-delete,
+.session-row:focus-within .session-delete { opacity: 1; }
+.session-delete:hover { color: var(--text); background: var(--panel-3); }
+.sidebar-footer { display: grid; gap: 2px; }
+.sidebar-mobile-actions { display: none; }
+.archive-link, .archive-controls { display: flex; align-items: center; gap: 8px; }
+.archive-link { padding: 8px; border: 0; background: transparent; color: var(--muted); }
+.archive-link:hover { color: var(--text); }
+.archive-panel { width: min(600px, 94vw); height: min(530px, 85dvh); display: flex; flex-direction: column; gap: 12px; }
+.archive-list { min-height: 0; overflow: auto; display: grid; align-content: start; }
+.archive-list .session:hover { background: var(--panel-2); }
+.archive-controls button { padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text); }
+.archive-controls .archive-purge { color: var(--danger); }
+.archive-controls strong { overflow-wrap: anywhere; }
+.archive-panel footer { margin-top: auto; }
+
+/* 触屏设备在任何宽度下都可能没有悬停，包括平板和触屏笔记本。 */
+@media (hover: none) {
+  .session-delete { opacity: 1; }
+}
+
+.session-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.empty { color: var(--muted); padding: 12px 10px; font-size: 15px; }
+
+.sidebar-scrim { display: none; }
+

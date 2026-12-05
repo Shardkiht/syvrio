@@ -2,6 +2,7 @@ import { describeError } from '../../shared/errors';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, ApiError } from '../../api/client';
+import { usePageHidden } from '../../shared/usePageHidden';
 import type { UpdateCheck, UpdateStatus } from '../../types';
 import { ConfirmDialog } from '../commands/CommandUI';
 import { SurfacePresence } from '../../shared/SurfacePresence';
@@ -48,6 +49,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
   const [progress, setProgress] = useState<UpdateStatus['progress']>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const changed = useRef(onChanged);
+  const hidden = usePageHidden();
   useEffect(() => { changed.current = onChanged; }, [onChanged]);
 
   const watchUpdate = useCallback(() => {
@@ -82,6 +84,8 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
 
   // 先恢复进行中的任务，用户主动打开“关于”时只读取本地状态。
   useEffect(() => {
+    // 后台标签页暂停状态轮询，回前台立即补拉一次并恢复周期。
+    if (hidden) return;
     const controller = new AbortController();
     let timer: number;
     let tracking = watch > 0;
@@ -132,7 +136,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
     };
     void poll();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [watch, checkOnOpen, check]);
+  }, [watch, checkOnOpen, check, hidden]);
 
   const install = async () => {
     if (!release || !confirm) return;

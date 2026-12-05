@@ -1067,13 +1067,14 @@ describe('Slash commands and shortcuts', () => {
     render(<App />);
     await ready();
     send('/dream status');
-    const dream = screen.getByRole('dialog', { name: 'Dream' });
+    // 面板按需加载：首次打开要等代码块到位。
+    const dream = await screen.findByRole('dialog', { name: 'Dream' });
     expect(within(dream).getByRole('status').textContent).toBe('Checking status…');
     fireEvent.keyDown(dream, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
     await act(async () => finish(json(commandResult({ command: 'dream', intent: 'dream',
       data: { kind: 'dream', state: 'idle', rows: [] } }))));
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Dream' })).toBeNull();
   });
 
@@ -1522,6 +1523,8 @@ describe('Slash commands and shortcuts', () => {
     render(<App />);
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Read documents' }));
+    // 面板按需加载：首次打开要等代码块到位。
+    await screen.findByRole('dialog', { name: 'Documents' });
     const directory = () => screen.getByRole('dialog', { name: 'Documents' });
     fireEvent.click(within(directory()).getByRole('button', { name: 'Profile' }));
     const profile = await screen.findByRole('dialog', { name: 'Memory profile' });
@@ -1529,7 +1532,7 @@ describe('Slash commands and shortcuts', () => {
     expect(profile.parentElement?.classList.contains('fixed-panel-overlay')).toBe(true);
     fireEvent.click(within(profile).getByRole('button', { name: 'Back to documents' }));
     fireEvent.click(within(directory()).getByRole('button', { name: 'Inferences' }));
-    const inferences = screen.getByRole('dialog', { name: 'Inference review' });
+    const inferences = await screen.findByRole('dialog', { name: 'Inference review' });
     expect(inferences.parentElement?.classList.contains('fixed-panel-overlay')).toBe(true);
     fireEvent.click(await within(inferences).findByRole('button', { name: /Original inference/ }));
     fireEvent.click(within(inferences).getByRole('button', { name: 'Edit' }));

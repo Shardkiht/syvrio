@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import App from './app/App';
+import { ErrorBoundary } from './shared/ErrorBoundary';
 import { applyTheme, readTheme } from './shared/theme';
 import './app/styles.css';
 
@@ -7,4 +8,11 @@ import './app/styles.css';
 applyTheme(readTheme(), false);
 
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<App />);
+if (root) {
+  // 兜底边界：连 App 本身都渲染失败时也要留下可操作的重载入口，而不是白屏。
+  createRoot(root).render(
+    <ErrorBoundary onDismiss={() => window.location.reload()} dismissLabel="Reload">
+      <App />
+    </ErrorBoundary>,
+  );
+}

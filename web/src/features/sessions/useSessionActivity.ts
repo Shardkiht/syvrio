@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueState } from '../../api/client';
+import { usePageHidden } from '../../shared/usePageHidden';
 import type { SessionInfo } from '../../types';
 
 export function useSessionActivity(sessions: SessionInfo[], refreshSessions: () => Promise<void>) {
@@ -36,16 +37,22 @@ export function useSessionActivity(sessions: SessionInfo[], refreshSessions: () 
   }, [refreshSessions]);
 
   const hasPendingTitles = sessions.some(session => session.title_pending);
+  const hidden = usePageHidden();
+  const pausedByHidden = useRef(false);
   useEffect(() => {
-    if (!hasPendingTitles) return;
+    if (!hasPendingTitles) { pausedByHidden.current = false; return; }
+    // 后台标签页不再跟进标题生成；回前台立即补拉一次再恢复周期。
+    if (hidden) { pausedByHidden.current = true; return; }
+    const resume = pausedByHidden.current;
+    pausedByHidden.current = false;
     let active = true;
-    let timer = window.setTimeout(poll, 2000);
+    let timer = window.setTimeout(poll, resume ? 0 : 2000);
     async function poll() {
       await refreshSessions();
       if (active) timer = window.setTimeout(poll, 2000);
     }
     return () => { active = false; window.clearTimeout(timer); };
-  }, [hasPendingTitles, refreshSessions]);
+  }, [hasPendingTitles, hidden, refreshSessions]);
 
   return { replyingSessionIds, readQueue };
 }

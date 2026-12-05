@@ -1,5 +1,5 @@
 import { describeError } from '../../shared/errors';
-import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject, type KeyboardEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject, type KeyboardEvent } from 'react';
 import { canOpenDuringSelection, isCommandLine, suggestionsFor, type Suggestion } from '../commands/commands';
 import { isComposing } from '../../shared/shortcuts';
 import type { AttachmentPolicy, CommandInfo, CompactionPhase, ContextUsage, HealthResponse } from '../../types';
@@ -16,7 +16,9 @@ import { PlusIcon, SendIcon, StopIcon } from '../../shared/Icons';
 const STARTER_COMMANDS = ['model', 'status', 'help', 'sessions'];
 export type ComposerDraft = { text: string; files: File[] };
 
-export function Composer({
+// 流式回复期间输入框不应随聊天状态重绘：App 传入的回调保持稳定后，
+// 只有进度、队列、上下文用量等真正变化时才重新渲染。
+export const Composer = memo(function Composer({
   sessionId = null,
   drafts,
   busy,
@@ -465,4 +467,4 @@ export function Composer({
       <div className="composer-hint">{waitingToSend ? 'Waiting to send…' : 'Enter to send or queue · Ctrl+Enter to insert'}</div>
     </div>
   );
-}
+});
