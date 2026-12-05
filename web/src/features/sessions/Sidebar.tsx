@@ -1,9 +1,11 @@
+import { memo } from 'react';
 import type { SessionInfo } from '../../types';
 import { ResizableSidebar } from './ResizableSidebar';
 import { ChatSearchField, ChatSearchPanel, useChatSearch } from './ChatSearchPanel';
 import { ArchiveIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SearchIcon, SettingsIcon } from '../../shared/Icons';
 
-export function Sidebar({
+// 会话列表在流式回复期间不应随聊天状态重绘：App 传入的回调保持稳定后即可整体跳过。
+export const Sidebar = memo(function Sidebar({
   sessions,
   previewTitle,
   replyingSessionIds,
@@ -159,4 +161,4 @@ export function Sidebar({
       </ResizableSidebar>
     </>
   );
-}
+});

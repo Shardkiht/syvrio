@@ -34,6 +34,18 @@ export default defineConfig({
     emptyOutDir: true,
     // scripts/build_web.py 将 Vite 构建产物复制到 Python 包内。
     assetsDir: 'assets',
+    rollupOptions: {
+      output: {
+        // 运行时依赖按族拆开：react 与 markdown 栈很少随版本变化，
+        // 单独成块后应用代码更新不必让用户重新下载它们。
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+          // 其余运行时依赖只有 markdown 栈（react-markdown / remark / rehype 及其传递依赖）。
+          return 'markdown';
+        },
+      },
+    },
   },
   test: {
     environment: 'jsdom',

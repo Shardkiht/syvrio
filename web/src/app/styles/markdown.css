@@ -1,0 +1,177 @@
+/* Markdown 正文与思考、工具调用、摘要的折叠布局。 */
+/* Markdown 正文 */
+
+.markdown { overflow-wrap: anywhere; }
+.markdown p { margin: 0 0 12px; }
+.markdown p:last-child { margin-bottom: 0; }
+.markdown h1, .markdown h2, .markdown h3 { margin: 18px 0 8px; line-height: 1.3; }
+.markdown ul, .markdown ol { padding-left: 22px; margin: 0 0 12px; }
+.markdown a { color: var(--accent); }
+.markdown blockquote {
+  margin: 0 0 12px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+}
+.markdown :not(pre) > code {
+  background: var(--panel-2);
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: .9em;
+}
+.markdown .table-wrap {
+  max-width: 100%;
+  margin: 0 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.markdown table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+.markdown th, .markdown td {
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.markdown th:last-child, .markdown td:last-child { border-right: 0; }
+.markdown tbody tr:last-child td { border-bottom: 0; }
+.markdown thead th { background: var(--panel-2); font-weight: 600; white-space: nowrap; }
+.markdown del { color: var(--muted); }
+.markdown input[type='checkbox'] { margin: 0 6px 0 0; vertical-align: middle; }
+.markdown li:has(> input[type='checkbox']) { list-style: none; margin-left: -20px; }
+
+.code-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin: 0 0 12px;
+  background: var(--code-bg);
+}
+
+.code-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.code-head button {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: 13.5px;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* 思考、工具调用与摘要的折叠布局 */
+
+/* 回答正文始终可见。思考、工具调用与压缩摘要默认折叠为单行，供用户展开。
+    */
+
+.fold {
+  max-width: var(--content);
+  margin: 0 auto 10px;
+}
+
+.fold-summary,
+.fold-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+button.fold-summary {
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+
+button.fold-summary:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+
+.fold-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold-meta { color: var(--muted); opacity: .8; white-space: nowrap; }
+.fold-hint { color: var(--accent); font-size: 13px; white-space: nowrap; }
+.fold-open .fold-hint { display: none; }
+
+.fold-chevron { flex: 0 0 auto; opacity: .6; transition: transform .15s ease; }
+.fold-open .fold-chevron { transform: rotate(90deg); }
+
+.fold-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: fold-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes fold-pulse {
+  0%, 100% { opacity: .25; transform: scale(.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+.fold-body {
+  margin-top: 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.62;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* 展开后仍在限高区域内滚动，避免撑高对话。 */
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.thinking-text { white-space: pre-wrap; }
+
+/* 成组的工具调用共用一行摘要，展开后列出每次调用。 */
+.tool-item + .tool-item {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.tool-item-head { display: flex; align-items: baseline; gap: 8px; }
+.tool-item-name { color: var(--text); font-family: var(--font-mono); font-size: 13.5px; }
+.tool-item-state { color: var(--muted); font-size: 13px; }
+
+.tool-item-body {
+  margin-top: 4px;
+  max-height: 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+

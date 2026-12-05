@@ -1,0 +1,549 @@
+/* 输入框、附件、队列与上下文用量。 */
+/* 输入框 */
+
+.composer {
+  pointer-events: none;
+  flex: 0 0 auto;
+  position: relative;
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-inline: var(--chat-inset-start) calc(var(--chat-inset-end) + var(--message-scrollbar-width, 0px));
+}
+
+.progress, .attachment-list {
+  max-width: var(--content);
+  margin: 0 auto 6px;
+}
+
+.progress {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.progress > span, .attachment-preview {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.progress > span {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.web-send-queue {
+  max-width: var(--content);
+  margin: 0 auto 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.web-send-queue ol {
+  max-height: 76px;
+  overflow-y: auto;
+  margin: 0;
+  padding-inline-start: 24px;
+}
+.web-send-queue li { padding-inline-end: 28px; position: relative; }
+.web-send-queue li span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-send-queue button {
+  position: absolute;
+  inset-inline-end: 2px;
+  inset-block-start: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.composer > :not(.composer-lane), .composer-card, .command-suggestions { pointer-events: auto; }
+
+.composer-lane {
+  position: relative;
+  max-width: var(--content);
+  margin: 0 auto;
+}
+
+.composer-card {
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--composer-radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.composer-card:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-md);
+}
+
+.composer-card[data-instant-focus] {
+  transition: none;
+}
+
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: calc(3em + 16px);
+  max-height: 200px;
+  padding: 10px 12px 6px;
+  border: 0;
+  border-radius: 15px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+  /* 输入框超过 max-height 后才滚动，见上方的高度测量逻辑。 */
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+}
+
+.composer textarea:focus { outline: none; }
+.composer textarea::placeholder { color: var(--muted); opacity: .85; }
+
+.composer-bar { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 4px; }
+.composer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.composer-picker {
+  position: relative;
+  min-width: 0;
+}
+.composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 220px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color .16s ease, background-color .16s ease, color .16s ease, box-shadow .16s ease, scale .12s ease;
+}
+.composer-chip:not(:disabled):hover,
+.composer-chip:not(:disabled):focus-visible,
+.composer-chip[aria-expanded="true"] {
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+  color: var(--text);
+}
+.composer-chip[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer-chip:not(:disabled):active { scale: .97; }
+}
+.composer-chip:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.composer-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-chip-icon,
+.composer-chip-chevron {
+  flex: none;
+}
+.composer-chip-chevron {
+  transition: transform 180ms cubic-bezier(.2, .8, .2, 1);
+}
+.composer-chip[aria-expanded="true"] .composer-chip-chevron {
+  transform: rotate(180deg);
+}
+.composer-chip-icon {
+  transition: transform 200ms cubic-bezier(.2, .8, .2, 1);
+}
+.composer-chip:not(:disabled):hover .composer-chip-icon,
+.composer-chip[aria-expanded="true"] .composer-chip-icon {
+  transform: scale(1.12) rotate(12deg);
+}
+.composer-popover {
+  position: absolute;
+  z-index: 12;
+  inset-block-end: calc(100% + 10px);
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  min-inline-size: 192px;
+  max-inline-size: min(300px, calc(100vw - 32px));
+  max-block-size: min(320px, 45dvh);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+  transform-origin: bottom left;
+}
+.composer-model-popover { min-inline-size: 252px; }
+@keyframes composer-popover-in {
+  from { opacity: 0; transform: translateY(8px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes composer-popover-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(6px) scale(.96); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer-popover {
+    animation: composer-popover-in 180ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+  .surface-frame[data-closing] > .composer-popover {
+    animation: composer-popover-out 120ms ease-in both;
+  }
+}
+.composer-popover-title {
+  padding: 6px 11px 5px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--muted);
+}
+.composer-popover button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 38px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15.5px;
+  text-align: start;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .14s ease, color .14s ease, transform .1s ease;
+}
+.composer-popover button:is(:hover, :focus-visible) { background: var(--panel-2); }
+.composer-popover button:active { transform: scale(.985); }
+.composer-popover button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.composer-popover-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-popover-check { flex: none; }
+.composer-popover-divider {
+  height: 1px;
+  margin: 5px 6px;
+  background: var(--border);
+}
+.composer-popover-more { color: var(--muted); }
+.composer-popover-status,
+.composer-popover-error {
+  padding: 8px 11px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.composer-popover-error {
+  display: grid;
+  gap: 6px;
+  color: var(--danger, #c43d3d);
+}
+.composer-popover-error button {
+  inline-size: auto;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+}
+.composer-actions {
+  --composer-control-size: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+
+.composer-attach {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--text);
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+}
+.composer-attach svg {
+  transition: transform 340ms cubic-bezier(.22, 1, .36, 1);
+}
+.composer-attach:hover, .composer-attach:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.composer-attach:not(:disabled):hover svg,
+.composer-attach:not(:disabled):focus-visible svg {
+  transform: rotate(90deg);
+}
+.composer-attach:not(:disabled):active {
+  background: var(--accent-soft);
+}
+@media (pointer: coarse) {
+  .composer .composer-attach { width: 44px; height: 44px; }
+}
+
+.composer .send, .composer .stop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--composer-control-size);
+  height: var(--composer-control-size);
+  padding: 0;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+
+.composer .send > svg {
+  width: 79%;
+  height: 79%;
+  translate: -5% 1.5%;
+}
+.composer .send:disabled {
+  background: var(--panel-2);
+  color: var(--muted);
+  border-color: var(--border);
+  cursor: default;
+}
+.composer .stop { background: var(--text); color: var(--bg); }
+.composer .composer-secondary:disabled { opacity: .26; cursor: default; }
+@media (hover: hover) {
+  .composer .send:enabled:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
+  .composer .stop:hover { background: var(--muted); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer :is(.send, .stop):enabled:active { scale: .95; }
+}
+@media (pointer: coarse) {
+  .composer :is(.send, .stop) { min-width: 44px; min-height: 44px; }
+}
+
+.context-meter { position: relative; --context-accent: var(--accent); }
+
+.context-dial {
+  display: grid;
+  width: var(--composer-control-size);
+  height: var(--composer-control-size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 缩放图形时保持触控区域和提示框的位置不变。 */
+.context-orb {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  overflow: hidden;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 67% 59% at 21% 19%,
+      var(--orb-glass-shade), transparent),
+    radial-gradient(circle at 40% 32%, transparent 40%, var(--accent-soft) 88%);
+  pointer-events: none;
+}
+
+/* 在窗形高光对侧的球缘添加较柔和的反射光。 */
+.context-orb::after {
+  content: "";
+  position: absolute;
+  inset: 6.25%;
+  border-radius: inherit;
+  background: radial-gradient(circle at 30% 25%,
+    transparent 60%, rgb(255 255 255 / .24) 81%, transparent 96%);
+}
+
+.context-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: color-mix(in srgb, var(--context-accent) 64%, var(--border-strong));
+  pointer-events: none;
+}
+
+/* 在 32 单位的绘图坐标中，圆环宽 2 个单位。 */
+.context-liquid {
+  position: absolute;
+  inset: 6.25%;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.context-water {
+  --water-depth: color-mix(in srgb, var(--context-accent) 34%, var(--orb-water-base));
+  position: absolute;
+  top: calc(100% - var(--context-fill));
+  left: 0;
+  width: 200%;
+  height: 100%;
+  overflow: visible;
+}
+
+.context-dial[data-fill="partial"] .context-water path {
+  stroke: var(--context-accent);
+  stroke-opacity: .52;
+  stroke-width: 1px;
+}
+
+@keyframes context-wave {
+  to { transform: translateX(-50%); }
+}
+
+@keyframes context-squeeze {
+  40% { transform: scale(.87, .94); }
+  75% { transform: scale(1.03, 1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .context-dial[data-wave="moving"] .context-water {
+    animation: context-wave 4s linear infinite;
+  }
+  .context-orb { transition: scale 80ms ease-out; }
+  .context-dial:active .context-orb { scale: .92; }
+  .context-meter[data-compaction="running"] .context-orb { animation: context-squeeze 460ms ease-out; }
+  .context-meter[data-compaction="running"] .context-dial[data-wave="moving"] .context-water {
+    animation-duration: 1.8s;
+  }
+}
+
+.context-value {
+  position: relative;
+  z-index: 1;
+  display: none;
+  align-items: baseline;
+  gap: 1px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  text-shadow: 0 0 2px var(--panel);
+}
+.context-value small { font-size: 8px; font-weight: 500; }
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .composer-actions {
+    --composer-control-size: 38px;
+    margin-inline-end: 6px;
+  }
+  .composer-attach { width: 38px; height: 38px; }
+  .composer-chip { height: 32px; padding: 0 10px; font-size: 16.5px; }
+  .composer-actions .context-meter { margin-inline-end: 6px; }
+  .context-value { font-size: 12px; }
+}
+
+.context-detail {
+  display: grid;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(4px);
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  gap: 4px;
+  width: max-content;
+  max-width: min(240px, 75vw);
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.context-warning { color: var(--danger); }
+
+@media (hover: hover) {
+  .context-dial:hover + .context-detail { visibility: visible; opacity: 1; transform: none; }
+}
+
+/* 草稿操作保持主发送或停止按钮固定在右侧。 */
+.composer .composer-secondary {
+  border: 0;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.composer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: var(--content);
+  margin: 16px auto 0;
+}
+
+.composer-chips button {
+  padding: 7px 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.35;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+
+.composer-chips button:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+
+.composer-hint {
+  max-width: var(--content);
+  margin: 8px auto 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

@@ -104,12 +104,16 @@ function ToolGroup({
   );
 }
 
-const UserRow = memo(function UserRow({ message, sessionId, archived, editor, children }: {
+const UserRow = memo(function UserRow({ message, sessionId, archived, editor, actionMessageId = null, undoing = false, onMessageAction, onEdit }: {
   message: Extract<ChatMessage, { role: 'user' }>;
   sessionId: string | null;
   archived: boolean;
   editor?: ReactNode;
-  children?: ReactNode;
+  /** 只有最后一条用户消息带操作条。用基本类型传参，行级 memo 才不会被每次新建的子节点击穿。 */
+  actionMessageId?: string | null;
+  undoing?: boolean;
+  onMessageAction?: MessageActionHandler;
+  onEdit?: OpenEditor;
 }) {
   return (
     <div className="turn user" data-testid="user-message">
@@ -135,7 +139,10 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ch
           })}
         </ul>
       )}
-      {children}
+      {actionMessageId && sessionId && onMessageAction && (
+        <MessageActions key={sessionId + '/' + actionMessageId} sessionId={sessionId}
+          messageId={actionMessageId} undoing={undoing} onAction={onMessageAction} onEdit={onEdit} />
+      )}
     </div>
   );
 });
@@ -447,12 +454,10 @@ export function MessageList({
             if (message.role === 'user') {
               const editor = !archived && inlineEditor && inlineEditor.messageId === message.savedId
                 ? inlineEditor.content : undefined;
-              return <UserRow key={message.id} message={message} sessionId={sessionId} archived={archived} editor={editor}>
-                {!editor && message === latestUser && message.savedId && sessionId && onMessageAction && (
-                  <MessageActions key={sessionId + '/' + message.savedId} sessionId={sessionId}
-                    messageId={message.savedId} undoing={undoing} onAction={onMessageAction} onEdit={onEdit} />
-                )}
-              </UserRow>;
+              const actionMessageId = !editor && message === latestUser && sessionId && onMessageAction
+                ? message.savedId ?? null : null;
+              return <UserRow key={message.id} message={message} sessionId={sessionId} archived={archived} editor={editor}
+                actionMessageId={actionMessageId} undoing={undoing} onMessageAction={onMessageAction} onEdit={onEdit} />;
             }
             if (message.role === 'assistant') return <AssistantRow key={message.id} message={message} onToggle={onToggle} />;
             if (message.earlierCursor && sessionId) {

@@ -1,0 +1,465 @@
+/* 通用控件反馈、移动端适配与跨功能的样式调整。 */
+/* Shared feedback for controls without a more specific interaction style. */
+:where(body) :where(button:not(.icon-button):enabled, summary, a[href]):active {
+  filter: brightness(.9);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(body) :where(button, summary, a[href], select, input, textarea) {
+    transition: background-color var(--control-motion), border-color var(--control-motion),
+      color var(--control-motion), box-shadow var(--control-motion), filter var(--control-motion);
+  }
+  .archive-list,
+  .archive-controls,
+  .archive-panel .messages-content,
+  .memory-editor,
+  .memory-editor [aria-label="Confirm save"],
+  .maintenance-confirm,
+  .candidate-evidence[open] > :not(summary),
+  .source-fact details[open] > :not(summary),
+  .pending-footer [role="status"] {
+    animation: surface-fade-in var(--view-motion) both;
+  }
+  .modal-layer::before {
+    --backdrop-motion: var(--modal-exit);
+    transition: backdrop-filter var(--backdrop-motion), background-color var(--backdrop-motion), visibility var(--backdrop-motion);
+  }
+  .modal-layer[data-open]::before {
+    --backdrop-motion: var(--modal-enter);
+  }
+  .overlay > [aria-modal="true"]:not(.pending-drawer) {
+    transition: opacity var(--modal-enter), transform var(--modal-enter);
+  }
+  .overlay > .confirm-dialog {
+    --dialog-travel: 3px;
+    --dialog-scale: .996;
+  }
+  .command-panel.pending-drawer {
+    transition: transform 220ms cubic-bezier(.2, .8, .2, 1);
+  }
+  .surface-frame[data-closing] > .overlay > [aria-modal="true"]:not(.pending-drawer) {
+    opacity: 0;
+    transform: translateY(var(--dialog-travel)) scale(var(--dialog-scale));
+    transition: opacity var(--modal-exit), transform var(--modal-exit);
+  }
+  .surface-frame[data-closing] > .overlay > .pending-drawer {
+    transform: translateX(100%);
+    transition: transform 190ms cubic-bezier(.36, .04, .42, 1);
+  }
+  .pending-drawer .pending-body {
+    transition: grid-template-rows 220ms cubic-bezier(.2, .8, .2, 1), row-gap 220ms ease-out;
+  }
+  .pending-drawer .pending-detail, .pending-drawer .pending-footer {
+    animation: pending-detail-in 180ms ease-out;
+  }
+  .command-suggestions {
+    transition: opacity 130ms ease-out, transform 130ms ease-out;
+  }
+  .surface-frame[data-closing] > .command-suggestions { opacity: 0; transform: translateY(4px); }
+  .context-detail {
+    transition: opacity 130ms ease-out, transform 130ms ease-out, visibility 130ms;
+  }
+  @starting-style {
+    .command-suggestions { opacity: 0; }
+    .overlay > [aria-modal="true"]:not(.pending-drawer) {
+      opacity: 0;
+      transform: translateY(var(--dialog-travel)) scale(var(--dialog-scale));
+    }
+    .command-panel.pending-drawer { transform: translateX(100%); }
+    .command-suggestions { transform: translateY(4px); }
+  }
+  .settings-section, .provider-form, .fold-body {
+    animation: surface-fade-in var(--view-motion);
+  }
+}
+@keyframes pending-detail-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes surface-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.pending-drawer .pending-body {
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 0fr);
+  row-gap: 0;
+}
+.pending-drawer .pending-body.has-selection {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  row-gap: 12px;
+}
+.pending-drawer .pending-list, .pending-drawer .pending-detail { max-height: none; }
+.pending-drawer .pending-detail {
+  min-height: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  padding: 12px 0 0;
+}
+.pending-drawer .pending-footer { flex: none; }
+
+@media (max-width: 620px) {
+  .topbar-actions .pending-toggle { width: 40px; padding: 0; }
+  .pending-toggle span { display: none; }
+  .pending-body { grid-template-columns: minmax(0, 1fr); }
+  .pending-list { max-height: min(26dvh, 180px); }
+  .pending-detail { border-inline-start: 0; border-top: 1px solid var(--border); padding: 8px 0 0; }
+}
+
+/* 移动端 */
+
+@media (pointer: coarse) {
+  button:is(.icon-button, .context-dial, .session-delete, .attachment-remove, .send, .stop, .jump-to-bottom button),
+  .settings-dialog button {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .settings-nav button {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .icon-button:enabled:active,
+  .settings-nav button:enabled:not(.active):active { background-color: var(--panel-2); }
+}
+
+@media (max-width: 767px) {
+  :root { --chat-image-width: 144px; }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    height: var(--app-height, 100dvh);
+    width: min(62vw, 232px);
+    z-index: 20;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    transform: translateX(-100%);
+    transition: transform var(--sidebar-motion);
+  }
+  .sidebar.open { transform: translateX(0); }
+  .sidebar-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: var(--overlay);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--sidebar-motion), visibility var(--sidebar-motion);
+  }
+  .sidebar-scrim[data-open="true"] { opacity: .65; visibility: visible; }
+  .sidebar-head { padding: 2px 2px 10px; }
+  .sidebar-head .icon-button { min-width: 44px; height: 44px; }
+  .sidebar-head .chat-search-field .icon-button { min-width: 28px; width: 28px; height: 36px; }
+  .new-chat { min-height: 44px; }
+  .session-list { overscroll-behavior-y: contain; }
+  .session { min-height: 44px; }
+  .sessions-toggle { display: inline-flex; }
+  /* 对没有悬停的触屏设备，删除入口须保持可见。 */
+  .session-delete { opacity: 1; width: 32px; height: 32px; font-size: 18px; }
+  .thread {
+    --composer-radius: 24px;
+    --chat-inset-start: max(10px, env(safe-area-inset-left));
+    --chat-inset-end: max(10px, env(safe-area-inset-right));
+  }
+  .messages { --message-bottom-gap: 20px; padding-top: 8px; }
+  .composer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .composer-card { padding: 10px 12px 10px; }
+  /* 输入框使用 16 像素字号，防止 iOS Safari 聚焦时放大页面。 */
+  .composer textarea, .palette-input, .provider-form input, .settings-content input {
+    font-size: 16px;
+  }
+  .composer textarea {
+    height: 52px;
+    min-height: 52px;
+    padding: 4px 4px 10px;
+  }
+  .composer-bar { gap: 8px; padding: 2px 0 0; }
+  .composer-left, .composer-controls { gap: 6px; }
+  .composer-actions { --composer-control-size: 32px; gap: 8px; }
+  .composer .composer-attach {
+    width: 30px;
+    height: 30px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+  .composer .composer-attach svg { width: 19px; height: 19px; }
+  .composer :is(.send, .stop) { min-width: 32px; min-height: 32px; }
+  .composer-chip {
+    height: 30px;
+    max-width: min(124px, 34vw);
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 15px;
+    gap: 4px;
+  }
+  .composer-chip[aria-expanded="true"] {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+    box-shadow: none;
+  }
+  .composer-think-chip { max-width: 112px; padding: 0 9px; }
+  .composer-think-chip .composer-chip-chevron { display: none; }
+  .composer-think-chip svg { width: 16px; height: 16px; }
+  .composer-chips { gap: 6px; margin-top: 12px; }
+  .composer-chips button { padding: 6px 11px; font-size: 16px; }
+  .composer-hint { display: none; }
+  /* 折叠行保留足够的触控高度，用箭头提示可以展开。 */
+  .fold-summary, .fold-row { min-height: 32px; padding: 6px 12px; font-size: 14px; }
+  .fold-hint { display: none; }
+  .fold-body { max-height: 46vh; max-height: 46dvh; }
+  .welcome { width: 172px; margin-bottom: 22px; }
+  .topbar {
+    gap: 4px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      8px max(10px, env(safe-area-inset-left));
+  }
+  /* 同步放大触控区域及其图标。 */
+  .icon-button { width: 38px; height: 38px; }
+  .icon-button svg { width: 22px; height: 22px; }
+  .topbar-identity { flex-direction: column; align-items: center; justify-content: center; gap: 0; text-align: center; }
+  .topbar-title { flex: none; max-width: 100%; line-height: 1.3; text-align: center; }
+  .session-name { width: 100%; justify-content: center; }
+  .session-name-field { font-size: 16px; text-align: center; }
+  .topbar-model, .topbar-actions { display: none; }
+  .topbar-new-chat { display: inline-flex; flex: none; width: 40px; height: 44px; }
+  .sidebar-footer { padding-top: 8px; border-top: 1px solid var(--border); }
+  .sidebar-mobile-actions { display: grid; gap: 2px; }
+  .sidebar-footer .archive-link { min-height: 40px; padding: 8px 10px; border-radius: var(--radius-sm); }
+  .sidebar-footer .archive-link:hover, .sidebar-footer .archive-link:active { background: var(--panel-2); color: var(--text); }
+  .command-suggestions {
+    max-height: 30cqh;
+  }
+  .overlay {
+    padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  }
+  .command-palette, .command-panel, .confirm-dialog { max-height: min(78dvh, 100%); }
+  .confirm-actions button { min-height: 38px; }
+  .fixed-panel-overlay { padding-block-start: max(var(--overlay-top), min(8dvh, 56px)); }
+  .settings-head { padding: 4px 8px 0 16px; }
+  .settings-head .confirm-title { font-size: 18px; }
+  .settings-head .icon-button { width: 44px; height: 44px; }
+  .settings-nav { gap: 0 2px; padding: 2px 10px 6px; }
+  .settings-nav button { min-height: 36px; padding: 2px 8px; }
+  .settings-content { padding: 16px; }
+  .model-toolbar .icon-button { width: 44px; height: 44px; }
+  .model-toolbar .icon-button svg { width: 18px; height: 18px; }
+  .model-choice, .setting-choice, .context-custom-controls input, .context-custom-controls button { min-height: 44px; }
+  .settings-section { gap: 14px; }
+  .settings-section-title { font-size: 18px; }
+  .provider-buttons button, .providers-actions button, .provider-form button {
+    min-height: 36px;
+  }
+}
+
+@media (max-width: 360px) {
+  .composer-think-chip .composer-chip-label { display: none; }
+  .composer-think-chip { width: 30px; justify-content: center; padding: 0; }
+}
+
+/* 使用顶栏下方的可用空间，也适配软键盘仅缩小可视视口的情况。
+    */
+@container (max-height: 320px) {
+  .main.is-empty .messages, .composer-chips, .composer-hint { display: none; }
+  .composer { margin-top: auto; }
+  .composer textarea {
+    height: calc(1.5em + 16px);
+    min-height: calc(1.5em + 16px);
+    max-height: max(calc(1.5em + 16px), 34cqh);
+  }
+  .command-suggestions {
+    position: static;
+    margin-bottom: 6px;
+    max-height: 26cqh;
+  }
+}
+
+@media (max-width: 380px) {
+  .topbar { gap: 2px; }
+  .setting-choice { gap: 4px; padding-inline: 8px; }
+}
+
+/* 较矮的横屏手机也应能在键盘上方完整显示对话框。 */
+@media (max-height: 520px) and (orientation: landscape) {
+  .overlay { --overlay-lift: 12px; }
+  .fixed-panel-overlay { padding-block-start: var(--overlay-top); }
+  .command-palette, .command-panel, .confirm-dialog { max-height: min(92dvh, 100%); }
+}
+
+/* 界面样式调整 */
+
+::selection { background: var(--accent-soft); }
+
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+:where(button, a, textarea, input, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (min-width: 768px) {
+  body { font-size: 1rem; }
+  .thread {
+    --content: 810px;
+    --chat-inset-start: 24px;
+  }
+  .new-chat, .sidebar-section, .session-title, .sidebar .empty { font-size: inherit; }
+  .model-info { font-size: 16px; font-weight: 500; }
+  .model-info::after { content: none; }
+  .model-chevron { display: block; flex: none; }
+  .topbar-actions .icon-button svg { width: 24px; height: 24px; stroke-width: 2; }
+  /* 工具栏图标中较长的水平笔画居中对齐到半单位坐标。 */
+  .topbar-actions .icon-button svg > * { transform: translate(.5px, .5px); }
+  /* 侧栏按阅读宽度绘制，收起时将占用的空间还给聊天区。 */
+  .sidebar { position: relative; margin-inline-start: 0; transition: margin-inline-start var(--sidebar-motion); }
+  .sidebar-divider {
+    position: absolute; inset-block: 0; inset-inline-end: -1px; width: 10px;
+    cursor: ew-resize; touch-action: none; user-select: none;
+  }
+  .sidebar-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .app:has(.sidebar-divider[data-dragging]) { user-select: none; }
+  .app.sidebar-collapsed .sidebar { margin-inline-start: calc(0px - var(--sidebar-w)); }
+  .sessions-toggle {
+    display: inline-flex;
+    flex: none;
+    width: 0;
+    margin-inline-end: -8px;
+    overflow: hidden;
+    opacity: 0;
+    visibility: hidden;
+    transition: width var(--sidebar-motion), margin-inline-end var(--sidebar-motion),
+      opacity var(--sidebar-motion), visibility var(--sidebar-motion);
+  }
+  .sessions-toggle svg { flex: none; }
+  .app.sidebar-collapsed .sessions-toggle {
+    width: 36px;
+    margin-inline-end: 0;
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+/* 此处的字号与颜色补充 Markdown 区域已有的排版规则。
+    */
+.markdown { line-height: 1.72; }
+.markdown h1 { font-size: 22px; }
+.markdown h2 { font-size: 18px; }
+.markdown h3 { font-size: 16px; }
+.markdown code, .code-block pre, .code-head { font-family: var(--font-mono); }
+.code-block { background: var(--code-bg); }
+.code-head { background: var(--panel-2); }
+
+.fold-summary { box-shadow: var(--shadow-sm); }
+
+.command-palette, .confirm-dialog, .command-panel, .settings-dialog { border-radius: var(--radius-lg); }
+.palette-row.active, .command-suggestion.active { background: var(--accent-soft); }
+.palette-usage, .command-suggestion-label { font-family: var(--font-mono); font-size: 14px; }
+
+
+.theme-swatch { flex: none; width: 16px; height: 16px; border: 1px solid var(--border-strong); border-radius: 50%; }
+.theme-swatch-auto { background: linear-gradient(110deg, #ffffff 0 50%, #33373f 50% 100%); }
+.theme-swatch-light { background: #ffffff; }
+.theme-swatch-dark { background: #33373f; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-height: min(10rem, 26dvh);
+  padding: 8px 6px 2px 2px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.attachment-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(100%, 16rem);
+  padding: 2px 3px 2px 10px;
+  color: var(--text);
+  font-size: 13px;
+}
+.attachment-preview-image {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+}
+.attachment-preview-image .draft-image {
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.attachment-preview-image .attachment-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 14%, transparent);
+}
+.attachment-preview-image .attachment-remove:hover:not(:disabled),
+.attachment-preview-image .attachment-remove:focus-visible {
+  background: var(--panel-3);
+}
+.attachment-preview > svg { flex: none; color: var(--muted); }
+.attachment-name { display: flex; min-width: 0; white-space: nowrap; }
+.attachment-stem { overflow: hidden; text-overflow: ellipsis; }
+.attachment-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 19px;
+  line-height: 1;
+}
+.attachment-remove:hover:not(:disabled), .attachment-remove:focus-visible {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.attachment-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.attachment-remove:disabled { opacity: .5; }

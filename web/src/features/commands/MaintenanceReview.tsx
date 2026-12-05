@@ -1,6 +1,7 @@
 import { describeError } from '../../shared/errors';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
+import { usePageHidden } from '../../shared/usePageHidden';
 import { formatLocalTimestamp } from '../../shared/time';
 import type { MaintenanceDecision, MaintenancePage, MaintenanceSuggestion } from '../../types';
 import { CommandDialog } from './CommandUI';
@@ -83,7 +84,10 @@ export function MaintenanceReview({ onBack, onClose }: { onBack: () => void; onC
   const [running, setRunning] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const hidden = usePageHidden();
   useEffect(() => {
+    // 后台标签页暂停审计进度轮询，回前台立即重新读取当前页。
+    if (hidden) return;
     const ctl = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
@@ -101,7 +105,7 @@ export function MaintenanceReview({ onBack, onClose }: { onBack: () => void; onC
     }
     void read();
     return () => { ctl.abort(); clearTimeout(timer); };
-  }, [after, version]);
+  }, [after, version, hidden]);
   async function run() {
     setRunning(true);
     try {
