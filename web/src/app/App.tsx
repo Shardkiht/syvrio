@@ -347,6 +347,11 @@ export default function App() {
               type="button"
               className="icon-button topbar-new-chat"
               data-testid="topbar-new-chat"
+              onMouseDown={(event) => {
+                if (event.button === 0 && document.activeElement?.closest('.composer-card')) {
+                  event.preventDefault();
+                }
+              }}
               onClick={() => void newSession()}
               aria-label="Start new chat"
               title="New chat"

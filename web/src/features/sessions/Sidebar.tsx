@@ -33,6 +33,13 @@ export function Sidebar({
   onClose: () => void;
 }) {
   const search = useChatSearch();
+  const keepComposerFocus = (event: React.MouseEvent) => {
+    // 焦点已在输入框时，按下切换/新建按钮不先失焦，避免外圈阴影先淡出再闪回。
+    if (event.button === 0 && document.activeElement?.closest('.composer-card')) {
+      event.preventDefault();
+    }
+  };
+
   return (
     <>
       <div className="sidebar-scrim" data-open={open} aria-hidden="true"
@@ -59,7 +66,7 @@ export function Sidebar({
           </button>
         </div>
 
-        <button type="button" className="new-chat" onClick={onNew}>
+        <button type="button" className="new-chat" onMouseDown={keepComposerFocus} onClick={onNew}>
           <PlusIcon size={24} className="new-chat-icon" />
           <span className="new-chat-label">New chat</span>
           <span className="new-chat-hint" aria-hidden="true">/new</span>
@@ -77,6 +84,7 @@ export function Sidebar({
                 <button
                   type="button"
                   className="session"
+                  onMouseDown={keepComposerFocus}
                   onClick={() => onSelect(session.id)}
                   data-testid={`session-${session.id}`}
                   aria-current={session.id === currentId ? 'page' : undefined}
