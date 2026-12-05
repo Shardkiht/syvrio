@@ -142,3 +142,19 @@ class Source:
             raise self.error
         assert self.snapshot is not None
         return self.snapshot
+
+
+def guard_network(monkeypatch) -> None:
+    """禁止真实出网：只放行走 MockTransport 或本机回环地址的 HTTP 请求。"""
+    import httpx
+
+    original = httpx.Client.request
+
+    def guarded(self, method, url, *args, **kwargs):
+        host = httpx.URL(url).host
+        local = host in {"127.0.0.1", "localhost", "::1"}
+        if not local and not isinstance(self._transport, httpx.MockTransport):
+            raise AssertionError(f"unexpected network request to {host}")
+        return original(self, method, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.Client, "request", guarded)
