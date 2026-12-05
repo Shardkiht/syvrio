@@ -1035,6 +1035,10 @@ button.fold-summary:hover {
   box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-md);
 }
 
+.composer-card[data-instant-focus] {
+  transition: none;
+}
+
 .composer textarea {
   display: block;
   width: 100%;
