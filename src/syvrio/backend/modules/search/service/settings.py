@@ -286,8 +286,7 @@ class SearchSettingsService:
             search.enabled
             and uses_websearch_daemon(search.transport)
             and (
-                OPEN_WEBSEARCH in search.providers
-                or OPEN_WEBSEARCH in self.config.fetch.providers
+                OPEN_WEBSEARCH in search.providers or OPEN_WEBSEARCH in self.config.fetch.providers
             )
         )
 

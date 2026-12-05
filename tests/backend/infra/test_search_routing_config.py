@@ -68,7 +68,9 @@ def test_write_only_changes_the_routing_keys_and_keeps_every_comment(tmp_path):
     path = entry(tmp_path)
     update_search_routing(
         path,
-        Config(vault=tmp_path / "vault", llm=LLMConfig(), retrieval=RetrievalConfig(method="keyword")),
+        Config(
+            vault=tmp_path / "vault", llm=LLMConfig(), retrieval=RetrievalConfig(method="keyword")
+        ),
         SearchRouting(False, ["exa", "open_websearch"], []),
     )
     text = path.read_text(encoding="utf-8")
@@ -78,12 +80,19 @@ def test_write_only_changes_the_routing_keys_and_keeps_every_comment(tmp_path):
         "timeout": 12,
     }
     assert parsed(path)["fetch"] == {"providers": []}
-    for comment in ("# 本地配置：保留全部注释", "# 总开关", "# 行内注释", "# 免费", "# 备用来源", "# 不同步"):
+    for comment in (
+        "# 本地配置：保留全部注释",
+        "# 总开关",
+        "# 行内注释",
+        "# 免费",
+        "# 备用来源",
+        "# 不同步",
+    ):
         assert comment in text
     # 元素连同自己的行内注释整行保留，新元素按同一缩进追加。
     assert '  "open_websearch", # 免费' in text
     assert '  "exa",' in text and text.index('"exa"') < text.index('"open_websearch"')
-    assert text.endswith('[git]\nauto_sync = false   # 不同步\n')
+    assert text.endswith("[git]\nauto_sync = false   # 不同步\n")
     assert not list(tmp_path.glob(".syvrio-config-transaction.json"))
 
 
@@ -116,7 +125,7 @@ def test_missing_keys_and_tables_are_added_without_touching_other_lines(tmp_path
         "\n"
         "[git]\n"
         "auto_sync = false"
-        "\n\n[fetch]\nproviders = [\"exa\"]\n"
+        '\n\n[fetch]\nproviders = ["exa"]\n'
     )
     assert parsed(path)["git"] == {"auto_sync": False}
 
@@ -143,13 +152,15 @@ def test_root_dotted_keys_are_edited_in_place():
 def test_crlf_line_endings_and_untouched_values_are_preserved():
     text = '# 说明\r\n[search]\r\nproviders = [\r\n  "tavily",\r\n]\r\nenabled = true\r\n'
     updated = apply_routing(text, {"search": {"enabled": False}})
-    assert updated == '# 说明\r\n[search]\r\nproviders = [\r\n  "tavily",\r\n]\r\nenabled = false\r\n'
+    assert (
+        updated == '# 说明\r\n[search]\r\nproviders = [\r\n  "tavily",\r\n]\r\nenabled = false\r\n'
+    )
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        '[search]\nenabled = true\n[search]\nenabled = false\n',
+        "[search]\nenabled = true\n[search]\nenabled = false\n",
         '["search"]\nenabled = true\n',
         "[search]\nenabled = 'unterminated\n",
     ],
@@ -188,7 +199,11 @@ def test_concurrent_saves_are_serialized_into_a_whole_routing(tmp_path):
         for _ in range(12):
             update_search_routing(
                 path,
-                Config(vault=tmp_path / "vault", llm=LLMConfig(), retrieval=RetrievalConfig(method="keyword")),
+                Config(
+                    vault=tmp_path / "vault",
+                    llm=LLMConfig(),
+                    retrieval=RetrievalConfig(method="keyword"),
+                ),
                 choices[index % 2],
             )
 
@@ -204,7 +219,9 @@ def test_concurrent_saves_are_serialized_into_a_whole_routing(tmp_path):
 
 def test_update_publishes_new_objects_and_keeps_the_old_snapshot(tmp_path):
     path = entry(tmp_path)
-    config = Config(vault=tmp_path / "vault", llm=LLMConfig(), retrieval=RetrievalConfig(method="keyword"))
+    config = Config(
+        vault=tmp_path / "vault", llm=LLMConfig(), retrieval=RetrievalConfig(method="keyword")
+    )
     old_search, old_fetch = config.search, config.fetch
     update_search_routing(path, config, SearchRouting(False, ["exa"], ["tavily"]))
     # 进行中的调用方仍持有开始时的对象，读到的是旧快照。

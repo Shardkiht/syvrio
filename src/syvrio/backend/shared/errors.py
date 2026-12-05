@@ -217,9 +217,7 @@ class ErrorMessage:
     PROVIDE_A_MEMORY_DRAFT_OR_AT_LEAST_ONE_UPDATE = "Provide a memory draft or at least one update."
     PROVIDE_A_NONEMPTY_RECALL_QUERY = "Provide a nonempty recall query."
     PROVIDE_A_START_OR_AN_END_FOR_A_TIME_RANGE = "Provide a start or an end for a time range."
-    QUOTA_FOR_COULD_NOT_BE_READ_TRY_AGAIN_LATER = (
-        "Quota for {} could not be read. Try again later."
-    )
+    QUOTA_FOR_COULD_NOT_BE_READ_TRY_AGAIN_LATER = "Quota for {} could not be read. Try again later."
     RECALL_CANDIDATES_CANNOT_BE_EMPTY = "Recall candidates cannot be empty."
     RECALL_LIMIT_MUST_BE_A_POSITIVE_INTEGER = "Recall limit must be a positive integer."
     REOPEN_THE_ORIGINAL_CONVERSATION_TO_RECOVER_THIS_MESSAGE = (
