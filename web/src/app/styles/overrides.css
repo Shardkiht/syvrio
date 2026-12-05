@@ -213,10 +213,11 @@
   .fold-summary, .fold-row { min-height: 32px; padding: var(--space-2) var(--space-5); font-size: var(--text-base); }
   .fold-hint { display: none; }
   .fold-body { max-height: 46vh; max-height: 46dvh; }
-  /* 手机首页把整组内容上移 12px：仍整体垂直居中，用 thread 的下内边距实现。
-     不能用 transform 抬 logo——.messages 是 overflow: hidden，logo 被推出裁剪框后字形顶部会被切掉。 */
+  /* 手机首页只抬字标，输入框位置保持不变：整组仍垂直居中，字标用 transform 上移，不占布局空间。
+     空态的 .messages 必须允许向上溢出——它默认 overflow: hidden，字标被推出裁剪框后字形顶部会被切掉。 */
   .main.is-empty .thread { padding-bottom: var(--space-9); }
-  .welcome { width: 160px; margin-bottom: var(--space-8); }
+  .main.is-empty .messages { overflow: visible; }
+  .welcome { width: 160px; margin-bottom: var(--space-8); transform: translateY(-8dvh); }
   .topbar {
     gap: var(--space-1);
     padding: max(var(--space-3), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
