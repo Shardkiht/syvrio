@@ -202,6 +202,31 @@ describe('search settings section', () => {
     expect(rows(scope)).toEqual(DEFAULT_ROWS);
   });
 
+  it('positions the routing tab underline once settings load and when Search becomes active', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.closest('[hidden]')) return 0;
+      if (this.dataset.testid === 'search-tab-routing') return 74;
+      if (this.dataset.testid === 'search-tab-quota') return 112;
+      return 0;
+    });
+    const offsetLeft = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.closest('[hidden]')) return 0;
+      return this.dataset.testid === 'search-tab-quota' ? 78 : 0;
+    });
+    try {
+      const { rerender } = render(<SearchSection active={false} />);
+      rerender(<SearchSection active />);
+      await screen.findByTestId('search-route-open_websearch');
+      const ink = screen.getByTestId('settings-search').querySelector<HTMLElement>('.search-tab-ink');
+      expect(ink?.style.width).toBe('74px');
+      expect(ink?.style.transform).toBe('translateX(0px)');
+    } finally {
+      offsetWidth.mockRestore();
+      offsetLeft.mockRestore();
+    }
+  });
+
   it('switches tabs with the arrow keys', async () => {
     vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
     await openSection();

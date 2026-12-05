@@ -67,7 +67,9 @@ export function SearchSection({ active }: { active: boolean }) {
     if (settings && draft === null) setDraft(draftFrom(settings));
   }, [settings, draft]);
 
+  const ready = draft !== null;
   useLayoutEffect(() => {
+    if (!active || !ready) return;
     const measure = () => {
       const selected = tablist.current?.querySelector<HTMLElement>('[aria-selected="true"]');
       if (selected) setInk({ left: selected.offsetLeft, width: selected.offsetWidth });
@@ -77,7 +79,7 @@ export function SearchSection({ active }: { active: boolean }) {
     const observer = new ResizeObserver(measure);
     observer.observe(tablist.current);
     return () => observer.disconnect();
-  }, [tab]);
+  }, [active, ready, tab]);
 
   const saved = settings ? draftFrom(settings) : null;
   const dirty = draft !== null && saved !== null && !sameDraft(draft, saved);
