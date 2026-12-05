@@ -247,6 +247,14 @@ it('focuses the composer when switching or starting a session on desktop, but no
     matches: query === '(pointer: fine)' ? finePointer : media(query).matches,
   }));
 
+  const focusWithInstantAttr: boolean[] = [];
+  const originalFocus = HTMLTextAreaElement.prototype.focus;
+  vi.spyOn(HTMLTextAreaElement.prototype, 'focus').mockImplementation(function (this: HTMLTextAreaElement, options) {
+    const card = this.closest<HTMLElement>('.composer-card');
+    focusWithInstantAttr.push(Boolean(card?.hasAttribute('data-instant-focus')));
+    return originalFocus.call(this, options);
+  });
+
   render(<App />);
   const sessionA = await screen.findByTestId('session-a');
   const sessionB = screen.getByTestId('session-b');
@@ -255,6 +263,7 @@ it('focuses the composer when switching or starting a session on desktop, but no
   sessionA.focus();
   fireEvent.click(sessionA);
   await waitFor(() => expect(document.activeElement).toBe(input()));
+  expect(input().closest('.composer-card')?.hasAttribute('data-instant-focus')).toBe(false);
 
   sessionB.focus();
   fireEvent.click(sessionB);
@@ -269,6 +278,10 @@ it('focuses the composer when switching or starting a session on desktop, but no
   topbarNew.focus();
   fireEvent.click(topbarNew);
   await waitFor(() => expect(document.activeElement).toBe(input()));
+  // 首次聚焦与四次新建/切换会话聚焦均在无阴影过渡态下完成，之后恢复正常过渡。
+  expect(focusWithInstantAttr.length).toBeGreaterThanOrEqual(4);
+  expect(focusWithInstantAttr.every(Boolean)).toBe(true);
+  expect(input().closest('.composer-card')?.hasAttribute('data-instant-focus')).toBe(false);
 
   finePointer = false;
   sessionA.focus();

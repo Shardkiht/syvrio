@@ -67,6 +67,18 @@ function useComposerTransition(home: boolean, selectionVersion: number) {
   return thread;
 }
 
+function focusComposerSilently(input: HTMLTextAreaElement) {
+  // 程序主动把焦点放进输入框（首次进入、新建或切换会话）时直接落到聚焦样式，
+  // 不播放外圈阴影过渡，避免新建/切换会话时边框闪一下；外侧手动移入仍保留过渡。
+  const card = input.closest<HTMLElement>('.composer-card');
+  if (card) card.dataset.instantFocus = '';
+  input.focus({ preventScroll: true });
+  if (card) {
+    void card.offsetWidth;
+    delete card.dataset.instantFocus;
+  }
+}
+
 export default function App() {
   const picker = useRef<HTMLInputElement>(null);
   const drafts = useRef(loadDrafts());
@@ -80,7 +92,7 @@ export default function App() {
     initialFocusHandled.current = true;
     const desktopPointer = window.matchMedia('(pointer: fine)').matches;
     if (desktopPointer && document.activeElement === document.body) {
-      input.focus({ preventScroll: true });
+      focusComposerSilently(input);
     }
   }, []);
   const assignDraft = useCallback((blank: string, id: string) => {
@@ -200,14 +212,14 @@ export default function App() {
   const panel = dialog?.kind === 'panel' ? dialog.panel : null;
   const deleteTarget = dialog?.kind === 'delete' ? dialog.target : null;
 
-  // 新建或切换会话时，桌面端自动把焦点放到新输入框，避免从侧栏或会话弹窗返回后还要再点一次。
-  // 放在 useEffect 中，确保在弹窗关闭的 useLayoutEffect 恢复旧焦点与移除 inert 之后生效。
-  useEffect(() => {
+  // 新建或切换会话时，桌面端在首帧绘制前把焦点直接落到新输入框且不触发外圈阴影过渡。
+  // 放在 useChat() 之后的 useLayoutEffect 中，晚于弹窗关闭恢复旧焦点与移除 inert，早于绘制。
+  useLayoutEffect(() => {
     if (selectionVersion === lastFocusedSelection.current) return;
     lastFocusedSelection.current = selectionVersion;
     if (modalOpen) return;
     if (!window.matchMedia('(pointer: fine)').matches) return;
-    composerInput.current?.focus({ preventScroll: true });
+    if (composerInput.current) focusComposerSilently(composerInput.current);
   }, [modalOpen, selectionVersion]);
 
   // 只注册一个全局监听器，快捷键绑定集中在 state/shortcuts.ts。
