@@ -1,0 +1,56 @@
+import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { Sidebar } from './Sidebar';
+import { groupSessions, sessionGroupKey } from './sessionGroups';
+import type { SessionInfo } from '../../types';
+
+const NOW = new Date('2026-12-05T10:00:00');
+
+function session(id: string, daysAgo: number, overrides: Partial<SessionInfo> = {}): SessionInfo {
+  const when = new Date(NOW);
+  when.setDate(when.getDate() - daysAgo);
+  const stamp = when.toISOString();
+  return { id, title: id, messages: 2, started_at: stamp, updated_at: stamp, last_message_at: stamp, current: false, ...overrides };
+}
+
+describe('session groups', () => {
+  it('classifies by local calendar day and keeps unparsable stamps in the oldest group', () => {
+    expect(sessionGroupKey(session('a', 0), NOW)).toBe('today');
+    expect(sessionGroupKey(session('b', 1), NOW)).toBe('yesterday');
+    expect(sessionGroupKey(session('c', 7), NOW)).toBe('week');
+    expect(sessionGroupKey(session('d', 8), NOW)).toBe('older');
+    expect(sessionGroupKey(session('e', 0, { last_message_at: undefined, updated_at: 'not-a-date' }), NOW)).toBe('older');
+  });
+
+  it('orders groups from newest to oldest and drops empty ones', () => {
+    const groups = groupSessions([session('old', 30), session('now', 0), session('mid', 3), session('yest', 1)], NOW);
+    expect(groups.map(group => group.label)).toEqual(['Today', 'Yesterday', 'Previous 7 days', 'Older']);
+    expect(groups.map(group => group.rows.map(row => row.id))).toEqual([['now'], ['yest'], ['mid'], ['old']]);
+    expect(groupSessions([session('only', 0)], NOW).map(group => group.label)).toEqual(['Today']);
+  });
+});
+
+describe('sidebar', () => {
+  it('renders one heading per non-empty recency group', () => {
+    render(
+      <Sidebar
+        sessions={[session('now', 0), session('yest', 1), session('old', 40)]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId="now"
+        open
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText('Today')).toBeTruthy();
+    expect(screen.getByText('Yesterday')).toBeTruthy();
+    expect(screen.getByText('Older')).toBeTruthy();
+    expect(screen.queryByText('Previous 7 days')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Today' })).getByTestId('session-now')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Older' })).getByTestId('session-old')).toBeTruthy();
+  });
+});
