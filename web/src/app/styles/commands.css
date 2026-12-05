@@ -9,7 +9,7 @@
   max-height: min(40vh, 280px);
   max-height: min(40cqh, 280px);
   overflow-y: auto;
-  padding: 5px;
+  padding: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
@@ -19,15 +19,15 @@
 .command-suggestion {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--space-5);
   width: 100%;
-  padding: 7px 10px;
+  padding: var(--space-3) var(--space-4);
   border: 0;
   border-radius: 7px;
   background: none;
   color: var(--text);
   text-align: left;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .command-suggestion:hover { background: var(--panel-2); }
@@ -79,8 +79,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--overlay-top) max(16px, env(safe-area-inset-right))
-    calc(var(--overlay-bottom) + var(--overlay-lift)) max(16px, env(safe-area-inset-left));
+  padding: var(--overlay-top) max(var(--space-7), env(safe-area-inset-right))
+    calc(var(--overlay-bottom) + var(--overlay-lift)) max(var(--space-7), env(safe-area-inset-left));
 }
 
 .command-palette,
@@ -101,8 +101,8 @@
 
 .palette-input {
   flex: 0 0 auto;
-  margin: 10px;
-  padding: 10px 12px;
+  margin: var(--space-4);
+  padding: var(--space-4) var(--space-5);
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-2);
@@ -112,30 +112,30 @@
 
 .palette-input:focus { outline: 1px solid var(--accent); }
 
-.palette-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 6px; }
+.palette-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-2) var(--space-2); }
 
 .palette-row {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-4);
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--space-3) var(--space-4);
   border: 0;
   border-radius: 7px;
   background: none;
   color: var(--text);
   text-align: left;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .palette-row.active { background: var(--panel-2); }
 .palette-usage { color: var(--accent); flex: 0 0 auto; }
 .palette-description { color: var(--muted); flex: 1 1 auto; }
-.palette-note { color: var(--danger); font-size: 12.5px; }
-.palette-empty { color: var(--muted); padding: 14px; font-size: 14px; }
+.palette-note { color: var(--danger); font-size: var(--text-xs); }
+.palette-empty { color: var(--muted); padding: var(--space-6); font-size: var(--text-base); }
 
-.confirm-dialog, .command-panel { width: min(420px, 100%); padding: 16px; gap: 12px; }
+.confirm-dialog, .command-panel { width: min(420px, 100%); padding: var(--space-7); gap: var(--space-5); }
 .confirm-title { font-weight: 600; }
 .command-panel.command-result { width: min(560px, 100%); }
 .command-result-body {
@@ -144,7 +144,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 .command-panel .confirm-actions { flex-shrink: 0; }
 .command-panel :focus-visible,
@@ -155,19 +155,19 @@
 }
 .confirm-message {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-4); }
 .deletion-pending { overflow-y: auto; min-height: 0; max-height: 36dvh; overflow-wrap: anywhere; }
 .deletion-pending ul { padding-inline-start: 1.4em; margin-block: 0.5em; }
 .deletion-pending li { margin-block: 0.35em; white-space: pre-wrap; }
 .confirm-actions .confirm-ok:disabled { opacity: 0.5; cursor: default; }
 
 .confirm-actions button {
-  padding: 7px 14px;
+  padding: var(--space-3) var(--space-6);
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-2);
@@ -177,7 +177,7 @@
 .confirm-actions .confirm-ok { border-color: var(--danger); color: var(--danger); }
 
 .dream-panel .confirm-actions { flex-wrap: wrap; }
-.dream-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dream-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .dream-panel .dream-run {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -192,6 +192,12 @@
 }
 .fixed-panel-overlay > [role='dialog'] {
   width: min(680px, 100%);
+  height: min(656px, 100%);
+  max-height: 100%;
+}
+/* Documents 与 Settings 同样使用固定高度：窗口尺寸不随条目多少变化，
+   列表与详情在窗口内滚动，切换页签时面板不跳动。 */
+.fixed-panel-overlay > .command-panel.topics-browser {
   height: min(656px, 100%);
   max-height: 100%;
 }
