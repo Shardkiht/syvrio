@@ -117,7 +117,10 @@ def test_validate_routing_refuses_services_that_are_not_ready():
     assert (caught.value.reason, caught.value.provider) == ("daemon", "open_websearch")
     with pytest.raises(SearchSettingsError) as caught:
         validate_routing(
-            ["searxng", "exa"], [], transport="http", has_key=always_ready,
+            ["searxng", "exa"],
+            [],
+            transport="http",
+            has_key=always_ready,
             unconfigured=unconfigured,
         )
     assert (caught.value.reason, caught.value.provider) == ("instance_url", "searxng")
@@ -210,7 +213,12 @@ def test_instance_reachable_accepts_any_answer_but_not_a_refusal(monkeypatch):
     [
         (lambda command: "/usr/bin/npx" if command == "npx" else None, True),
         (lambda command: "npx.cmd" if command == "npx.cmd" else None, True),
-        (lambda command: "/usr/local/bin/open-websearch" if command == "open-websearch" else None, True),
+        (
+            lambda command: (
+                "/usr/local/bin/open-websearch" if command == "open-websearch" else None
+            ),
+            True,
+        ),
         (lambda _command: None, False),
     ],
 )
@@ -236,29 +244,48 @@ def test_view_describes_every_provider_without_key_material(tmp_path):
     )
     rows = rig.by_id(view)
     assert list(rows) == [
-        "open_websearch", "anysearch", "parallel_mcp", "searxng", "tavily", "exa", "you",
+        "open_websearch",
+        "anysearch",
+        "parallel_mcp",
+        "searxng",
+        "tavily",
+        "exa",
+        "you",
     ]
     tavily = rows["tavily"]
     assert (tavily.label, tavily.kind, tavily.key_env, tavily.key_required) == (
-        "Tavily", "cloud", "TAVILY_API_KEY", True,
+        "Tavily",
+        "cloud",
+        "TAVILY_API_KEY",
+        True,
     )
     assert (tavily.has_key, tavily.auth_mode) == (True, "key")
     assert (tavily.configured, tavily.unconfigured, tavily.fetch, tavily.fetch_reason) == (
-        True, "", True, "",
+        True,
+        "",
+        True,
+        "",
     )
     assert (tavily.paused, tavily.pause_reason, tavily.resume_at) == (False, "", None)
     assert (tavily.quota_supported, tavily.quota) == (False, None)
     assert (tavily.usage.month, tavily.usage.search, tavily.usage.fetch) == (rig.month, 0, 0)
     assert (rows["exa"].has_key, rows["exa"].auth_mode, rows["exa"].key_required) == (
-        False, "anonymous", True,
+        False,
+        "anonymous",
+        True,
     )
     anysearch = rows["anysearch"]
     assert (anysearch.key_required, anysearch.has_key, anysearch.key_env) == (
-        False, False, "ANYSEARCH_API_KEY",
+        False,
+        False,
+        "ANYSEARCH_API_KEY",
     )
     daemon = rows["open_websearch"]
     assert (daemon.label, daemon.kind, daemon.key_env, daemon.key_required) == (
-        "open-websearch", "local", "", False,
+        "open-websearch",
+        "local",
+        "",
+        False,
     )
     assert (daemon.auth_mode, daemon.fetch, daemon.fetch_reason) == ("local", True, "")
     assert (daemon.configured, daemon.unconfigured) == (False, "daemon")
@@ -295,7 +322,9 @@ def test_view_reports_transport_pause_usage_and_cached_quota(tmp_path):
     assert (exa.usage.search, exa.usage.fetch, rows["tavily"].usage.fetch) == (1, 0, 1)
     anysearch = rows["anysearch"]
     assert (anysearch.quota_supported, anysearch.quota.source, anysearch.quota.remaining) == (
-        False, "headers", 7,
+        False,
+        "headers",
+        7,
     )
     assert (rows["tavily"].quota_supported, rows["tavily"].quota) == (True, None)
     assert source.calls == 0  # 首屏只读缓存，从不访问上游
@@ -310,7 +339,8 @@ def test_apply_validates_before_saving_and_publishes_new_routing_objects(tmp_pat
     update = rig.service.apply(True, [" anysearch", "tavily", "anysearch"], ["tavily"])
     assert rig.saved == [SearchRouting(True, ["anysearch", "tavily"], ["tavily"])]
     assert (rig.config.search.providers, rig.config.fetch.providers) == (
-        ["anysearch", "tavily"], ["tavily"],
+        ["anysearch", "tavily"],
+        ["tavily"],
     )
     # 进行中的回合仍持有开始时的对象：保存只替换 config 上的对象，不改动旧的。
     assert (old_search.providers, old_fetch.providers) == (["open_websearch"], ["tavily"])
@@ -360,7 +390,9 @@ def test_view_reuses_probe_results_but_saving_probes_again(probes, tmp_path):
 
 def test_apply_offers_to_warm_daemon_only_when_it_newly_enters_routing(probes, tmp_path):
     probes.daemon = True
-    rig = Rig(tmp_path, ALL_KEYS, search=local_search(auto_start=True, providers=["tavily"]), fetch=())
+    rig = Rig(
+        tmp_path, ALL_KEYS, search=local_search(auto_start=True, providers=["tavily"]), fetch=()
+    )
     assert rig.service.apply(True, ["tavily"], []).warm_daemon is False
     assert rig.service.apply(True, ["tavily", "open_websearch"], ["open_websearch"]).warm_daemon
     assert not rig.service.apply(True, ["tavily", "open_websearch"], ["open_websearch"]).warm_daemon
@@ -388,7 +420,8 @@ def test_reset_removes_local_overrides_and_returns_to_default_routing(tmp_path):
         rig.config.fetch.providers,
     ) == (defaults.enabled, defaults.search_providers, defaults.fetch_providers)
     assert (update.view.enabled, update.view.search_providers) == (
-        defaults.enabled, defaults.search_providers,
+        defaults.enabled,
+        defaults.search_providers,
     )
 
 
@@ -404,4 +437,7 @@ def test_apply_reports_config_and_request_faults_as_domain_errors(tmp_path):
     rig.service.save_routing = unwritable
     with pytest.raises(SearchSettingsError) as caught:
         rig.service.apply(True, ["tavily"], [])
-    assert (caught.value.reason, caught.value.detail) == ("config_unwritable", "config.toml is read-only")
+    assert (caught.value.reason, caught.value.detail) == (
+        "config_unwritable",
+        "config.toml is read-only",
+    )

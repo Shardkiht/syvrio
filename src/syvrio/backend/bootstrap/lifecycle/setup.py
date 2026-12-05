@@ -120,7 +120,9 @@ class SetupSession:
         # 本地与自托管服务要先具备运行条件；判断与 Web 设置面板共用同一条规则。
         reason = missing_setup(name, self._config.search)
         if reason == "instance_url":
-            return "searxng 未配置：实例地址仍是默认值，且该地址上没有服务在应答。请先填写实例地址。"
+            return (
+                "searxng 未配置：实例地址仍是默认值，且该地址上没有服务在应答。请先填写实例地址。"
+            )
         if reason == "daemon":
             return (
                 "open-websearch 无法在本机运行：daemon 未在运行，也找不到 open-websearch 或 npx。"

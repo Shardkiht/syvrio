@@ -33,7 +33,9 @@ def _integer(text: str) -> int | None:
     return value if value >= 0 else None
 
 
-def parse_rate_headers(provider: str, headers: Mapping[str, object], *, now: float) -> QuotaSnapshot | None:
+def parse_rate_headers(
+    provider: str, headers: Mapping[str, object], *, now: float
+) -> QuotaSnapshot | None:
     """解析 IETF RateLimit-* 与常见的 x-ratelimit-* 限流头；没有可识别的字段返回 None。"""
     limit = _header(headers, "ratelimit-limit")
     remaining = _header(headers, "ratelimit-remaining")

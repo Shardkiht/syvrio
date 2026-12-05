@@ -521,9 +521,7 @@ def update_config(
         config.web_share = pending.web_share
 
 
-def update_search_routing(
-    path: Path | None, config: Config, routing: SearchRouting | None
-) -> None:
+def update_search_routing(path: Path | None, config: Config, routing: SearchRouting | None) -> None:
     """保存联网搜索路由并原位发布；routing 为 None 时移除本地覆盖，回到默认路由。
 
     只改入口文件中的三个路由键并保留注释。保存后替换 config.search 与
