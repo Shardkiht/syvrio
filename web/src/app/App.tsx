@@ -71,8 +71,11 @@ export default function App() {
   const picker = useRef<HTMLInputElement>(null);
   const drafts = useRef(loadDrafts());
   const meterReading = useRef<MeterReading | null>(null);
+  const composerInput = useRef<HTMLTextAreaElement | null>(null);
   const initialFocusHandled = useRef(false);
+  const lastFocusedSelection = useRef(0);
   const onComposerMount = useCallback((input: HTMLTextAreaElement) => {
+    composerInput.current = input;
     if (initialFocusHandled.current) return;
     initialFocusHandled.current = true;
     const desktopPointer = window.matchMedia('(pointer: fine)').matches;
@@ -196,6 +199,16 @@ export default function App() {
   const modalOpen = dialog !== null;
   const panel = dialog?.kind === 'panel' ? dialog.panel : null;
   const deleteTarget = dialog?.kind === 'delete' ? dialog.target : null;
+
+  // 新建或切换会话时，桌面端自动把焦点放到新输入框，避免从侧栏或会话弹窗返回后还要再点一次。
+  // 放在 useEffect 中，确保在弹窗关闭的 useLayoutEffect 恢复旧焦点与移除 inert 之后生效。
+  useEffect(() => {
+    if (selectionVersion === lastFocusedSelection.current) return;
+    lastFocusedSelection.current = selectionVersion;
+    if (modalOpen) return;
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+    composerInput.current?.focus({ preventScroll: true });
+  }, [modalOpen, selectionVersion]);
 
   // 只注册一个全局监听器，快捷键绑定集中在 state/shortcuts.ts。
   useEffect(() => {

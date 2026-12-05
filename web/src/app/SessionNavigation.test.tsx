@@ -228,3 +228,51 @@ it('assigns the original blank draft to a late first receipt and keeps the next 
   await waitFor(() => expect(input().value).toBe('Draft for the next chat'));
   expect(submit).toHaveBeenCalledOnce();
 });
+
+it('focuses the composer when switching or starting a session on desktop, but not on touch devices', async () => {
+  const rows = ['a', 'b'].map(id => ({ id, title: id, messages: 1, started_at: '', updated_at: '', current: false }));
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: rows });
+  vi.spyOn(api, 'health').mockResolvedValue({ provider: 'test', model: 'model', status: 'ok',
+    version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null, single_client: false });
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'contextUsage').mockResolvedValue({ session_id: null, used: 0, limit: 50000, compact_threshold: .8 });
+  vi.spyOn(client, 'queueState').mockResolvedValue({ session_id: null, revision: 0, waiting: [], paused: false, active: null });
+  vi.spyOn(api, 'switchSession').mockImplementation(async id => switchResponse(sessionHistory(id, 'History ' + id)));
+  vi.spyOn(api, 'createSession').mockResolvedValue({ session_id: null, title: '' });
+
+  let finePointer = true;
+  const media = window.matchMedia;
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+    ...media(query),
+    matches: query === '(pointer: fine)' ? finePointer : media(query).matches,
+  }));
+
+  render(<App />);
+  const sessionA = await screen.findByTestId('session-a');
+  const sessionB = screen.getByTestId('session-b');
+  const input = () => screen.getByRole('textbox', { name: 'Message' });
+
+  sessionA.focus();
+  fireEvent.click(sessionA);
+  await waitFor(() => expect(document.activeElement).toBe(input()));
+
+  sessionB.focus();
+  fireEvent.click(sessionB);
+  await waitFor(() => expect(document.activeElement).toBe(input()));
+
+  const newChatButton = screen.getByRole('button', { name: 'New chat' });
+  newChatButton.focus();
+  fireEvent.click(newChatButton);
+  await waitFor(() => expect(document.activeElement).toBe(input()));
+
+  const topbarNew = screen.getByTestId('topbar-new-chat');
+  topbarNew.focus();
+  fireEvent.click(topbarNew);
+  await waitFor(() => expect(document.activeElement).toBe(input()));
+
+  finePointer = false;
+  sessionA.focus();
+  fireEvent.click(sessionA);
+  await screen.findByText('History a');
+  expect(document.activeElement).toBe(sessionA);
+});
