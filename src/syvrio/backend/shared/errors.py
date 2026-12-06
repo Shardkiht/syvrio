@@ -217,6 +217,10 @@ class ErrorMessage:
     PROVIDE_A_MEMORY_DRAFT_OR_AT_LEAST_ONE_UPDATE = "Provide a memory draft or at least one update."
     PROVIDE_A_NONEMPTY_RECALL_QUERY = "Provide a nonempty recall query."
     PROVIDE_A_START_OR_AN_END_FOR_A_TIME_RANGE = "Provide a start or an end for a time range."
+    QUEUED_MESSAGES_MUST_BE_NON_EMPTY_PLAIN_TEXT = "Queued messages must be non-empty plain text."
+    QUEUED_MESSAGES_WITH_ATTACHMENTS_CANNOT_BE_INSERTED_MID_TURN = (
+        "Queued messages with attachments cannot be inserted mid-turn."
+    )
     QUOTA_FOR_COULD_NOT_BE_READ_TRY_AGAIN_LATER = "Quota for {} could not be read. Try again later."
     RECALL_CANDIDATES_CANNOT_BE_EMPTY = "Recall candidates cannot be empty."
     RECALL_LIMIT_MUST_BE_A_POSITIVE_INTEGER = "Recall limit must be a positive integer."

@@ -227,7 +227,7 @@ class ConversationUseCases:
         if not cleaned or cleaned.startswith("/"):
             raise ConversationError(
                 ErrorCode.INVALID_REQUEST,
-                "Queued messages must be non-empty plain text.",
+                ErrorMessage.QUEUED_MESSAGES_MUST_BE_NON_EMPTY_PLAIN_TEXT,
             )
         with self._lock:
             for turn in self._queue:
