@@ -59,9 +59,9 @@ it('keeps the receipt queue when an older poll returns last in the same session'
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(queue).toHaveBeenCalledTimes(1);
     await act(async () => { await result.current.send(receipt.text); });
-    expect(result.current.queued).toEqual([receipt.text]);
+    expect(result.current.queued.map(item => item.text)).toEqual([receipt.text]);
     await act(async () => { oldPoll.resolve(empty); });
-    expect(result.current.queued).toEqual([receipt.text]);
+    expect(result.current.queued.map(item => item.text)).toEqual([receipt.text]);
     expect(result.current.queuePaused).toBe(true);
   } finally {
     unmount();
@@ -217,7 +217,7 @@ it('applies the newer queue revision even when its request started first', async
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(queue).toHaveBeenCalledTimes(1);
     await act(async () => { await result.current.send(next.text); });
-    expect(result.current.queued).toEqual([next.text]);
+    expect(result.current.queued.map(item => item.text)).toEqual([next.text]);
     await act(async () => { earlierPoll.resolve({ ...empty, revision: 2, active: next }); });
     expect(result.current.queued).toEqual([]);
   } finally {
@@ -321,7 +321,7 @@ it.each(['sidebar', 'button', 'command'])('leaves a streaming conversation throu
   const { result, unmount } = renderHook(() => useChat());
   await act(async () => { await result.current.selectSession('a'); });
   await waitFor(() => expect(result.current.chat.busy).toBe(true));
-  expect(result.current.queued).toEqual([queued.text]);
+  expect(result.current.queued.map(item => item.text)).toEqual([queued.text]);
   const old = listeners[0];
   await act(async () => { await result.current.selectSession('a'); });
   expect(old.signal?.aborted).toBe(false);
@@ -350,7 +350,7 @@ it.each(['sidebar', 'button', 'command'])('leaves a streaming conversation throu
   expect(JSON.stringify(result.current.chat.messages)).not.toMatch(/buffered A|late A|Earlier in a/);
   await act(async () => { await result.current.selectSession('a'); });
   await waitFor(() => expect(result.current.chat.turnId).toBe(11));
-  expect(result.current.queued).toEqual([queued.text]);
+  expect(result.current.queued.map(item => item.text)).toEqual([queued.text]);
   expect(result.current.chat.messages.filter(m => m.role === 'user').map(m => m.content))
     .toEqual(['Earlier in a', 'Current question']);
   expect(submit).not.toHaveBeenCalled();
