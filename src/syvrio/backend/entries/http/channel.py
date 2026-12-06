@@ -91,6 +91,21 @@ class APIChannel(ResidentChannel):
         settings = self.app_service.settings
         _, thinking_effort = settings.reasoning_selection()
         thinking_options = [value for value, _ in settings.reasoning_options()]
+        try:
+            pending_count = self.app_service.memory.pending_count()
+        except Exception:
+            # 探测接口在库尚未初始化或只读时降级为 0，不阻断健康检查。
+            pending_count = 0
+        try:
+            dream_state = str(self._background.dream_status().get("state", "idle"))
+        except Exception:
+            # 后台状态读取失败时降级为空闲，避免影响前端顶栏。
+            dream_state = "idle"
+        try:
+            maintenance_state = str(self._background.maintenance.status().get("state", "idle"))
+        except Exception:
+            # 维护状态读取失败时降级为空闲，避免影响前端顶栏。
+            maintenance_state = "idle"
         return HealthResponse(
             version=__version__,
             provider=llm.provider,
@@ -100,6 +115,9 @@ class APIChannel(ResidentChannel):
             busy=busy,
             active_turn_id=turn_id,
             static_ready=static_ready,
+            pending_count=pending_count,
+            dream_state=dream_state,
+            maintenance_state=maintenance_state,
         )
 
     def context_usage(self, session_id: str | None) -> ContextUsageResponse:

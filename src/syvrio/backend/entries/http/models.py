@@ -35,6 +35,9 @@ class HealthResponse(BaseModel):
     single_client: bool = False
     static_ready: bool = False
     attachment_policy: AttachmentPolicy = ATTACHMENT_POLICY
+    pending_count: int = 0
+    dream_state: str = "idle"
+    maintenance_state: str = "idle"
 
 
 class ContextUsageResponse(BaseModel):
