@@ -252,7 +252,19 @@ def run_turn(
         if runtime.allow_local_paths
         else []
     )
-    evidence = RecallContext(runtime.service)
+    evidence = RecallContext(runtime.service, session_id=session.id)
+    session_entries = runtime.service.session_entries(session.id)
+    if session_entries:
+        evidence.seed_session_memories(session.id, session_entries)
+        session_lines = [
+            f"- [{entry.id} rev={entry.revision} topic={entry.topic}] {entry.text}"
+            for entry in session_entries
+        ]
+        session_block = (
+            "本会话已记录的记忆（如需补充细节或修正请直接调用 correct）：\n"
+            + "\n".join(session_lines)
+        )
+        memory_context = f"{memory_context}\n\n{session_block}" if memory_context else session_block
     # 回合开始时固定路由快照：保存路由只影响之后的回合，进行中的回合（含插入
     # 消息后重建的工具）沿用同一份搜索与抓取配置。
     app_config = replace(runtime.app_config)

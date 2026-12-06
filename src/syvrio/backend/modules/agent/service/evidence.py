@@ -38,12 +38,19 @@ class ProposalError(SyvrioError, ValueError):
 class RecallContext:
     """强制写前 Recall 门禁：未审阅证据的写入先返回相关记忆，审阅后再次调用直接落盘。"""
 
-    def __init__(self, service: MemoryService):
+    def __init__(self, service: MemoryService, *, session_id: str | None = None):
         self.service = service
+        self._session_id = session_id
         self.model_round = 0
         self.generation = 0
         self.reviewed: ReviewedEvidence | None = None
         self._committed: dict[tuple[str, str], dict] = {}
+        # 本会话已通过上下文展示给模型的记忆版本：{entry_id: revision}。
+        self._session_shown: dict[str, int] = {}
+
+    def seed_session_memories(self, session_id: str, entries: list) -> None:
+        self._session_id = session_id
+        self._session_shown = {entry.id: entry.revision for entry in entries}
 
     def begin_model_request(self) -> None:
         self.model_round += 1
@@ -53,6 +60,16 @@ class RecallContext:
         self.reviewed = None
         if new_message:
             self._committed.clear()
+
+    def _record_session_memory(self, receipt: dict) -> None:
+        memory = receipt.get("memory")
+        if (
+            self._session_id is not None
+            and isinstance(memory, dict)
+            and isinstance(memory.get("id"), str)
+            and isinstance(memory.get("revision"), int)
+        ):
+            self._session_shown[memory["id"]] = memory["revision"]
 
     def _matches_reviewed(
         self,
@@ -100,6 +117,26 @@ class RecallContext:
             return self._committed[draft_key]
         token = hashlib.sha256(serialized.encode()).hexdigest()
         service = self.service
+        # 本会话产生的记忆已随本轮上下文展示给模型：若期间未被外部改动，correct 直接一步落盘。
+        if (
+            operation == "correct"
+            and target_id is not None
+            and self._session_id is not None
+            and target_id in self._session_shown
+        ):
+            shown_rev = self._session_shown[target_id]
+            with service.work.write():
+                current = service.store.find(target_id)
+                if (
+                    current is not None
+                    and current.source_session_id == self._session_id
+                    and current.revision == shown_rev
+                ):
+                    self.reviewed = None
+                    receipt = write()
+                    self._committed[draft_key] = receipt
+                    self._record_session_memory(receipt)
+                    return receipt
         prior = self.reviewed
         if prior is not None and self._matches_reviewed(
             prior, operation, target_id, token, include_pending
@@ -110,6 +147,7 @@ class RecallContext:
                     self.reviewed = None
                     receipt = write()
                     self._committed[draft_key] = receipt
+                    self._record_session_memory(receipt)
                     return receipt
         self.reviewed = None
         version, result = self.read_evidence(

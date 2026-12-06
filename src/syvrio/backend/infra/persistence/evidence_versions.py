@@ -26,6 +26,42 @@ def forget_new_memory(db: sqlite3.Connection, memory_id: str) -> None:
     db.execute("DELETE FROM memory_versions WHERE memory_id=?", (memory_id,))
 
 
+def prune_unreferenced_drafts(db: sqlite3.Connection, memory_id: str) -> None:
+    """同会话原地修订后清理未被推断引用、也不属于未完成后台固定读视图的草稿快照。"""
+    latest = db.execute(
+        "SELECT max(commit_id) FROM memory_versions WHERE memory_id=?", (memory_id,)
+    ).fetchone()[0]
+    if latest is None:
+        return
+    pinned: set[int] = {
+        row[0]
+        for row in db.execute(
+            "SELECT DISTINCT memory_version FROM inference_sources "
+            "WHERE memory_id=? AND memory_version IS NOT NULL",
+            (memory_id,),
+        ).fetchall()
+    }
+    for (cut,) in db.execute(
+        "SELECT DISTINCT evidence_commit FROM jobs "
+        "WHERE evidence_commit IS NOT NULL AND state IS NOT 'completed'"
+    ).fetchall():
+        hit = db.execute(
+            "SELECT max(commit_id) FROM memory_versions WHERE memory_id=? AND commit_id<=?",
+            (memory_id, cut),
+        ).fetchone()[0]
+        if hit is not None:
+            pinned.add(hit)
+    for (commit_id,) in db.execute(
+        "SELECT commit_id FROM memory_versions WHERE memory_id=? AND commit_id<?",
+        (memory_id, latest),
+    ).fetchall():
+        if commit_id not in pinned:
+            db.execute(
+                "DELETE FROM memory_versions WHERE memory_id=? AND commit_id=?",
+                (memory_id, commit_id),
+            )
+
+
 def current(db: sqlite3.Connection) -> int:
     return db.execute("SELECT version FROM revisions WHERE domain='evidence'").fetchone()[0]
 

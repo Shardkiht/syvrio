@@ -237,6 +237,17 @@ class MemoryStore:
                 sql += " AND m.status='active'"
             return [self._entry(r) for r in db.execute(sql + " ORDER BY m.topic,m.rowid", args)]
 
+    def session_entries(self, session_id: str) -> list[Entry]:
+        """按记录顺序返回指定会话产生的有效记忆，供同会话内直接原地补充与修正。"""
+        with transaction(self.paths, write=False) as db:
+            rows = db.execute(
+                """SELECT m.*,t.title FROM memories m JOIN topics t ON t.name=m.topic
+                   WHERE t.archived=0 AND m.status='active' AND m.session_id=?
+                   ORDER BY m.rowid""",
+                (session_id,),
+            ).fetchall()
+            return [self._entry(r) for r in rows]
+
     def browse_page(self, topic: str, query: str, after: str, limit: int) -> dict:
         """按稳定 ID 翻页；正文搜索按字面匹配，通配符也是普通字符。"""
         with transaction(self.paths, write=False) as db:
@@ -300,6 +311,7 @@ class MemoryStore:
         *,
         source: dict[str, str] | None = None,
         supersedes: str | None = None,
+        keep_history: bool = True,
     ) -> Entry:
         """在同一事务保存新版本、当前事实、审计和撤销依据。"""
         with transaction(self.paths) as db:
@@ -385,6 +397,8 @@ class MemoryStore:
             db.execute(
                 "UPDATE topics SET updated_at=? WHERE name IN (?,?)", (now, old.topic, topic)
             )
+            if not keep_history:
+                evidence_versions.prune_unreferenced_drafts(db, entry_id)
             track(db, "memories", entry_id, before=before)
             self._change(db, entry_id, action, detail, revision, **(source or {}))
             return self.find(entry_id)

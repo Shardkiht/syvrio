@@ -234,11 +234,36 @@ class MemoryService:
             query = f"{old.text} {patch.text}" if patch.text else old.text
             return CorrectionPreview(merged, query)
 
-    def correct(self, entry_id: str, draft: MemoryCorrection | MemoryDraft, **source) -> Entry:
+    def session_entries(self, session_id: str) -> list[Entry]:
+        """返回指定会话产生的有效记忆，供聊天上下文展示并支持同会话原地修订。"""
+        return self.store.session_entries(session_id)
+
+    def correct(
+        self,
+        entry_id: str,
+        draft: MemoryCorrection | MemoryDraft,
+        *,
+        session_scoped: bool = False,
+        **source,
+    ) -> Entry:
         with self.work.write():
             # 审核和落盘之间允许并发修改，在写事务内重新核对目标和合并结果。
+            target = self.require_entry(entry_id)
             preview = self.preview_correction(entry_id, draft)
             origin = self._source_fields(source.get("session_id"), source.get("message_id"))
+            if session_scoped and origin.get("session_id"):
+                if target.source_session_id == origin["session_id"]:
+                    # 同会话产生的条目：纯原地 UPDATE，不保留中间草稿历史版本。
+                    return self.store.save_revision(
+                        entry_id, preview.draft, source=origin, keep_history=False
+                    )
+                # 跨会话修改由后端自动转为「新建替代条目 + 弃用原条目」，保留原条目来源与历史。
+                return self.apply(
+                    preview.draft,
+                    [MemoryUpdate(id=entry_id, status=STATUS_DEPRECATED)],
+                    supersedes=entry_id,
+                    **origin,
+                )[0]
             return self.store.save_revision(entry_id, preview.draft, source=origin)
 
     def transition(

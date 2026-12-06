@@ -191,7 +191,7 @@ def register_memory_tools(
             elif name == "transition":
                 entry = service.transition(target, draft, previous_valid_to=boundary, **source)
             elif name == "correct":
-                entry = service.correct(target, draft, **source)
+                entry = service.correct(target, draft, session_scoped=True, **source)
             else:
                 entry = service.memorize(draft, **source)
             return {"memory": entry.as_recall().model_dump(exclude_none=True)}
@@ -216,8 +216,7 @@ def register_memory_tools(
         (
             "correct",
             Correction,
-            "修改或补充同一 ID 已有事实的内容与上下文（含更正错误及补全同一事件的后续细节），"
-            "仅传要更新的字段；保留修改前的版本和来源。首次调用返回相关记忆供核验，再次调用落盘。",
+            "修改或补充已有事实的内容与上下文（含更正错误及补全同一事件的后续细节），仅传要更新的字段。",
         ),
         (
             "transition",
