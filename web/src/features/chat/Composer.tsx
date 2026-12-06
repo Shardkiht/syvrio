@@ -5,6 +5,7 @@ import { isComposing } from '../../shared/shortcuts';
 import type { AttachmentPolicy, CommandInfo, CompactionPhase, ContextUsage, HealthResponse } from '../../types';
 import { ContextMeter, type MeterReading } from './ContextMeter';
 import { ComposerControls } from './ComposerControls';
+import { QueuedStrip, type QueuedMessage } from './QueuedStrip';
 import { CommandSuggestions } from '../commands/CommandUI';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 import { clipboardFiles, uniqueDraftFiles } from './draftAttachments';
@@ -38,6 +39,8 @@ export const Composer = memo(function Composer({
   queued = [],
   queuePaused = false,
   onRemoveQueued,
+  onEditQueued,
+  onPromoteQueued,
   undoDraft,
   onUndoDraftApplied,
   onStop,
@@ -65,9 +68,11 @@ export const Composer = memo(function Composer({
   openFiles?: () => void;
   onSend: (text: string, files?: File[]) => void;
   onInsert?: (text: string) => Promise<boolean>;
-  queued?: string[];
+  queued?: QueuedMessage[];
   queuePaused?: boolean;
-  onRemoveQueued?: (index: number) => void;
+  onRemoveQueued?: (turnId: number) => Promise<void>;
+  onEditQueued?: (turnId: number, text: string) => Promise<void>;
+  onPromoteQueued?: (turnId: number) => Promise<void>;
   undoDraft?: string;
   onUndoDraftApplied?: () => void;
   onStop: () => void;
@@ -338,20 +343,15 @@ export const Composer = memo(function Composer({
           <span>{progress || 'Working...'}</span>
         </div>
       )}
-      {queued.length > 0 && (
-        <section className="web-send-queue" aria-label="Send queue">
-          <div role="status">{queued.length} queued{queuePaused ? ' · paused until you send again' : ''}</div>
-          <ol>
-            {queued.map((text, index) => (
-              <li key={index}>
-                <span title={text}>{text}</span>
-                <button type="button" disabled={checkingSelection} aria-label={`Remove queued message ${index + 1}`}
-                  onClick={() => onRemoveQueued?.(index)}>×</button>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+      <QueuedStrip
+        items={queued}
+        paused={queuePaused}
+        busy={busy}
+        disabled={checkingSelection}
+        onEdit={onEditQueued}
+        onInsert={onPromoteQueued}
+        onRemove={onRemoveQueued}
+      />
       {files.length > 0 && (
         <ul className="attachment-list" aria-label="Attachments">
           {files.map((file, index) => {

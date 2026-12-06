@@ -2862,3 +2862,92 @@ def test_reloaded_view_can_recover_only_matching_edit_token_session_and_payload(
         finally:
             browser.portal.call(upstream.aclose)
     assert backend._runtime.model.calls == 2
+
+
+def test_health_exposes_pending_count_and_background_job_states(client, backend):
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["pending_count"] == 0
+    assert body["dream_state"] == "idle"
+    assert body["maintenance_state"] == "idle"
+
+
+def test_queued_turn_can_be_edited_and_promoted_to_mid_turn_insertion(client, backend):
+    started = threading.Event()
+    release = threading.Event()
+    inserted_seen = threading.Event()
+
+    class TwoStepModel(FakeModel):
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            self.calls += 1
+            if self.calls == 1:
+                started.set()
+                assert release.wait(timeout=10)
+                return AssistantTurn(
+                    content="",
+                    tool_calls=[
+                        ToolCall(id="call-1", name="search_memory", arguments='{"query":"x"}')
+                    ],
+                )
+            if any("promoted edit" in str(m.get("content", "")) for m in messages):
+                inserted_seen.set()
+            return AssistantTurn(content="done")
+
+    backend._runtime.model = TwoStepModel([])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(lambda: collect(client, "first"))
+        assert started.wait(timeout=10)
+        session_id = backend._conversation.current_id
+
+        queued = client.post(
+            "/api/chat?receipt=1",
+            json={"session_id": session_id, "message": "draft queued"},
+        )
+        assert queued.status_code == 202
+        queued_turn_id = queued.json()["turn_id"]
+
+        edited = client.patch(
+            f"/api/chat/queue/{queued_turn_id}",
+            json={"message": "promoted edit"},
+        )
+        assert edited.status_code == 200
+        assert edited.json()["text"] == "promoted edit"
+
+        # 空内容或斜杠命令不允许写入排队编辑。
+        assert (
+            client.patch(f"/api/chat/queue/{queued_turn_id}", json={"message": "/new"}).status_code
+            == 422
+        )
+
+        offered = threading.Event()
+        real_insert = backend._conversation.insert_message
+
+        def track_insert(turn_id, text):
+            req = real_insert(turn_id, text)
+            offered.set()
+            return req
+
+        backend._conversation.insert_message = track_insert
+        promote = pool.submit(lambda: client.post(f"/api/chat/queue/{queued_turn_id}/insert"))
+        assert offered.wait(timeout=10)
+        release.set()
+        assert promote.result(timeout=10).status_code == 204
+        first.result(timeout=10)
+
+    assert inserted_seen.is_set()
+    assert client.get("/api/chat/queue").json()["waiting"] == []
+    assert (
+        client.patch(f"/api/chat/queue/{queued_turn_id}", json={"message": "late"}).status_code
+        == 409
+    )
+
+
+def test_manifest_webmanifest_is_served_with_manifest_media_type(tmp_path):
+    from syvrio.clients.web.assets import WebAssets
+
+    (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
+    (tmp_path / "manifest.webmanifest").write_text('{"name":"Syvrio"}', encoding="utf-8")
+    response = WebAssets(tmp_path).serve("manifest.webmanifest")
+    assert response.status_code == 200
+    assert response.media_type == "application/manifest+json"

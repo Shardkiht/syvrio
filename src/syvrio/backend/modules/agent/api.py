@@ -34,6 +34,10 @@ class InsertRequest(ChatRequest):
     turn_id: int
 
 
+class QueuedEditRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=100_000)
+
+
 class CancelRequest(BaseModel):
     turn_id: int
 
@@ -203,6 +207,14 @@ def register_agent_routes(
     @app.get("/api/chat/queue", tags=["chat"])
     def queue_state(request: Request):
         return directory.queue_state(view_key(request))
+
+    @app.patch("/api/chat/queue/{turn_id}", tags=["chat"])
+    def update_queued(request: Request, turn_id: int, body: QueuedEditRequest):
+        return channel(request).scheduling.update_queued(turn_id, body.message)
+
+    @app.post("/api/chat/queue/{turn_id}/insert", status_code=204, tags=["chat"])
+    async def promote_queued(request: Request, turn_id: int):
+        await asyncio.to_thread(channel(request).scheduling.promote_queued, turn_id)
 
     @app.delete("/api/chat/queue/{turn_id}", status_code=204, tags=["chat"])
     def remove_queued(request: Request, turn_id: int):

@@ -264,6 +264,7 @@ export interface TurnReceipt {
   session_id: string;
   text: string;
   message_id?: string | null;
+  has_attachments?: boolean;
 }
 export interface QueueState {
   archived_session_id?: string;
@@ -299,6 +300,17 @@ export async function submitChat(body: ChatRequest, files: readonly File[] = [],
 }
 
 export const queueState = () => jsonRequest<QueueState>('/api/chat/queue', { cache: 'no-store' });
+export async function updateQueuedTurn(id: number, message: string): Promise<TurnReceipt> {
+  return jsonRequest<TurnReceipt>(`/api/chat/queue/${id}`, {
+    method: 'PATCH',
+    headers: jsonHeaders,
+    body: JSON.stringify({ message }),
+  });
+}
+export async function promoteQueuedTurn(id: number) {
+  const response = await fetchChecked(`/api/chat/queue/${id}/insert`, { method: 'POST' });
+  if (!response.ok) throw await readError(response);
+}
 export async function removeQueuedTurn(id: number) {
   const response = await fetchChecked(`/api/chat/queue/${id}`, { method: 'DELETE' });
   if (!response.ok) throw await readError(response);
