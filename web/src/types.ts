@@ -74,6 +74,9 @@ export interface HealthResponse {
   active_turn_id: number | null;
   single_client: boolean;
   static_ready: boolean;
+  pending_count?: number;
+  dream_state?: string;
+  maintenance_state?: string;
 }
 
 export type CompactionPhase = 'running' | 'done' | 'failed';
