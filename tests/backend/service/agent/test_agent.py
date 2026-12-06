@@ -340,8 +340,14 @@ def test_turn_undo_restores_vault_files_after_resume(tmp_path, monkeypatch):
     prompt = f'请处理合成样例并导入 "{source}"'
     runtime.ask(prompt)
     assert service.pending() and service.store.entries("imported")
-    assert service.store.find(old.id).text == "合成活动是绘画"
-    assert service.store.find(old.id).status == "active"
+    # 聊天工具对非本会话条目调用 correct 时，后端自动新建替代条目并将原条目软弃用。
+    (replaced,) = service.store.entries("activities")
+    assert (
+        replaced.id != old.id
+        and replaced.supersedes == old.id
+        and replaced.text == "合成活动是绘画"
+    )
+    assert service.store.find(old.id).status == "deprecated"
     assert service.store.find(obsolete.id).status == "deprecated"
     pre_undo = rows(service.paths, "audit")
     tool_changes = [
@@ -349,7 +355,7 @@ def test_turn_undo_restores_vault_files_after_resume(tmp_path, monkeypatch):
         for event in pre_undo[len(before) :]
         if event["action"] in {"add", "correct", "update"}
     ]
-    assert len(tool_changes) == 4
+    assert len(tool_changes) == 5
     reopened = AgentRuntime(service, model, SessionStore(service.paths), config=service.config.chat)
     reopened.resume(runtime.current.id)
     assert reopened.undo() == prompt

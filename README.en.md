@@ -99,14 +99,14 @@ Formal memories are SQLite records organized by topic. Each has a stable ID, tex
 
 | Action | Result |
 | --- | --- |
-| Record and manage a fact | `memorize` saves a fact. `correct` revises the same fact and keeps its earlier versions. `transition` records a change over time. `deprecate` retires a fact while retaining its history. |
+| Record and manage a fact | `memorize` saves a fact. `correct` fixes errors (manual edits update the same ID with full version history; chat corrections auto-route by origin: in-place without unreferenced draft history for same-session entries, or a new superseding entry plus deprecating the original for cross-session entries). `transition` records a change over time. `deprecate` retires a fact while retaining its history. |
 | `/pending` | Open Pending in the upper right of the web app. Search by topic, text or ID. `/pending edit <id>` opens the full text. Saving the original wording requires choosing Save unchanged. Edited facts can receive context from their trusted source in the background. Open Maintenance suggestions to check for duplicate or conflicting facts, compare their sources and confirm or ignore a proposed resolution. |
 | `/inferences` | Scroll the full list, filter by status, and search by text, category or ID. Confirmed inferences are stored separately from formal facts. |
 | `/profile` | Read the most recently published full profile. |
 | `/topics` | Open the **Documents** window in the web app to browse and search active memory text across topics or within one topic, add or edit memories, or edit `SOUL.md` persona instructions (all edits require confirmation before saving). In inference details, **Compare sources** shows the cited and current version of each source. |
 | `/dream` | Alias for `/dream run`. Confirm to let the backend schedule profile updates and generate hypotheses for review. Use `/dream status` to see progress, retries or failures. |
 
-Each chat memory proposal has its own ID. After reviewing the retrieved evidence, the model can decide several proposals together, save facts, queue questions for review, or skip them. Retrying returns the existing status or receipt.
+Before writing or modifying formal memory in chat, the runtime returns relevant facts and active pending items for review; corrections to an unchanged entry already shown in the current session commit in one step. After reviewing the evidence, the model resubmits the refined draft or corrects an existing entry directly, with identical drafts remaining idempotent within the turn.
 
 A model proposes a pending item when a question still needs the user's decision after reviewing recalled facts and active candidates. Invalid input such as credentials is blocked at write time. Deprecation preserves memory IDs. Undo can roll back newly created facts from the latest turn after checking for intervening changes and references.
 

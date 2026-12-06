@@ -57,7 +57,7 @@ def test_memorize_review_allows_switching_directly_to_correct_for_recalled_fact(
     assert review["status"] == "review_required"
     assert old.id in {r["id"] for r in review["results"]}
 
-    # 审阅发现已有同事件条目后，可直接改调 correct 一步合并，无需额外中间轮次。
+    # 审阅发现已有跨会话条目后，可直接改调 correct 一步替换（新建替代条目 + 弃用原条目）。
     guard.begin_model_request()
     merged = call(
         tools,
@@ -66,8 +66,9 @@ def test_memorize_review_allows_switching_directly_to_correct_for_recalled_fact(
         text="合成观测站早饭吃面包配咖啡",
         expected_revision=old.revision,
     )
-    assert merged["memory"]["id"] == old.id
+    assert merged["memory"]["id"] != old.id
     assert merged["memory"]["text"] == "合成观测站早饭吃面包配咖啡"
+    assert service.store.find(old.id).status == "deprecated"
     assert len(service.store.entries()) == 1
 
 
@@ -99,3 +100,90 @@ def test_resolve_memory_proposals_tool_is_removed_and_new_message_resets_gate(se
     # 新用户消息开始后，上一轮未落盘的草稿必须重新审阅。
     assert call(tools, "create_pending", **draft)["status"] == "review_required"
     assert not service.pending()
+
+
+def test_same_session_correct_updates_in_place_without_draft_history_and_skips_extra_recall(
+    service,
+):
+    from syvrio.backend.modules.memory.models import MemoryDraft
+
+    sessions = SessionStore(service.paths)
+    session = sessions.create()
+    sessions.append(
+        session, {"type": "message", "role": "user", "id": "m1", "content": "早饭吃面包"}
+    )
+    created = service.memorize(
+        MemoryDraft(topic="food", text="早饭吃面包"), session_id=session.id, message_id="m1"
+    )
+    # 即使中间记了其他条目，本会话内仍可随时原地修订更早的那条。
+    other = service.memorize(
+        MemoryDraft(topic="drinks", text="午后喝乌龙茶"), session_id=session.id, message_id="m1"
+    )
+    sessions.append(
+        session, {"type": "message", "role": "user", "id": "m2", "content": "还配黑咖啡"}
+    )
+
+    guard = RecallContext(service, session_id=session.id)
+    guard.seed_session_memories(session.id, service.session_entries(session.id))
+    guard.begin_model_request()
+    tools = build_tools(service, session, config=service.config, evidence=guard)
+
+    # 同会话已展示且版本未变：一步直接原地 UPDATE，不触发多余 review_required。
+    updated = call(
+        tools,
+        "correct",
+        entry_id=created.id,
+        text="早饭吃面包配黑咖啡",
+        expected_revision=created.revision,
+    )
+    assert "memory" in updated
+    assert updated["memory"]["id"] == created.id
+    assert updated["memory"]["text"] == "早饭吃面包配黑咖啡"
+    assert updated["memory"]["revision"] > created.revision
+    # 不保留中间草稿快照：memory_versions 仅保留最新 1 行。
+    history = service.store.version_history(created.id)
+    assert [row["text"] for row in history] == ["早饭吃面包配黑咖啡"]
+    assert {e.id for e in service.store.entries()} == {created.id, other.id}
+
+    # 若期间被外部手动改过，版本不再匹配，则自动退回 review_required 保护并发写入。
+    service.correct(created.id, MemoryDraft(topic="food", text="人工改过的版本"))
+    guard.begin_model_request()
+    stale = call(tools, "correct", entry_id=created.id, text="模型基于旧版本的修订")
+    assert stale["status"] == "review_required"
+
+
+def test_cross_session_correct_creates_superseding_entry_and_deprecates_original(service):
+    from syvrio.backend.modules.memory.models import MemoryDraft
+
+    sessions = SessionStore(service.paths)
+    first = sessions.create()
+    sessions.append(
+        first, {"type": "message", "role": "user", "id": "m-old", "content": "旧会话陈述"}
+    )
+    old = service.memorize(
+        MemoryDraft(topic="food", text="早饭喝牛奶"), session_id=first.id, message_id="m-old"
+    )
+
+    second = sessions.create()
+    sessions.append(
+        second, {"type": "message", "role": "user", "id": "m-new", "content": "其实改喝咖啡了"}
+    )
+    guard = RecallContext(service, session_id=second.id)
+    guard.begin_model_request()
+    tools = build_tools(service, second, config=service.config, evidence=guard)
+
+    review = call(tools, "correct", entry_id=old.id, text="早饭喝黑咖啡")
+    assert review["status"] == "review_required"
+    guard.begin_model_request()
+    replaced = call(tools, "correct", entry_id=old.id, text="早饭喝黑咖啡")
+
+    new_mem = replaced["memory"]
+    assert new_mem["id"] != old.id
+    assert new_mem["text"] == "早饭喝黑咖啡"
+    saved_new = service.store.find(new_mem["id"])
+    saved_old = service.store.find(old.id)
+    assert saved_new.supersedes == old.id
+    assert saved_new.source_session_id == second.id
+    assert saved_old.status == "deprecated"
+    assert saved_old.text == "早饭喝牛奶"
+    assert saved_old.source_session_id == first.id
