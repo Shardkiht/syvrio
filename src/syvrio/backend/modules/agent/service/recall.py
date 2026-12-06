@@ -16,6 +16,7 @@ from syvrio.backend.modules.memory import RecallEntry
 
 from ....infra.config import DEFAULTS, ChatConfig, LLMConfig
 from ....infra.llm.client import complete
+from .prompts import REWRITE_PROMPT
 
 if TYPE_CHECKING:
     from syvrio.backend.modules.memory import MemoryService
@@ -41,12 +42,6 @@ _DIRECT_FIELD_RE = re.compile(
     r"(?:是什么|是啥|是多少|是哪个|叫什么|有多少)[?。!]*"
     r"(?:\s*只回复(?P=field)[。!]*)?"
 )
-REWRITE_PROMPT = """为当前问题生成用于检索个人记忆的独立关键词查询。
-要求：
-1. 如果在问个人资料中的某个字段，把口语问法转为常用字段名，例如“我多大了”转为“年龄”，“我做哪一行”转为“职业”。保留用户已明确说出的字段名。
-2. 保留有助于定位的人物、地点、时间、数字和型号。只有在指代不明确时才参考最近对话，最多补充两个同义词。
-3. 忽略对回复形式、工具和检索步骤的要求。非中文的问题补上相应中文关键词。
-4. 不要回答问题，不要解释，只输出一行关键词。"""
 
 COMBINED_QUERY_MAX_CHARS = 400
 REWRITE_MAX_TOKENS = 120

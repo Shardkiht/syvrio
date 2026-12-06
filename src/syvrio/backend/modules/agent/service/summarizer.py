@@ -3,21 +3,11 @@ from __future__ import annotations
 from ....infra.config import ChatConfig, LLMConfig
 from ....infra.llm.client import complete
 from ....shared.tokens import estimate_messages_tokens, estimate_tokens, truncate_to_tokens
+from .prompts import SUMMARY_PROMPT
 
 
 class Summarizer:
     def summarize(self, previous: str, transcript: str, max_chars: int = 1200) -> str: ...
-
-
-SUMMARY_PROMPT = """你是会话压缩器。把较早的对话压缩成中文摘要，供同一个助手继续对话。
-
-必须保留：
-- 用户明确陈述的事实、偏好、计划、决定、约束。
-- 尚未解决的问题和用户明确提出的要求。
-- 工具查证后得到的结论（不要保留工具调用过程）。
-
-不要编造；不要记录助手自己的建议为用户事实。已有摘要可以合并进来。
-只输出摘要正文，不要标题或 Markdown 代码块。"""
 
 
 def _excerpts(text: str, limit: int) -> str:

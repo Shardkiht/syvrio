@@ -19,7 +19,7 @@ _EXPORTS = {
     "RecallQuery": ".models",
     "RecallQueryBuilder": ".service.recall",
     "SEARCH_NOTICE": ".service.network_tools",
-    "SUMMARY_PROMPT": ".service.summarizer",
+    "SUMMARY_PROMPT": ".service.prompts",
     "SUMMARY_TEMPLATE": ".service.context",
     "Source": ".models",
     "Target": ".models",
