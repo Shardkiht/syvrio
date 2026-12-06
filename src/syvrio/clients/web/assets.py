@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from fastapi.responses import FileResponse, Response
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
 from syvrio.backend.entries.http.http import error_response
 
@@ -17,8 +18,34 @@ from ...backend.shared.errors import ErrorCode, ErrorMessage
 # 否则发版后浏览器会一直拿旧页面。
 _IMMUTABLE = "public, max-age=31536000, immutable"
 _REVALIDATE = "no-cache"
-# Vite 产物名形如 index-cCKYEHGt.js；只认这种带哈希的文件，避免误给无哈希资源加长缓存。
-_HASHED_ASSET = re.compile(r"-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$")
+# Vite 默认用 8 位 base64url 内容哈希，产物名形如 index-cCKYEHGt.js 或 TopicBrowser-D-YV1EZj.js。
+_HASH_LENGTH = 8
+_HASH_SEGMENT = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _is_hashed(name: str) -> bool:
+    """判断文件名是否带 Vite 内容哈希：扩展名前恰好 8 位哈希，且其中含大写字母或数字。
+
+    只看"有一段 8 位以上的字母数字"会把 assets/some-component.js 这类普通文件名误判成不可变资源。
+    """
+    stem, dot, _ = name.rpartition(".")
+    if not dot or len(stem) <= _HASH_LENGTH or stem[-_HASH_LENGTH - 1] != "-":
+        return False
+    segment = stem[-_HASH_LENGTH:]
+    if not _HASH_SEGMENT.fullmatch(segment):
+        return False
+    return any(char.isupper() or char.isdigit() for char in segment)
+
+
+def _compressible(media_type: str) -> bool:
+    """与 GZipMiddleware 的排除规则保持一致：被排除的类型不会被压缩，304 也就无需带 Vary。"""
+    base = media_type.partition(";")[0].strip().lower()
+    if not base:
+        return False
+    candidates = {base, f"{base.partition('/')[0]}/*"}
+    if base.startswith("application/grpc+"):
+        candidates.add("application/grpc")
+    return candidates.isdisjoint(DEFAULT_EXCLUDED_CONTENT_TYPES)
 
 
 def _weak(value: str) -> str:
@@ -79,7 +106,7 @@ class WebAssets:
             target = self.root / "index.html"
             media_type = None
         relative = target.relative_to(self.root).as_posix()
-        immutable = relative.startswith("assets/") and bool(_HASHED_ASSET.search(target.name))
+        immutable = relative.startswith("assets/") and _is_hashed(target.name)
         cache_control = _IMMUTABLE if immutable else _REVALIDATE
         # 传入 stat_result 让 ETag 在构造时就绪，命中 If-None-Match 时可以直接回 304。
         # 200 响应不自己写 Vary：GZipMiddleware 压缩时会补，重复写会变成 "Accept-Encoding, Accept-Encoding"。
@@ -92,13 +119,13 @@ class WebAssets:
         etag = response.headers["etag"]
         if _if_none_match(_header(headers, "if-none-match"), etag):
             # 304 不带正文，但必须回 ETag 和缓存策略，客户端据此续期。
-            return Response(
-                status_code=304,
-                headers={
-                    "ETag": etag,
-                    "Last-Modified": response.headers["last-modified"],
-                    "Cache-Control": cache_control,
-                    "Vary": "Accept-Encoding",
-                },
-            )
+            # Vary 只在资源确实会被压缩时补上，与 200 响应保持对称。
+            revalidated = {
+                "ETag": etag,
+                "Last-Modified": response.headers["last-modified"],
+                "Cache-Control": cache_control,
+            }
+            if _compressible(response.headers.get("content-type", "")):
+                revalidated["Vary"] = "Accept-Encoding"
+            return Response(status_code=304, headers=revalidated)
         return response

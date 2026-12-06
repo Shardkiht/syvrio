@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.middleware.gzip import GZipMiddleware
 
@@ -33,6 +33,10 @@ _REQUEST_HEADERS = {
 }
 _HOP_HEADERS = {"connection", "keep-alive", "transfer-encoding", "proxy-connection", "upgrade"}
 _API_DOCS = {"openapi.json", "docs", "docs/oauth2-redirect", "redoc"}
+# GZipMiddleware 只对一次性到达的正文应用 minimum_size，流式响应的首块带 more_body=True 会绕过它，
+# 把几十字节的 JSON 也压一遍（80 字节压完约 96 字节）。常驻服务只返回 JSON 与 SSE，没有大体积下载，
+# 所以除 SSE 和声明超过该体积的响应外都先读完整正文，让压缩阈值正常生效。
+_BUFFER_LIMIT = 1 << 20
 
 
 def create_gateway(
@@ -130,11 +134,24 @@ def create_gateway(
                 )
             finally:
                 await response.aclose()
-        return StreamingResponse(
-            response.aiter_raw(),
+        headers = {k: v for k, v in response.headers.items() if k not in _HOP_HEADERS}
+        background = BackgroundTask(response.aclose)
+        content_type = response.headers.get("content-type", "")
+        declared = response.headers.get("content-length", "")
+        if content_type.startswith("text/event-stream") or (
+            declared.isdigit() and int(declared) > _BUFFER_LIMIT
+        ):
+            return StreamingResponse(
+                response.aiter_raw(),
+                status_code=response.status_code,
+                headers=headers,
+                background=background,
+            )
+        return Response(
+            content=await response.aread(),
             status_code=response.status_code,
-            headers={k: v for k, v in response.headers.items() if k not in _HOP_HEADERS},
-            background=BackgroundTask(response.aclose),
+            headers=headers,
+            background=background,
         )
 
     return gateway

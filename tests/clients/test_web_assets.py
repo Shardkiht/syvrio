@@ -29,6 +29,7 @@ def static_dir(tmp_path: Path) -> Path:
     )
     (tmp_path / "assets" / "index-cCKYEHGt.js").write_text(_SCRIPT, encoding="utf-8")
     (tmp_path / "assets" / "plain.js").write_text(_SCRIPT, encoding="utf-8")
+    (tmp_path / "apple-touch-icon.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 800)
     return tmp_path
 
 
@@ -47,6 +48,14 @@ def upstream():
     @app.get("/api/report")
     async def report():
         return JSONResponse({"rows": [{"id": index, "text": "x" * 40} for index in range(40)]})
+
+    @app.get("/api/tiny")
+    async def tiny():
+        return JSONResponse({"ok": True})
+
+    @app.get("/api/blob")
+    async def blob():
+        return JSONResponse({"rows": ["y" * 1024 for _ in range(1200)]})
 
     @app.get("/api/stream")
     async def stream():
@@ -133,6 +142,29 @@ def test_json_api_response_is_gzipped(upstream, static_dir):
         assert len(response.json()["rows"]) == 40
 
 
+def test_small_api_response_is_neither_compressed_nor_chunked(upstream, static_dir):
+    # 流式首块会绕过 GZipMiddleware 的 minimum_size，几十字节的 JSON 压完反而更大。
+    gateway = create_gateway(upstream, "127.0.0.1", static_dir=static_dir)
+    with TestClient(gateway, base_url=BASE_URL) as browser:
+        response = browser.get("/api/tiny", headers={"Accept-Encoding": "gzip"})
+        assert response.status_code == 200
+        assert "content-encoding" not in response.headers
+        assert "vary" not in response.headers
+        assert response.headers["content-length"] == str(len(response.content))
+        assert response.json() == {"ok": True}
+
+
+def test_large_api_response_stays_streamed(upstream, static_dir):
+    gateway = create_gateway(upstream, "127.0.0.1", static_dir=static_dir)
+    with TestClient(gateway, base_url=BASE_URL) as browser:
+        with browser.stream("GET", "/api/blob", headers={"Accept-Encoding": "gzip"}) as response:
+            assert response.status_code == 200
+            assert response.headers["content-encoding"] == "gzip"
+            assert "content-length" not in response.headers
+            body = b"".join(response.iter_bytes())
+        assert len(body) > 1 << 20
+
+
 def test_sse_stream_is_neither_buffered_nor_compressed(upstream, static_dir):
     gateway = create_gateway(upstream, "127.0.0.1", static_dir=static_dir)
     with TestClient(gateway, base_url=BASE_URL) as browser:
@@ -157,3 +189,42 @@ def test_assets_serve_matches_if_none_match_case_insensitively(static_dir):
     etag = first.headers["etag"]
     second = assets.serve("assets/index-cCKYEHGt.js", {"If-None-Match": etag})
     assert second.status_code == 304
+
+
+def test_304_only_carries_vary_when_the_asset_can_be_compressed(browser):
+    script = browser.get("/assets/index-cCKYEHGt.js")
+    revalidated = browser.get(
+        "/assets/index-cCKYEHGt.js", headers={"If-None-Match": script.headers["etag"]}
+    )
+    assert revalidated.status_code == 304
+    assert revalidated.headers["vary"] == "Accept-Encoding"
+
+    # 图片被 GZipMiddleware 排除，200 不带 Vary，304 也不应带。
+    icon = browser.get("/apple-touch-icon.png")
+    assert icon.status_code == 200 and "vary" not in icon.headers
+    icon_again = browser.get(
+        "/apple-touch-icon.png", headers={"If-None-Match": icon.headers["etag"]}
+    )
+    assert icon_again.status_code == 304
+    assert "vary" not in icon_again.headers
+
+
+def test_only_vite_hashed_names_get_immutable_caching(tmp_path: Path):
+    from syvrio.clients.web.assets import WebAssets
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    assets = WebAssets(tmp_path)
+    expectations = {
+        "index-cCKYEHGt.js": True,
+        "TopicBrowser-D-YV1EZj.js": True,
+        "my-lib-abc12345.js": True,
+        "some-component.js": False,
+        "plain.js": False,
+        "index-cCKYEHGt.js.map": False,
+    }
+    for name, immutable in expectations.items():
+        (tmp_path / "assets" / name).write_text("x", encoding="utf-8")
+        response = assets.serve(f"assets/{name}")
+        expected = "public, max-age=31536000, immutable" if immutable else "no-cache"
+        assert response.headers["cache-control"] == expected, name
