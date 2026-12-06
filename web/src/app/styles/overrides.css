@@ -121,6 +121,8 @@
   }
   .icon-button:enabled:active,
   .settings-nav button:enabled:not(.active):active { background-color: var(--panel-2); }
+  .code-head button { min-height: 34px; padding: 0 var(--space-4); }
+  .queued-action { min-height: 32px; padding: 0 var(--space-3); }
 }
 
 @media (max-width: 767px) {

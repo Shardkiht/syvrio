@@ -34,10 +34,12 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
       <button type="button" className="icon-button" aria-label="Edit and resend last message"
         title="Edit and resend last message" disabled={disabled} onClick={() => onEdit?.(sessionId, messageId)}>
         <EditIcon size={16} />
+        <span className="message-action-label" aria-hidden="true">Edit</span>
       </button>
       <button type="button" className="icon-button" aria-label="Undo last turn" title="Undo last turn"
         disabled={disabled} aria-busy={undoPending} onClick={() => void undo()}>
         {undoPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <UndoIcon size={16} />}
+        <span className="message-action-label" aria-hidden="true">{undoPending ? 'Undoing…' : 'Undo'}</span>
       </button>
     </div>
     {undoPending && <div className="sr-only" role="status">Undoing last turn…</div>}

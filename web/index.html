@@ -9,6 +9,12 @@
     <meta name="color-scheme" content="light dark" />
     <!-- 由 state/theme.ts 更新，使手机地址栏颜色与界面一致。 -->
     <meta name="theme-color" content="#f6f7f9" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Syvrio" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script>
       // 样式表绘制前先解析主题：明确选择直接应用，auto 按系统配色解析，
       // 避免深色系统的用户在 React 模块加载前闪现浅色背景。

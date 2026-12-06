@@ -18,22 +18,46 @@ const chatReferences: Components = {
   },
 };
 
-function CodeBlock({ language, content }: { language: string; content: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
     try {
-      await navigator.clipboard.writeText(content);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
-      // 在普通 HTTP 下剪贴板可能不可用，仍要保留可见代码。
+      // 普通 HTTP 或受限 WebView 下回退到临时选区复制。
     }
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function CodeBlock({ language, content }: { language: string; content: string }) {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copy = async () => {
+    const ok = await copyText(content);
+    setStatus(ok ? 'copied' : 'failed');
+    setTimeout(() => setStatus('idle'), 1500);
   };
+  const label = status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy';
   return (
     <div className="code-block">
       <div className="code-head">
         <span>{language || 'text'}</span>
-        <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        <button type="button" onClick={() => void copy()} aria-label={status === 'copied' ? 'Copied code' : 'Copy code'}>
+          {label}
+        </button>
       </div>
       <pre><code>{content}</code></pre>
     </div>

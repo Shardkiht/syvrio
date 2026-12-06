@@ -39,5 +39,6 @@ class WebAssets:
             )
         candidate = (self.root / full_path).resolve()
         if self.root in candidate.parents and candidate.is_file():
-            return FileResponse(candidate)
+            media_type = "application/manifest+json" if candidate.suffix == ".webmanifest" else None
+            return FileResponse(candidate, media_type=media_type)
         return FileResponse(self.root / "index.html")
