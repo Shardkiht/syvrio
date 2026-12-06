@@ -186,9 +186,8 @@
 .dream-panel button:disabled { opacity: .6; }
 
 .fixed-panel-overlay {
-  align-items: flex-start;
-  padding-block-start: max(var(--overlay-top), min(8dvh, 72px));
-  padding-block-end: var(--overlay-bottom);
+  align-items: center;
+  padding-block: var(--overlay-top) var(--overlay-bottom);
 }
 .fixed-panel-overlay > [role='dialog'] {
   width: min(680px, 100%);

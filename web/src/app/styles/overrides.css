@@ -244,7 +244,7 @@
   }
   .command-palette, .command-panel, .confirm-dialog { max-height: min(78dvh, 100%); }
   .confirm-actions button { min-height: 38px; }
-  .fixed-panel-overlay { padding-block-start: max(var(--overlay-top), min(8dvh, 56px)); }
+  .fixed-panel-overlay { padding-block: var(--overlay-top) var(--overlay-bottom); }
   .settings-head { padding: var(--space-1) var(--space-3) 0 var(--space-7); }
   .settings-head .confirm-title { font-size: var(--text-xl); }
   .settings-head .icon-button { width: 44px; height: 44px; }
@@ -292,7 +292,7 @@
 /* 较矮的横屏手机也应能在键盘上方完整显示对话框。 */
 @media (max-height: 520px) and (orientation: landscape) {
   .overlay { --overlay-lift: 12px; }
-  .fixed-panel-overlay { padding-block-start: var(--overlay-top); }
+  .fixed-panel-overlay { padding-block: var(--overlay-top) var(--overlay-bottom); }
   .command-palette, .command-panel, .confirm-dialog { max-height: min(92dvh, 100%); }
 }
 

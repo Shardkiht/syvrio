@@ -30,14 +30,14 @@
   border-bottom: 1px solid var(--border);
 }
 .settings-nav button {
-  min-height: 32px;
-  padding: var(--space-1) var(--space-4);
+  min-height: 34px;
+  padding: var(--space-1) var(--space-3);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
   color: var(--muted);
   line-height: var(--leading-snug);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .settings-nav button:hover { background: var(--panel-2); color: var(--text); }
