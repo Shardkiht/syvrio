@@ -482,7 +482,7 @@ class ConversationScheduler:
             if turn.attachments:
                 raise ConversationError(
                     ErrorCode.INSERTION_UNAVAILABLE,
-                    "Queued messages with attachments cannot be inserted mid-turn.",
+                    ErrorMessage.QUEUED_MESSAGES_WITH_ATTACHMENTS_CANNOT_BE_INSERTED_MID_TURN,
                 )
             active_turn_id = self.conversation.active_turn_id
             if active_turn_id is None:
