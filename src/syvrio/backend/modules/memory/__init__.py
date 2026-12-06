@@ -15,7 +15,7 @@ _EXPORTS = {
     "Entry": ".models",
     "ExtractionResult": ".models",
     "ExtractorError": ".service.extractor",
-    "IMPORT_PROMPT": ".service.extractor",
+    "IMPORT_PROMPT": ".prompts",
     "INFER": ".background.dream",
     "INTERVAL": ".background.maintenance",
     "ImportDocument": ".models",
