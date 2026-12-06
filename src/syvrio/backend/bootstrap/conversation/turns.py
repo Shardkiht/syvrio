@@ -108,6 +108,7 @@ class ConversationTurn:
             "text": self.line,
             "message_id": self.message_id,
             **({"submission_id": self.submission_id} if self.submission_id else {}),
+            **({"has_attachments": True} if self.attachments else {}),
         }
 
 

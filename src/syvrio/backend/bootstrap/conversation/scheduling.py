@@ -469,6 +469,44 @@ class ConversationScheduler:
                 "revision": self._revision,
             }
 
+    def update_queued(self, turn_id: int, message: str) -> dict:
+        with self._lock:
+            self._require_open()
+            return self.conversation.update_queued(turn_id, message)
+
+    def promote_queued(self, turn_id: int) -> None:
+        """将排队消息原子地以安全边界插队注入当前运行中的回合；未生效时保留原队列项。"""
+        with self._lock:
+            self._require_open()
+            turn = self.conversation.find_queued(turn_id)
+            if turn.attachments:
+                raise ConversationError(
+                    ErrorCode.INSERTION_UNAVAILABLE,
+                    "Queued messages with attachments cannot be inserted mid-turn.",
+                )
+            active_turn_id = self.conversation.active_turn_id
+            if active_turn_id is None:
+                raise ConversationError(
+                    ErrorCode.INACTIVE_TURN, ErrorMessage.THIS_REPLY_HAS_ALREADY_FINISHED
+                )
+            request = self.conversation.insert_message(active_turn_id, turn.line)
+        if request is None:
+            raise ConversationError(
+                ErrorCode.INSERTION_UNAVAILABLE,
+                ErrorMessage.CANNOT_INSERT_NOW_ENTER_QUEUES_THE_MESSAGE,
+            )
+        request.finished.wait()
+        if not request.applied:
+            raise ConversationError(
+                ErrorCode.INSERTION_UNAVAILABLE, ErrorMessage.THE_MESSAGE_WAS_NOT_INSERTED
+            )
+        with self._lock:
+            try:
+                removed = self.conversation.remove_queued(turn_id)
+            except ConversationError:
+                return
+            self._cancel_queued(removed)
+
     def remove_queued(self, turn_id: int) -> None:
         with self._lock:
             self._cancel_queued(self.conversation.remove_queued(turn_id))

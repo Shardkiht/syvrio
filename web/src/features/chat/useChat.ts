@@ -1,6 +1,6 @@
 import { describeError, ErrorCode } from '../../shared/errors';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, NetworkError, newRequestId, removeQueuedTurn, submitChat, type TurnReceipt } from '../../api/client';
+import { api, ApiError, NetworkError, newRequestId, promoteQueuedTurn, removeQueuedTurn, submitChat, updateQueuedTurn, type TurnReceipt } from '../../api/client';
 import { useDialogNavigation, type DeleteTarget } from '../commands/useDialogNavigation';
 import { useDeliveries } from './useDeliveries';
 import { useSessionActivity } from '../sessions/useSessionActivity';
@@ -547,13 +547,29 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   }, [changeQueue, forget, navigation, observe, readQueue, reconcileSelection, refreshSessions, reloadHistory, setOnline, stream, update]);
 
   syncRef.current = syncQueue;
-  const removeQueued = useCallback((index: number) => {
-    const item = queueRef.current[index];
-    if (!item) return;
-    changeQueue(queueRef.current.filter(entry => entry.turn_id !== item.turn_id));
-    void removeQueuedTurn(item.turn_id)
-      .then(() => syncQueue())
-      .catch(() => void syncQueue().catch(() => undefined));
+  const removeQueued = useCallback(async (turnId: number) => {
+    const previous = queueRef.current;
+    changeQueue(previous.filter(entry => entry.turn_id !== turnId));
+    try {
+      await removeQueuedTurn(turnId);
+      await syncQueue();
+    } catch (error) {
+      await syncQueue().catch(() => undefined);
+      throw error;
+    }
+  }, [changeQueue, syncQueue]);
+
+  const editQueued = useCallback(async (turnId: number, message: string) => {
+    const updated = await updateQueuedTurn(turnId, message);
+    changeQueue(queueRef.current.map(entry => (entry.turn_id === turnId ? { ...entry, text: updated.text } : entry)));
+    void syncQueue().catch(() => undefined);
+  }, [changeQueue, syncQueue]);
+
+  const promoteQueued = useCallback(async (turnId: number) => {
+    await promoteQueuedTurn(turnId);
+    changeQueue(queueRef.current.filter(entry => entry.turn_id !== turnId));
+    setSendRevision(value => value + 1);
+    void syncQueue().catch(() => undefined);
   }, [changeQueue, syncQueue]);
 
   const draftHydration = useRef<Record<string, {
@@ -1134,7 +1150,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const verb = kind === 'pending' ? action : inferenceAction[action];
     const result = await runCommand(`/${kind} ${verb} ${id}`, true, { kind, text });
     if (!result) throw new Error('The current session changed. Reopen the review.');
-  }, [runCommand]);
+    void refreshHealth();
+  }, [refreshHealth, runCommand]);
 
   return {
     chat,
@@ -1155,9 +1172,11 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     renameSession,
     send,
     insert,
-    queued: queued.map(item => item.text),
+    queued: useMemo(() => queued.map(item => ({ turnId: item.turn_id, text: item.text, hasAttachments: item.has_attachments })), [queued]),
     queuePaused,
     removeQueued,
+    editQueued,
+    promoteQueued,
     undoing,
     actOnLastMessage,
     failedEdit,

@@ -145,6 +145,8 @@ export default function App() {
     queued,
     queuePaused,
     removeQueued,
+    editQueued,
+    promoteQueued,
     undoDraft,
     undoing,
     actOnLastMessage,
@@ -249,6 +251,52 @@ export default function App() {
     };
   }, []);
 
+  const pendingCount = health?.pending_count ?? 0;
+  const dreamState = health?.dream_state ?? 'idle';
+  const maintenanceState = health?.maintenance_state ?? 'idle';
+  const prevJobs = useRef({ dream: dreamState, maintenance: maintenanceState });
+  const [completedJob, setCompletedJob] = useState<'dream' | 'maintenance' | null>(null);
+
+  useEffect(() => {
+    const prev = prevJobs.current;
+    const wasActive = (state: string) => state === 'running' || state === 'queued';
+    if (wasActive(prev.dream) && dreamState === 'idle') setCompletedJob('dream');
+    else if (wasActive(prev.maintenance) && maintenanceState === 'idle') setCompletedJob('maintenance');
+    prevJobs.current = { dream: dreamState, maintenance: maintenanceState };
+  }, [dreamState, maintenanceState]);
+
+  useEffect(() => {
+    const activeJob = dreamState === 'running' || dreamState === 'queued'
+      || maintenanceState === 'running' || maintenanceState === 'queued';
+    const intervalMs = activeJob ? 4000 : 30000;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshHealth();
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [dreamState, maintenanceState, refreshHealth]);
+
+  const jobPill = (() => {
+    if (dreamState === 'running' || dreamState === 'queued') {
+      return { label: 'Dreaming…', tone: 'running', command: '/dream status' };
+    }
+    if (maintenanceState === 'running' || maintenanceState === 'queued') {
+      return { label: 'Maintaining…', tone: 'running', command: '/pending' };
+    }
+    if (dreamState === 'failed' || dreamState === 'paused') {
+      return { label: dreamState === 'paused' ? 'Dream paused' : 'Dream attention', tone: 'attention', command: '/dream status' };
+    }
+    if (maintenanceState === 'failed') {
+      return { label: 'Maintenance attention', tone: 'attention', command: '/pending' };
+    }
+    if (completedJob === 'dream') {
+      return { label: 'Dream done', tone: 'done', command: '/dream status' };
+    }
+    if (completedJob === 'maintenance') {
+      return { label: 'Maintenance done', tone: 'done', command: '/pending' };
+    }
+    return null;
+  })();
+
   const modalOpen = dialog !== null;
   const panel = dialog?.kind === 'panel' ? dialog.panel : null;
   const deleteTarget = dialog?.kind === 'delete' ? dialog.target : null;
@@ -331,6 +379,22 @@ export default function App() {
                 : <div className="topbar-title">{title}</div>}
             </div>
             <div className="topbar-actions">
+              {jobPill && (
+                <button
+                  type="button"
+                  className={`bg-job-pill is-${jobPill.tone}`}
+                  data-testid="bg-job-pill"
+                  aria-haspopup="dialog"
+                  title={jobPill.label}
+                  onClick={() => {
+                    if (jobPill.tone === 'done') setCompletedJob(null);
+                    void runCommand(jobPill.command);
+                  }}
+                >
+                  <span className="bg-job-dot" aria-hidden="true" />
+                  <span>{jobPill.label}</span>
+                </button>
+              )}
               <button type="button" className="icon-button" aria-haspopup="dialog" aria-label="Read documents"
                 title="Read documents" onClick={() => void runCommand('/topics')}><FileIcon size={22} /></button>
               <button
@@ -354,8 +418,19 @@ export default function App() {
                 <SettingsIcon size={24} />
               </button>
               <button type="button" className="icon-button pending-toggle" aria-haspopup="dialog"
-                aria-label="Open pending review" title="Pending review" onClick={() => void runCommand('/pending')}>
+                aria-label={pendingCount > 0 ? `Open pending review (${pendingCount} pending)` : 'Open pending review'}
+                title={pendingCount > 0 ? `Pending review (${pendingCount})` : 'Pending review'}
+                onClick={() => void runCommand('/pending')}>
                 <InboxIcon size={22} /><span>Pending</span>
+                {pendingCount > 0 && (
+                  <span
+                    className={`pending-badge${pendingCount >= 5 ? ' is-elevated' : ''}`}
+                    data-testid="pending-badge"
+                    aria-hidden="true"
+                  >
+                    {pendingCount > 99 ? '99+' : pendingCount}
+                  </span>
+                )}
               </button>
             </div>
             <button
@@ -413,6 +488,8 @@ export default function App() {
                 queued={preview ? [] : queued}
                 queuePaused={!preview && queuePaused}
                 onRemoveQueued={removeQueued}
+                onEditQueued={editQueued}
+                onPromoteQueued={promoteQueued}
                 undoDraft={preview ? undefined : undoDraft}
                 onUndoDraftApplied={undoDraftApplied}
                 onStop={stopReply}

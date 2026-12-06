@@ -213,6 +213,31 @@ class ConversationUseCases:
             self._paused = False
         return item
 
+    def find_queued(self, turn_id: int) -> ConversationTurn:
+        with self._lock:
+            for turn in self._queue:
+                if turn.turn_id == turn_id:
+                    return turn
+        raise ConversationError(
+            ErrorCode.INACTIVE_TURN, ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_QUEUED
+        )
+
+    def update_queued(self, turn_id: int, text: str) -> dict:
+        cleaned = text.strip()
+        if not cleaned or cleaned.startswith("/"):
+            raise ConversationError(
+                ErrorCode.INVALID_REQUEST,
+                "Queued messages must be non-empty plain text.",
+            )
+        with self._lock:
+            for turn in self._queue:
+                if turn.turn_id == turn_id:
+                    turn.line = cleaned
+                    return turn.receipt()
+        raise ConversationError(
+            ErrorCode.INACTIVE_TURN, ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_QUEUED
+        )
+
     def remove_queued(self, turn_id: int) -> ConversationTurn:
         with self._lock:
             for index, turn in enumerate(self._queue):

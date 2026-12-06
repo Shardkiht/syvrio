@@ -1,0 +1,62 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { QueuedStrip } from './QueuedStrip';
+
+describe('QueuedStrip', () => {
+  it('supports inline editing, promoting to insert, and removing queued messages', async () => {
+    const onEdit = vi.fn().mockResolvedValue(undefined);
+    const onInsert = vi.fn().mockResolvedValue(undefined);
+    const onRemove = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <QueuedStrip
+        items={[
+          { turnId: 11, text: 'First queued message' },
+          { turnId: 12, text: 'With attachment', hasAttachments: true },
+        ]}
+        busy
+        onEdit={onEdit}
+        onInsert={onInsert}
+        onRemove={onRemove}
+      />,
+    );
+
+    expect(screen.getByRole('status').textContent).toContain('2 queued');
+    expect((screen.getByLabelText('Insert queued message 1 now') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Insert queued message 2 now') as HTMLButtonElement).disabled).toBe(true);
+
+    // 就地编辑第一条并按 Enter 保存。
+    fireEvent.click(screen.getByLabelText('Edit queued message 1'));
+    const editor = screen.getByLabelText('Edit queued message 1') as HTMLTextAreaElement;
+    expect(editor.value).toBe('First queued message');
+    fireEvent.change(editor, { target: { value: 'Updated queued text' } });
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(11, 'Updated queued text'));
+
+    // 一键立即插队与删除。
+    fireEvent.click(screen.getByLabelText('Insert queued message 1 now'));
+    await waitFor(() => expect(onInsert).toHaveBeenCalledWith(11));
+
+    fireEvent.click(screen.getByLabelText('Remove queued message 2'));
+    await waitFor(() => expect(onRemove).toHaveBeenCalledWith(12));
+  });
+
+  it('keeps draft and shows inline error when saving a queued edit fails', async () => {
+    const onEdit = vi.fn().mockRejectedValue(new Error('This message is no longer queued.'));
+    render(
+      <QueuedStrip
+        items={[{ turnId: 21, text: 'Original' }]}
+        busy
+        onEdit={onEdit}
+      />,
+    );
+
+    fireEvent.click(screen.getByLabelText('Edit queued message 1'));
+    const editor = screen.getByLabelText('Edit queued message 1') as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: 'Edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(editor.value).toBe('Edited');
+  });
+});
