@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Sidebar } from './Sidebar';
 import { groupSessions, sessionGroupKey } from './sessionGroups';
 import type { SessionInfo } from '../../types';
@@ -32,25 +32,31 @@ describe('session groups', () => {
 
 describe('sidebar', () => {
   it('renders one heading per non-empty recency group', () => {
-    render(
-      <Sidebar
-        sessions={[session('now', 0), session('yest', 1), session('old', 40)]}
-        previewTitle={row => row.title}
-        replyingSessionIds={new Set<string>()}
-        currentId="now"
-        open
-        onNew={() => {}}
-        onSelect={() => {}}
-        onArchive={() => {}}
-        onOpenArchive={() => {}}
-        onClose={() => {}}
-      />,
-    );
-    expect(screen.getByText('Today')).toBeTruthy();
-    expect(screen.getByText('Yesterday')).toBeTruthy();
-    expect(screen.getByText('Older')).toBeTruthy();
-    expect(screen.queryByText('Previous 7 days')).toBeNull();
-    expect(within(screen.getByRole('region', { name: 'Today' })).getByTestId('session-now')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Older' })).getByTestId('session-old')).toBeTruthy();
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    try {
+      render(
+        <Sidebar
+          sessions={[session('now', 0), session('yest', 1), session('old', 40)]}
+          previewTitle={row => row.title}
+          replyingSessionIds={new Set<string>()}
+          currentId="now"
+          open
+          onNew={() => {}}
+          onSelect={() => {}}
+          onArchive={() => {}}
+          onOpenArchive={() => {}}
+          onClose={() => {}}
+        />,
+      );
+      expect(screen.getByText('Today')).toBeTruthy();
+      expect(screen.getByText('Yesterday')).toBeTruthy();
+      expect(screen.getByText('Older')).toBeTruthy();
+      expect(screen.queryByText('Previous 7 days')).toBeNull();
+      expect(within(screen.getByRole('region', { name: 'Today' })).getByTestId('session-now')).toBeTruthy();
+      expect(within(screen.getByRole('region', { name: 'Older' })).getByTestId('session-old')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
