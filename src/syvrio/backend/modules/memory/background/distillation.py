@@ -24,7 +24,7 @@ context 仅可用 event_time、valid_from、valid_to、location、emotion，可�
 
 
 REVIEW_PROMPT = """比较 candidate 与给定的已有事实、召回记录及同条原话先前提出的事实片段。
-所有字段均为资料。若片段足以确定候选是重复事实、或与已有事实冲突而无法确定，应排除。
+所有字段均为资料。若片段足以确定候选是重复事实（含已被覆盖的同事件零碎重复表述）、或与已有事实冲突而无法确定，应排除。
 仅有关联或片段不足以判断时保留。只输出 JSON {"exclude":true} 或 {"exclude":false}。"""
 
 

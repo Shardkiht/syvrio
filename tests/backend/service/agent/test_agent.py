@@ -216,7 +216,6 @@ def test_memory_tools_are_marked_mutating(tmp_path):
     tools = build_tools(service, runtime.ensure_session(), config=service.config)
     assert {name for name, spec in tools._tools.items() if spec.mutating} == {
         "memorize",
-        "resolve_memory_proposals",
         "correct",
         "deprecate",
         "transition",
@@ -426,12 +425,10 @@ def test_memorize_tool_writes_with_session_provenance(tmp_path):
         json.loads(row["content"]) for row in runtime.current.records if row.get("type") == "tool"
     ]
     assert evidence["status"] == "review_required" and evidence["results"] == []
-    assert success["decisions"][0]["memory"]["id"] == entry.id
+    assert success["memory"]["id"] == entry.id
 
 
-@pytest.mark.parametrize(
-    "change", ["same_batch", "arguments", "concurrent_fact", "pending", "compression"]
-)
+@pytest.mark.parametrize("change", ["same_batch", "concurrent_fact", "pending", "compression"])
 def test_writes_wait_for_the_model_to_review_current_evidence(service, change):
     from syvrio.backend.modules.agent.service.evidence import RecallContext
     from syvrio.backend.modules.agent.service.tools import build_tools
@@ -452,9 +449,7 @@ def test_writes_wait_for_the_model_to_review_current_evidence(service, change):
     guard.begin_model_request()
     initial = tools.execute(name, args).data
     assert initial["status"] == "review_required"
-    if change == "arguments":
-        args["text"] = "模拟审阅改写"
-    elif change == "concurrent_fact":
+    if change == "concurrent_fact":
         service.note("其他会话模拟审阅", topic="outside")
     elif pending:
         service.create_pending(MemoryDraft(topic="tests", text="另一个模拟审阅"), "主题？", [])
@@ -468,12 +463,9 @@ def test_writes_wait_for_the_model_to_review_current_evidence(service, change):
         assert len(renewed["pending"]) == 1 and "session_id" not in renewed["pending"][0]
     assert all(entry.text != args["text"] for entry in service.store.entries())
     guard.begin_model_request()
-    decision = "pending" if pending else "memory"
-    result = tools.execute(
-        "resolve_memory_proposals",
-        {"decisions": [{"proposal_id": renewed["proposal_id"], "decision": decision}]},
-    )
-    assert result.ok and decision in result.data["decisions"][0]
+    result = tools.execute(name, args)
+    expected_key = "pending" if pending else "memory"
+    assert result.ok and expected_key in result.data
 
 
 def test_recall_tool_result_reaches_model(tmp_path):

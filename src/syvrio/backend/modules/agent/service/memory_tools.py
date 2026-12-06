@@ -12,8 +12,6 @@ from syvrio.backend.modules.agent.models import (
     ChatSearch,
     Correction,
     Pending,
-    ProposalDecision,
-    ResolveProposals,
     Source,
     Target,
     ToolOutcome,
@@ -33,7 +31,7 @@ from syvrio.backend.modules.memory import (
 from syvrio.backend.modules.sessions import Session
 
 from ....infra.config import DEFAULTS
-from .evidence import ProposalError, RecallContext, emotion_sources
+from .evidence import RecallContext, emotion_sources
 from .registry import ToolRegistry
 
 
@@ -182,17 +180,10 @@ def register_memory_tools(
 
         new_fact = name in {"memorize", "create_pending"}
 
-        def write(decision: ProposalDecision) -> dict:
-            if decision.decision == "pending":
-                if not new_fact:
-                    raise ProposalError("Only a new fact can be queued. Submit a candidate draft.")
-                question = decision.question or payload.get("question")
-                if not question:
-                    raise ProposalError(
-                        "Include a question for the user with the pending decision."
-                    )
+        def write() -> dict:
+            if name == "create_pending":
                 item = service.create_pending(
-                    draft, question, payload.get("related_ids", []), **source
+                    draft, payload["question"], payload.get("related_ids", []), **source
                 )
                 return {"pending": pending_view(item)}
             if name == "deprecate":
@@ -205,7 +196,7 @@ def register_memory_tools(
                 entry = service.memorize(draft, **source)
             return {"memory": entry.as_recall().model_dump(exclude_none=True)}
 
-        return evidence.propose(
+        return evidence.run(
             name,
             payload,
             query,
@@ -219,32 +210,26 @@ def register_memory_tools(
         (
             "memorize",
             MemoryDraft,
-            "新增用户明确陈述的事实。按已知情况填写 text、topic 和 context。",
+            "新增用户明确陈述且值得长期保留的新事实。仅用于库中尚无对应记录的新信息；"
+            "若核验发现已有同事件条目，请改用 correct 补全而非拆分新条。首次调用返回相关记忆供核验，再次调用落盘。",
         ),
         (
             "correct",
             Correction,
-            "更正同一 ID 的错误事实，仅传要修改的字段；保留修正前的版本和来源。",
+            "修改或补充同一 ID 已有事实的内容与上下文（含更正错误及补全同一事件的后续细节），"
+            "仅传要更新的字段；保留修改前的版本和来源。首次调用返回相关记忆供核验，再次调用落盘。",
         ),
         (
             "transition",
             Transition,
-            "情况后来变化，保留原事实。仅提供明确的旧结束时间或新开始时间。",
+            "记录事实随时间发生的真实状态变化，保留旧事实作为历史。仅在明确知道旧结束时间或新开始时间时填写对应字段。",
         ),
-        ("deprecate", Target, "软弃用目标记忆。保留其原文和来源。"),
+        ("deprecate", Target, "软弃用不再适用的目标记忆，保留其原文和来源。"),
         (
             "create_pending",
             Pending,
-            "关键歧义暂未厘清时创建候选。question 向用户提问，related_ids 仅引用事实。",
+            "关键歧义暂未厘清且值得留待用户稍后审核时创建待审候选。question 写明待确认问题，related_ids 仅引用已有事实 ID。",
         ),
     ]
     for name, model, description in mutations:
         register(name, description, model, lambda req, op=name: mutate(op, req), write=True)
-
-    register(
-        "resolve_memory_proposals",
-        "审阅检索结果后按 proposal_id 集中裁决。memory 执行正式操作，pending 为新增事实留待审问题，skip 跳过。可安全重试。",
-        ResolveProposals,
-        lambda request: evidence.resolve(request.decisions),
-        write=True,
-    )
