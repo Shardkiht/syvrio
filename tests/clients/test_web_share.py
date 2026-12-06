@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import socket
 import stat
@@ -110,6 +111,7 @@ def test_ngrok_argv_and_restricted_policy(monkeypatch, tmp_path):
 async def test_repeated_immediate_agent_exit_stops_the_gateway(monkeypatch):
     # 使用真实的 Uvicorn 与子进程，监听范围仅限本机。
     monkeypatch.setattr(share, "_BACKOFF_BASE", 0.01)
+    monkeypatch.setattr(share, "_FATAL_GRACE", 0.0)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         server = share._SharedServer(
@@ -169,7 +171,20 @@ class _FakeAgent:
 
 
 def _server() -> share._SharedServer:
-    return share._SharedServer(uvicorn.Config(FastAPI(), lifespan="off"), ["ngrok"])
+    server = share._SharedServer(uvicorn.Config(FastAPI(), lifespan="off"), ["ngrok"])
+    server.first_started_at = time.monotonic()
+    return server
+
+
+class _CollectingHandler(logging.Handler):
+    """直接挂在目标 logger 上采集记录，不依赖 uvicorn 是否已关闭向 root 的传播。"""
+
+    def __init__(self, records: list[logging.LogRecord]) -> None:
+        super().__init__(level=logging.ERROR)
+        self.records = records
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
 
 
 def _record_backoff(monkeypatch) -> list[float]:
@@ -220,6 +235,7 @@ async def test_stable_run_resets_the_backoff(monkeypatch):
 
 async def test_immediate_failures_stop_after_the_fatal_limit(monkeypatch):
     _record_backoff(monkeypatch)
+    monkeypatch.setattr(share, "_FATAL_GRACE", 0.0)
     monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
     server = _server()
     for _ in range(share._MAX_FATAL_FAILURES - 1):
@@ -230,6 +246,65 @@ async def test_immediate_failures_stop_after_the_fatal_limit(monkeypatch):
     assert await server.on_tick(0) is True
     assert server.fatal_failures == share._MAX_FATAL_FAILURES
     assert "连续失败" in server.failure
+
+
+async def test_startup_outage_keeps_retrying_until_the_grace_expires(monkeypatch):
+    # 启动初期恰好断网：快速退出连续发生，但宽限期未满之前只能退避重试，不能关停网关。
+    delays = _record_backoff(monkeypatch)
+    monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
+    server = _server()
+    for _ in range(share._MAX_FATAL_FAILURES + 3):
+        server.agent, server.started_at = _exited_after(0.0)
+        assert await server.on_tick(0) is False
+    assert server.fatal_failures == share._MAX_FATAL_FAILURES + 3
+    assert not server.failure
+    assert delays[-1] == share._BACKOFF_CAP
+
+    # 宽限期一过，同样的连续失败才判定为致命配置错误。
+    server.first_started_at = time.monotonic() - share._FATAL_GRACE - 1
+    server.agent, server.started_at = _exited_after(0.0)
+    assert await server.on_tick(0) is True
+    assert "连续失败" in server.failure
+
+
+async def test_repeated_fast_exits_after_a_stable_run_escalate_to_an_error(monkeypatch):
+    _record_backoff(monkeypatch)
+    monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
+    server = _server()
+    server.agent, server.started_at = _exited_after(share._STABLE_WINDOW + 1)
+    assert await server.on_tick(0) is False
+    assert server.ever_stable is True
+
+    records: list[logging.LogRecord] = []
+    logger = logging.getLogger("uvicorn.error")
+    handler = _CollectingHandler(records)
+    logger.addHandler(handler)
+    try:
+        for _ in range(share._UNSTABLE_ESCALATION):
+            server.agent, server.started_at = _exited_after(0.0)
+            assert await server.on_tick(0) is False
+    finally:
+        logger.removeHandler(handler)
+    assert server.unstable_runs == share._UNSTABLE_ESCALATION
+    assert not server.failure
+    assert any("authtoken" in record.getMessage() for record in records)
+
+    # 再次跑满致命窗口后计数复位，不会一直停在升级状态。
+    server.agent, server.started_at = _exited_after(share._FATAL_WINDOW + 1)
+    assert await server.on_tick(0) is False
+    assert server.unstable_runs == 0
+
+
+async def test_backoff_exponent_stays_bounded_after_a_long_outage(monkeypatch):
+    delays = _record_backoff(monkeypatch)
+    monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
+    server = _server()
+    server.restarts = 100_000
+    server.agent, server.started_at = _exited_after(share._FATAL_WINDOW + 1)
+    assert await server.on_tick(0) is False
+    assert delays == [share._BACKOFF_CAP]
+    # 计数照实累加，只是不再参与指数运算。
+    assert server.restarts == 100_001
 
 
 async def test_backoff_stays_interruptible_for_shutdown(monkeypatch):

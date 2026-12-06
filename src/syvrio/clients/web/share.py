@@ -27,11 +27,19 @@ from .server import DEFAULT_HOST, run_server
 # 启动后立刻退出说明配置或参数有问题（authtoken、域名、端口占用），连续几次就判定为致命错误。
 _FATAL_WINDOW = 10.0
 _MAX_FATAL_FAILURES = 3
+# 启动初期恰好断网时，快速退出同样会连着发生，只有距首次启动过了宽限期才允许判致命，
+# 否则 Wi-Fi 重连、休眠唤醒期间启动分享会在几秒内被误杀。
+_FATAL_GRACE = 60.0
+# 跑满致命窗口说明配置有效，此后连续快速退出多半是 authtoken 失效或域名不可用；
+# 达到该次数后升级为明确的错误日志，避免分享长期不通却只有重试提示。
+_UNSTABLE_ESCALATION = 20
 # 运行中偶发断线按指数退避重启，封顶 30 秒；稳定运行超过该时长后重置退避。
 _BACKOFF_BASE = 1.0
 _BACKOFF_CAP = 30.0
 _STABLE_WINDOW = 60.0
 _BACKOFF_SLICE = 0.25
+# 2**8 已远超封顶值，限制指数可避免长期断网后 restarts 涨成几千位的大整数运算。
+_BACKOFF_MAX_EXPONENT = 8
 
 
 def start_share(
@@ -145,13 +153,17 @@ class _SharedServer(uvicorn.Server):
         self.failure = ""
         self.agent: subprocess.Popen | None = None
         self.started_at = 0.0
+        self.first_started_at = 0.0
         self.restarts = 0
         self.fatal_failures = 0
+        self.unstable_runs = 0
         self.ever_stable = False
 
     def _spawn(self) -> None:
         self.agent = subprocess.Popen(self.command, stdin=subprocess.DEVNULL)
         self.started_at = time.monotonic()
+        if not self.first_started_at:
+            self.first_started_at = self.started_at
 
     async def _stop_agent(self) -> None:
         agent = self.agent
@@ -208,19 +220,29 @@ class _SharedServer(uvicorn.Server):
         if lifetime < _FATAL_WINDOW:
             if not self.ever_stable:
                 self.fatal_failures += 1
-                if self.fatal_failures >= _MAX_FATAL_FAILURES:
+                elapsed = time.monotonic() - self.first_started_at
+                if self.fatal_failures >= _MAX_FATAL_FAILURES and elapsed >= _FATAL_GRACE:
                     self.failure = (
                         f"ngrok 启动后立即退出（{code}），已连续失败 {self.fatal_failures} 次。"
                         "请检查 ngrok 的错误提示、authtoken 和域名。"
                     )
                     return True
+            else:
+                self.unstable_runs += 1
+                if self.unstable_runs % _UNSTABLE_ESCALATION == 0:
+                    logging.getLogger("uvicorn.error").error(
+                        "ngrok 已连续 %d 次启动后立即退出，可能是 authtoken 失效或域名不可用；"
+                        "网关会继续重试，请检查 ngrok 的错误提示。",
+                        self.unstable_runs,
+                    )
         else:
             # 跑满致命窗口说明配置有效，此后即便断网导致快速退出也继续退避重连而非杀停网关。
             self.ever_stable = True
             self.fatal_failures = 0
+            self.unstable_runs = 0
             if lifetime >= _STABLE_WINDOW:
                 self.restarts = 0
-        delay = min(_BACKOFF_BASE * 2**self.restarts, _BACKOFF_CAP)
+        delay = min(_BACKOFF_BASE * 2 ** min(self.restarts, _BACKOFF_MAX_EXPONENT), _BACKOFF_CAP)
         self.restarts += 1
         logging.getLogger("uvicorn.error").warning(
             "ngrok 退出（%s），%.1f 秒后重启（第 %d 次）", code, delay, self.restarts
