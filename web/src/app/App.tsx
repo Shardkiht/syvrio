@@ -260,8 +260,9 @@ export default function App() {
   useEffect(() => {
     const prev = prevJobs.current;
     const wasActive = (state: string) => state === 'running' || state === 'queued';
-    if (wasActive(prev.dream) && dreamState === 'idle') setCompletedJob('dream');
-    else if (wasActive(prev.maintenance) && maintenanceState === 'idle') setCompletedJob('maintenance');
+    const isFinished = (state: string) => state === 'idle' || state === 'completed';
+    if (wasActive(prev.dream) && isFinished(dreamState)) setCompletedJob('dream');
+    else if (wasActive(prev.maintenance) && isFinished(maintenanceState)) setCompletedJob('maintenance');
     prevJobs.current = { dream: dreamState, maintenance: maintenanceState };
   }, [dreamState, maintenanceState]);
 
