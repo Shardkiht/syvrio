@@ -19,19 +19,9 @@ def reviewed_write(tools, evidence, name, payload):
     first = tools.execute(name, payload)
     assert first.ok and first.data["status"] == "review_required"
     evidence.begin_model_request()
-    second = tools.execute(
-        "resolve_memory_proposals",
-        {
-            "decisions": [
-                {
-                    "proposal_id": first.data["proposal_id"],
-                    "decision": "pending" if name == "create_pending" else "memory",
-                }
-            ]
-        },
-    )
+    second = tools.execute(name, payload)
     assert second.ok, second.content
-    return second.data["decisions"][0]
+    return second.data
 
 
 def read_page(sessions, session, tools, filename):

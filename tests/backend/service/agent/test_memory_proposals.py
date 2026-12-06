@@ -1,4 +1,4 @@
-"""按用户消息跟踪多条聊天提案，验证真实工具协议与存储结果。"""
+"""验证写前强制 Recall 门禁：审阅后可完善草稿、直接转 correct 合并、防并发脏写与幂等重试。"""
 
 from __future__ import annotations
 
@@ -29,104 +29,73 @@ def call(tools, name, **args):
     return outcome.data
 
 
-def test_two_simultaneous_drink_proposals_independent_decisions_and_retries(service, chat):
+def test_memorize_requires_prior_round_review_and_allows_refining_draft(service, chat):
     guard, tools = chat
     old = service.note("合成观测站备有茶具", topic="drinks")
-    drafts = [
-        {"topic": "drinks", "text": text}
-        for text in ("合成观测站开始冲泡红茶。", "合成观测站的热水温度偶尔偏低。")
-    ]
-    proposed = [call(tools, "memorize", **draft) for draft in drafts]
-    assert proposed[0]["proposal_id"] != proposed[1]["proposal_id"]
-    assert old.id in {r["id"] for r in proposed[0]["results"]}
-    decisions = [
-        {"proposal_id": proposed[0]["proposal_id"], "decision": "memory"},
-        {
-            "proposal_id": proposed[1]["proposal_id"],
-            "decision": "pending",
-            "question": "哪台水壶？",
-        },
-    ]
-    premature = call(tools, "resolve_memory_proposals", decisions=decisions)
-    assert premature["status"] == "review_required"
-    assert not service.pending() and len(service.store.entries()) == 1
+    review = call(tools, "memorize", topic="drinks", text="合成观测站开始冲泡红茶")
+    assert review["status"] == "review_required"
+    assert "proposal_id" not in review
+    assert old.id in {r["id"] for r in review["results"]}
+    # 同一轮内再次调用不得落盘。
+    same_round = call(tools, "memorize", topic="drinks", text="合成观测站开始冲泡红茶")
+    assert same_round["status"] == "review_required"
+    assert len(service.store.entries()) == 1
+
+    # 下一轮允许结合证据完善正文并一步落盘，重复发同一草稿保持幂等。
     guard.begin_model_request()
-    assert [call(tools, "memorize", **draft) for draft in drafts] == proposed
-    for _ in range(2):
-        assert old.id in {r["id"] for r in call(tools, "recall", query="茶具")["results"]}
-    result = call(tools, "resolve_memory_proposals", decisions=decisions)["decisions"]
-    assert [r["decision"] for r in result] == ["memory", "pending"]
-    assert result[0]["memory"]["text"] == drafts[0]["text"]
-    assert result[1]["pending"]["text"] == drafts[1]["text"]
-    assert call(tools, "resolve_memory_proposals", decisions=decisions)["decisions"] == result
-    assert [call(tools, "memorize", **draft) for draft in drafts] == result
+    refined = {"topic": "drinks", "text": "合成观测站开始冲泡红茶，使用备有茶具。"}
+    committed = call(tools, "memorize", **refined)
+    assert committed["memory"]["text"] == refined["text"]
+    assert call(tools, "memorize", **refined) == committed
     assert len(service.store.entries()) == 2
-    assert len(service.pending()) == 1
 
 
-def test_care_candidate_keeps_its_identity_across_rewording_and_other_tools(service, chat):
+def test_memorize_review_allows_switching_directly_to_correct_for_recalled_fact(service, chat):
     guard, tools = chat
-    base = {"text": "合成角色冬季使用护理膏", "topic": "care", "question": "使用频率？"}
-    candidate = call(tools, "create_pending", **base)
+    old = service.note("合成观测站早饭吃面包", topic="food")
+    review = call(tools, "memorize", topic="food", text="合成观测站早饭还配咖啡")
+    assert review["status"] == "review_required"
+    assert old.id in {r["id"] for r in review["results"]}
+
+    # 审阅发现已有同事件条目后，可直接改调 correct 一步合并，无需额外中间轮次。
     guard.begin_model_request()
-    other = call(tools, "memorize", text="合成角色选用冬季护理用品", topic="habits")
-    assert call(tools, "review_pending")["pending"] == []
-    guard.begin_model_request()
-    decisions = [
-        {"proposal_id": candidate["proposal_id"], "decision": "pending"},
-        {"proposal_id": other["proposal_id"], "decision": "skip"},
-    ]
-    result = call(tools, "resolve_memory_proposals", decisions=decisions)["decisions"]
-    (saved,) = service.pending()
-    assert result[0]["pending"]["id"] == saved.id
-    assert (saved.text, saved.question, saved.message_id) == (
-        base["text"],
-        base["question"],
-        "user",
+    merged = call(
+        tools,
+        "correct",
+        entry_id=old.id,
+        text="合成观测站早饭吃面包配咖啡",
+        expected_revision=old.revision,
     )
-    assert not service.store.entries()
-    guard.invalidate()
-    assert call(tools, "create_pending", **base) == result[0]
-    guard.invalidate(new_message=True)
-    assert not tools.execute("resolve_memory_proposals", {"decisions": decisions}).ok
+    assert merged["memory"]["id"] == old.id
+    assert merged["memory"]["text"] == "合成观测站早饭吃面包配咖啡"
+    assert len(service.store.entries()) == 1
 
 
-def test_stale_batch_refreshes_in_place_and_failed_batch_can_be_retried(service, chat):
+def test_concurrent_write_forces_fresh_review_before_commit(service, chat):
     guard, tools = chat
-    ids = [
-        call(tools, "memorize", text=text, topic="synthetic")["proposal_id"]
-        for text in ["合成色卡采用蓝色", "合成色卡也许有绿版"]
-    ]
-    choices = [
-        {"proposal_id": ids[0], "decision": "memory"},
-        {"proposal_id": ids[1], "decision": "pending"},
-    ]
+    draft = {"topic": "synthetic", "text": "合成色卡采用蓝色"}
+    assert call(tools, "memorize", **draft)["status"] == "review_required"
+
     guard.begin_model_request()
     outside = service.note("又来了一张合成色卡", topic="synthetic")
-    stale = call(tools, "resolve_memory_proposals", decisions=choices)
-    assert [p["proposal_id"] for p in stale["proposals"]] == ids
-    assert outside.id in {r["id"] for r in stale["proposals"][0]["results"]}
+    refreshed = call(tools, "memorize", **draft)
+    assert refreshed["status"] == "review_required"
+    assert outside.id in {r["id"] for r in refreshed["results"]}
+    assert len(service.store.entries()) == 1
+
     guard.begin_model_request()
-    assert not tools.execute("resolve_memory_proposals", {"decisions": choices}).ok
-    assert [e.id for e in service.store.entries()] == [outside.id] and not service.pending()
-    choices[1]["question"] = "有没有绿版？"
-    assert len(call(tools, "resolve_memory_proposals", decisions=choices)["decisions"]) == 2
-    assert len(service.store.entries()) == 2 and len(service.pending()) == 1
+    committed = call(tools, "memorize", **draft)
+    assert committed["memory"]["text"] == draft["text"]
+    assert len(service.store.entries()) == 2
 
 
-def test_related_corrections_in_one_batch_replay_the_committed_revisions(service, chat):
+def test_resolve_memory_proposals_tool_is_removed_and_new_message_resets_gate(service, chat):
     guard, tools = chat
-    originals = [service.note(text, topic="cards") for text in ("合成蓝色卡片甲", "合成蓝色卡片乙")]
-    drafts = [
-        {"entry_id": old.id, "text": old.text + "修订", "expected_revision": old.revision}
-        for old in originals
-    ]
-    reviews = [call(tools, "correct", **draft) for draft in drafts]
+    assert not tools.execute("resolve_memory_proposals", {"decisions": []}).ok
+    draft = {"topic": "care", "text": "合成角色冬季使用护理膏", "question": "使用频率？"}
+    assert call(tools, "create_pending", **draft)["status"] == "review_required"
+    guard.invalidate(new_message=True)
     guard.begin_model_request()
-    choices = [{"proposal_id": r["proposal_id"], "decision": "memory"} for r in reviews]
-    receipts = call(tools, "resolve_memory_proposals", decisions=choices)["decisions"]
-    assert [call(tools, "correct", **draft) for draft in drafts] == receipts
-    for old, receipt in zip(originals, receipts, strict=True):
-        saved = service.store.find(old.id)
-        assert saved.text == old.text + "修订"
-        assert old.revision < saved.revision == receipt["memory"]["revision"]
+    # 新用户消息开始后，上一轮未落盘的草稿必须重新审阅。
+    assert call(tools, "create_pending", **draft)["status"] == "review_required"
+    assert not service.pending()

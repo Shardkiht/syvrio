@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import secrets
 from collections.abc import Callable
 
-from syvrio.backend.modules.agent.models import ChatProposal, ProposalDecision, ReviewedEvidence
+from syvrio.backend.modules.agent.models import ReviewedEvidence
 from syvrio.backend.modules.memory import MemoryService, pending_view
 from syvrio.backend.modules.sessions import Session
 
@@ -37,13 +36,14 @@ class ProposalError(SyvrioError, ValueError):
 
 
 class RecallContext:
+    """强制写前 Recall 门禁：未审阅证据的写入先返回相关记忆，审阅后再次调用直接落盘。"""
+
     def __init__(self, service: MemoryService):
         self.service = service
         self.model_round = 0
         self.generation = 0
         self.reviewed: ReviewedEvidence | None = None
-        self._by_id: dict[str, ChatProposal] = {}
-        self._by_draft: dict[tuple[str, str], str] = {}
+        self._committed: dict[tuple[str, str], dict] = {}
 
     def begin_model_request(self) -> None:
         self.model_round += 1
@@ -51,115 +51,42 @@ class RecallContext:
     def invalidate(self, *, new_message: bool = False) -> None:
         self.generation += 1
         self.reviewed = None
-
         if new_message:
-            self._by_id.clear()
-            self._by_draft.clear()
-        else:
-            # 压缩可能移除已展示的证据；已提交的回执仍用于处理重试。
-            for proposal in self._by_id.values():
-                proposal.evidence = None
+            self._committed.clear()
 
-    def propose(
+    def _matches_reviewed(
         self,
+        prior: ReviewedEvidence,
         operation: str,
-        payload: dict,
-        query: Callable[[], str],
-        write: Callable[[ProposalDecision], dict],
-        *,
         target_id: str | None,
+        token: str,
         include_pending: bool,
-        related_ids: tuple[str, ...],
-    ) -> dict:
-        key = operation, json.dumps(payload, sort_keys=True, ensure_ascii=False)
-        if key in self._by_draft:
-            proposal = self._by_id[self._by_draft[key]]
-        else:
-            proposal = ChatProposal(
-                secrets.token_hex(8),
-                operation,
-                payload,
-                target_id,
-                include_pending,
-                lambda: self.read_evidence(query, target_id, include_pending, related_ids),
-                write,
-            )
-            self._by_id[proposal.id] = proposal
-            self._by_draft[key] = proposal.id
-        return proposal.receipt or self._show(proposal)
-
-    def _show(self, proposal: ChatProposal) -> dict:
-        if proposal.evidence is None or proposal.version != self.service.evidence_version(
-            include_pending=proposal.include_pending
+    ) -> bool:
+        if prior.generation != self.generation or prior.model_round >= self.model_round:
+            return False
+        if include_pending and not prior.include_pending:
+            return False
+        if (
+            prior.operation == operation
+            and prior.target_id == target_id
+            and prior.payload_hash == token
         ):
-            proposal.version, facts = proposal.read()
-            proposal.evidence = {
-                **facts,
-                "status": "review_required",
-                "proposal_id": proposal.id,
-                "operation": proposal.operation,
-                "draft": proposal.draft,
-                "instruction": "Review the evidence, then call resolve_memory_proposals with this ID.",
-            }
-            proposal.shown_round = self.model_round
-        return proposal.evidence
-
-    def resolve(self, decisions: list[ProposalDecision]) -> dict:
-        selected = {}
-        for decision in decisions:
-            key = decision.proposal_id
-            if key not in self._by_id:
-                raise ProposalError(
-                    "Unknown proposal for this message. Submit the draft for review."
-                )
-            if key in selected and selected[key] != decision:
-                raise ProposalError("Choose one decision per proposal.")
-            selected[key] = decision
-        receipts = {}
-        refresh = []
-        with self.service.work.write():
-            # 一批裁决共同审阅一个提交版本；全部校验后才开始写，失败则整批回滚。
-            for key in selected:
-                proposal = self._by_id[key]
-                if proposal.receipt is not None:
-                    receipts[key] = proposal.receipt
-                elif (
-                    proposal.evidence is None
-                    or proposal.shown_round >= self.model_round
-                    or proposal.version
-                    != self.service.evidence_version(include_pending=proposal.include_pending)
-                ):
-                    refresh.append(proposal)
-            if not refresh:
-                changed_targets = set()
-                for key, decision in selected.items():
-                    if key in receipts:
-                        continue
-                    proposal = self._by_id[key]
-                    if decision.decision == "memory" and proposal.target_id:
-                        if proposal.target_id in changed_targets:
-                            raise ProposalError(
-                                "Resolve competing changes to one fact individually."
-                            )
-                        changed_targets.add(proposal.target_id)
-                    result = {} if decision.decision == "skip" else proposal.write(decision)
-                    receipts[key] = {"proposal_id": key, "decision": decision.decision, **result}
-        if refresh:
-            return {
-                "status": "review_required",
-                "proposals": [self._show(p) for p in refresh],
-                "instruction": "Review the updated evidence, then resubmit the decisions by ID.",
-            }
-        # 只缓存已提交事务的回执。重复确认、重复提案均不会再次写入。
-        for key, receipt in receipts.items():
-            self._by_id[key].receipt = receipt
-        return {"decisions": [receipts[key] for key in selected]}
+            return True
+        # 看完 Recall 证据后，允许完善新增草稿内容或直接改用目标变更工具合并到已展示的事实。
+        if operation in {"memorize", "create_pending"} and prior.operation in {
+            "memorize",
+            "create_pending",
+        }:
+            return True
+        if target_id is not None and target_id in prior.reviewed_ids:
+            return True
+        return False
 
     def run(
         self,
         operation: str,
         payload: dict,
-        query: str,
+        query: str | Callable[[], str],
         write: Callable[[], dict],
         *,
         target_id: str | None = None,
@@ -167,35 +94,48 @@ class RecallContext:
         related_ids: tuple[str, ...] = (),
         additional_queries: tuple[str, ...] = (),
     ) -> dict:
-        token = hashlib.sha256(
-            json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
-        ).hexdigest()
+        serialized = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+        draft_key = (operation, serialized)
+        if draft_key in self._committed:
+            return self._committed[draft_key]
+        token = hashlib.sha256(serialized.encode()).hexdigest()
         service = self.service
         prior = self.reviewed
-        if (
-            prior is not None
-            and prior.operation == operation
-            and prior.target_id == target_id
-            and prior.payload_hash == token
-            and prior.generation == self.generation
-            and prior.model_round < self.model_round
+        if prior is not None and self._matches_reviewed(
+            prior, operation, target_id, token, include_pending
         ):
             with service.work.write():
-                version = service.evidence_version(include_pending=include_pending)
+                version = service.evidence_version(include_pending=prior.include_pending)
                 if prior.version == version:
                     self.reviewed = None
-                    return write()
+                    receipt = write()
+                    self._committed[draft_key] = receipt
+                    return receipt
         self.reviewed = None
         version, result = self.read_evidence(
             query, target_id, include_pending, related_ids, additional_queries
         )
+        reviewed_ids = frozenset(
+            item["id"] for item in result.get("results", ()) if isinstance(item.get("id"), str)
+        )
         self.reviewed = ReviewedEvidence(
-            operation, target_id, token, version, self.generation, self.model_round
+            operation,
+            target_id,
+            token,
+            version,
+            self.generation,
+            self.model_round,
+            reviewed_ids=reviewed_ids,
+            include_pending=include_pending,
         )
         return {
             **result,
             "status": "review_required",
-            "instruction": "Review these facts, then choose whether to issue the operation again.",
+            "instruction": (
+                "Review the recalled facts and pending items. If already covered or incomplete, "
+                "stop without writing; if supplementing an existing fact, call correct with its ID; "
+                "otherwise call the write tool again to commit."
+            ),
         }
 
     def read_evidence(

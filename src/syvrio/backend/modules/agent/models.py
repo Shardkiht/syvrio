@@ -15,16 +15,13 @@ from syvrio.backend.modules.memory import MemoryCorrection, MemoryDraft
 __all__ = [
     "AgentReply",
     "Arguments",
-    "ChatProposal",
     "ChatSearch",
     "CompactionPhase",
     "ContextPlan",
     "Correction",
     "InsertionRequest",
     "Pending",
-    "ProposalDecision",
     "RecallQuery",
-    "ResolveProposals",
     "ReviewedEvidence",
     "Source",
     "Target",
@@ -74,29 +71,8 @@ class ReviewedEvidence:
     version: tuple
     generation: int
     model_round: int
-
-
-class ProposalDecision(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
-
-    proposal_id: str = Field(min_length=1)
-    decision: Literal["memory", "pending", "skip"]
-    question: str | None = Field(default=None, min_length=1)
-
-
-@dataclass
-class ChatProposal:
-    id: str
-    operation: str
-    draft: dict
-    target_id: str | None
-    include_pending: bool
-    read: Callable[[], tuple[tuple, dict]]
-    write: Callable[[ProposalDecision], dict]
-    version: tuple = ()
-    shown_round: int = -1
-    evidence: dict | None = None
-    receipt: dict | None = None
+    reviewed_ids: frozenset[str] = frozenset()
+    include_pending: bool = False
 
 
 @dataclass
@@ -108,10 +84,6 @@ class InsertionRequest:
 
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
-
-
-class ResolveProposals(Arguments):
-    decisions: list[ProposalDecision] = Field(min_length=1)
 
 
 class Topic(Arguments):
