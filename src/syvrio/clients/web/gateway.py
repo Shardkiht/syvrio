@@ -11,6 +11,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
+from starlette.middleware.gzip import GZipMiddleware
 
 from syvrio.backend.entries.http.http import error_response, guard_hosts
 
@@ -18,6 +19,8 @@ from ...backend.shared.errors import ErrorCode, ErrorMessage
 from .assets import WebAssets
 from .http import web_hosts
 
+# 故意不透传 accept-encoding：httpx 会自动解压并改写 content-encoding，与上游响应头冲突。
+# 压缩统一在网关出口由 GZipMiddleware 完成，它默认排除 text/event-stream，不会缓冲 SSE。
 _REQUEST_HEADERS = {
     "accept",
     "content-type",
@@ -53,6 +56,7 @@ def create_gateway(
             yield
 
     gateway = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
+    gateway.add_middleware(GZipMiddleware, compresslevel=6)
     guard_hosts(gateway, host, web_hosts(domains))
 
     @gateway.api_route(
@@ -64,7 +68,7 @@ def create_gateway(
             return error_response(ErrorCode.NOT_FOUND, ErrorMessage.NOT_FOUND, 404)
         if path != "api" and not path.startswith("api/") and path not in _API_DOCS:
             if request.method in {"GET", "HEAD"}:
-                return assets.serve(path)
+                return assets.serve(path, request.headers)
             return error_response(ErrorCode.HTTP_ERROR, ErrorMessage.METHOD_NOT_ALLOWED, 405)
         route = request.scope["raw_path"]
         query = request.scope.get("query_string", b"")
