@@ -392,6 +392,25 @@ a.message-file-link:hover {
 .image-viewport img { display: block; margin-inline: auto; max-width: 100%; max-height: 76dvh; object-fit: contain; }
 .image-viewport[data-actual-size] img { max-width: none; max-height: none; }
 .message-actions { display: flex; min-height: 32px; gap: var(--space-1); }
+.message-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.message-time {
+  display: inline-block;
+  color: var(--muted);
+  opacity: .82;
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.turn.assistant > .message-time {
+  display: block;
+  margin-top: 6px;
+}
 .message-action-label { display: none; font-size: var(--text-xs); font-weight: 500; }
 .message-draft-spinner {
   width: 14px; height: 14px; border: 2px solid currentColor;

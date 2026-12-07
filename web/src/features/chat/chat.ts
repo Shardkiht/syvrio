@@ -72,7 +72,7 @@ export function startTurn(state: ChatState, text: string, sessionId: string | nu
     ...state,
     messages: [
       ...state.messages,
-      { id: nextId('u'), role: 'user', content: text, savedId, submissionId },
+      { id: nextId('u'), role: 'user', content: text, savedId, submissionId, at: new Date().toISOString() },
       { id: nextId('a'), role: 'assistant', segments: [], streaming: true, interrupted: false },
     ],
     busy: true,
@@ -281,12 +281,12 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
         }
         return segments;
       });
-      return finishLive(next, (live) => ({ ...live, streaming: false }));
+      return finishLive(next, (live) => ({ ...live, streaming: false, at: live.at ?? new Date().toISOString() }));
     }
 
     case 'cancelled': {
       const next = patchLive(base, (segments) => segments);
-      return finishLive(next, (live) => ({ ...live, streaming: false, interrupted: true }));
+      return finishLive(next, (live) => ({ ...live, streaming: false, interrupted: true, at: live.at ?? new Date().toISOString() }));
     }
 
     case 'failed': {

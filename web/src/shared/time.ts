@@ -29,3 +29,24 @@ export function formatLocalTimestamp(value: string, timeZone?: string): string {
   return fields.year.padStart(4, '0') + '-' + fields.month + '-' + fields.day
     + ' ' + fields.hour + ':' + fields.minute;
 }
+
+/** 聊天消息时间智能简写：当天 HH:MM，当年 MM-DD HH:MM，跨年 YYYY-MM-DD HH:MM。 */
+export function formatMessageTime(
+  value: string | undefined,
+  now: Date = new Date(),
+  timeZone?: string,
+): { label: string; full: string } | null {
+  if (!value) return null;
+  let full: string;
+  try {
+    full = formatLocalTimestamp(value, timeZone);
+  } catch {
+    return null;
+  }
+  const current = formatLocalTimestamp(now.toISOString(), timeZone);
+  const datePart = full.slice(0, 10);
+  const timePart = full.slice(11);
+  if (datePart === current.slice(0, 10)) return { label: timePart, full };
+  if (full.slice(0, 4) === current.slice(0, 4)) return { label: full.slice(5), full };
+  return { label: full, full };
+}

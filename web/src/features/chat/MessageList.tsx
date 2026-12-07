@@ -9,8 +9,19 @@ import { splitStreamingText } from '../../shared/markdownBlocks';
 import { MessageActions, type MessageActionHandler, type OpenEditor } from './MessageActions';
 import { ArrowUpIcon } from '../../shared/Icons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
+import { formatMessageTime } from '../../shared/time';
 import { EarlierHistory } from './EarlierHistory';
 import { Thinking } from './Thinking';
+
+function MessageTime({ at }: { at?: string }) {
+  const formatted = formatMessageTime(at);
+  if (!formatted) return null;
+  return (
+    <time className="message-time" dateTime={at} title={formatted.full}>
+      {formatted.label}
+    </time>
+  );
+}
 
 type ToolSegment = Extract<Segment, { kind: 'tool' }>;
 type InfoMessage = Extract<ChatMessage, { role: 'info' }>;
@@ -115,6 +126,8 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   onMessageAction?: MessageActionHandler;
   onEdit?: OpenEditor;
 }) {
+  const hasActions = Boolean(actionMessageId && sessionId && onMessageAction);
+  const showMeta = !editor && (hasActions || Boolean(formatMessageTime(message.at)));
   return (
     <div className="turn user" data-testid="user-message">
       {editor ?? <div className="bubble">{message.content}</div>}
@@ -139,9 +152,14 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
           })}
         </ul>
       )}
-      {actionMessageId && sessionId && onMessageAction && (
-        <MessageActions key={sessionId + '/' + actionMessageId} sessionId={sessionId}
-          messageId={actionMessageId} undoing={undoing} onAction={onMessageAction} onEdit={onEdit} />
+      {showMeta && (
+        <div className="message-meta">
+          {hasActions && actionMessageId && sessionId && onMessageAction && (
+            <MessageActions key={sessionId + '/' + actionMessageId} sessionId={sessionId}
+              messageId={actionMessageId} undoing={undoing} onAction={onMessageAction} onEdit={onEdit} />
+          )}
+          <MessageTime at={message.at} />
+        </div>
       )}
     </div>
   );
@@ -169,10 +187,12 @@ const AssistantRow = memo(function AssistantRow({ message, onToggle }: {
   message: Extract<ChatMessage, { role: 'assistant' }>;
   onToggle: (id: string) => void;
 }) {
+  const showTime = !message.streaming && (message.interrupted || message.segments.some(segment => segment.kind === 'text'));
   return (
     <div className="turn assistant" data-testid="assistant-message">
       {renderSegments(message.segments, onToggle)}
       {message.interrupted && <div className="stopped">Stopped</div>}
+      {showTime && <MessageTime at={message.at} />}
     </div>
   );
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatLocalTimestamp } from './time';
+import { formatLocalTimestamp, formatMessageTime } from './time';
 
 describe('formatLocalTimestamp', () => {
   it.each([
@@ -22,5 +22,30 @@ describe('formatLocalTimestamp', () => {
       expect(formatLocalTimestamp(stamp)).toBe(formatLocalTimestamp(stamp, zone));
     }
     expect(() => formatLocalTimestamp('invalidZ')).toThrow(RangeError);
+  });
+});
+
+describe('formatMessageTime', () => {
+  const now = new Date('2026-12-07T07:20:00Z'); // 2026-12-07 15:20 Asia/Shanghai
+
+  it('uses smart shorthand for same day, same year, and earlier years', () => {
+    expect(formatMessageTime('2026-12-07T06:05:00Z', now, 'Asia/Shanghai')).toEqual({
+      label: '14:05',
+      full: '2026-12-07 14:05',
+    });
+    expect(formatMessageTime('2026-11-28T01:30:00Z', now, 'Asia/Shanghai')).toEqual({
+      label: '11-28 09:30',
+      full: '2026-11-28 09:30',
+    });
+    expect(formatMessageTime('2025-12-07T06:05:00Z', now, 'Asia/Shanghai')).toEqual({
+      label: '2025-12-07 14:05',
+      full: '2025-12-07 14:05',
+    });
+  });
+
+  it('returns null for empty or invalid timestamps', () => {
+    expect(formatMessageTime(undefined, now)).toBeNull();
+    expect(formatMessageTime('', now)).toBeNull();
+    expect(formatMessageTime('not-a-date', now)).toBeNull();
   });
 });
