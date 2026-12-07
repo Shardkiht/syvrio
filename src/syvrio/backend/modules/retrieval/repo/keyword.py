@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import heapq
 import logging
 import math
 import re
@@ -9,8 +11,11 @@ from functools import lru_cache
 from threading import Lock
 from unicodedata import normalize
 
+from syvrio.backend.infra.observability.diagnostics import record_once
+from syvrio.backend.infra.persistence.cache_database import cache_transaction
 from syvrio.backend.modules.retrieval.models import SearchHit
 from syvrio.backend.modules.retrieval.protocols import RecordSnapshot, RecordSource, SearchRecord
+from syvrio.backend.shared.paths import SyvrioPaths
 
 from .matching import short_field
 
@@ -31,6 +36,14 @@ def _is_word(token: str) -> bool:
 STOPWORDS = frozenset(
     "的 了 着 是 在 我 你 他 她 它 我们 你们 他们 和 与 就 也 都 而 及 或 等 啊 呢 吧 吗 呀 嘛".split()
 )
+_TOKENIZER_VERSION = (
+    f"{'jieba' if jieba is not None else 'bigram'}:"
+    f"{hashlib.blake2b(' '.join(sorted(STOPWORDS)).encode(), digest_size=6).hexdigest()}"
+)
+
+
+def _text_digest(text: str) -> str:
+    return hashlib.blake2b(text.encode("utf-8"), digest_size=16).hexdigest()
 
 
 @lru_cache(maxsize=4096)
@@ -117,14 +130,15 @@ def _lookup_fields(
 
 
 class _DocEntry:
-    __slots__ = ("field_key", "index_text", "length", "text", "tf")
+    __slots__ = ("field_key", "index_text", "length", "lowered_index_text", "text", "tf")
 
-    def __init__(self, text: str, index_text: str):
+    def __init__(self, text: str, index_text: str, tokens: Sequence[str] | None = None):
         self.text = text
         self.index_text = index_text
-        tokens = tokenize(index_text)
-        self.tf: dict[str, int] = dict(Counter(tokens))
-        self.length = len(tokens)
+        self.lowered_index_text = index_text.lower()
+        resolved = tokenize(index_text) if tokens is None else tokens
+        self.tf: dict[str, int] = dict(Counter(resolved))
+        self.length = len(resolved)
         field = short_field(text)
         self.field_key = _field_key(field[0]) if field else None
 
@@ -165,6 +179,7 @@ class KeywordRetriever[Record: SearchRecord]:
         self._index_lock = Lock()
         self._entries: Sequence[Record] = []
         self._by_id: dict[str, Record] = {}
+        self._id_to_index: dict[str, int] = {}
         self._committed_docs: dict[str, _DocEntry] = {}
         self._doc_lengths: dict[str, int] = {}
         self._postings: dict[str, dict[str, int]] = {}
@@ -173,8 +188,59 @@ class KeywordRetriever[Record: SearchRecord]:
         self._revision = -1
         # 按 id + (text, index_text) 校验的纯解析缓存，可安全被写事务/旧快照复用。
         self._doc_cache: dict[str, _DocEntry] = {}
+        paths = getattr(store, "paths", None)
+        self._cache_paths: SyvrioPaths | None = paths if isinstance(paths, SyvrioPaths) else None
+        self._cache_available = self._cache_paths is not None
 
-    def _get_or_parse_doc(self, entry: SearchRecord) -> _DocEntry:
+    def _load_token_cache(self) -> dict[str, tuple[str, str]]:
+        if not self._cache_available or self._cache_paths is None:
+            return {}
+        try:
+            with cache_transaction(self._cache_paths, "keyword-tokens", write=False) as db:
+                return {
+                    row[0]: (row[1], row[2])
+                    for row in db.execute(
+                        "SELECT memory_id, text_digest, tokens FROM keyword_tokens WHERE tokenizer_version=?",
+                        (_TOKENIZER_VERSION,),
+                    )
+                }
+        except Exception as exc:
+            record_once("degraded.keyword_cache", exc)
+            self._cache_available = False
+            return {}
+
+    def _save_token_cache(
+        self, upserts: Sequence[tuple[str, str, str]], removed: Sequence[str]
+    ) -> None:
+        if (not upserts and not removed) or not self._cache_available or self._cache_paths is None:
+            return
+        try:
+            with cache_transaction(self._cache_paths, "keyword-tokens") as db:
+                if removed:
+                    db.executemany(
+                        "DELETE FROM keyword_tokens WHERE memory_id=?",
+                        ((eid,) for eid in removed),
+                    )
+                if upserts:
+                    db.executemany(
+                        """INSERT INTO keyword_tokens(memory_id, tokenizer_version, text_digest, tokens)
+                        VALUES(?, ?, ?, ?)
+                        ON CONFLICT(memory_id) DO UPDATE SET
+                            tokenizer_version=excluded.tokenizer_version,
+                            text_digest=excluded.text_digest,
+                            tokens=excluded.tokens""",
+                        (
+                            (eid, _TOKENIZER_VERSION, digest, encoded)
+                            for eid, digest, encoded in upserts
+                        ),
+                    )
+        except Exception as exc:
+            record_once("degraded.keyword_cache", exc)
+            self._cache_available = False
+
+    def _get_or_parse_doc(
+        self, entry: SearchRecord, *, tokens: Sequence[str] | None = None
+    ) -> _DocEntry:
         cached = self._doc_cache.get(entry.id)
         if (
             cached is not None
@@ -182,7 +248,7 @@ class KeywordRetriever[Record: SearchRecord]:
             and cached.text == entry.text
         ):
             return cached
-        doc = _DocEntry(entry.text, entry.index_text)
+        doc = _DocEntry(entry.text, entry.index_text, tokens=tokens)
         self._doc_cache[entry.id] = doc
         return doc
 
@@ -228,32 +294,64 @@ class KeywordRetriever[Record: SearchRecord]:
             return False
 
         entries = snapshot.records
+        cold_start = self._revision < 0
+        disk_cache = self._load_token_cache() if cold_start else {}
+        upserts: list[tuple[str, str, str]] = []
+        removed: list[str] = []
         by_id: dict[str, Record] = {}
+        id_to_index: dict[str, int] = {}
         existing_seen = 0
-        for entry in entries:
+        for index, entry in enumerate(entries):
             eid = entry.id
             if eid in by_id:
                 continue
             by_id[eid] = entry
+            id_to_index[eid] = index
             prev = self._committed_docs.get(eid)
             if prev is None:
-                self._add_committed_doc(eid, self._get_or_parse_doc(entry))
+                parsed_tokens: Sequence[str] | None = None
+                digest = _text_digest(entry.index_text) if self._cache_available else ""
+                if cold_start and self._cache_available:
+                    cached_row = disk_cache.get(eid)
+                    if cached_row is not None and cached_row[0] == digest:
+                        parsed_tokens = cached_row[1].split("\n") if cached_row[1] else ()
+                if parsed_tokens is None and self._cache_available:
+                    fresh_tokens = tokenize(entry.index_text)
+                    doc = self._get_or_parse_doc(entry, tokens=fresh_tokens)
+                    upserts.append((eid, digest, "\n".join(fresh_tokens)))
+                else:
+                    doc = self._get_or_parse_doc(entry, tokens=parsed_tokens)
+                self._add_committed_doc(eid, doc)
             else:
                 existing_seen += 1
                 if prev.index_text != entry.index_text or prev.text != entry.text:
                     self._remove_committed_doc(eid)
-                    self._add_committed_doc(eid, self._get_or_parse_doc(entry))
+                    if self._cache_available:
+                        fresh_tokens = tokenize(entry.index_text)
+                        doc = self._get_or_parse_doc(entry, tokens=fresh_tokens)
+                        upserts.append(
+                            (eid, _text_digest(entry.index_text), "\n".join(fresh_tokens))
+                        )
+                    else:
+                        doc = self._get_or_parse_doc(entry)
+                    self._add_committed_doc(eid, doc)
 
         if existing_seen < len(self._committed_docs):
             for stale_id in list(self._committed_docs.keys() - by_id.keys()):
                 self._remove_committed_doc(stale_id)
+                removed.append(stale_id)
+        if cold_start and disk_cache:
+            for stale_id in disk_cache.keys() - by_id.keys():
+                removed.append(stale_id)
         if len(self._doc_cache) > len(self._committed_docs):
             for stale_id in list(self._doc_cache.keys() - self._committed_docs.keys()):
                 del self._doc_cache[stale_id]
 
         self._entries = entries
         self._by_id = by_id
+        self._id_to_index = id_to_index
         self._revision = snapshot.revision
+        self._save_token_cache(upserts, removed)
         return True
 
     def unique_field(
@@ -277,13 +375,14 @@ class KeywordRetriever[Record: SearchRecord]:
         self, query: str, limit: int = 10, *, snapshot: RecordSnapshot[Record] | None = None
     ) -> list[SearchHit]:
         query = query.strip()
-        if not query:
+        if not query or limit <= 0:
             return []
         snap = snapshot if snapshot is not None else self.store.snapshot()
         query_tokens = tokenize(query)
         if not query_tokens:
             return []
 
+        lowered = query.lower()
         with self._index_lock:
             if self._sync_committed(snap):
                 entries = self._entries
@@ -300,6 +399,8 @@ class KeywordRetriever[Record: SearchRecord]:
                 )
                 labels = _query_field_labels(query, self._field_ids) if self._field_ids else set()
                 fields = _lookup_fields(query, labels, self._field_ids, self._by_id)
+                id_to_index = self._id_to_index
+                docs = self._committed_docs
             else:
                 entries = snap.records
                 if not entries:
@@ -309,13 +410,17 @@ class KeywordRetriever[Record: SearchRecord]:
                 doc_lengths: dict[str, int] = {}
                 field_ids: dict[str, set[str]] = {}
                 by_id: dict[str, Record] = {}
+                id_to_index = {}
+                docs = {}
                 total_len = 0
-                for entry in entries:
+                for index, entry in enumerate(entries):
                     eid = entry.id
                     if eid in by_id:
                         continue
                     by_id[eid] = entry
+                    id_to_index[eid] = index
                     doc = self._get_or_parse_doc(entry)
+                    docs[eid] = doc
                     doc_lengths[eid] = doc.length
                     total_len += doc.length
                     for token in query_set:
@@ -337,25 +442,32 @@ class KeywordRetriever[Record: SearchRecord]:
                 labels = _query_field_labels(query, field_ids) if field_ids else set()
                 fields = _lookup_fields(query, labels, field_ids, by_id)
 
-        lowered = query.lower()
-        ranked = sorted(
-            (
-                (exact, total, index)
-                for index, entry in enumerate(entries)
-                for exact in (entry.id in fields,)
-                for total in (
-                    scores.get(entry.id, 0.0)
-                    + (2.0 if lowered in entry.index_text.lower() else 0.0),
+            candidate_ids = scores.keys() | fields.keys()
+            if candidate_ids:
+                candidates = (
+                    (exact, total, id_to_index[eid])
+                    for eid in candidate_ids
+                    for exact in (eid in fields,)
+                    for total in (
+                        scores.get(eid, 0.0)
+                        + (2.0 if lowered in docs[eid].lowered_index_text else 0.0),
+                    )
+                    if exact or total > 0
                 )
-                if exact or total > 0
-            ),
-            reverse=True,
-        )
+            else:
+                # 无词项或字段命中时保留子串兜底（如英文子串/版本号），复用预小写文本避免逐条分配。
+                candidates = (
+                    (False, 2.0, index)
+                    for eid, index in id_to_index.items()
+                    if lowered in docs[eid].lowered_index_text
+                )
+            ranked = heapq.nlargest(limit, candidates)
+
         return [
             SearchHit.from_record(
                 entries[index],
                 max(float(score), 0.0),
                 fields.get(entries[index].id, ""),
             )
-            for exact, score, index in ranked[:limit]
+            for exact, score, index in ranked
         ]

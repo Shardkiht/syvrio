@@ -292,3 +292,53 @@ def test_keyword_incremental_bm25_matches_rank_bm25_scores(tmp_path):
     assert first.id in retriever._committed_docs
     assert third.id in retriever._committed_docs
     assert second.id not in retriever._committed_docs
+
+
+def test_keyword_substring_fallback_and_tie_breaker(tmp_path):
+    store = MemoryStore(tmp_path)
+    pg = store.append("stack", "线上数据库使用 PostgreSQL")
+    older = store.append("notes", "固定短语测试")
+    newer = store.append("notes", "固定短语测试")
+    retriever = KeywordRetriever(store)
+
+    # 英文子串无 token 重叠时仍应通过子串兜底召回。
+    sub_hits = retriever.search("sql", limit=5)
+    assert [hit.id for hit in sub_hits] == [pg.id]
+    assert sub_hits[0].score == pytest.approx(2.0)
+
+    # 同分时保持后写入优先（index 倒序），limit<=0 返回空。
+    tied = retriever.search("固定短语测试", limit=2)
+    assert [hit.id for hit in tied] == [newer.id, older.id]
+    assert retriever.search("固定短语测试", limit=0) == []
+
+
+def test_keyword_cold_start_reuses_persisted_token_cache(tmp_path, monkeypatch):
+    from syvrio.backend.modules.retrieval.repo import keyword as keyword_module
+
+    store = MemoryStore(tmp_path)
+    first = store.append("preferences", "喜欢手冲浅烘埃塞俄比亚耶加雪菲")
+    second = store.append("devices", "使用锥形滤杯与手摇磨豆机")
+
+    # 首次冷启动写入 runtime 分词缓存。
+    KeywordRetriever(store).search("耶加雪菲")
+    assert (store.paths.cache_dir / "keyword-tokens.sqlite3").exists()
+
+    # 新实例冷启动时，已缓存记忆不再调用 jieba 分词；查询本身仍正常分词。
+    original_tokenize = keyword_module.tokenize
+    seen_texts: list[str] = []
+
+    def spy_tokenize(text: str):
+        seen_texts.append(text)
+        return original_tokenize(text)
+
+    monkeypatch.setattr(keyword_module, "tokenize", spy_tokenize)
+    warm_retriever = KeywordRetriever(store)
+    hits = warm_retriever.search("耶加雪菲")
+    assert [hit.id for hit in hits] == [first.id]
+    assert seen_texts == ["耶加雪菲"]
+
+    # 新增记忆增量分词并写入缓存，同时保留既有记忆检索能力。
+    third = store.append("preferences", "也喜欢冷萃乌龙茶")
+    hits2 = warm_retriever.search("乌龙茶")
+    assert [hit.id for hit in hits2] == [third.id]
+    assert second.id in warm_retriever._committed_docs

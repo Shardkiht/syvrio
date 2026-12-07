@@ -31,7 +31,7 @@ class Unit:
     reversals: list[Callable[[], None]] = field(default_factory=list)
 
 
-APPLICATION_ID = 0x53595652
+APPLICATION_ID = int.from_bytes(b"SYVR", "big")
 
 
 class DatabaseError(SyvrioError, ValueError):
