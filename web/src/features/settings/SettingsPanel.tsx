@@ -224,7 +224,7 @@ export function SettingsPanel({
   const catalog = useModelCatalog(section === 'model', query, health, showAllModels, modelType);
   const { results, loading: loadingModel } = catalog;
   const modelItems = results?.items ?? [];
-  const recentModels = !query && !modelType ? modelItems.filter((item) => item.recent).slice(0, 5) : [];
+  const recentModels = !query && !modelType ? modelItems.filter((item) => item.recent).slice(0, 6) : [];
   const otherModels = recentModels.length
     ? modelItems.filter((item) => !recentModels.includes(item))
     : modelItems;

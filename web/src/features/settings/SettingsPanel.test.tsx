@@ -487,7 +487,7 @@ describe('settings panel', () => {
     for (const { keys } of SHORTCUT_HELP) expect(shortcuts.getByText(keys)).toBeTruthy();
   });
 
-  it('groups up to 5 recent models first in recency order and keeps remaining models below', async () => {
+  it('groups up to 6 recent models first in recency order and keeps remaining models below', async () => {
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/settings/models?')) {
         return json({
@@ -497,7 +497,8 @@ describe('settings panel', () => {
             { provider: 'siliconflow', model: 'prev-2', label: 'Prev 2', current: false, recent: true },
             { provider: 'siliconflow', model: 'prev-3', label: 'Prev 3', current: false, recent: true },
             { provider: 'qianwen', model: 'prev-4', label: 'Prev 4', current: false, recent: true },
-            { provider: 'qianwen', model: 'prev-5-overflow', label: 'Prev 5', current: false, recent: true },
+            { provider: 'qianwen', model: 'prev-5', label: 'Prev 5', current: false, recent: true },
+            { provider: 'qianwen', model: 'prev-6-overflow', label: 'Prev 6', current: false, recent: true },
             { provider: 'deepseek', model: 'other-a', label: 'Other A', current: false, recent: false },
           ],
           unavailable_providers: [],
@@ -522,8 +523,8 @@ describe('settings panel', () => {
     const recentLabels = within(recentGroup).getAllByRole('button').map((button) => button.textContent);
     const otherLabels = within(otherGroup).getAllByRole('button').map((button) => button.textContent);
 
-    expect(recentLabels).toEqual(['Current', 'Prev 1', 'Prev 2', 'Prev 3', 'Prev 4']);
-    expect(otherLabels).toEqual(['Prev 5', 'Other A']);
+    expect(recentLabels).toEqual(['Current', 'Prev 1', 'Prev 2', 'Prev 3', 'Prev 4', 'Prev 5']);
+    expect(otherLabels).toEqual(['Prev 6', 'Other A']);
 
     // 搜索时切回直接匹配列表，不显示空分组标题
     const search = screen.getByRole('searchbox', { name: 'Search models by name' });

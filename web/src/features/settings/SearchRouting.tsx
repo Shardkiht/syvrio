@@ -166,7 +166,7 @@ export function SearchRouting({ order, providers, locked, onToggle, onMove, onDr
                 onDragStart={(event) => dragStart(event, id)}
                 onDragEnd={dragEnd}
               >
-                <GripIcon size={16} />
+                <GripIcon size={18} />
               </span>
               <span className="search-index" aria-hidden="true">{index + 1}</span>
             </>
@@ -190,12 +190,12 @@ export function SearchRouting({ order, providers, locked, onToggle, onMove, onDr
           <span className="search-steps">
             <button type="button" className="search-step" aria-label={`Move ${label} up`} title="Move up"
               disabled={locked || Boolean(dragging) || index === 0} onClick={() => { flip.capture(); onMove(id, -1); }}>
-              <ArrowUpIcon size={16} />
+              <ArrowUpIcon size={18} />
             </button>
             <button type="button" className="search-step" aria-label={`Move ${label} down`} title="Move down"
               disabled={locked || Boolean(dragging) || index === enabled.length - 1}
               onClick={() => { flip.capture(); onMove(id, 1); }}>
-              <ArrowDownIcon size={16} />
+              <ArrowDownIcon size={18} />
             </button>
           </span>
           <button

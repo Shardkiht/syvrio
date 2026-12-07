@@ -49,7 +49,7 @@ DEFAULT_EMBEDDING_MODEL = DEFAULTS["retrieval"]["embedding"]["model"]
 DEFAULT_EMBEDDING_BASE_URL = DEFAULTS["retrieval"]["embedding"]["base_url"]
 SPARK_THINKING_MODES = ("auto", "disabled", "enabled")
 CONFIG_FILENAME = "syvrio.toml"
-RECENT_MODEL_LIMIT = 5
+RECENT_MODEL_LIMIT = 6
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 

@@ -1,5 +1,5 @@
 import { describeError } from '../../shared/errors';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { FeedbackMessage, type ActionFeedback } from '../../shared/ActionFeedback';
 import { RefreshIcon } from '../../shared/Icons';
@@ -36,15 +36,15 @@ function clock(seconds: number): string {
   return formatLocalTimestamp(new Date(seconds * 1000).toISOString());
 }
 
-function count(total: number, noun: 'search' | 'fetch'): string {
-  return `${total} ${noun}${total === 1 ? '' : 'es'}`;
+function noun(total: number, word: 'search' | 'fetch'): string {
+  return `${word}${total === 1 ? '' : 'es'}`;
 }
 
-type QuotaState = 'known' | 'ready' | 'none';
+type QuotaState = 'known' | 'ready';
 
 /**
- * 额度行：始终画进度条。有快照时按剩余量填充；有官方接口但还没查过时轨道留空并提示刷新；
- * 没有官方额度接口时画灰色进度条，小字说明没有。本机实耗三种情况都列出。
+ * 额度与本月实耗：仅对支持官方额度接口或已有响应头额度快照的供应商展示进度条与刷新按钮；
+ * 没有额度来源的供应商不画占位灰条，只保留清晰易读的本月实耗统计。
  */
 function QuotaBlock({ provider, busy, onRefresh }: {
   provider: SearchProviderInfo;
@@ -52,47 +52,87 @@ function QuotaBlock({ provider, busy, onRefresh }: {
   onRefresh: () => void;
 }) {
   const quota = provider.quota;
+  const showQuota = provider.quota_supported || quota !== null;
   const percent = quota?.limit && quota.remaining !== null
     ? Math.max(0, Math.min(100, quota.remaining / quota.limit * 100))
     : null;
-  const state: QuotaState = quota ? 'known' : provider.quota_supported ? 'ready' : 'none';
-  const unfilled = state === 'ready'
-    ? 'Not fetched yet. Click Refresh to get the latest quota.'
-    : 'No official quota API.';
+  const low = percent !== null && percent <= 10;
+  const state: QuotaState = quota ? 'known' : 'ready';
+  const waitingText = busy
+    ? 'Fetching quota…'
+    : !provider.has_key
+      ? 'Add an API key to view quota.'
+      : 'Quota not fetched yet.';
+
   return (
-    <div className="search-quota" data-testid={`search-quota-${provider.id}`}>
-      <div className="search-quota-body">
-        <div className="search-quota-bar" role="progressbar" aria-label="Remaining quota"
-          data-state={state} aria-valuemin={0} aria-valuemax={quota?.limit ?? undefined}
-          aria-valuenow={quota?.remaining ?? undefined} aria-valuetext={quota ? undefined : unfilled}>
-          <span style={{ width: percent === null ? (state === 'ready' ? '0%' : '100%') : `${percent}%` }} />
-        </div>
-        {quota ? (
-          <div>
-            Remaining {quota.remaining ?? '—'} / {quota.limit ?? '—'}
-            {quota.window ? ` · window ${quota.window}` : ''}
-            {quota.reset_at !== null ? ` · resets at ${clock(quota.reset_at)}` : ''}
+    <div className="search-metrics" data-has-quota={showQuota} data-testid={`search-quota-${provider.id}`}>
+      {showQuota && (
+        <div className="search-quota">
+          <div className="search-quota-head">
+            {quota ? (
+              <div className="search-quota-summary">
+                <span className="search-quota-label">Remaining</span>{' '}
+                <strong className="search-quota-value">{quota.remaining ?? '—'}</strong>
+                <span className="search-quota-total"> / {quota.limit ?? '—'}</span>
+                {quota.window && <span className="search-quota-extra"> · window {quota.window}</span>}
+                {quota.reset_at !== null && (
+                  <span className="search-quota-extra"> · resets at {clock(quota.reset_at)}</span>
+                )}
+              </div>
+            ) : (
+              <div className="search-quota-hint" data-testid={`search-quota-hint-${provider.id}`}>
+                {waitingText}
+              </div>
+            )}
+            {provider.quota_supported && (
+              <button
+                type="button"
+                className="search-refresh"
+                disabled={busy || !provider.has_key}
+                aria-busy={busy}
+                aria-label={`Refresh ${provider.label} quota`}
+                title={provider.has_key
+                  ? 'Query the provider for the latest quota'
+                  : 'Add an API key to query the official quota API'}
+                onClick={onRefresh}
+              >
+                <RefreshIcon size={13} />
+                <span>Refresh</span>
+              </button>
+            )}
           </div>
-        ) : (
-          <div className="settings-hint search-quota-hint" data-testid={`search-quota-hint-${provider.id}`}>
-            {unfilled}
+          <div
+            className="search-quota-bar"
+            role="progressbar"
+            aria-label="Remaining quota"
+            data-state={state}
+            data-low={low || undefined}
+            aria-valuemin={0}
+            aria-valuemax={quota?.limit ?? undefined}
+            aria-valuenow={quota?.remaining ?? undefined}
+            aria-valuetext={quota ? undefined : waitingText}
+          >
+            <span style={{ width: percent === null ? '0%' : `${percent}%` }} />
+          </div>
+        </div>
+      )}
+      <div className="search-usage-row">
+        <div className="search-usage" data-testid={`search-usage-${provider.id}`}>
+          <span className="search-usage-label">This month</span>
+          <span className="search-usage-metric">
+            <strong>{provider.usage.search}</strong> {noun(provider.usage.search, 'search')}
+          </span>
+          <span className="search-usage-sep" aria-hidden="true">·</span>
+          <span className="search-usage-metric">
+            <strong>{provider.usage.fetch}</strong> {noun(provider.usage.fetch, 'fetch')}
+          </span>
+        </div>
+        {quota && (
+          <div className="search-quota-meta" data-testid={`search-quota-meta-${provider.id}`}>
+            {quota.source === 'upstream' ? 'Official quota API' : 'Rate-limit headers'} · updated {clock(quota.at)}
           </div>
         )}
-        <div data-testid={`search-usage-${provider.id}`}>
-          This month: {count(provider.usage.search, 'search')} · {count(provider.usage.fetch, 'fetch')}
-          {quota ? ` · ${quota.source === 'upstream' ? 'official quota API' : 'rate-limit headers'}` : ''}
-          {quota ? ` · updated ${clock(quota.at)}` : ''}
-        </div>
       </div>
-      <button type="button" className="search-refresh"
-        disabled={busy || !provider.quota_supported || !provider.has_key}
-        aria-busy={busy} aria-label={`Refresh ${provider.label} quota`}
-        title={provider.quota_supported
-          ? 'Query the provider for the latest quota'
-          : 'This provider has no official quota API'}
-        onClick={onRefresh}>
-        <RefreshIcon size={14} />Refresh
-      </button>
     </div>
   );
 }
@@ -101,8 +141,9 @@ function QuotaBlock({ provider, busy, onRefresh }: {
  * 云端供应商的凭据、暂停与额度。只接收云端卡片：本地 daemon 与自托管服务没有 Key，
  * 不应出现在这里。Key 的增删改沿用 Providers 的内联编辑与确认交互。
  */
-export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onKeyRemoved, onProvider }: {
+export function SearchCredentials({ providers, active = true, prompt, onPromptEnd, onSaved, onKeyRemoved, onProvider }: {
   providers: SearchProviderInfo[];
+  active?: boolean;
   prompt: SearchKeyPrompt | null;
   onPromptEnd: () => void;
   onSaved: (update: SearchSettingsUpdate, id: string) => void;
@@ -111,11 +152,61 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
 }) {
   const [opened, setOpened] = useState<KeyEditor | null>(null);
   const [feedback, setFeedback] = useState<(ActionFeedback & { target: string }) | null>(null);
-  const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [refreshingIds, setRefreshingIds] = useState<ReadonlySet<string>>(() => new Set());
   const busy = feedback?.kind === 'pending';
-  const working = busy || refreshing !== null;
   const opener = useRef<HTMLButtonElement | null>(null);
   const restoreFocus = useRef(false);
+  const mounted = useRef(true);
+  const autoRefreshed = useRef<Set<string>>(new Set());
+  const onProviderRef = useRef(onProvider);
+  useLayoutEffect(() => { onProviderRef.current = onProvider; }, [onProvider]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  // 打开“Keys & quota”页时，自动刷新所有支持官方额度接口且已配置 Key 的供应商。
+  useEffect(() => {
+    if (!active) return;
+    for (const provider of providers) {
+      if (!provider.has_key) {
+        autoRefreshed.current.delete(provider.id);
+      }
+    }
+    const targets = providers.filter(
+      (provider) => provider.quota_supported && provider.has_key && !autoRefreshed.current.has(provider.id),
+    );
+    if (targets.length === 0) return;
+
+    for (const provider of targets) {
+      autoRefreshed.current.add(provider.id);
+    }
+    setRefreshingIds((current) => {
+      const next = new Set(current);
+      for (const provider of targets) next.add(provider.id);
+      return next;
+    });
+
+    for (const provider of targets) {
+      const { id } = provider;
+      void api.refreshSearchQuota(id)
+        .then((result) => {
+          if (mounted.current) onProviderRef.current(result.provider);
+        })
+        .catch(() => {
+          // 自动刷新静默失败，用户可随时手动点 Refresh 查看具体错误。
+        })
+        .finally(() => {
+          if (!mounted.current) return;
+          setRefreshingIds((current) => {
+            if (!current.has(id)) return current;
+            const next = new Set(current);
+            next.delete(id);
+            return next;
+          });
+        });
+    }
+  }, [active, providers]);
 
   // 路由区请求补 Key 时，这家供应商的输入框直接打开，直到请求结束。
   const prompted = prompt ? providers.find((item) => item.id === prompt.id) : undefined;
@@ -154,7 +245,7 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
 
   async function apply(provider: SearchProviderInfo, mode: KeyMode) {
     const { id, label } = provider;
-    if (working || (mode !== 'remove' && !value.trim())) return;
+    if (busy || (mode !== 'remove' && !value.trim())) return;
     setFeedback({ target: id, kind: 'pending', message: keyLabels[mode].pending });
     try {
       if (mode === 'remove') {
@@ -175,7 +266,7 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
   }
 
   async function resume(provider: SearchProviderInfo) {
-    if (working) return;
+    if (busy) return;
     setFeedback({ target: provider.id, kind: 'pending', message: 'Resuming…' });
     try {
       onSaved(await api.resumeSearchProvider(provider.id), provider.id);
@@ -186,11 +277,16 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
   }
 
   async function refresh(provider: SearchProviderInfo) {
-    if (working) return;
     const { id } = provider;
-    setRefreshing(id);
+    if (busy || refreshingIds.has(id)) return;
+    setRefreshingIds((current) => {
+      const next = new Set(current);
+      next.add(id);
+      return next;
+    });
     try {
       const result = await api.refreshSearchQuota(id);
+      if (!mounted.current) return;
       onProvider(result.provider);
       setFeedback({
         target: id,
@@ -198,9 +294,18 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
         message: result.supported ? 'Quota updated.' : 'This provider has no official quota API, so nothing was queried.',
       });
     } catch (failure) {
-      setFeedback({ target: id, kind: 'error', message: describeError(failure) });
+      if (mounted.current) {
+        setFeedback({ target: id, kind: 'error', message: describeError(failure) });
+      }
     } finally {
-      setRefreshing(null);
+      if (mounted.current) {
+        setRefreshingIds((current) => {
+          if (!current.has(id)) return current;
+          const next = new Set(current);
+          next.delete(id);
+          return next;
+        });
+      }
     }
   }
 
@@ -212,23 +317,28 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
         const keyField = mode === 'set' || mode === 'update';
         const editorId = `search-key-editor-${id}`;
         const tag = provider.paused ? 'paused' : provider.has_key ? 'key' : provider.key_required ? 'missing' : 'anonymous';
+        const isRefreshing = refreshingIds.has(id);
         return (
           <div className="search-card" key={id} data-testid={`search-card-${id}`}>
             <div className="search-card-head">
-              <span className="search-card-name">{label}</span>
-              <span className="search-card-env">{provider.key_env}</span>
-              <span className="search-tag" data-kind={tag}>
-                {provider.paused ? 'Paused' : provider.has_key ? 'Key set'
-                  : provider.key_required ? 'Key required' : 'Anonymous'}
-              </span>
+              <div className="search-card-identity">
+                <div className="search-card-title-row">
+                  <span className="search-card-name">{label}</span>
+                  <span className="search-tag" data-kind={tag}>
+                    {provider.paused ? 'Paused' : provider.has_key ? 'Key set'
+                      : provider.key_required ? 'Key required' : 'Anonymous'}
+                  </span>
+                </div>
+                <span className="search-card-env">{provider.key_env}</span>
+              </div>
               <div className="provider-buttons search-card-buttons">
-                <button type="button" disabled={working} aria-expanded={keyField}
+                <button type="button" disabled={busy} aria-expanded={keyField}
                   aria-controls={keyField ? editorId : undefined}
                   onClick={(event) => openEditor(provider, provider.has_key ? 'update' : 'set', event.currentTarget)}>
                   {provider.has_key ? 'Update key' : 'Add key'}
                 </button>
                 {provider.has_key && (
-                  <button type="button" className="danger" disabled={working} aria-expanded={mode === 'remove'}
+                  <button type="button" className="danger" disabled={busy} aria-expanded={mode === 'remove'}
                     aria-controls={mode === 'remove' ? editorId : undefined}
                     onClick={(event) => openEditor(provider, 'remove', event.currentTarget)}>Remove API key</button>
                 )}
@@ -242,7 +352,7 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
                     ? ` Resumes automatically at ${clock(provider.resume_at)}.`
                     : ' Stays paused until resumed manually.'}
                 </span>
-                <button type="button" disabled={working} onClick={() => void resume(provider)}>Resume now</button>
+                <button type="button" disabled={busy} onClick={() => void resume(provider)}>Resume now</button>
               </div>
             )}
             {prompt?.id === id && <p className="settings-hint">{prompt.note}</p>}
@@ -283,7 +393,7 @@ export function SearchCredentials({ providers, prompt, onPromptEnd, onSaved, onK
               </form>
             )}
             <FeedbackMessage feedback={feedback?.target === id ? feedback : null} />
-            <QuotaBlock provider={provider} busy={refreshing === id} onRefresh={() => void refresh(provider)} />
+            <QuotaBlock provider={provider} busy={isRefreshing} onRefresh={() => void refresh(provider)} />
           </div>
         );
       })}

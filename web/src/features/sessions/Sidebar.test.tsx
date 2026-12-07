@@ -59,4 +59,24 @@ describe('sidebar', () => {
       vi.useRealTimers();
     }
   });
+
+  it('shows the replying indicator dot only for unselected replying sessions', () => {
+    render(
+      <Sidebar
+        sessions={[session('active-chat', 0), session('bg-chat', 0), session('idle-chat', 0)]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set(['active-chat', 'bg-chat'])}
+        currentId="active-chat"
+        open
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(within(screen.getByTestId('session-active-chat')).queryByRole('img', { name: 'Generating a reply' })).toBeNull();
+    expect(within(screen.getByTestId('session-bg-chat')).getByRole('img', { name: 'Generating a reply' })).toBeTruthy();
+    expect(within(screen.getByTestId('session-idle-chat')).queryByRole('img', { name: 'Generating a reply' })).toBeNull();
+  });
 });

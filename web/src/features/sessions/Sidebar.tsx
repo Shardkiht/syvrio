@@ -95,7 +95,7 @@ export const Sidebar = memo(function Sidebar({
                       aria-current={session.id === currentId ? 'page' : undefined}
                       title={`${previewTitle(session)} · ${session.messages} messages`}
                     >
-                      {replyingSessionIds.has(session.id) && (
+                      {session.id !== currentId && replyingSessionIds.has(session.id) && (
                         <span className="session-reply-dot" role="img" aria-label="Generating a reply" title="Generating a reply" />
                       )}
                       <span className="session-title">{previewTitle(session)}</span>

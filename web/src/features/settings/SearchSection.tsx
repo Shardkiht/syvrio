@@ -255,12 +255,13 @@ export function SearchSection({ active }: { active: boolean }) {
                   <>
                     <p className="settings-hint">
                       API keys are stored in the system credential store and take effect on the next turn. Quota
-                      comes from the provider&apos;s official API when you refresh, or from rate-limit headers
-                      after a request; providers with neither show a grey bar. Usage counts real requests sent
-                      from this device, and cache hits are not counted.
+                      refreshes automatically for providers with an official API, or updates from rate-limit
+                      headers after a request. Usage counts real requests sent from this device (cache hits
+                      excluded).
                     </p>
                     <SearchCredentials
                       providers={cloud}
+                      active={active}
                       prompt={keyPrompt}
                       onPromptEnd={endPrompt}
                       onSaved={(update, id) => { accept(update); keySaved(id); }}
