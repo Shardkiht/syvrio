@@ -23,7 +23,7 @@ from ..repo.jobs import (
 from ..service.temporal import date_bounds
 from . import model
 
-INTERVAL = 24 * 3600
+INTERVAL = 7 * 24 * 3600
 MAX_QUERY_TERMS = 8
 POSTING_RADIUS = 16
 MAX_SHORTLIST = 128
@@ -46,8 +46,9 @@ def _different_scope(a, b):
 class CandidateIndex:
     """固定切点建一次倒排表。每个查询只交给既有 BM25 有界的候选集。"""
 
-    def __init__(self, store, commit):
+    def __init__(self, store, commit, *, max_shortlist: int = MAX_SHORTLIST):
         self.commit = commit
+        self.max_shortlist = max_shortlist
         self.retriever = KeywordRetriever(store)
         self.entries = {e.id: e for e in store.active_entries_at(commit)}
         self.checked = set()
@@ -85,7 +86,9 @@ class CandidateIndex:
             key=lambda e: -sum(self.weights[t] for t in self.signatures[e.id] if t in query)
         )
         hits = self.retriever.search(
-            target.index_text, limit=MAX_CANDIDATES, snapshot=Shortlist(eligible[:MAX_SHORTLIST])
+            target.index_text,
+            limit=MAX_CANDIDATES,
+            snapshot=Shortlist(eligible[: self.max_shortlist]),
         )
         return {h.id: self.entries[h.id] for h in hits}
 
@@ -97,6 +100,9 @@ class Maintenance:
         self.reviews = service.maintenance_reviews
         self.index = None
 
+    def _interval(self) -> float:
+        return max(60.0, self.service.config.maintenance.interval_hours * 3600)
+
     def status(self):
         return read_job(self.key) or {"state": "idle", "cursor": 0}
 
@@ -105,15 +111,20 @@ class Maintenance:
             with self.service.work.write():
                 if read_job(self.key) is None:
                     save_job(
-                        self.key, {"state": "idle", "cursor": 0, "next_at": time.time() + INTERVAL}
+                        self.key,
+                        {"state": "idle", "cursor": 0, "next_at": time.time() + self._interval()},
                     )
 
-    def _queue(self, db, cursor):
+    def _queue(self, db, cursor, now=None):
         job = {
             "state": "queued",
             "cursor": cursor,
+            "start_cursor": cursor,
             "through": audit.latest_sequence(db),
             "evidence_commit": self.service.store.evidence_commit(),
+            "started_at": time.time() if now is None else now,
+            "checked": 0,
+            "suggestions_found": 0,
         }
         save_job(self.key, job)
         return job
@@ -140,14 +151,23 @@ class Maintenance:
     def tick(self, stop):
         now = time.time()
         job = self.status()
+        interval = self._interval()
         if job["state"] != "queued":
             with transaction(self.service.paths) as db:
                 if self.status() != job or job.get("next_at", 0) > now:
                     return False
-                if job["state"] == "failed":
+                if job["state"] == "failed" and (
+                    not job.get("started_at") or now - job["started_at"] < interval
+                ):
                     self._resume(job)
                 else:
-                    self._queue(db, job["cursor"])
+                    # 新周期已到且上一轮仍未完成时，忽略旧快照，按最新证据重排。
+                    self._queue(db, job["cursor"], now)
+            return True
+        if job.get("started_at") and now - job["started_at"] >= interval:
+            with transaction(self.service.paths) as db:
+                if self.status() == job:
+                    self._queue(db, job["cursor"], now)
             return True
         if stop.is_set():
             return False
@@ -187,19 +207,29 @@ class Maintenance:
                     if next_maintenance_recheck(db, self.service.store.evidence_commit()):
                         self._queue(db, job["through"])
                     else:
+                        now = time.time()
                         save_job(
                             self.key,
                             {
                                 "state": "completed",
                                 "cursor": job["through"],
-                                "next_at": time.time() + INTERVAL,
+                                "through": job["through"],
+                                "started_at": job.get("started_at"),
+                                "completed_at": now,
+                                "checked": job.get("checked", 0),
+                                "suggestions_found": job.get("suggestions_found", 0),
+                                "next_at": now + self._interval(),
                             },
                         )
             self.index = None
             return True
         seq, key = change
         if self.index is None or self.index.commit != job["evidence_commit"]:
-            self.index = CandidateIndex(self.service.store, job["evidence_commit"])
+            self.index = CandidateIndex(
+                self.service.store,
+                job["evidence_commit"],
+                max_shortlist=self.service.config.maintenance.max_shortlist,
+            )
         # 同一事实在切点之前可以经历多次变更。审计逐条推进，固定版本只比较一次。
         target = self.index.entries.get(key) if key not in self.index.checked else None
         candidates = self.index.candidates(target) if target else {}
@@ -243,6 +273,15 @@ class Maintenance:
                     self.reviews.suggest(target, candidates[s.candidate_id], s.kind, s.reason)
                 if retry:
                     finish_maintenance_recheck(db, key, cut)
-            save_job(self.key, {**job, "cursor": seq, "failures": 0})
+            save_job(
+                self.key,
+                {
+                    **job,
+                    "cursor": seq,
+                    "failures": 0,
+                    "checked": job.get("checked", 0) + (1 if target else 0),
+                    "suggestions_found": job.get("suggestions_found", 0) + len(suggestions),
+                },
+            )
         self.index.checked.add(key)
         return True

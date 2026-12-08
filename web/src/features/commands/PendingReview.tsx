@@ -7,10 +7,23 @@ import { api } from '../../api/client';
 import type { SourceVersion } from '../../types';
 import { usePanelRead } from './usePanelRead';
 import { formatLocalTimestamp } from '../../shared/time';
+import { TabBar } from '../../shared/TabBar';
 import { MaintenanceReview } from './MaintenanceReview';
+import { InferenceReview } from './documentTabs';
 
-const INFERENCE_FILTERS = [
+export type InboxTab = 'facts' | 'inferences' | 'suggestions';
+
+const INBOX_TABS = [
+  { key: 'facts', label: 'Facts' },
+  { key: 'inferences', label: 'Inferences' },
+  { key: 'suggestions', label: 'Suggestions' },
+] as const;
+
+const INFERENCE_FILTERS_ALL = [
   ['hypothesis', 'Pending'], ['confirmed', 'Confirmed'], ['deprecated', 'Deprecated'],
+] as const;
+const INFERENCE_FILTERS_DOCUMENTS = [
+  ['confirmed', 'Confirmed'], ['deprecated', 'Deprecated'],
 ] as const;
 
 function EvidenceDetails({ id }: { id: string }) {
@@ -75,6 +88,8 @@ export function PendingReview({
   onClose,
   onBack,
   embedded = false,
+  initialTab = 'facts',
+  inferenceScope = 'all',
   keyHandler,
 }: {
   panel: ReviewPanel;
@@ -84,6 +99,10 @@ export function PendingReview({
   onBack?: () => void;
   /** 页签内嵌：只渲染内容，不弹层，也不显示返回与关闭按钮。 */
   embedded?: boolean;
+  /** Inbox 模式下默认打开的页签。 */
+  initialTab?: InboxTab;
+  /** Inferences 视图作用域：Documents 仅展示已确认/历史，Inbox 仅展示待审。 */
+  inferenceScope?: 'documents' | 'inbox' | 'all';
   /** 供外层窗口转发键盘事件：焦点停在窗口上时也能操作内嵌的审核区。 */
   keyHandler?: { current: ((event: KeyboardEvent<HTMLDivElement>) => void) | null };
 }) {
@@ -93,21 +112,33 @@ export function PendingReview({
   const [action, setAction] = useState<PendingAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState(0);
-  const [maintenance, setMaintenance] = useState(false);
+  const [inboxTab, setInboxTab] = useState<InboxTab>(initialTab);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const list = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
+  const childKeyHandler = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
   const pending = panel.kind === 'pending';
+  const inboxMode = pending && !embedded;
   const editing = draft !== null;
+  const inferenceFilters = inferenceScope === 'documents' ? INFERENCE_FILTERS_DOCUMENTS : INFERENCE_FILTERS_ALL;
   const needle = query.trim().toLowerCase();
-  const rows = panel.rows.filter(row =>
-    (pending || row.status === INFERENCE_FILTERS[filter][0])
+  const scopedRows = pending
+    ? panel.rows
+    : inferenceScope === 'inbox'
+      ? panel.rows.filter(row => row.status === 'hypothesis')
+      : inferenceScope === 'documents'
+        ? panel.rows.filter(row => row.status === 'confirmed' || row.status === 'deprecated')
+        : panel.rows;
+  const rows = scopedRows.filter(row =>
+    (pending || inferenceScope === 'inbox' || row.status === inferenceFilters[filter]?.[0])
     && (!needle || [row.text, row.topic, row.id, row.question].some(value => value?.toLowerCase().includes(needle))));
   const selected = rows.find((row) => row.id === selectedId);
   const reviewable = selected && (pending || selected.status === 'hypothesis' || selected.status === 'confirmed');
   const unchanged = pending && action === 'edit' && draft?.trim() === selected?.text.trim();
+
+  useEffect(() => { setInboxTab(initialTab); }, [initialTab]);
 
   const chooseFilter = (index: number) => {
     setFilter(index);
@@ -141,6 +172,18 @@ export function PendingReview({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (inboxMode && inboxTab !== 'facts') {
+      if (inboxTab === 'inferences') {
+        childKeyHandler.current?.(event);
+        if (event.defaultPrevented) return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       if (embedded) {
         // 页签内不关闭 Documents：逐级收起进行中的确认或编辑，其余交给外层窗口。
@@ -172,10 +215,10 @@ export function PendingReview({
     }
     if (busy || draft !== null || action !== null || event.target instanceof HTMLInputElement
       || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!pending && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    if (!pending && inferenceScope !== 'inbox' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault();
       const step = event.key === 'ArrowLeft' ? -1 : 1;
-      chooseFilter((filter + step + INFERENCE_FILTERS.length) % INFERENCE_FILTERS.length);
+      chooseFilter((filter + step + inferenceFilters.length) % inferenceFilters.length);
     } else if (event.key === 'PageUp' || event.key === 'PageDown') {
       event.preventDefault();
       detail.current?.scrollBy?.({ top: detail.current.clientHeight * (event.key === 'PageUp' ? -1 : 1) });
@@ -199,50 +242,34 @@ export function PendingReview({
     return () => { keyHandler.current = null; };
   });
 
-  if (pending && maintenance) return <MaintenanceReview onBack={() => setMaintenance(false)} onClose={onClose} />;
+  const visibleCount = pending ? panel.count : scopedRows.length;
+  const inboxBusy = busy || editing || action !== null;
 
-  const content = (
+  const factsBody = (
     <>
-      {onBack && <DocumentNavigation onBack={onBack} onClose={onClose}
-        backDisabled={busy || editing || action !== null} closeDisabled={busy} />}
-      <header className="pending-header">
-        <div>
-          <div className="confirm-title">{onBack || embedded ? 'Inferences' : panel.title}</div>
-          <div className="pending-meta" role="status">
-            {panel.loading ? (pending ? 'Loading candidates…' : 'Loading inferences…')
-              : panel.loadError && !panel.rows.length ? null : pending
-              ? (panel.count === 0 ? 'No pending candidates' : `${panel.count} pending`)
-              : (panel.count === 0 ? 'No inferences' : `${panel.count} inferences`)}
-          </div>
-        </div>
-        {!onBack && !embedded && <button type="button" className="icon-button" aria-label={`Close ${panel.title.toLowerCase()}`}
-          disabled={busy} onClick={onClose}>×</button>}
-      </header>
-      {pending && <button type="button" className="maintenance-tab" disabled={busy || editing || action !== null}
-        onClick={() => setMaintenance(true)}>Maintenance suggestions</button>}
       {panel.loadError && (
         <div className="review-load-error">
           <span role="alert">{panel.loadError}</span>
           <button type="button" onClick={onRetry}>Retry</button>
         </div>
       )}
-      {panel.rows.length > 0 && (
+      {scopedRows.length > 0 && (
         <label className="review-search">
           <SearchIcon size={16} />
           <input type="search" value={query} aria-label={pending ? 'Search pending' : 'Search inferences'}
-            placeholder={pending ? 'Search pending' : 'Search inferences'} disabled={busy || editing || action !== null}
+            placeholder={pending ? 'Search pending' : 'Search inferences'} disabled={inboxBusy}
             onChange={event => { setQuery(event.target.value); setSelectedId(null); setError(''); }} />
         </label>
       )}
-      {!pending && panel.rows.length > 0 && (
+      {!pending && inferenceScope !== 'inbox' && scopedRows.length > 0 && (
         <div className="review-filters" role="group" aria-label="Inference status">
-          {INFERENCE_FILTERS.map(([key, label], index) => (
+          {inferenceFilters.map(([key, label], index) => (
             <button type="button" key={key} aria-pressed={filter === index}
-              disabled={busy || editing || action !== null} onClick={() => chooseFilter(index)}>{label}</button>
+              disabled={inboxBusy} onClick={() => chooseFilter(index)}>{label}</button>
           ))}
         </div>
       )}
-      {panel.rows.length > 0 && (
+      {scopedRows.length > 0 && (
         <div className={`pending-body${selected ? ' has-selection' : ''}`}>
           <div className="panel-options pending-list" aria-label={pending ? 'Candidates' : 'Inferences'} role="group" ref={list}>
             {!rows.length && <p className="pending-meta">{needle ? 'No matches.' : 'No inferences match this status.'}</p>}
@@ -311,12 +338,54 @@ export function PendingReview({
     </>
   );
 
+  const content = (
+    <>
+      {onBack && <DocumentNavigation onBack={onBack} onClose={onClose}
+        backDisabled={inboxBusy} closeDisabled={busy} />}
+      <header className="pending-header">
+        <div>
+          <div className="confirm-title">
+            {inboxMode ? 'Inbox' : onBack || embedded ? (inferenceScope === 'inbox' ? 'Pending inferences' : 'Inferences') : panel.title}
+          </div>
+          {(!inboxMode || inboxTab === 'facts') && (
+            <div className="pending-meta" role="status">
+              {panel.loading ? (pending ? 'Loading candidates…' : 'Loading inferences…')
+                : panel.loadError && !panel.rows.length ? null : pending
+                ? (visibleCount === 0 ? 'No pending candidates' : `${visibleCount} pending`)
+                : (visibleCount === 0
+                  ? (inferenceScope === 'inbox' ? 'No pending inferences' : 'No confirmed inferences')
+                  : `${visibleCount} ${visibleCount === 1 ? 'inference' : 'inferences'}`)}
+            </div>
+          )}
+        </div>
+        {!onBack && !embedded && <button type="button" className="icon-button" aria-label={`Close ${panel.title.toLowerCase()}`}
+          disabled={busy} onClick={onClose}>×</button>}
+      </header>
+      {inboxMode && (
+        <TabBar
+          tabs={INBOX_TABS}
+          active={inboxTab}
+          onChange={(next) => { if (!inboxBusy) setInboxTab(next); }}
+          idPrefix="inbox"
+          ariaLabel="Inbox sections"
+        />
+      )}
+      {inboxMode && inboxTab === 'inferences' ? (
+        <InferenceReview scope="inbox" keyHandler={childKeyHandler} />
+      ) : inboxMode && inboxTab === 'suggestions' ? (
+        <MaintenanceReview embedded onClose={onClose} />
+      ) : (
+        factsBody
+      )}
+    </>
+  );
+
   if (embedded) {
     return <div className="pending-review pending-embedded" onKeyDown={onKeyDown}>{content}</div>;
   }
   return (
-    <CommandDialog title={panel.title} className={`command-panel pending-review${pending ? ' pending-drawer' : onBack ? ' document-subview' : ''}`}
-      overlayClass={pending ? 'pending-drawer-overlay' : onBack ? 'fixed-panel-overlay' : ''}
+    <CommandDialog title={inboxMode ? 'Inbox' : panel.title} className={`command-panel pending-review${inboxMode ? ' inbox-dialog' : onBack ? ' document-subview' : ''}`}
+      overlayClass={inboxMode || onBack ? 'fixed-panel-overlay' : ''}
       onClose={() => { if (!busy && !editing && !action) onClose(); }} onKeyDown={onKeyDown}>
       {content}
     </CommandDialog>

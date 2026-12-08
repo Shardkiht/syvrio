@@ -13,7 +13,7 @@ afterEach(() => vi.restoreAllMocks());
 function open() {
   const regular = vi.fn();
   render(<PendingReview panel={{kind:'pending', title:'Pending', rows:[], count:0}} onRetry={vi.fn()} onResolve={regular} onClose={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button',{name:'Maintenance suggestions'}));
+  fireEvent.click(screen.getByRole('tab',{name:'Suggestions'}));
   return regular;
 }
 it('shows the drawer before loading and requires direction, boundaries and a second confirmation', async () => {

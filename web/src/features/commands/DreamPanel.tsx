@@ -20,6 +20,7 @@ const failureReason: Record<string, string> = {
   DreamOutputTruncated: 'The model reached its output limit.',
   ValidationError: 'The last model response failed validation.',
   TimeoutError: 'The last attempt timed out.',
+  RateLimitError: 'The provider rate-limited the last request.',
 };
 
 function describeRun(panel: DreamPanelState): string {

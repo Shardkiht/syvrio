@@ -1,5 +1,6 @@
 
 import type {
+  BackgroundStatus,
   CancelResponse,
   ChatRequest,
   CommandCatalogResponse,
@@ -9,6 +10,7 @@ import type {
   ActionResponse,
   CreateSessionResponse,
   DeleteSessionResponse,
+  DistillationStatus,
   HealthResponse,
   ProviderActionRequest,
   ProviderListResponse,
@@ -90,6 +92,10 @@ export function attachmentUrl(sessionId: string, messageId: string, fileId: stri
 }
 
 export const api = {
+  backgroundStatus: (signal?: AbortSignal) =>
+    jsonRequest<BackgroundStatus>('/api/background/status', { signal, cache: 'no-store' }),
+  retryDistillation: () =>
+    jsonRequest<DistillationStatus>('/api/background/distillation/retry', { method: 'POST' }),
   maintenance: (after: number, signal: AbortSignal) =>
     jsonRequest<MaintenancePage>(`/api/maintenance?after=${after}`, { signal, cache: 'no-store' }),
   runMaintenance: () => jsonRequest<MaintenanceJob>('/api/maintenance/run', { method: 'POST' }),

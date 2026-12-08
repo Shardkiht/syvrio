@@ -53,7 +53,7 @@ def generate(service, user: str, answer: str) -> str:
     except ChatModelError:
         return ""
     # 分别限制对话两侧的长度，避免一次长粘贴挤掉回答。
-    budget = min(480, max(32, service.config.chat.context_window // 8))
+    budget = 480
     payload = {
         "question": truncate_to_tokens(user, budget),
         "answer": truncate_to_tokens(answer, budget),

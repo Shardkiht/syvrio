@@ -298,9 +298,37 @@
 }
 /* Documents 与 Settings 同样使用固定高度：窗口尺寸不随条目多少变化，
    列表与详情在窗口内滚动，切换页签时面板不跳动。 */
-.fixed-panel-overlay > .command-panel.topics-browser {
+.fixed-panel-overlay > .command-panel.topics-browser,
+.fixed-panel-overlay > .command-panel.inbox-dialog,
+.fixed-panel-overlay > .command-panel.background-panel {
   height: min(656px, 100%);
   max-height: 100%;
+}
+.inbox-dialog .pending-body {
+  min-height: 0;
+  flex: 1;
+}
+.inbox-dialog .pending-embedded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  flex: 1;
+  min-height: 0;
+}
+.inbox-dialog .pending-embedded .pending-body {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.inbox-dialog .pending-list,
+.inbox-dialog .pending-detail,
+.inbox-dialog .pending-embedded .pending-list,
+.inbox-dialog .pending-embedded .pending-detail {
+  max-height: none;
+  min-height: 0;
+}
+.inbox-dialog .pending-embedded .pending-footer {
+  flex: none;
 }
 
 .sidebar-chat-search mark, .topics-browser mark {

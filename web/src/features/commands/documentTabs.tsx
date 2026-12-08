@@ -73,9 +73,13 @@ export function DocumentResult({ line, onRun }: { line: string; onRun: (line: st
 
 const INFERENCE_VERBS: Record<PendingAction, string> = { approve: 'confirm', reject: 'reject', edit: 'correct' };
 
-/** Documents 的 Inferences 页签：在窗口内加载并审核推断，复用审核面板的内嵌模式。 */
-export function InferenceReview({ keyHandler }: {
+/** Documents 或 Inbox 的 Inferences 页签：按 scope 展示已生效/历史推断或待审推断。 */
+export function InferenceReview({
+  keyHandler,
+  scope = 'documents',
+}: {
   keyHandler?: { current: ((event: KeyboardEvent<HTMLDivElement>) => void) | null };
+  scope?: 'documents' | 'inbox';
 }) {
   // 缓存先行显示，随后由本次读取覆盖；缓存只在内存里，刷新页面即清空。
   const [panel, setPanel] = useState<ReviewPanel | null>(() => {
@@ -130,5 +134,5 @@ export function InferenceReview({ keyHandler }: {
     ) : <p className="topics-notice" role="status">Loading inferences…</p>;
   }
   return <PendingReview panel={panel} onRetry={() => setAttempt((value) => value + 1)}
-    onResolve={resolve} onClose={() => {}} embedded keyHandler={keyHandler} />;
+    onResolve={resolve} onClose={() => {}} embedded inferenceScope={scope} keyHandler={keyHandler} />;
 }

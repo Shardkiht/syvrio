@@ -213,8 +213,31 @@ class WebShareConfig:
 
 
 @dataclass(slots=True)
+class BackgroundConfig:
+    min_request_interval: float = DEFAULTS["background"]["min_request_interval"]
+
+
+@dataclass(slots=True)
+class DistillationConfig:
+    context_window: int = DEFAULTS["distillation"]["context_window"]
+    chunk_max_chars: int = DEFAULTS["distillation"]["chunk_max_chars"]
+
+
+@dataclass(slots=True)
+class MaintenanceConfig:
+    context_window: int = DEFAULTS["maintenance"]["context_window"]
+    max_shortlist: int = DEFAULTS["maintenance"]["max_shortlist"]
+    interval_hours: float = DEFAULTS["maintenance"]["interval_hours"]
+
+
+@dataclass(slots=True)
 class DreamConfig:
     context_window: int = DEFAULTS["dream"]["context_window"]
+    profile_batch_items: int = DEFAULTS["dream"]["profile_batch_items"]
+    profile_batch_tokens: int = DEFAULTS["dream"]["profile_batch_tokens"]
+    infer_batch_items: int = DEFAULTS["dream"]["infer_batch_items"]
+    infer_batch_tokens: int = DEFAULTS["dream"]["infer_batch_tokens"]
+    resume_interval_hours: float = DEFAULTS["dream"]["resume_interval_hours"]
 
 
 @dataclass(slots=True)
@@ -229,6 +252,9 @@ class Config:
     auto_push: bool = DEFAULTS["auto_push"]
     runtime: str = DEFAULTS["runtime"]
     web_share: WebShareConfig = field(default_factory=WebShareConfig, kw_only=True)
+    background: BackgroundConfig = field(default_factory=BackgroundConfig, kw_only=True)
+    distillation: DistillationConfig = field(default_factory=DistillationConfig, kw_only=True)
+    maintenance: MaintenanceConfig = field(default_factory=MaintenanceConfig, kw_only=True)
     dream: DreamConfig = field(default_factory=DreamConfig, kw_only=True)
     _baseline: dict | None = field(default=None, repr=False, compare=False, kw_only=True)
     _update_lock: Lock = field(default_factory=Lock, init=False, repr=False, compare=False)
@@ -347,8 +373,18 @@ def _validate_config(data: dict) -> None:
         "search.fetch_timeout",
         "recall.rewrite_timeout",
         "retrieval.default_limit",
+        "distillation.context_window",
+        "distillation.chunk_max_chars",
         "distillation.recall_limit",
+        "maintenance.context_window",
+        "maintenance.max_shortlist",
+        "maintenance.interval_hours",
         "dream.context_window",
+        "dream.profile_batch_items",
+        "dream.profile_batch_tokens",
+        "dream.infer_batch_items",
+        "dream.infer_batch_tokens",
+        "dream.resume_interval_hours",
         "search.max_engines",
         "search.timeout_budget",
         "search.max_requests",
@@ -364,6 +400,7 @@ def _validate_config(data: dict) -> None:
         "search.cache_ttl",
         "search.max_search_engines",
         "recall.cue_limit",
+        "background.min_request_interval",
         "dream.default_budget",
     ):
         _validate_range(data, name)
@@ -390,6 +427,9 @@ def _settings_data(config: Config) -> dict:
     llm["recent_models"] = [list(pair) for pair in llm["recent_models"]]
     for section, names in MEMORY_SECTIONS.items():
         data[section] = {name: data["chat"].pop(name) for name in names}
+    data["background"].update(asdict(config.background))
+    data["distillation"].update(asdict(config.distillation))
+    data["maintenance"].update(asdict(config.maintenance))
     data["dream"].update(asdict(config.dream))
     return data
 
@@ -433,6 +473,9 @@ def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
         auto_push=data["auto_push"],
         llm=LLMConfig(**llm),
         chat=ChatConfig(**_options(ChatConfig, chat)),
+        background=BackgroundConfig(**_options(BackgroundConfig, data["background"])),
+        distillation=DistillationConfig(**_options(DistillationConfig, data["distillation"])),
+        maintenance=MaintenanceConfig(**_options(MaintenanceConfig, data["maintenance"])),
         dream=DreamConfig(**_options(DreamConfig, data["dream"])),
         git=GitConfig(**_options(GitConfig, data["git"])),
         retrieval=RetrievalConfig(**retrieval),

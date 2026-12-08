@@ -51,6 +51,7 @@ class DreamCommandHandler:
             "ValidationError",
             "TimeoutError",
             "DreamOutputTruncated",
+            "RateLimitError",
         ):
             error_type = "DreamError"
         pause_reason = status["pause_reason"]

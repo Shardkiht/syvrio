@@ -103,6 +103,80 @@ class BackgroundMemory:
     def pending_titles(self, session_ids: list[str]) -> set[str]:
         return pending_title_ids(self.service.paths, session_ids)
 
+    def distillation_status(self) -> dict:
+        now = time.time()
+        paths = list_jobs(self.service.paths, "distillation")
+        queued = 0
+        failed = 0
+        max_failures = 0
+        next_retry_at: float | None = None
+        last_error: str | None = None
+        for path in paths:
+            job = read_job(path)
+            if not job:
+                continue
+            queued += 1
+            failures = int(job.get("failures", 0) or 0)
+            if failures > 0:
+                failed += 1
+                max_failures = max(max_failures, failures)
+                if job.get("error"):
+                    last_error = str(job["error"])
+                retry_at = float(job.get("retry_at", 0) or 0)
+                if retry_at > now and (next_retry_at is None or retry_at < next_retry_at):
+                    next_retry_at = retry_at
+        with transaction(self.service.paths, write=False):
+            active_session = self._working_sessions.get("distillation")
+        if active_session:
+            state = "running"
+        elif failed > 0 and (next_retry_at is not None or queued == failed):
+            state = "failed"
+        elif queued > 0:
+            state = "queued"
+        else:
+            state = "idle"
+        return {
+            "state": state,
+            "queued": queued,
+            "failed": failed,
+            "max_failures": max_failures,
+            "next_retry_at": next_retry_at,
+            "error": last_error,
+        }
+
+    def retry_failed_distillation(self) -> dict:
+        changed = False
+        for path in list_jobs(self.service.paths, "distillation"):
+            with transaction(self.service.paths):
+                job = read_job(path)
+                if job and job.get("retry_at", 0) > 0:
+                    job["retry_at"] = 0
+                    save_job(path, job)
+                    changed = True
+        if changed:
+            self._signals["distillation"].set()
+        return self.distillation_status()
+
+    def status(self) -> dict:
+        dream = self.dream_status()
+        raw_error = dream.get("error")
+        if raw_error and raw_error not in (
+            "ValidationError",
+            "TimeoutError",
+            "DreamOutputTruncated",
+            "RateLimitError",
+        ):
+            dream["error"] = "DreamError"
+        maintenance = {
+            **self.maintenance.status(),
+            "pending_count": self.service.maintenance_reviews.pending_count(),
+        }
+        return {
+            "dream": dream,
+            "maintenance": maintenance,
+            "distillation": self.distillation_status(),
+        }
+
     def dream_status(self) -> dict:
         status = self.dream.status(live=True)
         state = status["state"]
@@ -154,10 +228,7 @@ class BackgroundMemory:
                             if admitted:
                                 progressed = self.maintenance.tick(stop)
                 elif lane == "dream":
-                    if (
-                        self.service.config.chat.auto_reflect
-                        and (self.schedule.next_at() or 0) <= time.time()
-                    ):
+                    if self.service.config.chat.auto_reflect and self.schedule.due():
                         with self._work_slot() as admitted:
                             if admitted:
                                 self.schedule.tick()
@@ -221,6 +292,7 @@ class BackgroundMemory:
                     failures = job.get("failures", 0) + 1
                     job.update(
                         failures=failures,
+                        error=type(exc).__name__,
                         retry_at=time.time() + min(3600, 5 * 2 ** min(10, failures - 1)),
                     )
                     save_job(path, job)

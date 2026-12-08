@@ -1,7 +1,7 @@
 /* 对话区右侧的消息导航：绝对定位在 .thread 内，只占侧边中间一段，不参与列表的 flex 布局。 */
 .message-rail {
-  /* 展开用缓出曲线，先快后慢收住，避免生硬的线性位移。 */
-  --rail-ease: cubic-bezier(.22, 1, .36, 1);
+  /* 展开用平缓的缓出曲线，前段不过冲、后段稳稳收住。 */
+  --rail-ease: cubic-bezier(.25, .8, .25, 1);
   --rail-duration: 420ms;
   /* 被抽稀的横条展开时慢慢长回来，比平移更慢，避免一排横条同时「蹦」出来。 */
   --rail-grow-duration: 2100ms;
@@ -41,7 +41,7 @@
   background: var(--panel-3);
   /* 展开时只做平移：位移由脚本给出目标位置，这里只负责过渡。 */
   transition: transform var(--rail-duration) var(--rail-ease), background var(--control-motion),
-    clip-path var(--rail-grow-duration) var(--rail-ease);
+    opacity var(--rail-duration) var(--rail-ease), clip-path var(--rail-grow-duration) var(--rail-ease);
 }
 /* 收起时被抽稀的横条用裁剪压成一条线：占位与高度不变，展开时平滑长出来，
    既没有淡入淡出，也不会因为高度变化让整排横条重新分布。 */
@@ -71,7 +71,7 @@
   z-index: 1;
   /* 浮窗与横条平移同时淡入并缓慢放大，用同一条缓动曲线；缩放原点贴着刻度条一侧。 */
   opacity: 0;
-  scale: .94;
+  scale: .92;
   transform-origin: 100% 50%;
   transition: opacity var(--rail-duration) var(--rail-ease), scale var(--rail-duration) var(--rail-ease);
   width: max-content;

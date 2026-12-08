@@ -112,12 +112,13 @@ describe('message rail', () => {
     }
   });
 
-  it('translates the rail ticks onto the matching list rows while the list fades in', () => {
+  it('translates the rail ticks onto the matching list rows while the list fades in', async () => {
     render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
     expect(nav().getAttribute('data-phase')).toBe('idle');
     fireEvent.pointerEnter(nav());
     // 展开即进入展开态：横条拿到目标位移，浮窗同步淡入。
     expect(nav().getAttribute('data-phase')).toBe('open');
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
     expect(ticks()[0].style.transform).toContain('translate(');
     expect(panelRows()[0].querySelector('.message-rail-row-slot')).toBeTruthy();
   });
@@ -190,9 +191,10 @@ describe('message rail', () => {
     }
   });
 
-  it('re-aligns newly added ticks while the panel stays open', () => {
+  it('re-aligns newly added ticks while the panel stays open', async () => {
     const { rerender } = render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
     fireEvent.pointerEnter(nav());
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
     expect(ticks()).toHaveLength(3);
     rerender(<Harness rows={[...rows, { id: 'u4', text: 'fourth question' }]} scrollHeight={2800} clientHeight={400} />);
     expect(ticks()).toHaveLength(4);

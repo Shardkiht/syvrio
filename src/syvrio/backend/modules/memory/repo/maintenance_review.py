@@ -64,6 +64,18 @@ class MaintenanceReviews:
             "source_archived": bool(source.get("archived")),
         }
 
+    def pending_count(self) -> int:
+        with transaction(self.service.paths, write=False) as db:
+            row = db.execute(
+                """SELECT COUNT(*) FROM maintenance_suggestions s
+                   JOIN memories a ON a.id=s.first_id AND a.revision=s.first_revision
+                   JOIN memories b ON b.id=s.second_id AND b.revision=s.second_revision
+                   JOIN topics ta ON ta.name=a.topic JOIN topics tb ON tb.name=b.topic
+                   WHERE s.state='pending' AND a.status='active' AND b.status='active'
+                     AND NOT ta.archived AND NOT tb.archived"""
+            ).fetchone()
+            return int(row[0]) if row else 0
+
     def pending(self, after=0, limit=20):
         with transaction(self.service.paths, write=False) as db:
             rows = db.execute(

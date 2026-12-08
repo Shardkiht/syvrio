@@ -22,7 +22,9 @@ MEMORY_SECTIONS = {
         "cue_limit",
         "rewrite_timeout",
     ),
+    "background": (),
     "distillation": ("extract_on_exit", "recall_limit"),
+    "maintenance": (),
     "dream": ("auto_reflect", "dream_auto_interval_hours", "default_budget"),
 }
 

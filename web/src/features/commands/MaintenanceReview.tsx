@@ -3,9 +3,54 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { usePageHidden } from '../../shared/usePageHidden';
 import { formatLocalTimestamp } from '../../shared/time';
-import type { MaintenanceDecision, MaintenancePage, MaintenanceSuggestion } from '../../types';
+import type { MaintenanceDecision, MaintenanceJob, MaintenancePage, MaintenanceSuggestion } from '../../types';
 import { CommandDialog } from './CommandUI';
 import './maintenance.css';
+
+const maintenanceErrorText: Record<string, string> = {
+  RateLimitError: 'The provider rate-limited the last request.',
+  TimeoutError: 'The last attempt timed out.',
+  ValidationError: 'The last model response failed validation.',
+};
+
+const maintenanceStateLabel: Record<MaintenanceJob['state'], string> = {
+  idle: 'Idle',
+  queued: 'Running',
+  failed: 'Failed',
+  completed: 'Completed',
+};
+
+function formatUnix(seconds?: number | null): string | null {
+  if (!seconds || !Number.isFinite(seconds)) return null;
+  return formatLocalTimestamp(new Date(seconds * 1000).toISOString());
+}
+
+function describeJob(job: MaintenanceJob): string {
+  if (job.state === 'queued') {
+    return job.through != null ? `Checking memories · Audit ${job.cursor} / ${job.through}` : 'Checking memories…';
+  }
+  if (job.state === 'failed') {
+    const reason = (job.error && maintenanceErrorText[job.error]) || (job.error ? `Check failed (${job.error}).` : 'The last check failed.');
+    const retry = job.next_at && job.next_at * 1000 > Date.now() ? formatUnix(job.next_at) : null;
+    return retry ? `${reason} Next retry at ${retry}.` : `${reason} A retry is pending.`;
+  }
+  if (job.state === 'completed') return 'The last check finished.';
+  return 'Ready to check saved memories for duplicates and conflicts.';
+}
+
+function jobProgress(job: MaintenanceJob): { visible: boolean; percent: number; indeterminate: boolean } {
+  if (job.state !== 'queued' && job.state !== 'failed') {
+    return { visible: false, percent: 0, indeterminate: false };
+  }
+  const through = job.through ?? 0;
+  const start = job.start_cursor ?? 0;
+  const span = through - start;
+  if (span <= 0) {
+    return { visible: job.state === 'queued', percent: 0, indeterminate: true };
+  }
+  const done = Math.max(0, Math.min(span, job.cursor - start));
+  return { visible: true, percent: Math.round((done / span) * 100), indeterminate: false };
+}
 
 function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResolved: () => void }) {
   const [mode, setMode] = useState<'deprecate' | 'transition'>('deprecate');
@@ -76,7 +121,15 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
   </article>;
 }
 
-export function MaintenanceReview({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
+export function MaintenanceReview({
+  onBack,
+  onClose,
+  embedded = false,
+}: {
+  onBack?: () => void;
+  onClose: () => void;
+  embedded?: boolean;
+}) {
   const [pages, setPages] = useState([0]);
   const after = pages[pages.length - 1];
   const [version, refresh] = useState(0);
@@ -116,17 +169,85 @@ export function MaintenanceReview({ onBack, onClose }: { onBack: () => void; onC
     finally { setRunning(false); }
   }
   function navigate(next: number[]) { setPage(null); setPages(next); }
+  const job = page?.job;
+  const progress = job ? jobProgress(job) : null;
+  const actionLabel = running
+    ? 'Starting…'
+    : job?.state === 'queued'
+      ? 'Checking…'
+      : job?.state === 'failed'
+        ? 'Retry now'
+        : 'Run check';
+  const nextTime = job?.next_at && job.next_at * 1000 > Date.now() ? formatUnix(job.next_at) : null;
+  const startedTime = formatUnix(job?.started_at);
+  const completedTime = formatUnix(job?.completed_at);
+
+  if (embedded) {
+    return (
+      <div className="maintenance-embedded">
+        <div className="maintenance-embedded-bar">
+          <span className="pending-meta" role="status">
+            {!page && !error ? 'Loading suggestions…'
+              : page ? (page.items.length === 0 ? 'No pending suggestions' : `${page.items.length}${page.next != null ? '+' : ''} suggestions`) : ''}
+          </span>
+          <button type="button" disabled={refreshing} onClick={() => { setRefreshing(true); refresh(n => n + 1); }}>
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <div className="maintenance-list">{page?.items.map(item => <Suggestion key={item.id} item={item}
+          onResolved={() => { setPage(p => p && {...p, items:p.items.filter(v => v.id !== item.id)}); refresh(n => n + 1); }} />)}
+          {page && !page.items.length && <p>No maintenance suggestions on this page.</p>}</div>
+        {(pages.length > 1 || page?.next != null) && (
+          <footer>{pages.length > 1 && <button onClick={() => navigate(pages.slice(0,-1))}>Previous page</button>}
+            {page?.next != null && <button onClick={() => navigate([...pages, page.next!])}>Next page</button>}</footer>
+        )}
+      </div>
+    );
+  }
+
   return <CommandDialog title="Maintenance suggestions" className="command-panel pending-review pending-drawer"
     overlayClass="pending-drawer-overlay" onClose={onClose}>
-    <header className="pending-header"><div><button onClick={onBack}>← Pending</button>
+    <header className="pending-header"><div>{onBack && <button onClick={onBack}>← Pending</button>}
       <h2 className="confirm-title">Maintenance suggestions</h2></div>
       <button className="icon-button" aria-label="Close maintenance" onClick={onClose}>×</button></header>
-    <div className="maintenance-controls"><button disabled={running || !page || page.job.state === 'queued'} onClick={() => void run()}>
-      {running ? 'Starting…' : page?.job.state === 'queued' ? 'Checking…' : 'Run check'}</button>
-      <button disabled={refreshing} onClick={() => { setRefreshing(true); refresh(n => n + 1); }}>
-        {refreshing ? 'Refreshing…' : 'Refresh'}</button>
-      <span role="status">{page?.job.state === 'queued' ? `Audit ${page.job.cursor} / ${page.job.through}` :
-        page?.job.state === 'failed' ? `Check failed · ${page.job.error}` : page?.job.state}</span></div>
+    <div className="maintenance-status-card" data-state={job?.state ?? 'loading'}>
+      <div className="maintenance-controls">
+        <button className={job?.state === 'failed' ? 'maintenance-retry' : undefined}
+          disabled={running || !job || job.state === 'queued'} onClick={() => void run()}>
+          {actionLabel}
+        </button>
+        <button disabled={refreshing} onClick={() => { setRefreshing(true); refresh(n => n + 1); }}>
+          {refreshing ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </div>
+      {job && <p className="maintenance-summary" role="status">{describeJob(job)}</p>}
+      {progress?.visible && (
+        <div className="maintenance-progress">
+          <div className="maintenance-progress-bar" role="progressbar"
+            aria-label="Maintenance progress"
+            aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={progress.indeterminate ? undefined : progress.percent}>
+            <span className={progress.indeterminate ? 'maintenance-progress-fill is-indeterminate' : 'maintenance-progress-fill'}
+              style={progress.indeterminate ? undefined : { width: `${progress.percent}%` }} />
+          </div>
+          {!progress.indeterminate && <span className="maintenance-progress-pct">{progress.percent}%</span>}
+        </div>
+      )}
+      {job && (
+        <dl className="maintenance-stats">
+          <div><dt>State</dt><dd>{maintenanceStateLabel[job.state] ?? job.state}</dd></div>
+          <div><dt>Audit cursor</dt><dd>{job.through != null ? `${job.cursor} / ${job.through}` : job.cursor}</dd></div>
+          {job.checked != null && <div><dt>Checked</dt><dd>{job.checked}</dd></div>}
+          <div><dt>Pending</dt><dd>{page.items.length}{page.next != null ? '+' : ''}</dd></div>
+          {job.suggestions_found != null && <div><dt>Found (last run)</dt><dd>{job.suggestions_found}</dd></div>}
+          {(job.failures ?? 0) > 0 && <div><dt>Failures</dt><dd>{job.failures}</dd></div>}
+          {startedTime && <div><dt>Started</dt><dd>{startedTime}</dd></div>}
+          {completedTime && job.state === 'completed' && <div><dt>Completed</dt><dd>{completedTime}</dd></div>}
+          {nextTime && <div><dt>{job.state === 'failed' ? 'Next retry' : 'Next check'}</dt><dd>{nextTime}</dd></div>}
+        </dl>
+      )}
+    </div>
     {error && <p role="alert">{error}</p>}
     {!page && !error && <p role="status">Loading suggestions…</p>}
     <div className="maintenance-list">{page?.items.map(item => <Suggestion key={item.id} item={item}

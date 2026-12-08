@@ -1,7 +1,7 @@
 # 这里只填写需要覆盖内置默认值的本地配置。
 # 用 --config 或 SYVRIO_CONFIG 指定此文件。同目录还可按用途提供配置：
 # models.toml 的 [llm]、chat.toml 的 [chat]，以及 memory.toml 的
-# [retrieval]、[retrieval.embedding]、[recall]、[distillation] 和 [dream]。
+# [retrieval]、[retrieval.embedding]、[recall]、[background]、[distillation]、[maintenance] 和 [dream]。
 # 完整的内置配置见 src/syvrio/backend/infra/config/defaults/。
 #
 # vault = "~/my-syvrio-vault"
@@ -19,5 +19,20 @@
 # default_limit = 15
 # [retrieval.embedding]
 # query_prefix = ""
+# [background]
+# min_request_interval = 1.5
+# [distillation]
+# context_window = 200000
+# chunk_max_chars = 8000
+# [maintenance]
+# context_window = 200000
+# max_shortlist = 160
+# interval_hours = 168.0
 # [dream]
 # context_window = 200000
+# profile_batch_items = 300
+# profile_batch_tokens = 24000
+# infer_batch_items = 80
+# infer_batch_tokens = 16000
+# dream_auto_interval_hours = 168.0
+# resume_interval_hours = 1.0

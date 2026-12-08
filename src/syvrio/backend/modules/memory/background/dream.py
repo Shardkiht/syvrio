@@ -8,6 +8,7 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime
 from threading import Event, Lock
 
 from syvrio.backend.modules.memory.models import ProfileSummaryResponse, ReflectionResponse
@@ -131,24 +132,26 @@ class Dream:
                 if self._active_request == request:
                     self._active_request = None
 
-    def request(self, *, retry_now: bool = False) -> str:
+    def request(self, *, retry_now: bool = False, fresh: bool = False) -> str:
         max_requests = self.service.config.chat.default_budget
         with self.service.work.write():
             job = read_job(self.path) or {}
-            if job.get("state") == "queued":
+            if not fresh and job.get("state") == "queued":
                 # 检查点已到期或正在处理时，逐字节保留原文件。
                 if retry_now and job.get("retry_at", 0) > time.time():
                     job["retry_at"] = 0
                     save_job(self.path, job)
                 return job["id"]
-            if job.get("state") == "paused" and not max_requests:
+            if not fresh and job.get("state") == "paused" and not max_requests:
                 return job["id"]
-            if job.get("state") not in {"paused", "failed"}:
+            if fresh or job.get("state") not in {"paused", "failed"}:
                 commit = self.service.store.evidence_commit()
                 facts, confirmed, _, _ = self._evidence(commit)
                 profile_total = len(facts) + len(confirmed)
+                generation = job.get("generation", 0)
                 job = {
                     "id": secrets.token_hex(12),
+                    "generation": generation,
                     "phase": "profile",
                     "batch": 0,
                     "cursor": [0, 0],
@@ -178,19 +181,41 @@ class Dream:
         job = self.status()
         return job["state"] == "queued" and job.get("retry_at", 0) <= time.time()
 
+    def resume_due(self, now: float | None = None) -> bool:
+        """同周期内中断（失败或预算耗尽暂停）后，满续跑间隔自动从断点继续。"""
+        if not self.service.config.chat.default_budget:
+            return False
+        job = self.status()
+        if job.get("state") not in {"failed", "paused"}:
+            return False
+        if job.get("state") == "paused" and job.get("error") == "DreamOutputTruncated":
+            return False
+        updated_at = job.get("updated_at")
+        if not updated_at:
+            return False
+        try:
+            elapsed = (time.time() if now is None else now) - datetime.fromisoformat(
+                updated_at
+            ).timestamp()
+        except ValueError:
+            return False
+        return elapsed >= max(60.0, self.service.config.dream.resume_interval_hours * 3600)
+
     def current_evidence_fingerprint(self) -> str:
         return _state(self.service)[3]
 
-    def request_if_needed(self, evidence_fingerprint: str) -> None:
+    def request_if_needed(self, evidence_fingerprint: str, *, fresh: bool = False) -> None:
         """调度器已在当前写事务中复核证据版本，按最新任务和画像状态决定是否入队。"""
         job = read_job(self.path) or {}
+        if job.get("state") == "queued":
+            return
         metadata = self.service.profile.metadata() or {}
         if (
             job.get("state") in {"paused", "failed"}
             or evidence_fingerprint != metadata.get("version")
             or not self.service.profile.read_text()
         ):
-            self.request()
+            self.request(fresh=fresh)
 
     def _evidence(self, commit):
         cached = self._evidence_cache
@@ -210,7 +235,12 @@ class Dream:
         job = dict(checkpoint)
         # 规划和发送使用同一快照，即使用户在请求期间切换了模型。
         settings = self.service.config
-        config = replace(settings, llm=replace(settings.llm), dream=replace(settings.dream))
+        config = replace(
+            settings,
+            llm=replace(settings.llm),
+            dream=replace(settings.dream),
+            background=replace(settings.background),
+        )
         window = effective_context_window(config.llm, config.dream.context_window)
         model = config.llm.litellm_model()
         job["version"] = version
@@ -222,8 +252,17 @@ class Dream:
         phase = job["phase"]
         profile_total = len(facts) + len(confirmed)
         total_items = profile_total + len(facts)
-        evidence = facts + confirmed if phase == "profile" else facts
-        prompt = PROFILE if phase == "profile" else INFER
+        if phase == "profile":
+            evidence = facts + confirmed
+            prompt = PROFILE
+            max_items = config.dream.profile_batch_items
+            token_cap = config.dream.profile_batch_tokens
+        else:
+            # 推断阶段按主题聚类，让同一主题的相关事实尽量落在同一批里以便跨事实归纳。
+            evidence = sorted(facts, key=lambda row: (row.get("topic") or "", row.get("id") or ""))
+            prompt = INFER
+            max_items = config.dream.infer_batch_items
+            token_cap = config.dream.infer_batch_tokens
 
         def payload(batch):
             if phase == "profile":
@@ -236,8 +275,13 @@ class Dream:
 
         minimum_output = 2048 if config.llm.is_spark else 256
         reserve = min(dream_output_ceiling(config.llm), max(minimum_output, window // 4))
+        capped = evidence[: job["cursor"][0] + max_items]
         rows, next_cursor = _next_batch(
-            evidence, job["cursor"], prompt, payload, window - MESSAGE_OVERHEAD - reserve
+            capped,
+            job["cursor"],
+            prompt,
+            payload,
+            min(window - MESSAGE_OVERHEAD - reserve, token_cap),
         )
         request_payload = payload(rows)
         # 检查点仍归本次任务时才预留预算，证据提交号固定至整轮结束。

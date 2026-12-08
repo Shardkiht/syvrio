@@ -1,0 +1,400 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../../api/client';
+import { describeError } from '../../shared/errors';
+import { CheckIcon, RefreshIcon } from '../../shared/Icons';
+import { formatLocalTimestamp } from '../../shared/time';
+import { usePageHidden } from '../../shared/usePageHidden';
+import type { BackgroundStatus, DreamJobStatus, MaintenanceJob } from '../../types';
+import { CommandDialog } from './CommandUI';
+import './background.css';
+
+const POLL_MS = 3000;
+
+const ERROR_TEXT: Record<string, string> = {
+  DreamOutputTruncated: 'The model reached its output limit.',
+  ValidationError: 'The last model response failed validation.',
+  TimeoutError: 'The last attempt timed out.',
+  RateLimitError: 'The provider rate-limited the last request.',
+};
+
+function formatUnix(seconds?: number | null): string | null {
+  if (!seconds || !Number.isFinite(seconds)) return null;
+  return formatLocalTimestamp(new Date(seconds * 1000).toISOString());
+}
+
+function dreamProgress(job: DreamJobStatus) {
+  const active = job.state === 'running' || job.state === 'queued';
+  const completed = job.state === 'completed';
+  const visible = active || completed || job.state === 'paused' || job.state === 'failed';
+  if (!visible) return { visible: false, percent: 0, indeterminate: false, profileDone: false, inferencesDone: false, summary: '' };
+  const total = job.items_total ?? 0;
+  const done = Math.min(job.items_done ?? 0, total);
+  const percent = completed ? 100 : total > 0 ? Math.min(99, Math.round((done / total) * 100)) : 0;
+  const indeterminate = active && total === 0;
+  const profileDone = completed || job.phase === 'hypotheses';
+  const inferencesDone = completed;
+  const parts: string[] = [];
+  if (total > 0) parts.push(`${completed ? total : done} / ${total} items`);
+  if (job.requests) parts.push(`${job.requests} ${job.requests === 1 ? 'request' : 'requests'}`);
+  if (job.proposed) parts.push(`${job.proposed} ${job.proposed === 1 ? 'proposal' : 'proposals'}`);
+  return { visible: true, percent, indeterminate, profileDone, inferencesDone, summary: parts.join(' · ') };
+}
+
+function dreamDescription(job: DreamJobStatus): string {
+  if (job.pause_reason === 'budget_disabled') return 'Paused because dream.default_budget is 0.';
+  if (job.pause_reason === 'budget_exhausted') return 'Used its request budget for this burst. Will auto-resume or run manually.';
+  if (job.pause_reason === 'output_limit') return 'The model reached its output limit. Retry to continue this batch.';
+  const reason = (job.error && ERROR_TEXT[job.error]) || (job.error ? `Last error: ${job.error}.` : 'The last attempt failed.');
+  const retry = job.state === 'queued' && (job.retry_at || job.failures || job.error);
+  if (job.state === 'failed') {
+    const attempts = job.failures && job.failures > 1 ? ` after ${job.failures} failed attempts` : '';
+    return `Stopped${attempts}. ${reason}`;
+  }
+  if (retry) {
+    const next = job.retry_at && job.retry_at * 1000 > Date.now() ? formatUnix(job.retry_at) : null;
+    return next ? `${reason} Next retry at ${next}.` : `${reason} A retry is pending.`;
+  }
+  if (job.state === 'running') return 'Updating your profile and suggesting inferences.';
+  if (job.state === 'queued') return 'Queued to run in the background.';
+  if (job.state === 'completed') return 'The last run finished.';
+  if (job.state === 'paused') return 'Dream is paused.';
+  return 'Ready to summarize your profile and suggest inferences.';
+}
+
+function maintenanceProgress(job: MaintenanceJob) {
+  if (job.state !== 'queued' && job.state !== 'failed') {
+    return { visible: false, percent: 0, indeterminate: false };
+  }
+  const through = job.through ?? 0;
+  const start = job.start_cursor ?? 0;
+  const span = through - start;
+  if (span <= 0) return { visible: job.state === 'queued', percent: 0, indeterminate: true };
+  const done = Math.max(0, Math.min(span, job.cursor - start));
+  return { visible: true, percent: Math.round((done / span) * 100), indeterminate: false };
+}
+
+function maintenanceDescription(job: MaintenanceJob): string {
+  if (job.state === 'queued') {
+    return job.through != null ? `Checking memories · Audit ${job.cursor} / ${job.through}` : 'Checking memories…';
+  }
+  if (job.state === 'failed') {
+    const reason = (job.error && ERROR_TEXT[job.error]) || (job.error ? `Check failed (${job.error}).` : 'The last check failed.');
+    const retry = job.next_at && job.next_at * 1000 > Date.now() ? formatUnix(job.next_at) : null;
+    return retry ? `${reason} Next retry at ${retry}.` : `${reason} A retry is pending.`;
+  }
+  if (job.state === 'completed') return 'The last check finished.';
+  return 'Ready to scan saved memories for duplicates and conflicts.';
+}
+
+function badgeTone(state: string): 'running' | 'attention' | 'done' | 'idle' {
+  if (state === 'running' || state === 'queued') return 'running';
+  if (state === 'failed' || state === 'paused') return 'attention';
+  if (state === 'completed') return 'done';
+  return 'idle';
+}
+
+export function BackgroundPanel({
+  onClose,
+  onOpenInbox,
+  onChanged,
+}: {
+  onClose: () => void;
+  onOpenInbox: (tab: 'facts' | 'inferences' | 'suggestions') => void;
+  onChanged?: () => void;
+}) {
+  const [status, setStatus] = useState<BackgroundStatus | null>(null);
+  const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
+  const [confirmDream, setConfirmDream] = useState(false);
+  const hidden = usePageHidden();
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const next = await api.backgroundStatus(signal);
+      if (signal?.aborted) return;
+      setStatus(next);
+      setError('');
+    } catch (cause) {
+      if (!signal?.aborted) setError(describeError(cause));
+    } finally {
+      if (!signal?.aborted) setRefreshing(false);
+    }
+  }, []);
+
+  const anyActive = Boolean(
+    status && (
+      status.dream.state === 'running' || status.dream.state === 'queued'
+      || status.maintenance.state === 'queued'
+      || status.distillation.state === 'running' || status.distillation.state === 'queued'
+    ),
+  );
+
+  useEffect(() => {
+    if (hidden) return;
+    const ctl = new AbortController();
+    void load(ctl.signal);
+    return () => ctl.abort();
+  }, [hidden, load]);
+
+  useEffect(() => {
+    if (hidden || !anyActive) return;
+    const ctl = new AbortController();
+    let inFlight = false;
+    const timer = window.setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      void load(ctl.signal).finally(() => { inFlight = false; });
+    }, POLL_MS);
+    return () => { ctl.abort(); window.clearInterval(timer); };
+  }, [anyActive, hidden, load]);
+
+  async function runDream() {
+    if (busy) return;
+    setBusy('dream');
+    setError('');
+    try {
+      await api.runCommand({ line: '/dream run', session_id: null, confirmed: true });
+      setConfirmDream(false);
+      await load();
+      onChanged?.();
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runMaintenance() {
+    if (busy) return;
+    setBusy('maintenance');
+    setError('');
+    try {
+      await api.runMaintenance();
+      await load();
+      onChanged?.();
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function retryDistillation() {
+    if (busy) return;
+    setBusy('distillation');
+    setError('');
+    try {
+      await api.retryDistillation();
+      await load();
+      onChanged?.();
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const dream = status?.dream;
+  const dreamProg = dream ? dreamProgress(dream) : null;
+  const dreamQueuedRetry = Boolean(dream?.state === 'queued' && (dream.retry_at || dream.failures || dream.error));
+  const dreamActive = Boolean(dream && (dream.state === 'running' || (dream.state === 'queued' && !dreamQueuedRetry)));
+  const dreamActionLabel = dream?.state === 'paused' ? 'Resume Dream'
+    : (dream?.state === 'failed' || dreamQueuedRetry) ? 'Retry now' : 'Run Dream';
+
+  const maint = status?.maintenance;
+  const maintProg = maint ? maintenanceProgress(maint) : null;
+  const maintActionLabel = busy === 'maintenance' ? 'Starting…'
+    : maint?.state === 'queued' ? 'Checking…'
+    : maint?.state === 'failed' ? 'Retry now' : 'Run check';
+
+  const dist = status?.distillation;
+
+  return (
+    <CommandDialog title="Background tasks" className="command-panel background-panel" overlayClass="fixed-panel-overlay" onClose={onClose}>
+      <header className="bg-panel-head">
+        <div>
+          <h2 className="confirm-title">Background tasks</h2>
+          <p className="bg-panel-sub">Monitor automatic memory jobs and retry interrupted runs.</p>
+        </div>
+        <div className="bg-panel-head-actions">
+          <button
+            type="button"
+            className="icon-button bg-refresh"
+            aria-label="Refresh background tasks"
+            title="Refresh"
+            aria-busy={refreshing || undefined}
+            onClick={() => { setRefreshing(true); void load(); }}
+          >
+            <RefreshIcon size={18} />
+          </button>
+          <button type="button" className="icon-button" aria-label="Close background tasks" onClick={onClose}>×</button>
+        </div>
+      </header>
+
+      {error && <p className="bg-error" role="alert">{error}</p>}
+      {!status && !error && <p className="bg-loading" role="status">Loading background tasks…</p>}
+
+      {status && dream && maint && dist && (
+        <div className="bg-cards">
+          {/* 1. Dream */}
+          <section className="bg-card" data-testid="bg-card-dream">
+            <div className="bg-card-head">
+              <h3>Dream</h3>
+              <span className={`bg-badge is-${badgeTone(dream.state)}`}>{dream.state}</span>
+            </div>
+            <p className="bg-card-desc" data-tone={dream.state === 'failed' ? 'danger' : undefined}>
+              {dreamDescription(dream)}
+            </p>
+            {dreamProg?.visible && (
+              <div className="bg-progress">
+                <div className="bg-steps" aria-hidden="true">
+                  <span className="bg-step" data-done={dreamProg.profileDone || undefined}>
+                    {dreamProg.profileDone ? <CheckIcon size={12} /> : <span className="bg-step-num">1</span>}
+                    Profile
+                  </span>
+                  <span className="bg-step-sep">→</span>
+                  <span className="bg-step" data-done={dreamProg.inferencesDone || undefined}>
+                    {dreamProg.inferencesDone ? <CheckIcon size={12} /> : <span className="bg-step-num">2</span>}
+                    Inferences
+                  </span>
+                  {!dreamProg.indeterminate && <span className="bg-pct">{dreamProg.percent}%</span>}
+                </div>
+                <div className="bg-bar" role="progressbar" aria-label="Dream progress"
+                  aria-valuemin={0} aria-valuemax={100}
+                  aria-valuenow={dreamProg.indeterminate ? undefined : dreamProg.percent}>
+                  <span className={dreamProg.indeterminate ? 'bg-bar-fill is-indeterminate' : 'bg-bar-fill'}
+                    style={dreamProg.indeterminate ? undefined : { width: `${dreamProg.percent}%` }} />
+                </div>
+                {dreamProg.summary && <div className="bg-progress-meta">{dreamProg.summary}</div>}
+              </div>
+            )}
+            <dl className="bg-stats">
+              <div><dt>Schedule</dt><dd>{dream.enabled ? (formatUnix(dream.next_at) ?? 'Enabled') : 'Disabled'}</dd></div>
+              {dream.requests != null && dream.requests > 0 && <div><dt>Requests</dt><dd>{dream.requests}</dd></div>}
+              {dream.remaining_requests != null && dream.state !== 'idle' && dream.state !== 'completed' && (
+                <div><dt>Remaining budget</dt><dd>{dream.remaining_requests}</dd></div>
+              )}
+              {dream.proposed != null && dream.proposed > 0 && <div><dt>Proposed</dt><dd>{dream.proposed}</dd></div>}
+              {(dream.failures ?? 0) > 0 && <div><dt>Failures</dt><dd>{dream.failures}</dd></div>}
+            </dl>
+            {confirmDream ? (
+              <div className="bg-confirm">
+                <span>Start or resume Dream in the background?</span>
+                <div className="bg-card-actions">
+                  <button type="button" disabled={busy !== null} onClick={() => setConfirmDream(false)}>Cancel</button>
+                  <button type="button" className="is-primary" disabled={busy !== null} onClick={() => void runDream()}>
+                    {busy === 'dream' ? 'Starting…' : dreamActionLabel}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-card-actions">
+                {!dreamActive && (
+                  <button type="button" className={dream.state === 'failed' || dreamQueuedRetry ? 'is-primary' : undefined}
+                    disabled={!dream.can_run || busy !== null} onClick={() => setConfirmDream(true)}>
+                    {dreamActionLabel}
+                  </button>
+                )}
+                {(dream.proposed ?? 0) > 0 && (
+                  <button type="button" onClick={() => onOpenInbox('inferences')}>
+                    Review inferences ({dream.proposed})
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 2. Maintenance */}
+          <section className="bg-card" data-testid="bg-card-maintenance">
+            <div className="bg-card-head">
+              <h3>Maintenance</h3>
+              <span className={`bg-badge is-${badgeTone(maint.state)}`}>
+                {maint.state === 'queued' ? 'running' : maint.state}
+              </span>
+            </div>
+            <p className="bg-card-desc" data-tone={maint.state === 'failed' ? 'danger' : undefined}>
+              {maintenanceDescription(maint)}
+            </p>
+            {maintProg?.visible && (
+              <div className="bg-progress">
+                <div className="bg-bar-row">
+                  <div className="bg-bar" role="progressbar" aria-label="Maintenance progress"
+                    aria-valuemin={0} aria-valuemax={100}
+                    aria-valuenow={maintProg.indeterminate ? undefined : maintProg.percent}>
+                    <span className={maintProg.indeterminate ? 'bg-bar-fill is-indeterminate' : 'bg-bar-fill'}
+                      style={maintProg.indeterminate ? undefined : { width: `${maintProg.percent}%` }} />
+                  </div>
+                  {!maintProg.indeterminate && <span className="bg-pct">{maintProg.percent}%</span>}
+                </div>
+              </div>
+            )}
+            <dl className="bg-stats">
+              <div><dt>Audit cursor</dt><dd>{maint.through != null ? `${maint.cursor} / ${maint.through}` : maint.cursor}</dd></div>
+              {maint.checked != null && <div><dt>Checked</dt><dd>{maint.checked}</dd></div>}
+              <div><dt>Pending suggestions</dt><dd>{maint.pending_count ?? 0}</dd></div>
+              {maint.suggestions_found != null && <div><dt>Found (last run)</dt><dd>{maint.suggestions_found}</dd></div>}
+              {(maint.failures ?? 0) > 0 && <div><dt>Failures</dt><dd>{maint.failures}</dd></div>}
+              {formatUnix(maint.started_at) && <div><dt>Started</dt><dd>{formatUnix(maint.started_at)}</dd></div>}
+              {maint.state === 'completed' && formatUnix(maint.completed_at) && (
+                <div><dt>Completed</dt><dd>{formatUnix(maint.completed_at)}</dd></div>
+              )}
+              {maint.next_at && maint.next_at * 1000 > Date.now() && (
+                <div><dt>{maint.state === 'failed' ? 'Next retry' : 'Next check'}</dt><dd>{formatUnix(maint.next_at)}</dd></div>
+              )}
+            </dl>
+            <div className="bg-card-actions">
+              <button
+                type="button"
+                className={maint.state === 'failed' ? 'is-primary' : undefined}
+                disabled={busy !== null || maint.state === 'queued'}
+                onClick={() => void runMaintenance()}
+              >
+                {maintActionLabel}
+              </button>
+              {(maint.pending_count ?? 0) > 0 && (
+                <button type="button" onClick={() => onOpenInbox('suggestions')}>
+                  Review suggestions ({maint.pending_count})
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* 3. Distillation */}
+          <section className="bg-card" data-testid="bg-card-distillation">
+            <div className="bg-card-head">
+              <h3>Distillation</h3>
+              <span className={`bg-badge is-${badgeTone(dist.state)}`}>{dist.state}</span>
+            </div>
+            <p className="bg-card-desc" data-tone={dist.state === 'failed' ? 'danger' : undefined}>
+              {dist.state === 'running'
+                ? `Extracting facts from recent chats (${dist.queued} in queue).`
+                : dist.state === 'failed'
+                  ? `${dist.failed} session(s) failed extraction${dist.error ? ` (${dist.error})` : ''}.${dist.next_retry_at ? ` Next retry at ${formatUnix(dist.next_retry_at)}.` : ''}`
+                  : dist.queued > 0
+                    ? `${dist.queued} session(s) queued for fact extraction.`
+                    : 'All recent chats have been distilled.'}
+            </p>
+            <dl className="bg-stats">
+              <div><dt>Queued sessions</dt><dd>{dist.queued}</dd></div>
+              {dist.failed > 0 && <div><dt>Failed</dt><dd>{dist.failed}</dd></div>}
+              {dist.max_failures > 0 && <div><dt>Max retries</dt><dd>{dist.max_failures}</dd></div>}
+              {dist.next_retry_at && <div><dt>Next retry</dt><dd>{formatUnix(dist.next_retry_at)}</dd></div>}
+            </dl>
+            {(dist.failed > 0 || dist.queued > 0) && (
+              <div className="bg-card-actions">
+                {dist.failed > 0 && (
+                  <button type="button" className="is-primary" disabled={busy !== null}
+                    onClick={() => void retryDistillation()}>
+                    {busy === 'distillation' ? 'Retrying…' : 'Retry now'}
+                  </button>
+                )}
+                <button type="button" onClick={() => onOpenInbox('facts')}>Open Inbox</button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </CommandDialog>
+  );
+}

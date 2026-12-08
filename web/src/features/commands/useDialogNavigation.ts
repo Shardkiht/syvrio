@@ -6,6 +6,7 @@ export type DeleteTarget = SessionInfo & { preview: SessionDeletionPreview | nul
 type Settings = 'model' | 'thinking' | 'context' | 'providers' | 'about' | { section: 'model'; notice: string };
 type Dialog =
   | { kind: 'panel'; panel: CommandPanel }
+  | { kind: 'background' }
   | { kind: 'palette' }
   | { kind: 'settings'; section: Settings }
   | { kind: 'confirm'; line: string; message: string; parent?: CommandPanel; triggerLabel?: string }

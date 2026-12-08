@@ -18,12 +18,27 @@ recall_context_turns = 2
 cue_limit = 7
 rewrite_timeout = 4.0
 
+[background]
+min_request_interval = 1.5
+
 [distillation]
+context_window = 200000
+chunk_max_chars = 8000
 extract_on_exit = true
 recall_limit = 7
 
+[maintenance]
+context_window = 200000
+max_shortlist = 160
+interval_hours = 168.0
+
 [dream]
 context_window = 200000
+profile_batch_items = 300
+profile_batch_tokens = 24000
+infer_batch_items = 80
+infer_batch_tokens = 16000
 auto_reflect = true
-dream_auto_interval_hours = 24.0
+dream_auto_interval_hours = 168.0
+resume_interval_hours = 1.0
 default_budget = 20
