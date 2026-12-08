@@ -560,58 +560,60 @@ describe('search settings section', () => {
     expect(text).toContain(`Resumes automatically at ${clock(resumeAt)}.`);
   });
 
-  it('draws a grey bar without an official quota API, and a real one after a refresh', async () => {
+  it('omits the quota bar without an official quota API, and auto-refreshes supported providers', async () => {
+    const at = Date.UTC(2026, 11, 6, 8, 0) / 1000;
+    const quota = quotaOf('exa', { remaining: 80, reset_at: at + 60, at });
     vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(),
       keyed('tavily', { usage: { month: MONTH, search: 4, fetch: 1 } }),
       keyed('exa', { quota_supported: true })));
-    const refresh = vi.spyOn(api, 'refreshSearchQuota');
+    const refresh = vi.spyOn(api, 'refreshSearchQuota').mockResolvedValue({
+      supported: true, quota, provider: keyed('exa', { quota_supported: true, quota }),
+    });
     await openQuota();
-    // 没有官方额度接口：灰色进度条填满、不带数值，小字说明没有；本机实耗照常列出。
-    const grey = within(card('tavily')).getByRole('progressbar', { name: 'Remaining quota' });
-    expect(grey.getAttribute('data-state')).toBe('none');
-    expect(grey.getAttribute('aria-valuenow')).toBeNull();
-    expect(grey.getAttribute('aria-valuetext')).toBe('No official quota API.');
-    expect(fill(grey)).toBe('100%');
-    expect(within(card('tavily')).getByTestId('search-quota-hint-tavily').textContent)
-      .toBe('No official quota API.');
-    expect(within(card('tavily')).getByTestId('search-usage-tavily').textContent)
-      .toBe('This month: 4 searches · 1 fetch');
-    expect(isDisabled(within(card('tavily')).getByRole('button', { name: 'Refresh Tavily quota' }))).toBe(true);
-    expect(refresh).not.toHaveBeenCalled();
 
-    // 有官方接口、还没查过：轨道留空，提示点 Refresh。
-    const ready = within(card('exa')).getByRole('progressbar', { name: 'Remaining quota' });
-    expect(ready.getAttribute('data-state')).toBe('ready');
-    expect(fill(ready)).toBe('0%');
-    expect(within(card('exa')).getByTestId('search-quota-hint-exa').textContent)
-      .toBe('Not fetched yet. Click Refresh to get the latest quota.');
+    // 没有官方额度接口：不画占位灰条、不显示提示与 Refresh 按钮，只保留本月实耗。
+    expect(within(card('tavily')).queryByRole('progressbar', { name: 'Remaining quota' })).toBeNull();
+    expect(within(card('tavily')).queryByTestId('search-quota-hint-tavily')).toBeNull();
+    expect(within(card('tavily')).queryByRole('button', { name: 'Refresh Tavily quota' })).toBeNull();
+    const tavilyUsage = within(card('tavily')).getByTestId('search-usage-tavily').textContent ?? '';
+    expect(tavilyUsage).toContain('This month');
+    expect(tavilyUsage).toContain('4 searches');
+    expect(tavilyUsage).toContain('1 fetch');
 
-    const at = Date.UTC(2026, 11, 6, 8, 0) / 1000;
-    const quota = quotaOf('exa', { remaining: 80, reset_at: at + 60, at });
-    refresh.mockResolvedValue({ supported: true, quota, provider: keyed('exa', { quota_supported: true, quota }) });
-    fireEvent.click(within(card('exa')).getByRole('button', { name: 'Refresh Exa quota' }));
+    // 有官方接口且已配 Key：进入页面即自动刷新，无需手动点击，也不弹噪音提示。
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(refresh).toHaveBeenCalledWith('exa');
-    await within(card('exa')).findByText('Quota updated.');
-    const known = within(card('exa')).getByRole('progressbar', { name: 'Remaining quota' });
-    expect(known.getAttribute('data-state')).toBe('known');
-    expect(fill(known)).toBe('80%');
-    expect(known.getAttribute('aria-valuenow')).toBe('80');
-    expect(known.getAttribute('aria-valuemax')).toBe('100');
-    expect(within(card('exa')).getByText(`Remaining 80 / 100 · window 60s · resets at ${clock(at + 60)}`)).toBeTruthy();
+    await waitFor(() => {
+      const known = within(card('exa')).getByRole('progressbar', { name: 'Remaining quota' });
+      expect(known.getAttribute('data-state')).toBe('known');
+      expect(fill(known)).toBe('80%');
+      expect(known.getAttribute('aria-valuenow')).toBe('80');
+      expect(known.getAttribute('aria-valuemax')).toBe('100');
+    });
+    expect(within(card('exa')).queryByText('Quota updated.')).toBeNull();
+    expect(within(card('exa')).getByTestId('search-quota-exa').textContent)
+      .toContain(`Remaining 80 / 100 · window 60s · resets at ${clock(at + 60)}`);
     expect(within(card('exa')).queryByTestId('search-quota-hint-exa')).toBeNull();
-    expect(within(card('exa')).getByTestId('search-usage-exa').textContent)
-      .toBe(`This month: 0 searches · 0 fetches · official quota API · updated ${clock(at)}`);
+    expect(within(card('exa')).getByTestId('search-quota-meta-exa').textContent)
+      .toBe(`Official quota API · updated ${clock(at)}`);
+
+    // 手动点击 Refresh 仍可主动刷新并显示确认反馈。
+    const nextQuota = quotaOf('exa', { remaining: 75, reset_at: at + 60, at: at + 30 });
+    refresh.mockResolvedValueOnce({
+      supported: true, quota: nextQuota, provider: keyed('exa', { quota_supported: true, quota: nextQuota }),
+    });
+    fireEvent.click(within(card('exa')).getByRole('button', { name: 'Refresh Exa quota' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    await within(card('exa')).findByText('Quota updated.');
+    expect(fill(within(card('exa')).getByRole('progressbar', { name: 'Remaining quota' }))).toBe('75%');
   });
 
   it('never offers an upstream refresh for a provider without an official quota API', async () => {
     vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(), keyed('you')));
     const refresh = vi.spyOn(api, 'refreshSearchQuota');
     await openQuota();
-    const button = within(card('you')).getByRole('button', { name: 'Refresh You.com quota' });
-    expect(isDisabled(button)).toBe(true);
-    expect(button.getAttribute('title')).toContain('no official quota API');
-    fireEvent.click(button);
+    expect(within(card('you')).queryByRole('button', { name: 'Refresh You.com quota' })).toBeNull();
+    expect(within(card('you')).queryByRole('progressbar', { name: 'Remaining quota' })).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -622,13 +624,18 @@ describe('search settings section', () => {
     const refresh = vi.spyOn(api, 'refreshSearchQuota');
     await openQuota();
     expect(isDisabled(within(card('exa')).getByRole('button', { name: 'Refresh Exa quota' }))).toBe(true);
+    expect(within(card('exa')).getByTestId('search-quota-hint-exa').textContent)
+      .toBe('Add an API key to view quota.');
     expect(refresh).not.toHaveBeenCalled();
   });
 
   it('reports when the backend answers that a quota query is unsupported', async () => {
     vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(), keyed('exa', { quota_supported: true })));
-    vi.spyOn(api, 'refreshSearchQuota').mockResolvedValue({ supported: false, quota: null, provider: provider('exa') });
+    const refresh = vi.spyOn(api, 'refreshSearchQuota')
+      .mockResolvedValueOnce({ supported: true, quota: null, provider: keyed('exa', { quota_supported: true }) })
+      .mockResolvedValueOnce({ supported: false, quota: null, provider: provider('exa') });
     await openQuota();
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     fireEvent.click(within(card('exa')).getByRole('button', { name: 'Refresh Exa quota' }));
     await within(card('exa')).findByText('This provider has no official quota API, so nothing was queried.');
   });
@@ -639,9 +646,11 @@ describe('search settings section', () => {
       quota: quotaOf('tavily', { limit: 1000, remaining: 250, source: 'headers', at }),
     })));
     await openQuota();
-    expect(within(card('tavily')).getByText('Remaining 250 / 1000 · window 60s')).toBeTruthy();
-    expect(within(card('tavily')).getByTestId('search-usage-tavily').textContent)
-      .toBe(`This month: 0 searches · 0 fetches · rate-limit headers · updated ${clock(at)}`);
+    expect(within(card('tavily')).getByTestId('search-quota-tavily').textContent)
+      .toContain('Remaining 250 / 1000 · window 60s');
+    expect(within(card('tavily')).getByTestId('search-quota-meta-tavily').textContent)
+      .toBe(`Rate-limit headers · updated ${clock(at)}`);
+    expect(within(card('tavily')).queryByRole('button', { name: 'Refresh Tavily quota' })).toBeNull();
     expect(within(card('tavily')).getByRole('progressbar', { name: 'Remaining quota' }).getAttribute('aria-valuenow'))
       .toBe('250');
   });

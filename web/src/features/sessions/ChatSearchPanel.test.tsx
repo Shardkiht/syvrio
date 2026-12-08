@@ -94,3 +94,15 @@ it.each(['empty', 'unavailable'])('retries a search with no displayed results (%
   fireEvent.click(result);
   expect(onOpen).toHaveBeenCalledWith('s');
 });
+
+it('passes the matched message id so the conversation can locate that message', async () => {
+  vi.spyOn(api, 'searchChats').mockResolvedValue({ results: [{
+    title: 'Hit', session_id: 's', role: 'user', message_id: 'm-7', excerpt: 'marked text',
+  }] });
+  const onOpen = vi.fn();
+  const input = openSearch(onOpen);
+  fireEvent.change(input, { target: { value: 'marked' } });
+  fireEvent.submit(input.closest('form')!);
+  fireEvent.click(await screen.findByRole('button', { name: /Hit/ }));
+  expect(onOpen).toHaveBeenCalledWith('s', 'm-7', 'marked');
+});

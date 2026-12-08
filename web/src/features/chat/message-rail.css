@@ -1,0 +1,184 @@
+/* 对话区右侧的消息导航：绝对定位在 .thread 内，只占侧边中间一段，不参与列表的 flex 布局。 */
+.message-rail {
+  /* 展开用缓出曲线，先快后慢收住，避免生硬的线性位移。 */
+  --rail-ease: cubic-bezier(.22, 1, .36, 1);
+  --rail-duration: 420ms;
+  /* 被抽稀的横条展开时慢慢长回来，比平移更慢，避免一排横条同时「蹦」出来。 */
+  --rail-grow-duration: 2100ms;
+  position: absolute;
+  top: var(--rail-top, 0px);
+  height: var(--rail-height, 0px);
+  /* 浮在滚动条左侧，正文滚动条照常可拖。 */
+  inset-inline-end: calc(var(--message-scrollbar-width, 0px) + 4px);
+  width: 10px;
+  z-index: 1;
+}
+
+/* 收起态的刻度条：横条按序号等距排布，上下间距一致，不跟随消息的实际高度。 */
+.message-rail-track {
+  /* 横条画在浮窗之上：浮窗的淡入淡出是它自己的效果，不该把横条一起变没。 */
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 2;
+  /* 容器向左加宽到能盖住浮窗，裁剪框才能只裁上下；自身不拦截指针，只有横条可交互。 */
+  width: 26rem;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+.message-rail-tick {
+  position: relative;
+  flex: none;
+  width: 10px;
+  pointer-events: auto;
+  height: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--panel-3);
+  /* 展开时只做平移：位移由脚本给出目标位置，这里只负责过渡。 */
+  transition: transform var(--rail-duration) var(--rail-ease), background var(--control-motion),
+    clip-path var(--rail-grow-duration) var(--rail-ease);
+}
+/* 收起时被抽稀的横条用裁剪压成一条线：占位与高度不变，展开时平滑长出来，
+   既没有淡入淡出，也不会因为高度变化让整排横条重新分布。 */
+.message-rail-tick[data-thin] {
+  clip-path: inset(50% 0);
+  pointer-events: none;
+}
+.message-rail[data-phase="open"] .message-rail-tick[data-thin],
+.message-rail[data-phase="closing"] .message-rail-tick[data-thin] { clip-path: inset(0); }
+/* 横条只有 3px 高，命中区向外扩一小圈，指针不必精确对准。 */
+.message-rail-tick::before {
+  content: '';
+  position: absolute;
+  inset: -3px -2px;
+}
+.message-rail-tick:hover,
+.message-rail-tick:focus-visible,
+.message-rail-tick[data-active] { background: var(--accent); }
+.message-rail-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 展开态：一块浮窗列表，每行一条用户消息，行尾带它自己的小横条，与列表融为一体。 */
+.message-rail-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 1;
+  /* 浮窗与横条平移同时淡入并缓慢放大，用同一条缓动曲线；缩放原点贴着刻度条一侧。 */
+  opacity: 0;
+  scale: .94;
+  transform-origin: 100% 50%;
+  transition: opacity var(--rail-duration) var(--rail-ease), scale var(--rail-duration) var(--rail-ease);
+  width: max-content;
+  min-width: 10rem;
+  max-width: min(17rem, 60vw);
+  /* 外层只管外形：圆角、边框、底色与阴影。用 overflow: hidden 把内部滚动条裁在圆角之内，
+     滑块既不会伸进圆角外的空白，也不用靠内边距挤压自己来限位（那样会把圆角压成长方形）。 */
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+}
+/* 内层才是滚动容器：列表在这里滚动，滚动条也只画在这一层。 */
+.message-rail-panel-scroll {
+  position: relative;
+  max-height: min(44vh, 17rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2);
+  /* 上下各留 12px 透明边框：滚动条只在内容区里滑动，不会顶到外层框的圆角，更不会超出外层框。
+     限位靠容器的边框而不是滑块的内缩，滑块才能保持药丸形。 */
+  border-block: 12px solid transparent;
+}
+/* 浮窗内的滚动条不要上下箭头：列表本身可滚，箭头只是占掉两头的位置。
+   全局给所有元素设了 scrollbar-width / scrollbar-color，Chromium 在这种情况下会忽略
+   ::-webkit-scrollbar* 伪元素，所以这里先把标准属性恢复成 auto，再用旧式伪元素去箭头。 */
+.message-rail-panel-scroll {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.message-rail-panel-scroll::-webkit-scrollbar { width: 10px; }
+.message-rail-panel-scroll::-webkit-scrollbar-button { display: none; }
+.message-rail-panel-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border: 3px solid transparent;
+  border-radius: var(--radius-full);
+  background-clip: content-box;
+}
+.message-rail-panel-scroll::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: content-box; }
+.message-rail-panel-scroll::-webkit-scrollbar-track { background: transparent; }
+.message-rail-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  text-align: end;
+}
+.message-rail-row-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 行尾占位槽：只占位不绘制，横条由刻度条自己平移过来，行里不再重复画一根。 */
+.message-rail-row-slot {
+  width: 10px;
+  height: 2px;
+}
+.message-rail-row[data-active] {
+  color: var(--text);
+  font-weight: 600;
+}
+.message-rail-row:hover,
+.message-rail-row[data-hover],
+.message-rail-row:focus-visible { background: var(--panel-2); }
+.message-rail[data-phase="open"] .message-rail-panel { opacity: 1; scale: 1; }
+/* 收起过程中浮窗不接收指针：否则鼠标扫过正在淡出的浮窗区域会把它重新展开。 */
+.message-rail[data-phase="closing"] .message-rail-panel { pointer-events: none; }
+/* 展开与收起期间横条只做平移，交互交给浮窗里的行。 */
+.message-rail[data-phase="open"] .message-rail-tick,
+.message-rail[data-phase="closing"] .message-rail-tick { pointer-events: none; }
+
+/* 定位到的那条消息短暂高亮，滚动到位后仍能确认落在哪一条。 */
+.turn.is-located { border-radius: var(--radius); }
+@media (prefers-reduced-motion: no-preference) {
+  .turn.is-located { animation: message-located 1600ms ease-out both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn.is-located { background: var(--accent-soft); }
+}
+@keyframes message-located {
+  0%, 70% { background: var(--accent-soft); }
+  100% { background: transparent; }
+}
+/* 搜索直达具体消息时短暂高亮命中的关键词，不改动 React DOM 树。 */
+::highlight(search-locate) {
+  background: var(--search-match-bg);
+  color: var(--text);
+}
+
+:dir(rtl) .message-rail-panel { transform-origin: 0 50%; }
+@media (prefers-reduced-motion: reduce) {
+  .message-rail-panel, .message-rail-tick { transition: none; }
+}
+
+@media (max-width: 767px) {
+  .message-rail {
+    width: 8px;
+    inset-inline-end: calc(var(--message-scrollbar-width, 0px) + 2px);
+  }
+  .message-rail-tick { width: 8px; }
+}

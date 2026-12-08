@@ -2,6 +2,9 @@
 /* 主内容区 */
 
 .main {
+  /* 顶栏悬浮在对话区上方，内容按这个高度让出顶部空间。 */
+  --topbar-height: 52px;
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -21,22 +24,29 @@
   flex-direction: column;
 }
 
+/* 顶栏不占布局高度：标题与图标直接悬浮在对话区上方，没有底色与分隔线。 */
 .topbar {
-  flex: 0 0 auto;
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 52px;
-  border-bottom: 1px solid var(--border);
+  min-height: var(--topbar-height);
   /* 使用 viewport-fit=cover 时，横屏布局需避开刘海和圆角。 */
   padding: var(--space-3) max(var(--space-6), env(safe-area-inset-right)) var(--space-3) max(var(--space-6), env(safe-area-inset-left));
+  /* 空白区域不拦截对话区的点击、选字与滚动，只有标题和图标可交互。 */
+  pointer-events: none;
 }
+.topbar > * { pointer-events: auto; }
 
 .topbar-identity {
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  flex: 1;
+  /* 胶囊只包住标题本身，右侧留白不拦截对话区的点击。 */
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -50,6 +60,18 @@
   font-weight: 600;
 }
 
+/* 标题与右侧图标同一套语言：实心底 + 普通按钮的圆角矩形，不用胶囊。 */
+.topbar-identity > .topbar-title {
+  flex: 0 1 auto;
+  max-width: 100%;
+  /* 内层输入框自带 4px 内边距，这里只留 2px，让外框与 36px 的图标按钮等高。 */
+  padding: var(--space-0) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  transition: background .15s ease;
+}
+.topbar-identity > .topbar-title:hover { background: var(--panel-2); }
+
 /* 顶栏会话标题与新建会话标题同级，避免与右侧图标按钮争抢视觉权重。 */
 .topbar-identity .session-name { font-size: var(--text-md); font-weight: 600; }
 
@@ -57,10 +79,9 @@
 .session-name-field {
   position: relative;
   display: inline-grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   max-width: 100%;
-  border-radius: 5px;
   cursor: text;
 }
 .session-name-width, .session-name-field input {
@@ -72,7 +93,6 @@
   visibility: hidden;
   white-space: pre;
   min-width: 4ch;
-  padding-inline-end: var(--space-3);
 }
 .session-name-field input {
   position: absolute;
@@ -81,32 +101,32 @@
   height: 100%;
   min-width: 0;
   border: 0;
-  border-radius: inherit;
   background: transparent;
   color: inherit;
   text-overflow: ellipsis;
 }
-.session-name-field svg { flex: none; margin-inline: var(--space-2); color: var(--muted); opacity: 0; }
-.session-name-field:hover svg, .session-name-field:focus-within svg { opacity: 1; }
-.session-name-field input:focus {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
+/* 标题只有一个外框：聚焦时整框高亮，输入框自身不再画描边。 */
+.session-name-field input:focus { outline: none; }
+.topbar-identity > .topbar-title:focus-within {
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 .session-name small { display: block; font-size: var(--text-xs); font-weight: 400; color: var(--muted); }
 .session-name [role="alert"] { color: var(--danger); }
-@media (hover: none) { .session-name-field svg { opacity: .7; } }
 .topbar-actions {
   display: flex;
   align-items: center;
   flex: none;
   gap: var(--space-1);
+  /* 标题胶囊不再撑开宽度，动作图标靠右对齐到顶栏右上角。 */
+  margin-inline-start: auto;
 }
-.topbar-actions .pending-toggle {
+/* Pending 保留图标与角标：数字排在图标右侧，整体用跑道形包裹。 */
+.topbar .topbar-actions .pending-toggle {
   width: auto;
   padding-inline: var(--space-3);
   gap: var(--space-2);
-  font-size: var(--text-sm);
-  font-weight: 500;
+  border-radius: var(--radius-full);
 }
 .pending-badge {
   display: inline-flex;
@@ -115,7 +135,7 @@
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel-3);
   color: var(--muted);
   font-size: 11px;
@@ -133,7 +153,7 @@
   height: 28px;
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel-2);
   color: var(--muted);
   font-size: var(--text-xs);
@@ -145,7 +165,7 @@
 .bg-job-dot {
   width: 6px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--accent);
 }
 .bg-job-pill.is-running .bg-job-dot { animation: bg-job-pulse 1.6s ease-in-out infinite; }
@@ -164,13 +184,17 @@
   height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
   transition: background .15s ease, color .15s ease;
 }
 
 .icon-button:hover { background: var(--panel-2); color: var(--text); }
+
+/* 悬浮顶栏的图标用实心圆底，避免滚动到下方的对话文字从图标里透出。 */
+.topbar .icon-button { background: var(--panel); border-radius: 50%; }
+.topbar .icon-button:hover { background: var(--panel-2); color: var(--text); }
 
 .sessions-toggle, .topbar-new-chat { display: none; }
 
@@ -179,6 +203,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-5);
+  /* 顶栏悬浮后，错误提示让出顶栏高度，避免被图标遮挡。 */
+  margin-block-start: var(--topbar-height);
   padding: var(--space-4) 18px;
   background: var(--danger-soft);
   border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
@@ -256,6 +282,9 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
+
+/* 顶栏悬浮在对话区上方：滚动到顶部时首条消息仍要让出顶栏高度。 */
+.main:not(.is-empty) .messages { padding-block-start: calc(var(--topbar-height) + var(--space-4)); }
 
 /* 对话紧邻输入卡片时，滚动区域伸入圆角下方；末尾留出等量空间以完整显示最后一条消息。 */
 .main:not(.is-empty) .messages:has(+ .jump-to-bottom + .composer > .composer-lane:first-child) {
@@ -342,7 +371,7 @@
   max-width: 100%;
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
   font-size: var(--text-sm);
@@ -358,7 +387,7 @@ a.message-file-link:hover {
   display: grid; place-items: center; overflow: hidden; padding: 0; cursor: zoom-in;
   background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
-.draft-image { flex: none; width: 72px; height: 72px; border-radius: 14px; }
+.draft-image { flex: none; width: 72px; height: 72px; border-radius: var(--radius); }
 .message-image {
   display: inline-grid; width: min(100%, var(--chat-image-width)); aspect-ratio: 4 / 3;
   vertical-align: middle;
@@ -409,6 +438,7 @@ a.message-file-link:hover {
 }
 .turn.assistant > .message-time {
   display: block;
+  width: fit-content;
   margin-top: 6px;
 }
 .message-action-label { display: none; font-size: var(--text-xs); font-weight: 500; }
@@ -434,7 +464,7 @@ a.message-file-link:hover {
     padding: 0 var(--space-3);
     gap: var(--space-1);
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: var(--panel);
     color: var(--muted);
     touch-action: manipulation;
@@ -445,7 +475,7 @@ a.message-file-link:hover {
   width: min(100%, 38rem);
   padding: var(--space-3);
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--panel);
 }
 .thread > .message-editor { align-self: center; width: min(calc(100% - 2rem), 38rem); max-height: 46%; overflow-y: auto; }
@@ -466,7 +496,7 @@ a.message-file-link:hover {
   max-width: min(100%, 16rem);
   padding: var(--space-0) var(--space-1) var(--space-0) var(--space-4);
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel);
   color: var(--text);
   font-size: var(--text-sm);
@@ -486,7 +516,7 @@ a.message-file-link:hover {
   position: relative;
   padding: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: transparent;
 }
 .attachment-chip-image:has(.message-image) {
@@ -495,7 +525,7 @@ a.message-file-link:hover {
 }
 .attachment-chip-image .draft-image {
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: var(--radius);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 6%, transparent);
 }
 .attachment-chip-image .message-image {
@@ -529,7 +559,7 @@ a.message-file-link:hover {
 .bubble-editing textarea:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .message-editor textarea {
   display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 4.5rem;
-  padding: var(--space-4) var(--space-6); border: 1px solid var(--border); border-radius: 12px;
+  padding: var(--space-4) var(--space-6); border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--panel-2); color: var(--text); font: inherit;
 }
 .message-editor textarea:focus-visible {
@@ -538,7 +568,7 @@ a.message-file-link:hover {
 }
 .message-editor-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-3); }
 .message-editor-buttons button {
-  border: 1px solid var(--border); border-radius: 8px; background: var(--panel);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel);
   color: var(--text); padding: var(--space-2) var(--space-5); cursor: pointer;
 }
 .message-editor-inline .message-editor-buttons { height: 32px; margin-top: 0; flex-wrap: nowrap; }
@@ -549,7 +579,7 @@ a.message-file-link:hover {
 .bubble {
   max-width: 82%;
   padding: var(--space-4) var(--space-7);
-  border-radius: 18px;
+  border-radius: var(--radius-lg);
   background: var(--panel-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

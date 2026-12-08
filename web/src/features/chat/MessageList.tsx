@@ -7,7 +7,9 @@ import { Collapsible } from '../../shared/Collapsible';
 import { Markdown, MarkdownBody } from '../../shared/Markdown';
 import { splitStreamingText } from '../../shared/markdownBlocks';
 import { MessageActions, type MessageActionHandler, type OpenEditor } from './MessageActions';
+import { MessageRail } from './MessageRail';
 import { ArrowUpIcon } from '../../shared/Icons';
+import { literalPattern } from '../../shared/Highlight';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 import { formatMessageTime } from '../../shared/time';
 import { EarlierHistory } from './EarlierHistory';
@@ -17,7 +19,7 @@ function MessageTime({ at }: { at?: string }) {
   const formatted = formatMessageTime(at);
   if (!formatted) return null;
   return (
-    <time className="message-time" dateTime={at} title={formatted.full}>
+    <time className="message-time" dateTime={at} title={formatted.full} data-tooltip-placement="bottom">
       {formatted.label}
     </time>
   );
@@ -129,7 +131,7 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   const hasActions = Boolean(actionMessageId && sessionId && onMessageAction);
   const showMeta = !editor && (hasActions || Boolean(formatMessageTime(message.at)));
   return (
-    <div className="turn user" data-testid="user-message">
+    <div className="turn user" data-testid="user-message" data-message-id={message.savedId ?? message.id}>
       {editor ?? <div className="bubble">{message.content}</div>}
       {!editor && sessionId && !!message.attachments?.length && (
         <ul className="message-attachments" aria-label="Message attachments">
@@ -189,7 +191,7 @@ const AssistantRow = memo(function AssistantRow({ message, onToggle }: {
 }) {
   const showTime = !message.streaming && (message.interrupted || message.segments.some(segment => segment.kind === 'text'));
   return (
-    <div className="turn assistant" data-testid="assistant-message">
+    <div className="turn assistant" data-testid="assistant-message" data-message-id={message.id}>
       {renderSegments(message.segments, onToggle)}
       {message.interrupted && <div className="stopped">Stopped</div>}
       {showTime && <MessageTime at={message.at} />}
@@ -263,6 +265,81 @@ function HistoryLoading() {
   return visible ? <p className="history-loading" role="status">Loading conversation…</p> : null;
 }
 
+/** 定位目标不在已加载窗口时，最多再翻多少页更早的历史。 */
+const MAX_REVEAL_PAGES = 8;
+const REVEAL_PAGE_TIMEOUT = 8000;
+const LOCATED_HIGHLIGHT = 1600;
+const SEARCH_HIGHLIGHT_MS = 3200;
+const SEARCH_HIGHLIGHT_NAME = 'search-locate';
+
+type HighlightRegistry = { set(name: string, value: unknown): void; delete(name: string): boolean };
+type HighlightCtor = new (...ranges: Range[]) => unknown;
+
+function cssHighlights(): { registry: HighlightRegistry; Ctor: HighlightCtor } | null {
+  const css = (globalThis as { CSS?: { highlights?: HighlightRegistry } }).CSS;
+  const Ctor = (globalThis as { Highlight?: HighlightCtor }).Highlight;
+  if (!css?.highlights || typeof Ctor !== 'function') return null;
+  return { registry: css.highlights, Ctor };
+}
+
+/** 收集目标消息正文里命中搜索词的文本 Range（跳过按钮与时间戳），用于无 DOM 改动高亮。 */
+function collectMatchRanges(row: HTMLElement, query: string): Range[] {
+  const base = literalPattern(query);
+  if (!base) return [];
+  const flags = base.flags.includes('g') ? base.flags : `${base.flags}g`;
+  const matcher = new RegExp(base.source, flags);
+  const ranges: Range[] = [];
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest('button, .message-time, .message-actions')) return NodeFilter.FILTER_REJECT;
+      return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    },
+  });
+  let current = walker.nextNode();
+  while (current) {
+    const text = current.nodeValue ?? '';
+    matcher.lastIndex = 0;
+    let match = matcher.exec(text);
+    while (match) {
+      if (match[0].length > 0) {
+        const range = document.createRange();
+        range.setStart(current, match.index);
+        range.setEnd(current, match.index + match[0].length);
+        ranges.push(range);
+      }
+      match = matcher.exec(text);
+    }
+    current = walker.nextNode();
+  }
+  return ranges;
+}
+
+/** 等待一页更早的历史落地：消息行变多、分页入口消失、加载态解除或超时都算这一页结束。 */
+function waitForMoreRows(content: HTMLElement, before: number, signal: AbortSignal, waitForEnable = false): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise(resolve => {
+    let observer: MutationObserver | null = null;
+    let timer = 0;
+    const done = () => {
+      observer?.disconnect();
+      window.clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    observer = new MutationObserver(() => {
+      const button = content.querySelector<HTMLButtonElement>('.history-page-actions button');
+      if (content.querySelectorAll('[data-message-id]').length > before
+        || !button
+        || (waitForEnable && !button.disabled)
+        || content.querySelector('.history-page-actions [role="alert"]')) done();
+    });
+    observer.observe(content, { childList: true, subtree: true, attributes: true });
+    timer = window.setTimeout(done, REVEAL_PAGE_TIMEOUT);
+    signal.addEventListener('abort', done);
+  });
+}
+
 export function MessageList({
   messages,
   sessionId,
@@ -277,6 +354,7 @@ export function MessageList({
   archived = false,
   loading = false,
   outgoing,
+  locate = null,
 }: {
   messages: ChatMessage[];
   sessionId: string | null;
@@ -291,6 +369,8 @@ export function MessageList({
   archived?: boolean;
   loading?: boolean;
   outgoing?: ReactNode[];
+  /** 外部请求定位到某条消息：搜索命中点击后带着后端消息 id 进来。 */
+  locate?: { sessionId: string; messageId: string; query?: string; nonce: number } | null;
 }) {
   const latestUser = findLastUserMessage(messages);
   const ref = useRef<HTMLDivElement>(null);
@@ -301,6 +381,16 @@ export function MessageList({
   const [announcement, setAnnouncement] = useState('');
   const lastTop = useRef(0);
   const previousSession = useRef<string | null | undefined>(undefined);
+  // 定位到某条消息后停在这里：内容继续增长也不把读者拉回底部，直到本人滚动或点回底部。
+  const locateHold = useRef(false);
+  const revealAbort = useRef<AbortController | null>(null);
+  const pendingLocate = useRef<{ messageId: string; query?: string } | null>(null);
+  const handledLocateNonce = useRef<number | null>(null);
+  const locatedTimer = useRef<number | null>(null);
+  const locatedRow = useRef<HTMLElement | null>(null);
+  const searchHighlightTimer = useRef<number | null>(null);
+  const revealing = useRef(false);
+  const railMeasure = useRef<(() => void) | null>(null);
   // 切换时只有立即呈现的缓存快照淡入，确认或刷新当前会话不重播。
   const lastShownSelection = useRef(selectionVersion ?? 0);
   const contentReady = !loading || messages.length > 0;
@@ -326,6 +416,10 @@ export function MessageList({
   const updateFollow = useCallback((element: HTMLDivElement) => {
     if (returnFrame.current !== null) return;
     const top = element.scrollTop;
+    if (locateHold.current) {
+      lastTop.current = top;
+      return;
+    }
     const distance = element.scrollHeight - top - element.clientHeight;
     const nearBottom = distance < 48;
     // 内容增高后才抵达的事件可能仍报告原来的底部位置，只有向上滚动才暂停自动跟随。
@@ -339,6 +433,7 @@ export function MessageList({
       if (returnFrame.current !== null) cancelAnimationFrame(returnFrame.current);
       returnFrame.current = null;
       following.current = true;
+      locateHold.current = false;
       setShowJump(false);
     } else {
       if (returnFrame.current !== null) return;
@@ -377,6 +472,7 @@ export function MessageList({
     }
 
     following.current = false;
+    locateHold.current = false;
     setShowJump(false);
     setAnnouncement('Scrolling to latest message');
     const start = performance.now();
@@ -411,6 +507,8 @@ export function MessageList({
     const list = ref.current;
     if (!list) return;
     const interrupt = () => {
+      // 本人一旦动手（滚轮、按下、按键），定位后的停驻就让位给常规跟随判定。
+      locateHold.current = false;
       if (returnFrame.current === null) return;
       cancelAnimationFrame(returnFrame.current);
       returnFrame.current = null;
@@ -429,6 +527,143 @@ export function MessageList({
     };
   }, [followLatest, updateFollow]);
 
+  const clearSearchHighlight = useCallback(() => {
+    if (searchHighlightTimer.current !== null) {
+      window.clearTimeout(searchHighlightTimer.current);
+      searchHighlightTimer.current = null;
+    }
+    cssHighlights()?.registry.delete(SEARCH_HIGHLIGHT_NAME);
+  }, []);
+
+  /** 把某条消息滚到可视区顶部并短暂高亮；找不到返回 false，由调用方继续翻更早的历史。 */
+  const locateMessage = useCallback((messageId: string, query?: string): boolean => {
+    const list = ref.current;
+    if (!list) return false;
+    const row = Array.from(list.querySelectorAll<HTMLElement>('[data-message-id]'))
+      .find(node => node.dataset.messageId === messageId);
+    if (!row) return false;
+    if (returnFrame.current !== null) {
+      cancelAnimationFrame(returnFrame.current);
+      returnFrame.current = null;
+    }
+    following.current = false;
+    locateHold.current = true;
+    const paddingTop = parseFloat(getComputedStyle(list).paddingTop) || 0;
+    const listRect = list.getBoundingClientRect();
+    let offset = row.getBoundingClientRect().top - listRect.top + list.scrollTop - paddingTop;
+    clearSearchHighlight();
+    if (query) {
+      const ranges = collectMatchRanges(row, query);
+      if (ranges.length > 0) {
+        const firstRect = typeof ranges[0].getBoundingClientRect === 'function'
+          ? ranges[0].getBoundingClientRect()
+          : null;
+        // 长回复里若首个命中位置超出首屏，直接滚到命中段落附近。
+        if (firstRect && firstRect.height > 0 && firstRect.top - row.getBoundingClientRect().top > list.clientHeight * 0.6) {
+          offset = firstRect.top - listRect.top + list.scrollTop - paddingTop - 24;
+        }
+        const api = cssHighlights();
+        if (api) {
+          api.registry.set(SEARCH_HIGHLIGHT_NAME, new api.Ctor(...ranges));
+          searchHighlightTimer.current = window.setTimeout(() => {
+            searchHighlightTimer.current = null;
+            api.registry.delete(SEARCH_HIGHLIGHT_NAME);
+          }, SEARCH_HIGHLIGHT_MS);
+        }
+      }
+    }
+    const limit = Math.max(0, list.scrollHeight - list.clientHeight);
+    // 列表本身是平滑滚动，定位必须显式瞬时到位，否则落点会跟着动画漂。
+    list.scrollTo({ top: Math.min(Math.max(0, offset), limit), behavior: 'instant' });
+    lastTop.current = list.scrollTop;
+    setShowJump(list.clientHeight > 0 && list.scrollHeight - list.scrollTop - list.clientHeight > list.clientHeight / 2);
+    if (locatedTimer.current !== null) {
+      window.clearTimeout(locatedTimer.current);
+      locatedTimer.current = null;
+    }
+    if (locatedRow.current && locatedRow.current !== row) {
+      locatedRow.current.classList.remove('is-located');
+    }
+    row.classList.remove('is-located');
+    void row.offsetWidth;
+    row.classList.add('is-located');
+    locatedRow.current = row;
+    locatedTimer.current = window.setTimeout(() => {
+      locatedTimer.current = null;
+      row.classList.remove('is-located');
+      if (locatedRow.current === row) locatedRow.current = null;
+    }, LOCATED_HIGHLIGHT);
+    setAnnouncement('Jumped to message');
+    return true;
+  }, [clearSearchHighlight]);
+
+  /** 目标不在已加载窗口时逐页点开更早的历史直到找到；每页都有超时，不会无限等待。 */
+  const reveal = useCallback(async () => {
+    if (revealing.current) return;
+    revealing.current = true;
+    const controller = new AbortController();
+    revealAbort.current = controller;
+    try {
+      let target = pendingLocate.current;
+      let pages = 0;
+      for (;;) {
+        const current = pendingLocate.current;
+        if (!current || controller.signal.aborted) return;
+        if (current !== target) { target = current; pages = 0; }
+        if (locateMessage(target.messageId, target.query)) { pendingLocate.current = null; return; }
+        const content = contentRef.current;
+        if (!content) return;
+        const button = content.querySelector<HTMLButtonElement>('.history-page-actions button');
+        const rows = content.querySelectorAll('[data-message-id]').length;
+        // 历史还没读到：既没有消息也没有分页入口，等内容变化后再试。
+        if (rows === 0 && !button) return;
+        const giveUp = () => {
+          if (pendingLocate.current !== target) return false;
+          pendingLocate.current = null;
+          setAnnouncement("Couldn't find that message in this conversation");
+          return true;
+        };
+        if (!button || pages >= MAX_REVEAL_PAGES) {
+          if (!giveUp()) continue;
+          return;
+        }
+        const alreadyLoading = button.disabled;
+        if (!alreadyLoading) {
+          pages += 1;
+          button.click();
+        }
+        await waitForMoreRows(content, rows, controller.signal, alreadyLoading);
+        if (content.querySelector('.history-page-actions [role="alert"]') && giveUp()) return;
+      }
+    } finally {
+      revealing.current = false;
+    }
+  }, [locateMessage]);
+
+  useEffect(() => {
+    if (!locate || locate.sessionId !== sessionId) {
+      revealAbort.current?.abort();
+      pendingLocate.current = null;
+      clearSearchHighlight();
+      return;
+    }
+    if (handledLocateNonce.current === locate.nonce) return;
+    handledLocateNonce.current = locate.nonce;
+    pendingLocate.current = { messageId: locate.messageId, query: locate.query };
+    void reveal();
+  }, [clearSearchHighlight, locate, reveal, sessionId]);
+
+  useEffect(() => {
+    if (pendingLocate.current) void reveal();
+  }, [loading, messages, reveal]);
+
+  useEffect(() => () => {
+    revealAbort.current?.abort();
+    pendingLocate.current = null;
+    if (locatedTimer.current !== null) window.clearTimeout(locatedTimer.current);
+    clearSearchHighlight();
+  }, [clearSearchHighlight]);
+
   useLayoutEffect(() => {
     const element = ref.current;
     const content = contentRef.current;
@@ -442,6 +677,8 @@ export function MessageList({
     const observer = new ResizeObserver(() => {
       syncScrollbarWidth();
       followLatest(element);
+      // 刻度条跟着列表尺寸重排，位置由它自己测量。
+      railMeasure.current?.();
     });
     observer.observe(element);
     observer.observe(content);
@@ -453,6 +690,7 @@ export function MessageList({
 
   return (
     <>
+      <MessageRail listRef={ref} contentRef={contentRef} revision={messages} measureRef={railMeasure} onJump={locateMessage} />
       <div
         className="messages"
         ref={ref}

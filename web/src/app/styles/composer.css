@@ -21,7 +21,7 @@
 
 .progress > span, .attachment-preview {
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel);
 }
 
@@ -73,7 +73,7 @@
   justify-content: center;
   min-width: 22px;
   height: 22px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel-2);
   color: var(--muted);
   font-size: var(--text-xs);
@@ -103,7 +103,7 @@
   min-height: 30px;
   padding: 0 var(--space-4);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel-2);
   color: var(--text);
   font-size: var(--text-sm);
@@ -152,7 +152,7 @@
   min-height: 32px;
   padding: 0 var(--space-5);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel-2);
   color: var(--text);
   font-size: var(--text-sm);
@@ -202,7 +202,7 @@
   max-height: 200px;
   padding: var(--space-4) var(--space-5) var(--space-2);
   border: 0;
-  border-radius: 15px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -242,7 +242,7 @@
   max-width: 220px;
   padding: 0 var(--space-4);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -596,7 +596,7 @@
   max-width: min(240px, 75vw);
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
   box-shadow: var(--shadow-sm);
@@ -615,7 +615,7 @@
   border: 0;
   height: 30px;
   padding: 0 var(--space-5);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel-2);
   color: var(--text);
   font-size: var(--text-base);
@@ -634,7 +634,7 @@
 .composer-chips button {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel);
   color: var(--muted);
   font-size: var(--text-md);

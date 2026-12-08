@@ -1,0 +1,20 @@
+/* 全站统一的悬浮提示：与弹层同一套实心面板语言，跟随目标居中，贴近边缘时整体平移。 */
+.app-tooltip {
+  position: fixed;
+  z-index: 60;
+  width: max-content;
+  max-width: min(22rem, 60vw);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  translate: calc(-50% + var(--tooltip-shift, 0px)) 0;
+}
+/* 上方空间足够时贴在目标上方，底部对齐到目标顶边。 */
+.app-tooltip[data-above] { translate: calc(-50% + var(--tooltip-shift, 0px)) -100%; }

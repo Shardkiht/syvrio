@@ -36,7 +36,7 @@
   margin-block-end: var(--space-8);
   padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text);
   text-align: start;
@@ -51,7 +51,7 @@
 .new-chat-icon {
   flex: none;
   padding: var(--space-1);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--accent);
   background: var(--accent-soft);
   stroke-width: 2;
@@ -91,7 +91,7 @@
   align-items: center;
   min-height: 34px;
   margin-bottom: 1px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   transition: background .12s ease;
 }
 
@@ -144,7 +144,7 @@
   height: 26px;
   margin-right: var(--space-1);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   font-size: var(--text-lg);
@@ -164,7 +164,7 @@
 .archive-panel { width: min(600px, 94vw); height: min(530px, 85dvh); display: flex; flex-direction: column; gap: var(--space-5); }
 .archive-list { min-height: 0; overflow: auto; display: grid; align-content: start; }
 .archive-list .session:hover { background: var(--panel-2); }
-.archive-controls button { padding: var(--space-2) var(--space-4); border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text); }
+.archive-controls button { padding: var(--space-2) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); }
 .archive-controls .archive-purge { color: var(--danger); }
 .archive-controls strong { overflow-wrap: anywhere; }
 .archive-panel footer { margin-top: auto; }

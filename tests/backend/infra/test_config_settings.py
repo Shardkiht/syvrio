@@ -420,7 +420,7 @@ def test_recent_models_survive_reload_and_prioritize_matching_catalog_entries(
     service.config_path = settings.config_path = tmp_path / "config.toml"
     isolate_llm_credentials["DEEPSEEK_API_KEY"] = "synthetic-key"
     isolate_llm_credentials["DASHSCOPE_API_KEY"] = "synthetic-key"
-    for model in ("oldest", "unlisted", "shared", "two", "three"):
+    for model in ("oldest", "unlisted", "shared", "two", "three", "four"):
         assert settings.apply_model("deepseek", model).ok
     assert settings.apply_model("dashscope", "shared").ok
     assert settings.apply_model("deepseek", "two").ok
@@ -429,17 +429,22 @@ def test_recent_models_survive_reload_and_prioritize_matching_catalog_entries(
     assert service.config.llm.recent_models == [
         ("deepseek", "two"),
         ("dashscope", "shared"),
+        ("deepseek", "four"),
         ("deepseek", "three"),
         ("deepseek", "shared"),
         ("deepseek", "unlisted"),
     ]
     options = settings.model_options(
-        {"deepseek": ["oldest", "shared", "two", "three", "shared"], "dashscope": ["shared"]},
+        {
+            "deepseek": ["oldest", "shared", "two", "three", "four", "shared"],
+            "dashscope": ["shared"],
+        },
         capabilities=False,
     )
     assert [(row.provider, row.model, row.recent, row.current) for row in options] == [
         ("deepseek", "two", True, True),
         ("dashscope", "shared", True, False),
+        ("deepseek", "four", True, False),
         ("deepseek", "three", True, False),
         ("deepseek", "shared", True, False),
         ("deepseek", "oldest", False, False),

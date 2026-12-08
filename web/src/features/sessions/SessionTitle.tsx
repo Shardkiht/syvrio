@@ -2,7 +2,6 @@ import { describeError } from '../../shared/errors';
 import { useRef, useState } from 'react';
 import { isComposing } from '../../shared/shortcuts';
 import type { SessionInfo } from '../../types';
-import { EditIcon } from '../../shared/Icons';
 
 type TitleEdit = { value: string; saving?: boolean; error?: string };
 
@@ -81,7 +80,6 @@ export function SessionTitle({ session, editor }: {
           }
           event.currentTarget.blur();
         }} />
-      <EditIcon size={13} />
     </label>
     {edit?.saving && <small role="status">Saving…</small>}
     {edit?.error && <small role="alert" id="session-title-error">{edit.error}</small>}

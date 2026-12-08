@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { usePanelRead } from '../commands/usePanelRead';
 import { isComposing } from '../../shared/shortcuts';
 import { Highlight, literalPattern } from '../../shared/Highlight';
+import type { ChatSearchHit } from '../../types';
 import './chat-search.css';
 
 function ResultTitle({ text, pattern }: { text: string; pattern: RegExp | null }) {
@@ -22,7 +23,7 @@ function ReadNotice({ message, retry }: { message: string; retry: () => void }) 
   </div>;
 }
 
-function Matches({ query, onSelect }: { query: string; onSelect: (sessionId: string) => void }) {
+function Matches({ query, onSelect }: { query: string; onSelect: (hit: ChatSearchHit) => void }) {
   const { value, error, retry } = usePanelRead(undefined, signal => api.searchChats(query, signal));
   if (error || value?.results.length === 0) return <ReadNotice message="No results to display." retry={retry} />;
   if (!value) return <p className="chat-search-status" role="status">Searching…</p>;
@@ -30,7 +31,7 @@ function Matches({ query, onSelect }: { query: string; onSelect: (sessionId: str
   return <>
     <p className="chat-search-status" role="status">{value.results.length} {value.results.length === 1 ? 'match' : 'matches'}</p>
     <ul className="chat-search-results" aria-label="Search results">{value.results.map(hit =>
-      <li key={hit.session_id + ':' + hit.message_id}><button type="button" className="chat-search-result" onClick={() => onSelect(hit.session_id)}>
+      <li key={hit.session_id + ':' + hit.message_id}><button type="button" className="chat-search-result" onClick={() => onSelect(hit)}>
         <span className="chat-search-result-head">
           <ResultTitle text={hit.title} pattern={pattern} />
           <small>{hit.role === 'title' ? 'Title' : hit.role === 'user' ? 'You' : 'Syvrio'}</small>
@@ -114,7 +115,7 @@ export function ChatSearchField({ search }: { search: SearchState }) {
 }
 
 export function ChatSearchPanel({ children, onOpen, search }: {
-  children: ReactNode; onOpen: (id: string) => void; search: SearchState;
+  children: ReactNode; onOpen: (hit: ChatSearchHit) => void; search: SearchState;
 }) {
   return <section className="sidebar-chat-search" aria-label="Chat history" onKeyDown={search.onKeyDown}>
     <div className="chat-browse" hidden={!!search.keyword}>{children}</div>

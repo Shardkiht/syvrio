@@ -15,8 +15,8 @@ const NO_THINKING_HINT = 'This model exposes no reasoning options';
 const DEFAULT_CATALOG_KEY = catalogCacheKey(false, '');
 
 function pickRecentModels(result: ModelSearchResponse): ModelItem[] {
-  const recent = result.items.filter((item) => item.recent).slice(0, 5);
-  return recent.length > 0 ? recent : result.items.slice(0, 5);
+  const recent = result.items.filter((item) => item.recent).slice(0, 6);
+  return recent.length > 0 ? recent : result.items.slice(0, 6);
 }
 
 function effortDisplayLabel(value: string): string {
