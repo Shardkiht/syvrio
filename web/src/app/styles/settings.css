@@ -296,7 +296,7 @@
   position: relative;
   height: 5px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel-3);
 }
 .update-fill, .update-sweep {
@@ -371,7 +371,7 @@
   flex-direction: column;
   gap: var(--space-3);
 }
-.provider-row { border: 1px solid var(--border); border-radius: 8px; padding: var(--space-4) var(--space-4); }
+.provider-row { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-4) var(--space-4); }
 .provider-head { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-base); }
 .provider-state { color: var(--muted); flex: 0 0 auto; }
 .provider-endpoint {
@@ -382,7 +382,7 @@
 .provider-buttons button, .providers-actions button, .provider-form button {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);
   font-size: var(--text-sm);
@@ -414,7 +414,7 @@
   width: 100%;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);
 }
@@ -425,7 +425,7 @@
 .panel-options button {
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);
   text-align: left;
@@ -446,7 +446,7 @@
   min-height: 32px;
   padding: var(--space-1) var(--space-4);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);
   font-size: var(--text-base);
@@ -461,7 +461,7 @@
   gap: var(--space-3);
   padding: 0 var(--space-4);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
 }
 .review-search:focus-within { border-color: var(--accent); }
@@ -504,7 +504,7 @@
   position: relative;
   margin-block: var(--space-3);
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-lg);
   line-height: var(--leading-normal);
 }
@@ -572,7 +572,7 @@
 .review-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .review-filters button {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);
   padding: var(--space-1) var(--space-3);

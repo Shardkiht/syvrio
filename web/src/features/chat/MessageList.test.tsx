@@ -370,3 +370,95 @@ describe('message list scrolling', () => {
     }
   });
 });
+
+describe('message rail and locating', () => {
+  const thread: ChatMessage[] = [
+    { id: 'u1', savedId: 'm1', role: 'user', content: 'first question' },
+    { id: 'a1', role: 'assistant', streaming: false, interrupted: false,
+      segments: [{ kind: 'text', id: 'c1', content: 'first answer' }] },
+    { id: 'u2', savedId: 'm2', role: 'user', content: 'second question' },
+    { id: 'a2', role: 'assistant', streaming: false, interrupted: false,
+      segments: [{ kind: 'text', id: 'c2', content: 'second answer' }] },
+  ];
+
+  /** 刻度条在挂载时就测量列表尺寸，这里提前把尺寸挂到原型上。 */
+  function stubListMetrics(scrollHeight: number, clientHeight: number) {
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get(this: HTMLElement) { return this.classList.contains('messages') ? scrollHeight : 0; },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get(this: HTMLElement) { return this.classList.contains('messages') ? clientHeight : 0; },
+    });
+  }
+  function restoreListMetrics() {
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+  }
+
+  const page = (cursor: number | null, id: string) => ({
+    session_id: 's-locate', title: '', current: true, summary: null,
+    has_earlier: cursor !== null, earlier_cursor: cursor,
+    items: [{ id, role: 'user' as const, content: id, at: '', tool_calls: [], reasoning: null,
+      tool_name: null, tool_ok: null, interrupted: false }],
+  });
+
+  it('jumps to the clicked tick, marks it and keeps the reader there', () => {
+    stubListMetrics(2400, 400);
+    try {
+      const { rerender } = render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} />);
+      const list = screen.getByTestId('message-list');
+      const scrollTo = vi.spyOn(list, 'scrollTo');
+      fireEvent.click(screen.getByRole('button', { name: /^Message 1 of 2/ }));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+      expect(screen.getAllByTestId('user-message')[0].className).toContain('is-located');
+      expect(screen.getByText('Jumped to message')).toBeTruthy();
+
+      scrollTo.mockClear();
+      rerender(<MessageList messages={[...thread]} sessionId="s" onToggle={() => {}} />);
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      restoreListMetrics();
+    }
+  });
+
+  it('locates a message that is already loaded and ignores another session', () => {
+    const { rerender } = render(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
+      locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
+    expect(screen.getAllByTestId('user-message')[1].className).toContain('is-located');
+    expect(screen.getByText('Jumped to message')).toBeTruthy();
+
+    rerender(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
+      locate={{ sessionId: 'other', messageId: 'm1', nonce: 2 }} />);
+    expect(screen.getAllByTestId('user-message')[0].className).not.toContain('is-located');
+  });
+
+  it('pages earlier history until the requested message appears', async () => {
+    const read = vi.spyOn(api, 'earlierHistory').mockResolvedValue(page(null, 'target'));
+    const state = loadHistory(initialChatState, page(200, 'latest'));
+    try {
+      render(<MessageList sessionId="s-locate" messages={state.messages} onToggle={() => {}}
+        locate={{ sessionId: 's-locate', messageId: 'target', nonce: 1 }} />);
+      const row = await screen.findByText('target');
+      expect(row.closest('.turn')?.className).toContain('is-located');
+      expect(read).toHaveBeenCalledOnce();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('stops paging and says so when the earlier history cannot be read', async () => {
+    const read = vi.spyOn(api, 'earlierHistory').mockRejectedValue(new Error('Try again.'));
+    const state = loadHistory(initialChatState, page(200, 'latest'));
+    try {
+      render(<MessageList sessionId="s-locate" messages={state.messages} onToggle={() => {}}
+        locate={{ sessionId: 's-locate', messageId: 'target', nonce: 1 }} />);
+      expect(await screen.findByRole('alert')).toBeTruthy();
+      expect(await screen.findByText("Couldn't find that message in this conversation")).toBeTruthy();
+      expect(read).toHaveBeenCalledOnce();
+    } finally {
+      read.mockRestore();
+    }
+  });
+});

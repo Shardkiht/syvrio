@@ -17,11 +17,11 @@
 /* 开关：小号用于路由行，大号用于总开关。按下时滑块会朝轨道内侧略微拉长。 */
 .search-switch {
   flex: none; width: 38px; height: 22px; padding: var(--space-0);
-  border: 1px solid var(--border-strong); border-radius: 999px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-full);
   background: var(--panel-3); cursor: pointer;
 }
 .search-switch::before {
-  content: ""; display: block; width: 16px; height: 16px; border-radius: 999px;
+  content: ""; display: block; width: 16px; height: 16px; border-radius: var(--radius-full);
   background: var(--panel); box-shadow: var(--shadow-sm);
 }
 .search-switch:active:not(:disabled)::before { width: 20px; }
@@ -38,7 +38,7 @@
 .search-reset, .search-reset-confirm button, .search-refresh, .search-unsaved .confirm-actions button,
 .search-pause button {
   min-height: 32px; padding: var(--space-2) var(--space-5);
-  border: 1px solid var(--border); border-radius: 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--panel-2); color: var(--text); font-size: var(--text-sm);
 }
 .search-reset:disabled, .search-reset-confirm button:disabled, .search-refresh:disabled,
@@ -47,7 +47,7 @@
 .search-unsaved .confirm-actions button:enabled:hover, .search-pause button:enabled:hover { border-color: var(--border-strong); }
 .search-reset-confirm {
   display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
-  padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: 8px; font-size: var(--text-sm);
+  padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-sm);
 }
 .search-reset-confirm .danger { color: var(--danger); border-color: var(--danger); }
 .search-unsaved .confirm-actions .search-save,
@@ -95,7 +95,7 @@
 .search-card > .action-feedback { margin: 0; }
 .search-pause {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); flex-wrap: wrap;
-  padding: var(--space-3) var(--space-4); border-radius: 8px; background: var(--danger-soft);
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--danger-soft);
   color: var(--danger); font-size: var(--text-sm); line-height: var(--leading-snug);
 }
 
@@ -122,7 +122,7 @@
   font-size: var(--text-sm); line-height: var(--leading-snug); color: var(--muted);
 }
 .search-quota-bar {
-  width: 100%; height: 7px; border-radius: 999px; background: var(--panel-3); overflow: hidden;
+  width: 100%; height: 7px; border-radius: var(--radius-full); background: var(--panel-3); overflow: hidden;
 }
 .search-quota-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .search-quota-bar[data-low="true"] > span { background: var(--danger); }
@@ -185,12 +185,12 @@
 .search-index {
   flex: none; min-width: 26px; height: 26px; padding-inline: var(--space-2);
   display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent);
   font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .search-route-tags { flex: none; display: inline-flex; gap: var(--space-2); }
 .search-tag {
-  flex: none; padding: var(--space-0) var(--space-4); border-radius: 999px;
+  flex: none; padding: var(--space-0) var(--space-4); border-radius: var(--radius-full);
   background: var(--panel-2); color: var(--muted);
   font-size: var(--text-sm); font-weight: 500; line-height: var(--leading-snug); white-space: nowrap;
 }
@@ -206,7 +206,7 @@
 .search-route-off .search-steps, .search-routes[data-locked] .search-route-actions { visibility: hidden; }
 .search-step {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px;
+  width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: none; color: var(--muted);
 }
 .search-step:enabled:hover { background: var(--panel-2); color: var(--text); }
@@ -223,7 +223,7 @@
 .search-unsaved {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); flex-wrap: wrap;
   margin-inline: -4px; padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--border-strong); border-radius: 10px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
   background: var(--panel); box-shadow: var(--shadow-md);
   font-size: var(--text-sm); line-height: var(--leading-snug);
 }
@@ -232,7 +232,7 @@
 }
 .search-dock-error {
   margin: 0; padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--danger); border-radius: 8px;
+  border: 1px solid var(--danger); border-radius: var(--radius-sm);
   background: var(--panel); box-shadow: var(--shadow-md);
 }
 

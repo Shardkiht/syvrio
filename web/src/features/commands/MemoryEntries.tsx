@@ -4,6 +4,7 @@ import { api, ApiError, newRequestId } from '../../api/client';
 import type { MemoryRow } from '../../types';
 import { usePanelRead } from './usePanelRead';
 import { Highlight, literalPattern } from '../../shared/Highlight';
+import { EditIcon } from '../../shared/Icons';
 
 function MemoryEditor({ entry, topic, onCancel, onSaved }: {
   entry?: MemoryRow; topic: string; onCancel: (refresh: boolean) => void; onSaved: () => void;
@@ -94,7 +95,8 @@ function MemoryPage({ topic, query, after, page, editing, setEditing, previous, 
           {editing === row.id ? <MemoryEditor entry={row} topic={row.topic}
             onCancel={refresh => { setEditing(null); if (refresh) retry(); }} onSaved={changed} />
             : <><p><Highlight text={row.text} pattern={pattern} /></p>
-              <button disabled={editing !== null} onClick={() => setEditing(row.id)}>Edit</button></>}
+              <button type="button" disabled={editing !== null} aria-label="Edit" title="Edit"
+                onClick={() => setEditing(row.id)}><EditIcon size={16} /></button></>}
         </li>)}</ul>}
     </div>
     {(page > 1 || value?.next) && <nav className="memory-pages" aria-label="Memory pages">

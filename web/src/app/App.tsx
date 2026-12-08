@@ -10,6 +10,7 @@ import { MessageList } from '../features/chat/MessageList';
 import { OutgoingMessage } from '../features/chat/OutgoingMessage';
 import { ModelCatalogCacheProvider } from '../features/settings/modelCatalogCache';
 import { SurfacePresence } from '../shared/SurfacePresence';
+import { TooltipLayer } from '../shared/TooltipLayer';
 import { Sidebar } from '../features/sessions/Sidebar';
 import { SessionTitle, sessionPreviewTitle, useSessionTitleEdits } from '../features/sessions/SessionTitle';
 import { saveTopics } from '../features/commands/topicsCache';
@@ -190,6 +191,8 @@ export default function App() {
   const title = currentSession?.title || 'New chat';
   const titleEditor = useSessionTitleEdits(renameSession);
   const [titlePreviews, setTitlePreviews] = useState<Record<string, string>>({});
+  // 搜索命中后请求列表定位到具体消息；nonce 让同一条命中重复点击也能再次定位。
+  const [locate, setLocate] = useState<{ sessionId: string; messageId: string; nonce: number } | null>(null);
   const firstMessage = chat.messages.find(message => message.role === 'user')?.content ?? outgoing[0]?.text;
   useEffect(() => {
     const id = chat.sessionId;
@@ -203,7 +206,12 @@ export default function App() {
     return (!edit?.error && edit?.value.trim()) || sessionPreviewTitle(session, titlePreviews[session.id]);
   }, [titleEditor.edits, titlePreviews]);
   const startNewSession = useCallback(() => { void newSession(); }, [newSession]);
-  const pickSession = useCallback((id: string) => { void selectSession(id); }, [selectSession]);
+  const pickSession = useCallback((id: string, messageId?: string) => {
+    void selectSession(id).then(ok => {
+      if (!ok || !messageId) return;
+      setLocate(current => ({ sessionId: id, messageId, nonce: (current?.nonce ?? 0) + 1 }));
+    });
+  }, [selectSession]);
   const requestArchive = useCallback((session: SessionInfo, trigger: HTMLButtonElement) => {
     openDialog({ kind: 'archive-confirm', session }, trigger);
   }, [openDialog]);
@@ -422,7 +430,7 @@ export default function App() {
                 aria-label={pendingCount > 0 ? `Open pending review (${pendingCount} pending)` : 'Open pending review'}
                 title={pendingCount > 0 ? `Pending review (${pendingCount})` : 'Pending review'}
                 onClick={() => void runCommand('/pending')}>
-                <InboxIcon size={22} /><span>Pending</span>
+                <InboxIcon size={22} />
                 {pendingCount > 0 && (
                   <span
                     className={`pending-badge${pendingCount >= 5 ? ' is-elevated' : ''}`}
@@ -464,7 +472,7 @@ export default function App() {
               <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} cachedSelection={cachedSelection} onToggle={toggle} loading={loadingHistory}
                 outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
                 undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={checkingSelection ? undefined : actOnLastMessage} onEdit={openMessageEditor}
-                inlineEditor={messageEdit?.mode === 'compose' ? { messageId: messageEdit.messageId, content: editor } : undefined} />
+                inlineEditor={messageEdit?.mode === 'compose' ? { messageId: messageEdit.messageId, content: editor } : undefined} locate={locate} />
             </ErrorBoundary>
             {messageEdit?.mode !== 'compose' && editor}
             <ErrorBoundary label="Composer">
@@ -507,6 +515,7 @@ export default function App() {
         </main>
       </div>
 
+      <TooltipLayer />
       <SurfacePresence modal>
         {dialog?.kind === 'archive-confirm' && (
           <DialogBoundary key="archive-confirm" onDismiss={closeDialog}>

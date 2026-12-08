@@ -26,7 +26,7 @@
   margin: 0 0 var(--space-5);
   overflow-x: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--panel);
 }
 .markdown table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); }
@@ -106,7 +106,7 @@
   max-width: 100%;
   padding: var(--space-2) var(--space-5);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--panel);
   color: var(--muted);
   font-size: var(--text-base);
@@ -149,7 +149,7 @@ button.fold-summary:hover {
   margin-top: var(--space-2);
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--panel);
   color: var(--muted);
   font-size: var(--text-base);

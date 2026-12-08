@@ -118,7 +118,8 @@
 .topics-title,
 .topics-back,
 .topics-byline { display: flex; align-items: center; gap: var(--space-3); }
-.topics-view h2 { font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: 600; overflow-wrap: anywhere; }
+/* 详情页标题（topic 名称、All memories、Soul）用最大字号，与正文拉开层级。 */
+.topics-view h2 { font-size: var(--text-3xl); line-height: var(--leading-tight); font-weight: 600; overflow-wrap: anywhere; }
 .topics-title > span,
 .topics-count,
 .topics-byline { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
@@ -213,10 +214,37 @@
 .topics-byline { flex-wrap: wrap; margin-top: var(--space-1); overflow-wrap: anywhere; }
 .topics-byline > span + span::before { content: '·'; margin-inline-end: var(--space-3); }
 .topics-reader-body { padding: 0 var(--space-8); }
-.topics-entries li { padding: var(--space-5) 0; }
+/* 条目正文与 Edit 同行：按钮贴右上角，不再单独占一行。 */
+.topics-entries li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-5) 0;
+}
 .topics-entries li + li { border-block-start: 1px solid var(--border); }
-.topics-entries p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-md); line-height: var(--leading-normal); }
-.topics-entries small { display: block; margin-bottom: var(--space-1); color: var(--muted); }
+.topics-entries p { flex: 1 1 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-md); line-height: var(--leading-normal); }
+.topics-entries small { flex: 1 1 100%; display: block; margin-bottom: var(--space-1); color: var(--muted); }
+.topics-entries li > .memory-editor { flex: 1 1 100%; }
+/* 编辑入口是单图标次要动作：圆形、默认无底，悬停或键盘聚焦该条目时才出现。 */
+.topics-entries button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity var(--control-motion), background .15s ease, color .15s ease;
+}
+.topics-entries li:hover button,
+.topics-entries li:focus-within button { opacity: 1; }
+.topics-entries button:hover { background: var(--panel-2); color: var(--text); }
+/* 触屏没有悬停，图标常显以保证可发现。 */
+@media (hover: none) { .topics-entries button { opacity: 1; } }
 .topics-notice, .topics-error { padding: var(--space-5) var(--space-4); color: var(--muted); font-size: var(--text-base); }
 .topics-reader-body .topics-notice, .topics-reader-body .topics-error { padding: var(--space-7) 0; }
 .topics-error p { overflow-wrap: anywhere; }
@@ -231,5 +259,6 @@
 
 @media (max-width: 767px) {
   .topics-row, .topics-head .icon-button, .topics-back { min-height: 44px; }
+  .topics-entries button { width: 40px; height: 40px; }
   .topics-search input { min-height: 40px; font-size: var(--text-lg); }
 }
