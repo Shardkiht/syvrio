@@ -432,6 +432,43 @@ describe('message rail and locating', () => {
     rerender(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
       locate={{ sessionId: 'other', messageId: 'm1', nonce: 2 }} />);
     expect(screen.getAllByTestId('user-message')[0].className).not.toContain('is-located');
+
+    // 离开会话后再以相同 nonce 切回，不会重复触发旧的定位。
+    rerender(<MessageList messages={thread} sessionId="other" onToggle={() => {}}
+      locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
+    screen.getAllByTestId('user-message')[1].classList.remove('is-located');
+    rerender(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
+      locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
+    expect(screen.getAllByTestId('user-message')[1].className).not.toContain('is-located');
+  });
+
+  it('temporarily highlights matched search keywords inside the located message', () => {
+    vi.useFakeTimers();
+    const entries = new Map<string, Range[]>();
+    class FakeHighlight {
+      ranges: Range[];
+      constructor(...ranges: Range[]) { this.ranges = ranges; }
+    }
+    vi.stubGlobal('CSS', {
+      highlights: {
+        set: (name: string, value: FakeHighlight) => { entries.set(name, value.ranges); },
+        delete: (name: string) => entries.delete(name),
+      },
+    });
+    vi.stubGlobal('Highlight', FakeHighlight);
+    try {
+      render(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
+        locate={{ sessionId: 's', messageId: 'm2', query: 'second', nonce: 1 }} />);
+      const ranges = entries.get('search-locate');
+      expect(ranges).toHaveLength(1);
+      expect(ranges?.[0].toString()).toBe('second');
+
+      vi.advanceTimersByTime(3300);
+      expect(entries.has('search-locate')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it('pages earlier history until the requested message appears', async () => {

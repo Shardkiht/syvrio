@@ -192,7 +192,7 @@ export default function App() {
   const titleEditor = useSessionTitleEdits(renameSession);
   const [titlePreviews, setTitlePreviews] = useState<Record<string, string>>({});
   // 搜索命中后请求列表定位到具体消息；nonce 让同一条命中重复点击也能再次定位。
-  const [locate, setLocate] = useState<{ sessionId: string; messageId: string; nonce: number } | null>(null);
+  const [locate, setLocate] = useState<{ sessionId: string; messageId: string; query?: string; nonce: number } | null>(null);
   const firstMessage = chat.messages.find(message => message.role === 'user')?.content ?? outgoing[0]?.text;
   useEffect(() => {
     const id = chat.sessionId;
@@ -205,11 +205,15 @@ export default function App() {
     const edit = titleEditor.edits[session.id];
     return (!edit?.error && edit?.value.trim()) || sessionPreviewTitle(session, titlePreviews[session.id]);
   }, [titleEditor.edits, titlePreviews]);
-  const startNewSession = useCallback(() => { void newSession(); }, [newSession]);
-  const pickSession = useCallback((id: string, messageId?: string) => {
+  const startNewSession = useCallback(() => {
+    setLocate(null);
+    void newSession();
+  }, [newSession]);
+  const pickSession = useCallback((id: string, messageId?: string, query?: string) => {
+    if (!messageId) setLocate(null);
     void selectSession(id).then(ok => {
       if (!ok || !messageId) return;
-      setLocate(current => ({ sessionId: id, messageId, nonce: (current?.nonce ?? 0) + 1 }));
+      setLocate(current => ({ sessionId: id, messageId, query: query || undefined, nonce: (current?.nonce ?? 0) + 1 }));
     });
   }, [selectSession]);
   const requestArchive = useCallback((session: SessionInfo, trigger: HTMLButtonElement) => {

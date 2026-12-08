@@ -438,6 +438,7 @@ a.message-file-link:hover {
 }
 .turn.assistant > .message-time {
   display: block;
+  width: fit-content;
   margin-top: 6px;
 }
 .message-action-label { display: none; font-size: var(--text-xs); font-weight: 500; }

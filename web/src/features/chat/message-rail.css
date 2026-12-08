@@ -87,6 +87,7 @@
 }
 /* 内层才是滚动容器：列表在这里滚动，滚动条也只画在这一层。 */
 .message-rail-panel-scroll {
+  position: relative;
   max-height: min(44vh, 17rem);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -162,6 +163,11 @@
 @keyframes message-located {
   0%, 70% { background: var(--accent-soft); }
   100% { background: transparent; }
+}
+/* 搜索直达具体消息时短暂高亮命中的关键词，不改动 React DOM 树。 */
+::highlight(search-locate) {
+  background: var(--search-match-bg);
+  color: var(--text);
 }
 
 :dir(rtl) .message-rail-panel { transform-origin: 0 50%; }

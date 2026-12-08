@@ -27,7 +27,7 @@ export const Sidebar = memo(function Sidebar({
   currentId: string | null;
   open: boolean;
   onNew: () => void;
-  onSelect: (sessionId: string, messageId?: string) => void;
+  onSelect: (sessionId: string, messageId?: string, query?: string) => void;
   onArchive: (session: SessionInfo, trigger: HTMLButtonElement) => void;
   onOpenArchive: () => void;
   onOpenDocuments?: () => void;
@@ -78,7 +78,7 @@ export const Sidebar = memo(function Sidebar({
         {/* 命中的是正文时把消息 id 一并交给调用方，用于打开会话后定位到那一条。 */}
         <ChatSearchPanel search={search} onOpen={hit => (hit.role === 'title' || !hit.message_id
           ? onSelect(hit.session_id)
-          : onSelect(hit.session_id, hit.message_id))}>
+          : onSelect(hit.session_id, hit.message_id, search.resultQuery || search.keyword))}>
           <div className="session-list">
             {sessions.length === 0 && <div className="empty">No conversations yet</div>}
             {groupSessions(sessions).map((group) => (

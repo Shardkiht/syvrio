@@ -104,5 +104,5 @@ it('passes the matched message id so the conversation can locate that message', 
   fireEvent.change(input, { target: { value: 'marked' } });
   fireEvent.submit(input.closest('form')!);
   fireEvent.click(await screen.findByRole('button', { name: /Hit/ }));
-  expect(onOpen).toHaveBeenCalledWith('s', 'm-7');
+  expect(onOpen).toHaveBeenCalledWith('s', 'm-7', 'marked');
 });

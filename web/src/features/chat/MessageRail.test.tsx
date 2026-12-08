@@ -170,4 +170,64 @@ describe('message rail', () => {
     expect(panelRows()).toHaveLength(300);
     expect(panelRows().every(row => row.querySelector('.message-rail-row-slot'))).toBe(true);
   });
+
+  it('aligns ticks onto panel rows under reduced motion and restores focus when Escape closes from a row', () => {
+    const matchMedia = vi.fn().mockReturnValue({ matches: true });
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
+      fireEvent.pointerEnter(nav());
+      expect(nav().getAttribute('data-phase')).toBe('open');
+      expect(ticks()[0].style.transform).toContain('translate(');
+
+      act(() => { panelRows()[1].focus(); });
+      expect(document.activeElement).toBe(panelRows()[1]);
+      fireEvent.keyDown(panelRows()[1], { key: 'Escape' });
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(ticks()[1]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('re-aligns newly added ticks while the panel stays open', () => {
+    const { rerender } = render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
+    fireEvent.pointerEnter(nav());
+    expect(ticks()).toHaveLength(3);
+    rerender(<Harness rows={[...rows, { id: 'u4', text: 'fourth question' }]} scrollHeight={2800} clientHeight={400} />);
+    expect(ticks()).toHaveLength(4);
+    expect(ticks()[3].style.transform).toContain('translate(');
+  });
+
+  it('centers the active row inside the panel scroll box when opening a long thread', async () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({ id: `u${index}`, text: `question ${index}` }));
+    render(<Harness rows={many} scrollHeight={3000} clientHeight={400} />);
+    const list = screen.getByTestId('message-list');
+    list.scrollTop = 2050;
+    fireEvent.scroll(list);
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+
+    const scrollGetter = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('message-rail-panel-scroll') ? 900 : 3000;
+    });
+    const clientGetter = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('message-rail-panel-scroll') ? 200 : 400;
+    });
+    const offsetTopGetter = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('message-rail-row') ? Number(this.dataset.index) * 30 : 0;
+    });
+    const offsetHeightGetter = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('message-rail-row') ? 30 : 0;
+    });
+    try {
+      fireEvent.pointerEnter(nav());
+      const box = panelScroll() as HTMLElement;
+      expect(box.scrollTop).toBeGreaterThan(400);
+    } finally {
+      scrollGetter.mockRestore();
+      clientGetter.mockRestore();
+      offsetTopGetter.mockRestore();
+      offsetHeightGetter.mockRestore();
+    }
+  });
 });

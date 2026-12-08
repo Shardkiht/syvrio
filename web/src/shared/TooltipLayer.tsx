@@ -27,18 +27,32 @@ export function TooltipLayer() {
       setTip(null);
     };
     const show = (target: HTMLElement) => {
-      const text = target.getAttribute('data-tooltip') ?? target.getAttribute('title') ?? '';
-      if (!text) { hide(); return; }
-      if (target.hasAttribute('title')) {
-        // 去掉原生提示后仍要留住可读名称：没有其他名称来源时补成 aria-label。
+      const hasTitle = target.hasAttribute('title');
+      // 优先读取原生 title：组件动态更新 title 后可覆盖之前缓存的 data-tooltip。
+      const text = (hasTitle ? target.getAttribute('title') : target.getAttribute('data-tooltip')) ?? '';
+      if (!text) {
+        if (hasTitle) {
+          target.removeAttribute('title');
+          target.removeAttribute('data-tooltip');
+        }
+        hide();
+        return;
+      }
+      if (hasTitle) {
+        // 去掉原生提示后仍要留住可读名称：没有其他名称来源（或上次由这里代补）时同步 aria-label。
+        const prevTooltip = target.getAttribute('data-tooltip');
         target.setAttribute('data-tooltip', text);
         target.removeAttribute('title');
-        if (!target.hasAttribute('aria-label') && !target.hasAttribute('aria-labelledby') && !target.textContent?.trim()) {
+        const existingLabel = target.getAttribute('aria-label');
+        if ((!existingLabel || existingLabel === prevTooltip)
+          && !target.hasAttribute('aria-labelledby')
+          && !target.textContent?.trim()) {
           target.setAttribute('aria-label', text);
         }
       }
       const rect = target.getBoundingClientRect();
-      const above = rect.top > MIN_ABOVE;
+      const preferBottom = target.getAttribute('data-tooltip-placement') === 'bottom';
+      const above = preferBottom ? window.innerHeight - rect.bottom < MIN_ABOVE : rect.top > MIN_ABOVE;
       current.current?.removeAttribute('aria-describedby');
       current.current = target;
       target.setAttribute('aria-describedby', TOOLTIP_ID);
@@ -58,6 +72,7 @@ export function TooltipLayer() {
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') hide(); };
 
     document.addEventListener('pointerover', pick);
+    document.addEventListener('pointerdown', hide);
     document.addEventListener('focusin', pick);
     document.addEventListener('pointerout', leave);
     document.addEventListener('focusout', leave);
@@ -67,6 +82,7 @@ export function TooltipLayer() {
     window.addEventListener('resize', hide);
     return () => {
       document.removeEventListener('pointerover', pick);
+      document.removeEventListener('pointerdown', hide);
       document.removeEventListener('focusin', pick);
       document.removeEventListener('pointerout', leave);
       document.removeEventListener('focusout', leave);
