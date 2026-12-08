@@ -144,14 +144,21 @@ class Dream:
             if job.get("state") == "paused" and not max_requests:
                 return job["id"]
             if job.get("state") not in {"paused", "failed"}:
+                commit = self.service.store.evidence_commit()
+                facts, confirmed, _, _ = self._evidence(commit)
+                profile_total = len(facts) + len(confirmed)
                 job = {
                     "id": secrets.token_hex(12),
                     "phase": "profile",
                     "batch": 0,
                     "cursor": [0, 0],
+                    "phase_done": 0,
+                    "phase_total": profile_total,
+                    "items_done": 0,
+                    "items_total": profile_total + len(facts),
                     "requests": 0,
                     "proposed": 0,
-                    "evidence_commit": self.service.store.evidence_commit(),
+                    "evidence_commit": commit,
                     "version": "",
                     "partial": "",
                 }
@@ -213,6 +220,8 @@ class Dream:
             job.pop("error", None)
         job["window"] = window
         phase = job["phase"]
+        profile_total = len(facts) + len(confirmed)
+        total_items = profile_total + len(facts)
         evidence = facts + confirmed if phase == "profile" else facts
         prompt = PROFILE if phase == "profile" else INFER
 
@@ -245,6 +254,11 @@ class Dream:
                     job["retry_output_tokens"] = MAX_DREAM_OUTPUT_TOKENS
                 job["requests"] += 1
                 job["remaining_requests"] -= 1
+            job["phase_total"] = len(evidence)
+            job["items_total"] = total_items
+            job["items_done"] = (0 if phase == "profile" else profile_total) + min(
+                job["cursor"][0], len(evidence)
+            )
             save_job(self.path, job)
         if phase == "profile":
             profile = (
@@ -273,6 +287,11 @@ class Dream:
                 return
             job["batch"] += 1
             job["cursor"] = next_cursor
+            done_in_phase = min(next_cursor[0], len(evidence))
+            job["phase_done"] = done_in_phase
+            job["phase_total"] = len(evidence)
+            job["items_total"] = total_items
+            job["items_done"] = (0 if phase == "profile" else profile_total) + done_in_phase
             finished = next_cursor[0] >= len(evidence)
             if phase == "profile":
                 job["partial"] = profile
@@ -287,8 +306,16 @@ class Dream:
                             "unique_count": len({f["text"] for f in facts}),
                         },
                     )
-                    job.update(phase="hypotheses", batch=0, cursor=[0, 0], partial="")
+                    job.update(
+                        phase="hypotheses",
+                        batch=0,
+                        cursor=[0, 0],
+                        phase_done=0,
+                        phase_total=len(facts),
+                        partial="",
+                    )
                     if not facts:
+                        job["items_done"] = total_items
                         job["state"] = "completed"
             else:
                 if proposals:

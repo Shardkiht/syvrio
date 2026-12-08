@@ -1,5 +1,5 @@
 import { describeError, ErrorCode } from '../../shared/errors';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TabBar } from '../../shared/TabBar';
 import { ApiError, api } from '../../api/client';
 import type { SearchProviderInfo, SearchRoutingRequest, SearchSettings, SearchSettingsUpdate } from '../../types';
@@ -22,12 +22,12 @@ interface SearchDraft {
 }
 
 /** 两组路由合成一套顺序：先按 Search 的顺序，再补上只出现在 Fetch 里的供应商。 */
-function orderFrom(search: string[], fetch: string[]): string[] {
-  return [...new Set([...search, ...fetch])];
+function orderFrom(search?: string[], fetch?: string[]): string[] {
+  return [...new Set([...(Array.isArray(search) ? search : []), ...(Array.isArray(fetch) ? fetch : [])])];
 }
 
 function draftFrom(settings: SearchSettings): SearchDraft {
-  return { enabled: settings.enabled, order: orderFrom(settings.search_providers, settings.fetch_providers) };
+  return { enabled: Boolean(settings.enabled), order: orderFrom(settings.search_providers, settings.fetch_providers) };
 }
 
 function sameDraft(left: SearchDraft, right: SearchDraft): boolean {
@@ -53,16 +53,63 @@ const STALE_CODES: string[] = [
  * Key 与暂停恢复立即生效。
  */
 export function SearchSection({ active }: { active: boolean }) {
-  const { settings, loaded, loadError, accept, patch, reload } = useSearchSettings(active);
+  const { settings, loaded, loadError, accept, patch, reload } = useSearchSettings();
   const [tab, setTab] = useState<SearchTab>('routing');
   const [draft, setDraft] = useState<SearchDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [keyPrompt, setKeyPrompt] = useState<SearchKeyPrompt | null>(null);
+  const [autoRefreshingIds, setAutoRefreshingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const mounted = useRef(true);
+  const autoRefreshed = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useEffect(() => {
     if (settings && draft === null) setDraft(draftFrom(settings));
   }, [settings, draft]);
+
+  // 设置面板一打开（拿到供应商列表后），就并发预刷新支持官方额度接口且已配 Key 的供应商。
+  useEffect(() => {
+    const list = settings?.providers;
+    if (!list) return;
+    for (const provider of list) {
+      if (!provider.has_key) autoRefreshed.current.delete(provider.id);
+    }
+    const targets = list.filter(
+      (provider) => provider.kind === 'cloud' && provider.quota_supported && provider.has_key && !autoRefreshed.current.has(provider.id),
+    );
+    if (targets.length === 0) return;
+
+    for (const provider of targets) autoRefreshed.current.add(provider.id);
+    setAutoRefreshingIds((current) => {
+      const next = new Set(current);
+      for (const provider of targets) next.add(provider.id);
+      return next;
+    });
+
+    for (const provider of targets) {
+      const { id } = provider;
+      void api.refreshSearchQuota(id)
+        .then((result) => {
+          if (mounted.current) patch(result.provider);
+        })
+        .catch(() => {
+          // 后台预刷新静默失败，用户可随时手动点 Refresh 查看具体错误。
+        })
+        .finally(() => {
+          if (!mounted.current) return;
+          setAutoRefreshingIds((current) => {
+            if (!current.has(id)) return current;
+            const next = new Set(current);
+            next.delete(id);
+            return next;
+          });
+        });
+    }
+  }, [patch, settings?.providers]);
 
   const saved = settings ? draftFrom(settings) : null;
   const dirty = draft !== null && saved !== null && !sameDraft(draft, saved);
@@ -261,7 +308,7 @@ export function SearchSection({ active }: { active: boolean }) {
                     </p>
                     <SearchCredentials
                       providers={cloud}
-                      active={active}
+                      autoRefreshingIds={autoRefreshingIds}
                       prompt={keyPrompt}
                       onPromptEnd={endPrompt}
                       onSaved={(update, id) => { accept(update); keySaved(id); }}

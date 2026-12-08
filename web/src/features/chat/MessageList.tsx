@@ -6,7 +6,7 @@ import { findLastUserMessage, type ChatMessage, type Segment } from './chat';
 import { Collapsible } from '../../shared/Collapsible';
 import { Markdown, MarkdownBody } from '../../shared/Markdown';
 import { splitStreamingText } from '../../shared/markdownBlocks';
-import { MessageActions, type MessageActionHandler, type OpenEditor } from './MessageActions';
+import { MessageActions, type MessageActionHandler, type OpenEditor, type RetryTurnHandler } from './MessageActions';
 import { MessageRail } from './MessageRail';
 import { ArrowUpIcon } from '../../shared/Icons';
 import { literalPattern } from '../../shared/Highlight';
@@ -117,7 +117,7 @@ function ToolGroup({
   );
 }
 
-const UserRow = memo(function UserRow({ message, sessionId, archived, editor, actionMessageId = null, undoing = false, onMessageAction, onEdit }: {
+const UserRow = memo(function UserRow({ message, sessionId, archived, editor, actionMessageId = null, undoing = false, onMessageAction, onEdit, onRetry }: {
   message: Extract<ChatMessage, { role: 'user' }>;
   sessionId: string | null;
   archived: boolean;
@@ -127,6 +127,7 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   undoing?: boolean;
   onMessageAction?: MessageActionHandler;
   onEdit?: OpenEditor;
+  onRetry?: RetryTurnHandler;
 }) {
   const hasActions = Boolean(actionMessageId && sessionId && onMessageAction);
   const showMeta = !editor && (hasActions || Boolean(formatMessageTime(message.at)));
@@ -158,7 +159,7 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
         <div className="message-meta">
           {hasActions && actionMessageId && sessionId && onMessageAction && (
             <MessageActions key={sessionId + '/' + actionMessageId} sessionId={sessionId}
-              messageId={actionMessageId} undoing={undoing} onAction={onMessageAction} onEdit={onEdit} />
+              messageId={actionMessageId} undoing={undoing} onAction={onMessageAction} onEdit={onEdit} onRetry={onRetry} />
           )}
           <MessageTime at={message.at} />
         </div>
@@ -349,6 +350,7 @@ export function MessageList({
   onToggle,
   onMessageAction,
   onEdit,
+  onRetry,
   inlineEditor,
   undoing = false,
   archived = false,
@@ -364,6 +366,7 @@ export function MessageList({
   onToggle: (segmentId: string) => void;
   onMessageAction?: MessageActionHandler;
   onEdit?: OpenEditor;
+  onRetry?: RetryTurnHandler;
   inlineEditor?: { messageId: string; content: ReactNode };
   undoing?: boolean;
   archived?: boolean;
@@ -715,7 +718,7 @@ export function MessageList({
               const actionMessageId = !editor && message === latestUser && sessionId && onMessageAction
                 ? message.savedId ?? null : null;
               return <UserRow key={message.id} message={message} sessionId={sessionId} archived={archived} editor={editor}
-                actionMessageId={actionMessageId} undoing={undoing} onMessageAction={onMessageAction} onEdit={onEdit} />;
+                actionMessageId={actionMessageId} undoing={undoing} onMessageAction={onMessageAction} onEdit={onEdit} onRetry={onRetry} />;
             }
             if (message.role === 'assistant') return <AssistantRow key={message.id} message={message} onToggle={onToggle} />;
             if (message.earlierCursor && sessionId) {

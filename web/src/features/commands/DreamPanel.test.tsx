@@ -19,12 +19,15 @@ it('explains Dream and submits the offered command once while awaiting its recei
   const run = screen.getByRole<HTMLButtonElement>('button', { name: 'Run Dream' });
   expect(document.activeElement).toBe(run);
   fireEvent.click(run);
+  expect(pick).not.toHaveBeenCalled();
+  const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm' });
+  fireEvent.click(confirm);
   expect(screen.getByRole('status').textContent).toBe('Submitting…');
-  expect(run.disabled).toBe(true);
-  fireEvent.click(run);
-  expect(pick.mock.calls).toEqual([['/dream run']]);
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(confirm);
+  expect(pick.mock.calls).toEqual([['/dream run', true]]);
   await act(async () => { accept(); await receipt; });
-  expect(run.disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run Dream' }).disabled).toBe(false);
 });
 
 it('offers run and status, and allows retrying a failed status request', async () => {
@@ -34,10 +37,9 @@ it('offers run and status, and allows retrying a failed status request', async (
   const { rerender } = render(<DreamPanel panel={{ ...idle, state: 'queued' }} onPick={pick} onClose={close} />);
 
   expect(screen.getByText(/queued to run/)).toBeTruthy();
-  expect(screen.getAllByRole('button')).toHaveLength(3);
+  expect(screen.queryByRole('button', { name: 'Run Dream' })).toBeNull();
   const refresh = screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh Dream status' });
   fireEvent.click(refresh);
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run Dream' }).disabled).toBe(true);
   expect((await screen.findByRole('alert')).textContent).toMatch(/Reconnect and retry/);
   expect(refresh.disabled).toBe(false);
   await act(async () => { fireEvent.click(refresh); });
@@ -63,14 +65,47 @@ it('explains delayed retries and terminal failures without exposing model output
 
   rerender(<DreamPanel panel={{ ...delayed, state: 'failed', failures: 3 }} onPick={pick} onClose={close} />);
   expect(screen.getByText('Dream stopped after 3 failed attempts. The last model response failed validation.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Retry now' })).toBeTruthy();
   expect(screen.queryByText(/next retry/i)).toBeNull();
   rerender(<DreamPanel panel={{ ...delayed, state: 'paused', canRun: false, runHint: 'Set a positive budget.' }}
     onPick={pick} onClose={close} />);
   expect(screen.getByText('Set a positive budget.')).toBeTruthy();
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run Dream' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Resume Dream' }).disabled).toBe(true);
   rerender(<DreamPanel panel={{ ...delayed, state: 'paused', canRun: true, runHint: 'The model reached its output limit. Retry this batch.' }}
     onPick={pick} onClose={close} />);
   expect(screen.getByText(/model reached its output limit.*retry this batch/i)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Resume Dream' }).disabled).toBe(false);
   rerender(<DreamPanel panel={{ ...delayed, errorKind: 'unexpected-private-text' }} onPick={pick} onClose={close} />);
   expect(screen.queryByText(/unexpected-private-text/)).toBeNull();
+});
+
+it('shows phase progress and polls status automatically while running', async () => {
+  vi.useFakeTimers();
+  try {
+    const pick = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <DreamPanel
+        panel={{ ...idle, state: 'running', phase: 'hypotheses', itemsDone: 50, itemsTotal: 70, requests: 2, proposed: 4 }}
+        onPick={pick}
+        onClose={vi.fn()}
+      />,
+    );
+    const bar = screen.getByRole('progressbar', { name: 'Dream progress' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('71');
+    expect(screen.getByTestId('dream-progress-pct').textContent).toBe('71%');
+    expect(screen.getByTestId('dream-progress-meta').textContent).toBe('50 / 70 items · 2 requests · 4 proposals');
+
+    await act(async () => { vi.advanceTimersByTime(3100); });
+    expect(pick).toHaveBeenCalledWith('/dream status');
+
+    pick.mockClear();
+    rerender(<DreamPanel panel={{ ...idle, state: 'completed', itemsDone: 70, itemsTotal: 70, requests: 3, proposed: 5 }} onPick={pick} onClose={vi.fn()} />);
+    expect(screen.getByRole('progressbar', { name: 'Dream progress' }).getAttribute('aria-valuenow')).toBe('100');
+    expect(screen.getByTestId('dream-progress-pct').textContent).toBe('100%');
+    expect(screen.getByTestId('dream-progress-meta').textContent).toBe('70 / 70 items · 3 requests · 5 proposals');
+    await act(async () => { vi.advanceTimersByTime(3500); });
+    expect(pick).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

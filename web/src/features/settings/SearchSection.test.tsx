@@ -240,10 +240,10 @@ describe('search settings section', () => {
     expect(document.activeElement).toBe(routing);
   });
 
-  it('does not read settings until the section is opened and keeps them afterwards', async () => {
+  it('preloads settings on mount even when hidden and keeps them across toggles', async () => {
     const read = vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
     const { rerender } = render(<SearchSection active={false} />);
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(1);
     rerender(<SearchSection active />);
     await screen.findByTestId('search-route-open_websearch');
     rerender(<SearchSection active={false} />);
@@ -778,7 +778,7 @@ describe('settings panel integration', () => {
     });
     render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
     await screen.findByTestId('settings-models');
-    expect(searches).toEqual([]);
+    await waitFor(() => expect(searches).toEqual(['GET']));
 
     fireEvent.click(screen.getByTestId('settings-tab-search'));
     const scope = await screen.findByTestId('settings-search', {});

@@ -49,12 +49,67 @@
   min-width: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 18px var(--space-8) 22px;
+  /* 底部留出透明边框，保证滚动条收在外层 16px 圆角之内不越界。 */
+  border-bottom: 10px solid transparent;
+  padding: 18px var(--space-8) 12px;
 }
 .settings-section { display: flex; flex-direction: column; gap: var(--space-7); }
 .settings-section-title { margin: 0; font-size: var(--text-2xl); line-height: var(--leading-tight); font-weight: 600; letter-spacing: var(--tracking-tight); }
 .settings-section-title + .settings-section-title { margin-top: var(--space-5); }
 .settings-section-title + .settings-hint { margin-top: -7px; }
+.settings-model-section { gap: var(--space-5); }
+.model-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sidebar-bg);
+}
+.model-control-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.model-control-row + .model-control-row {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.model-control-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.model-control-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.model-control-note {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.model-context-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.model-controls .setting-choice {
+  min-height: 30px;
+  padding: var(--space-1) var(--space-4);
+  font-size: var(--text-sm);
+}
+.model-controls .context-custom-controls input,
+.model-controls .context-custom-controls button {
+  min-height: 30px;
+  padding: var(--space-0) var(--space-3);
+  font-size: var(--text-sm);
+}
+.model-controls .context-custom-controls input { width: 88px; }
 .model-catalog { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .model-toolbar {
   display: flex;

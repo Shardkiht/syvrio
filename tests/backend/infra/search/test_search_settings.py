@@ -201,7 +201,7 @@ def test_instance_reachable_accepts_any_answer_but_not_a_refusal(monkeypatch):
     # 实例回 403/500 也算：只看那个地址上有没有服务在应答。
     assert instance_reachable(url) is True
     assert seen["request"] == ("GET", url)
-    assert seen["trust_env"] is False and seen["timeout"] == 1.5
+    assert seen["trust_env"] is False and seen["timeout"] == 0.25
     state["fail"] = True
     assert instance_reachable(url) is False
     # 真正的 httpx 客户端只用于不带协议的地址：解析阶段就失败，不会建立连接。

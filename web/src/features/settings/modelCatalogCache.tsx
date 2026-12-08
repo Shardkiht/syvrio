@@ -29,6 +29,7 @@ export function catalogCacheKey(showAll: boolean, modelType: ModelType | ''): st
 export function syncActiveModel(
   catalog: ModelSearchResponse | null,
   health: Pick<HealthResponse, 'provider' | 'model'> | null,
+  reorder = true,
 ): ModelSearchResponse | null {
   if (!catalog || !health) return catalog;
   let found = false;
@@ -36,9 +37,9 @@ export function syncActiveModel(
     const isCurrent = item.provider === health.provider && item.model === health.model;
     if (isCurrent) found = true;
     if (isCurrent === Boolean(item.current)) return item;
-    return { ...item, current: isCurrent, recent: isCurrent ? true : item.recent };
+    return { ...item, current: isCurrent, recent: reorder && isCurrent ? true : item.recent };
   });
-  if (found) {
+  if (reorder && found) {
     const currentIndex = items.findIndex(item => item.current);
     if (currentIndex > 0) {
       const [active] = items.splice(currentIndex, 1);

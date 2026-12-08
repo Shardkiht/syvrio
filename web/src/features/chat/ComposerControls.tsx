@@ -236,7 +236,6 @@ export function ComposerControls({
           aria-controls={openMenu === 'model' ? 'composer-model-menu' : undefined}
           aria-busy={saving === 'model'}
           disabled={saving !== null}
-          title={`${activeKey} · Switch recent models`}
           onClick={() => setOpenMenu((current) => (current === 'model' ? null : 'model'))}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -281,7 +280,6 @@ export function ComposerControls({
                     role="menuitemradio"
                     tabIndex={-1}
                     aria-checked={isCurrent}
-                    title={`${item.provider}/${item.model}`}
                     onClick={() => void selectModel(item)}
                   >
                     <span className="composer-popover-label">{display}</span>
@@ -326,7 +324,7 @@ export function ComposerControls({
           aria-controls={openMenu === 'thinking' ? 'composer-think-menu' : undefined}
           aria-busy={saving === 'thinking'}
           disabled={!hasThinking || saving !== null}
-          title={hasThinking ? `Reasoning effort: ${effortLabel}` : NO_THINKING_HINT}
+          title={hasThinking ? undefined : NO_THINKING_HINT}
           onClick={() => {
             if (!hasThinking) return;
             setOpenMenu((current) => (current === 'thinking' ? null : 'thinking'));

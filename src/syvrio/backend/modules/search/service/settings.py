@@ -51,7 +51,7 @@ KEY_AUTH = "key"
 ANONYMOUS_AUTH = "anonymous"
 LOCAL_AUTH = "local"
 # 本地服务可用性探测结果的缓存时长（秒）：连续读取设置时不反复连接。
-PROBE_TTL = 5.0
+PROBE_TTL = 60.0
 
 
 def tidy_names(names: Sequence[str]) -> list[str]:

@@ -10,10 +10,10 @@ export function toSettings(update: SearchSettingsUpdate): SearchSettings {
 }
 
 /**
- * 联网搜索设置的数据源：首次进入面板时读取一次，之后只在保存或凭据操作成功后
- * 用服务端返回值替换。读取设置绝不触发上游额度查询。
+ * 联网搜索设置的数据源：设置面板挂载即后台预加载一次，之后只在保存或凭据操作成功后
+ * 用服务端返回值替换。
  */
-export function useSearchSettings(active: boolean) {
+export function useSearchSettings() {
   const [settings, setSettings] = useState<SearchSettings | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -38,11 +38,12 @@ export function useSearchSettings(active: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!active || started.current) return;
+    if (started.current) return;
     started.current = true;
     void load();
-    return () => request.current?.abort();
-  }, [active, load]);
+  }, [load]);
+
+  useEffect(() => () => request.current?.abort(), []);
 
   const accept = useCallback((update: SearchSettingsUpdate) => {
     setSettings(toSettings(update));

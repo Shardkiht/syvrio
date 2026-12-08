@@ -371,13 +371,14 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const parent = dialog?.kind === 'panel' ? dialog.panel : undefined;
     const triggerLabel = trigger?.closest('[role="dialog"]') && trigger instanceof HTMLButtonElement
       ? trigger.getAttribute('aria-label') || trigger.textContent?.trim() : undefined;
+    const inDreamPanel = Boolean(parent && 'kind' in parent && parent.kind === 'dream' && (bare === '/dream' || bare === '/dream run'));
     if (bare === '/sessions') {
       setPanel({ kind: 'sessions' });
     } else if (readTitle && !(dialog?.kind === 'panel' && panelMatches(dialog.panel, readTitle))) {
       setPanel(bare === '/dream status'
         ? { kind: 'dream', state: 'loading' }
         : { title: readTitle, message: 'Loading…' });
-    } else if (!readTitle && !review && !messageAction && (confirmed || !parent)) {
+    } else if (!readTitle && !review && !messageAction && !inDreamPanel && (confirmed || !parent)) {
       setPanel({ title: requestLine.split(/\s+/, 1)[0], message: 'Submitting…' });
     }
     const target = navigation.current;
@@ -766,6 +767,27 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     // 将失败的草稿保存在原消息行之外，因为其他客户端或本端已受理的请求可能已移除该行。
     return true;
   }, [beginEdit, checkingSelection, discardFailedEdit, editing, navigation, reloadHistory, runCommand, showFailedEdit, stream, syncQueue]);
+
+  /** 手动重试最后一轮：复用原子替换接口重发最后一条用户消息（含附件），同时清理旧错误条。 */
+  const retryLastTurn = useCallback(async (targetSessionId?: string, targetMessageId?: string) => {
+    const current = chatRef.current;
+    if (current.busy || !current.sessionId) return false;
+    if (targetSessionId && targetSessionId !== current.sessionId) return false;
+    const latest = findLastUserMessage(current.messages);
+    if (!latest?.savedId) return false;
+    if (targetMessageId && targetMessageId !== latest.savedId) return false;
+    errorRetry.current = null;
+    update(prev => (prev.error ? { ...prev, error: null } : prev));
+    return actOnLastMessage(current.sessionId, latest.savedId, {
+      text: latest.content,
+      attachments: (latest.attachments ?? []).map(item => ({
+        id: item.id,
+        message_id: latest.savedId!,
+        name: item.name,
+        media_type: item.media_type,
+      })),
+    });
+  }, [actOnLastMessage, update]);
 
   const showReceipt = useCallback(async (receipt: TurnReceipt) => {
     if (!chatRef.current.sessionId) {
@@ -1179,6 +1201,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     promoteQueued,
     undoing,
     actOnLastMessage,
+    retryLastTurn,
     failedEdit,
     discardFailedEdit,
     reviseFailedEdit,
@@ -1212,7 +1235,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       const fn = errorRetry.current;
       errorRetry.current = null;
       update((prev) => ({ ...prev, error: null }));
-      fn?.();
+      if (fn) fn();
+      else void retryLastTurn();
     },
   };
 }
