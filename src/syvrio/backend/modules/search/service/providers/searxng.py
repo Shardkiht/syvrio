@@ -69,7 +69,7 @@ def normalize_base_url(value: str) -> str:
     return urlunsplit((parts.scheme.lower(), netloc, path, "", ""))
 
 
-def instance_reachable(base_url: str, timeout: float = 1.5) -> bool:
+def instance_reachable(base_url: str, timeout: float = 0.25) -> bool:
     """实例地址上是否有服务在应答；任意状态码都算，只读响应头不下载正文。
 
     只用于实例地址仍是内置默认值的情况：这时配置分不出「没配置」和

@@ -127,11 +127,21 @@ export interface TopicsPanel {
 export interface DreamPanelState {
   kind: 'dream';
   state: string;
+  phase?: string;
+  batch?: number;
+  requests?: number;
+  remainingRequests?: number;
+  proposed?: number;
+  phaseDone?: number;
+  phaseTotal?: number;
+  itemsDone?: number;
+  itemsTotal?: number;
   retryAt?: number;
   failures?: number;
   errorKind?: string;
   canRun?: boolean;
   runHint?: string;
+  receipt?: string;
 }
 
 export type CommandPanel = ReviewPanel | ResultPanel | TopicsPanel | DreamPanelState | { kind: 'sessions' };
@@ -160,14 +170,24 @@ export function panelFor(result: CommandResponse): CommandPanel | null {
     };
   }
 
-  if (result.status === 'ok' && data.kind === 'dream' && Array.isArray(data.rows)) {
+  if (result.status === 'ok' && data.kind === 'dream') {
     return {
       kind: 'dream', state: String(data.state ?? ''),
+      phase: typeof data.phase === 'string' ? data.phase : undefined,
+      batch: typeof data.batch === 'number' ? data.batch : undefined,
+      requests: typeof data.requests === 'number' ? data.requests : undefined,
+      remainingRequests: typeof data.remaining_requests === 'number' ? data.remaining_requests : undefined,
+      proposed: typeof data.proposed === 'number' ? data.proposed : undefined,
+      phaseDone: typeof data.phase_done === 'number' ? data.phase_done : undefined,
+      phaseTotal: typeof data.phase_total === 'number' ? data.phase_total : undefined,
+      itemsDone: typeof data.items_done === 'number' ? data.items_done : undefined,
+      itemsTotal: typeof data.items_total === 'number' ? data.items_total : undefined,
       retryAt: typeof data.retry_at === 'number' ? data.retry_at : undefined,
       failures: typeof data.failures === 'number' ? data.failures : undefined,
       canRun: typeof data.can_run === 'boolean' ? data.can_run : undefined,
       runHint: typeof data.run_hint === 'string' ? data.run_hint : undefined,
       errorKind: typeof data.error_type === 'string' ? data.error_type : undefined,
+      receipt: !Array.isArray(data.rows) && result.message ? result.message : undefined,
     };
   }
 

@@ -8,7 +8,7 @@ import './chat-search.css';
 
 function ResultTitle({ text, pattern }: { text: string; pattern: RegExp | null }) {
   const hit = pattern?.exec(text);
-  if (!hit) return <strong>{text}</strong>;
+  if (!hit) return <strong title={text}>{text}</strong>;
   return <strong className="chat-search-matched-title" title={text}>
     <span>{text.slice(0, hit.index)}</span>
     <mark>{hit[0]}</mark>

@@ -91,9 +91,7 @@ function QuotaBlock({ provider, busy, onRefresh }: {
                 disabled={busy || !provider.has_key}
                 aria-busy={busy}
                 aria-label={`Refresh ${provider.label} quota`}
-                title={provider.has_key
-                  ? 'Query the provider for the latest quota'
-                  : 'Add an API key to query the official quota API'}
+                title={provider.has_key ? undefined : 'Add an API key to query the official quota API'}
                 onClick={onRefresh}
               >
                 <RefreshIcon size={13} />
@@ -141,9 +139,9 @@ function QuotaBlock({ provider, busy, onRefresh }: {
  * 云端供应商的凭据、暂停与额度。只接收云端卡片：本地 daemon 与自托管服务没有 Key，
  * 不应出现在这里。Key 的增删改沿用 Providers 的内联编辑与确认交互。
  */
-export function SearchCredentials({ providers, active = true, prompt, onPromptEnd, onSaved, onKeyRemoved, onProvider }: {
+export function SearchCredentials({ providers, autoRefreshingIds, prompt, onPromptEnd, onSaved, onKeyRemoved, onProvider }: {
   providers: SearchProviderInfo[];
-  active?: boolean;
+  autoRefreshingIds?: ReadonlySet<string>;
   prompt: SearchKeyPrompt | null;
   onPromptEnd: () => void;
   onSaved: (update: SearchSettingsUpdate, id: string) => void;
@@ -157,56 +155,10 @@ export function SearchCredentials({ providers, active = true, prompt, onPromptEn
   const opener = useRef<HTMLButtonElement | null>(null);
   const restoreFocus = useRef(false);
   const mounted = useRef(true);
-  const autoRefreshed = useRef<Set<string>>(new Set());
-  const onProviderRef = useRef(onProvider);
-  useLayoutEffect(() => { onProviderRef.current = onProvider; }, [onProvider]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-
-  // 打开“Keys & quota”页时，自动刷新所有支持官方额度接口且已配置 Key 的供应商。
-  useEffect(() => {
-    if (!active) return;
-    for (const provider of providers) {
-      if (!provider.has_key) {
-        autoRefreshed.current.delete(provider.id);
-      }
-    }
-    const targets = providers.filter(
-      (provider) => provider.quota_supported && provider.has_key && !autoRefreshed.current.has(provider.id),
-    );
-    if (targets.length === 0) return;
-
-    for (const provider of targets) {
-      autoRefreshed.current.add(provider.id);
-    }
-    setRefreshingIds((current) => {
-      const next = new Set(current);
-      for (const provider of targets) next.add(provider.id);
-      return next;
-    });
-
-    for (const provider of targets) {
-      const { id } = provider;
-      void api.refreshSearchQuota(id)
-        .then((result) => {
-          if (mounted.current) onProviderRef.current(result.provider);
-        })
-        .catch(() => {
-          // 自动刷新静默失败，用户可随时手动点 Refresh 查看具体错误。
-        })
-        .finally(() => {
-          if (!mounted.current) return;
-          setRefreshingIds((current) => {
-            if (!current.has(id)) return current;
-            const next = new Set(current);
-            next.delete(id);
-            return next;
-          });
-        });
-    }
-  }, [active, providers]);
 
   // 路由区请求补 Key 时，这家供应商的输入框直接打开，直到请求结束。
   const prompted = prompt ? providers.find((item) => item.id === prompt.id) : undefined;
@@ -317,7 +269,7 @@ export function SearchCredentials({ providers, active = true, prompt, onPromptEn
         const keyField = mode === 'set' || mode === 'update';
         const editorId = `search-key-editor-${id}`;
         const tag = provider.paused ? 'paused' : provider.has_key ? 'key' : provider.key_required ? 'missing' : 'anonymous';
-        const isRefreshing = refreshingIds.has(id);
+        const isRefreshing = refreshingIds.has(id) || Boolean(autoRefreshingIds?.has(id));
         return (
           <div className="search-card" key={id} data-testid={`search-card-${id}`}>
             <div className="search-card-head">

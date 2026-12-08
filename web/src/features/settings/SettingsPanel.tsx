@@ -117,13 +117,12 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
   );
 }
 
-type SectionKey = 'model' | 'appearance' | 'thinking' | 'context' | 'providers' | 'search' | 'shortcuts' | 'about';
+type SectionKey = 'model' | 'appearance' | 'providers' | 'search' | 'shortcuts' | 'about';
+type InitialSection = SectionKey | 'thinking' | 'context';
 
 const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
   { key: 'model', label: 'Model', description: 'Active provider and model' },
   { key: 'appearance', label: 'Appearance', description: 'Colour theme' },
-  { key: 'thinking', label: 'Thinking', description: 'Reasoning effort' },
-  { key: 'context', label: 'Context', description: 'Context window size' },
   { key: 'providers', label: 'Providers', description: 'API keys and endpoints' },
   { key: 'search', label: 'Search', description: 'Web search and fetch routing' },
   { key: 'shortcuts', label: 'Shortcuts', description: 'Keyboard shortcuts' },
@@ -196,11 +195,19 @@ export function SettingsPanel({
   onTheme: (mode: ThemeMode) => void;
   onClose: () => void;
   onChanged: () => void;
-  initialSection?: SectionKey;
+  initialSection?: InitialSection;
   initialNotice?: string;
 }) {
   const [selectedSection, setSection] = useState<SectionKey | null>(null);
-  const section = selectedSection ?? initialSection;
+  const resolvedInitial: SectionKey = initialSection === 'thinking' || initialSection === 'context' ? 'model' : initialSection;
+  const section = selectedSection ?? resolvedInitial;
+  const thinkingSectionRef = useRef<HTMLDivElement>(null);
+  const contextSectionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selectedSection !== null) return;
+    if (initialSection === 'thinking') thinkingSectionRef.current?.scrollIntoView?.({ block: 'start' });
+    else if (initialSection === 'context') contextSectionRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [initialSection, selectedSection]);
   const [think, setThink] = useState<ThinkState | null>(() => thinkFromHealth(health));
   const [context, setContext] = useState<ContextState | null>(null);
   const [customContext, setCustomContext] = useState('');
@@ -231,11 +238,6 @@ export function SettingsPanel({
   const refreshing = catalog.feedback?.kind === 'pending';
   const refreshControl = useRef<HTMLButtonElement>(null);
   const earliestStop = useRef(1);
-  // Search 区首次打开后保持挂载：切换分区不丢未保存的路由草稿，也避免重复读取设置。
-  const [searchVisited, setSearchVisited] = useState(false);
-  useEffect(() => {
-    if (section === 'search') setSearchVisited(true);
-  }, [section]);
 
   useLayoutEffect(() => {
     const spin = refreshControl.current?.querySelector('svg')?.getAnimations?.()[0];
@@ -281,7 +283,6 @@ export function SettingsPanel({
 
   const run = async (line: string, after?: () => void, onError?: () => void) => {
     setBusy(true);
-    setNotice('');
     setError('');
     try {
       const result = await api.runCommand({ line, session_id: null, confirmed: false });
@@ -290,11 +291,13 @@ export function SettingsPanel({
         after?.();
         onChanged();
       } else {
+        setNotice('');
         onError?.();
         setError(result.message);
       }
       return result;
     } catch (failure) {
+      setNotice('');
       onError?.();
       setError(describeError(failure));
       return null;
@@ -316,7 +319,6 @@ export function SettingsPanel({
   const validCustomContext = /^\d+$/.test(customContext.trim())
     && Number.isSafeInteger(customContextValue) && customContextValue >= minimumContext;
 
-  const currentLabel = optimisticModel ?? (health ? `${health.provider}/${health.model}` : '(loading)');
   const renderModelOption = (item: ModelSearchResponse['items'][number]) => {
     const key = `${item.provider}/${item.model}`;
     const selected = optimisticModel ? optimisticModel === key : item.current;
@@ -325,11 +327,11 @@ export function SettingsPanel({
         key={key}
         type="button"
         className="model-choice"
-        disabled={busy}
         aria-pressed={selected}
+        aria-busy={busy && selected ? true : undefined}
         data-testid={`model-${item.provider}-${item.model}`}
-        title={item.label || key}
         onClick={() => {
+          if (busy || selected) return;
           setOptimisticModel(key);
           void run(`/model ${key}`, () => { void loadThinking(); }, () => setOptimisticModel(null));
         }}
@@ -375,7 +377,6 @@ export function SettingsPanel({
                 type="button"
                 className={section === item.key ? 'active' : ''}
                 aria-current={section === item.key ? 'page' : undefined}
-                title={item.description}
                 data-testid={`settings-tab-${item.key}`}
                 onClick={() => {
                   if (item.key !== section) {
@@ -425,11 +426,85 @@ export function SettingsPanel({
               </div>
             )}
             {section === 'model' && (
-              <div className="settings-section" data-testid="settings-model">
+              <div className="settings-section settings-model-section" data-testid="settings-model">
                 <div className="settings-section-title">Model</div>
-                <p className="settings-hint">
-                  Active: <strong data-testid="settings-current-model">{currentLabel}</strong>
-                </p>
+
+                <div className="model-controls">
+                  <div className="model-control-row" ref={thinkingSectionRef} data-testid="settings-thinking">
+                    <div className="model-control-head">
+                      <span className="model-control-label">Reasoning</span>
+                      {think?.options.includes('') && (
+                        <span className="model-control-note">“default” uses the provider setting.</span>
+                      )}
+                    </div>
+                    <div className="setting-options" role="group" aria-label="Reasoning effort">
+                      {!think?.options.length && <span className="model-control-note">This model exposes no reasoning options.</span>}
+                      {think?.options.map((value) => (
+                        <button
+                          key={value || 'default'}
+                          type="button"
+                          className="setting-choice"
+                          aria-pressed={think.current === value}
+                          data-testid={`think-${value || 'default'}`}
+                          onClick={() => {
+                            if (busy) return;
+                            const previous = think;
+                            setThink(current => current ? { ...current, current: value } : current);
+                            void run(`/think ${value || 'default'}`, () => {
+                              void loadThinking();
+                            }, () => setThink(previous));
+                          }}
+                        >
+                          {think.current === value && <CheckIcon size={14} />}
+                          <span>{value || 'default'}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="model-control-row" ref={contextSectionRef} data-testid="settings-context">
+                    <div className="model-control-head">
+                      <span className="model-control-label">Context</span>
+                      <span className="model-control-note">Min {minimumContext.toLocaleString()} tokens</span>
+                    </div>
+                    <div className="model-context-inline">
+                      {context && context.options.length > 0 && (
+                        <div className="setting-options" role="group" aria-label="Context window presets">
+                          {context.options.map((value) => (
+                            <button
+                              key={value}
+                              type="button"
+                              className="setting-choice"
+                              aria-label={`${value.toLocaleString()} tokens`}
+                              aria-pressed={context.current === value}
+                              data-testid={`context-${value}`}
+                              onClick={() => { if (!busy) applyContext(value); }}
+                            >
+                              {context.current === value && <CheckIcon size={14} />}
+                              <span>{value % 1000 === 0 ? `${value / 1000}k` : value.toLocaleString()}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <form className="context-custom" onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!busy && validCustomContext) applyContext(customContextValue);
+                      }}>
+                        <label className="sr-only" htmlFor="custom-context-window">Custom budget</label>
+                        <div className="context-custom-controls">
+                          <input id="custom-context-window" type="number" min={minimumContext} step={1} inputMode="numeric"
+                            placeholder="Custom" disabled={busy} value={customContext}
+                            onChange={(event) => setCustomContext(event.target.value)} />
+                          <button type="submit" disabled={busy || !validCustomContext}>Apply</button>
+                        </div>
+                      </form>
+                    </div>
+                    {context && !context.options.includes(context.current) && (
+                      <span className="model-control-note">Current: {context.current.toLocaleString()} tokens</span>
+                    )}
+                  </div>
+                </div>
+
                 <div className="model-catalog">
                   <div className="model-toolbar">
                     <label className="model-search">
@@ -474,7 +549,6 @@ export function SettingsPanel({
                           className="model-filter-toggle"
                           aria-controls="settings-model-list"
                           aria-label={showAllModels ? 'Show chat models' : 'Show all models'}
-                          title={showAllModels ? 'Show chat models' : 'Show all models'}
                           onClick={toggleModelScope}
                         >
                           {showAllModels ? 'Show chat' : 'Show all'}
@@ -499,81 +573,6 @@ export function SettingsPanel({
               </div>
             )}
 
-            {section === 'thinking' && (
-              <div className="settings-section" data-testid="settings-thinking">
-                <div className="settings-section-title">Reasoning effort</div>
-                {think?.options.includes('') && (
-                  <p className="settings-hint">“default” uses the provider setting.</p>
-                )}
-                <div className="setting-options" role="group" aria-label="Reasoning effort">
-                  {!think?.options.length && <p className="settings-hint">This model exposes no reasoning options.</p>}
-                  {think?.options.map((value) => (
-                    <button
-                      key={value || 'default'}
-                      type="button"
-                      className="setting-choice"
-                      aria-pressed={think.current === value}
-                      disabled={busy}
-                      data-testid={`think-${value || 'default'}`}
-                      onClick={() => {
-                        const previous = think;
-                        setThink(current => current ? { ...current, current: value } : current);
-                        void run(`/think ${value || 'default'}`, () => {
-                          void loadThinking();
-                        }, () => setThink(previous));
-                      }}
-                    >
-                      {think.current === value && <CheckIcon size={14} />}
-                      <span>{value || 'default'}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {section === 'context' && (
-              <div className="settings-section" data-testid="settings-context">
-                <div className="settings-section-title">Context window</div>
-                <p className="settings-hint">
-                  Minimum {minimumContext.toLocaleString()} tokens. Model limits apply.
-                </p>
-                {context && context.options.length > 0 && (
-                  <div className="setting-options" role="group" aria-label="Context window presets">
-                    {context.options.map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className="setting-choice"
-                        aria-label={`${value.toLocaleString()} tokens`}
-                        aria-pressed={context.current === value}
-                        disabled={busy}
-                        data-testid={`context-${value}`}
-                        onClick={() => applyContext(value)}
-                      >
-                        {context.current === value && <CheckIcon size={14} />}
-                        <span>{value % 1000 === 0 ? `${value / 1000}k` : value.toLocaleString()}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <form className="context-custom" onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!busy && validCustomContext) applyContext(customContextValue);
-                }}>
-                  <label htmlFor="custom-context-window">Custom budget</label>
-                  <div className="context-custom-controls">
-                    <input id="custom-context-window" type="number" min={minimumContext} step={1} inputMode="numeric"
-                      placeholder="Tokens" disabled={busy} value={customContext}
-                      onChange={(event) => setCustomContext(event.target.value)} />
-                    <button type="submit" disabled={busy || !validCustomContext}>Apply</button>
-                  </div>
-                  {context && !context.options.includes(context.current) && (
-                    <p className="settings-hint">Current: {context.current.toLocaleString()} tokens</p>
-                  )}
-                </form>
-              </div>
-            )}
-
             {section === 'providers' && (
               <ProvidersSection
                 onChanged={() => { catalog.invalidate(); onChanged(); }}
@@ -584,7 +583,8 @@ export function SettingsPanel({
               />
             )}
 
-            {searchVisited && <SearchSection active={section === 'search'} />}
+            {/* 打开设置即后台预加载 Search 配置，切到 Search 分区时零等待且保留草稿。 */}
+            <SearchSection active={section === 'search'} />
 
             {section === 'shortcuts' && (
               <section className="settings-section" aria-labelledby="settings-shortcuts-title">

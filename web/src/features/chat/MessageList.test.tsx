@@ -404,6 +404,14 @@ describe('message rail and locating', () => {
       tool_name: null, tool_ok: null, interrupted: false }],
   });
 
+  it('renders a Retry action on the last user message and invokes onRetry', () => {
+    const onAction = vi.fn().mockResolvedValue(true);
+    const onRetry = vi.fn().mockResolvedValue(true);
+    render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry last turn' }));
+    expect(onRetry).toHaveBeenCalledWith('s', 'm2');
+  });
+
   it('jumps to the clicked tick, marks it and keeps the reader there', () => {
     stubListMetrics(2400, 400);
     try {

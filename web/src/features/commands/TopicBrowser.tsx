@@ -156,7 +156,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                 <ul>
                   {rows.map((row) => {
                     const { title, path } = topicLabels(row.topic, row.title);
-                    return <li key={row.topic}><button type="button" className="topics-row" title={path}
+                    return <li key={row.topic}><button type="button" className="topics-row"
                       onClick={(event) => {
                         lastRow.current = event.currentTarget;
                         scrollPosition.current = list.current?.scrollTop ?? 0;

@@ -74,10 +74,14 @@
   margin: 0 -4px;
   padding: 0 var(--space-1) var(--space-3);
   /* 滚动条默认不占视觉重量，指针进入列表才出现。 */
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
-.session-list:hover, .session-list:focus-within { scrollbar-color: var(--border-strong) transparent; }
+@supports (-moz-appearance: none) {
+  .session-list {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .session-list:hover, .session-list:focus-within { scrollbar-color: var(--border-strong) transparent; }
+}
 .session-list::-webkit-scrollbar-thumb { background: transparent; }
 .session-list:hover::-webkit-scrollbar-thumb,
 .session-list:focus-within::-webkit-scrollbar-thumb { background: var(--border-strong); }

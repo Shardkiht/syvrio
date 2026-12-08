@@ -147,30 +147,21 @@
   color: var(--accent);
 }
 .bg-job-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--panel-2);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
+  position: relative;
 }
-.bg-job-pill:hover { border-color: var(--border-strong); color: var(--text); }
 .bg-job-dot {
-  width: 6px;
-  height: 6px;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: var(--radius-full);
   background: var(--accent);
+  box-shadow: 0 0 0 2px var(--panel);
 }
 .bg-job-pill.is-running .bg-job-dot { animation: bg-job-pulse 1.6s ease-in-out infinite; }
-.bg-job-pill.is-attention { border-color: var(--accent-soft); color: var(--accent); }
-.bg-job-pill.is-done { border-color: var(--accent-soft); background: var(--accent-soft); color: var(--accent); }
+.bg-job-pill.is-attention, .bg-job-pill.is-done { color: var(--accent); }
+.bg-job-pill:hover .bg-job-dot { box-shadow: 0 0 0 2px var(--panel-2); }
 @keyframes bg-job-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .bg-job-pill.is-running .bg-job-dot { animation: none; } }
 /* 右侧动作图标统一尺寸，避免不同图标大小造成的参差。 */
@@ -187,14 +178,16 @@
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
-  transition: background .15s ease, color .15s ease;
+  transition: background-color 140ms ease-out, color 140ms ease-out, scale 180ms cubic-bezier(.22, 1, .36, 1);
 }
 
 .icon-button:hover { background: var(--panel-2); color: var(--text); }
+.icon-button:enabled:active { background: var(--panel-3); color: var(--text); }
 
 /* 悬浮顶栏的图标用实心圆底，避免滚动到下方的对话文字从图标里透出。 */
 .topbar .icon-button { background: var(--panel); border-radius: 50%; }
 .topbar .icon-button:hover { background: var(--panel-2); color: var(--text); }
+.topbar .icon-button:enabled:active { background: var(--panel-3); color: var(--text); }
 
 .sessions-toggle, .topbar-new-chat { display: none; }
 

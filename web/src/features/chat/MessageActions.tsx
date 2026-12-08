@@ -2,23 +2,26 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { attachmentUrl } from '../../api/client';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import type { EditedDraft, FailedEdit } from './editRecovery';
-import { EditIcon, UndoIcon } from '../../shared/Icons';
+import { EditIcon, RefreshIcon, UndoIcon } from '../../shared/Icons';
 
 export type MessageActionHandler = (
   sessionId: string, messageId: string, replacement?: EditedDraft,
 ) => Promise<boolean>;
 
 export type OpenEditor = (sessionId: string, messageId: string) => void;
+export type RetryTurnHandler = (sessionId: string, messageId: string) => Promise<boolean>;
 
-export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit }: {
+export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit, onRetry }: {
   sessionId: string;
   messageId: string;
   undoing: boolean;
   onAction: MessageActionHandler;
   onEdit?: OpenEditor;
+  onRetry?: RetryTurnHandler;
 }) {
   const [undoPending, setUndoPending] = useState(false);
-  const disabled = undoing || undoPending;
+  const [retryPending, setRetryPending] = useState(false);
+  const disabled = undoing || undoPending || retryPending;
 
   async function undo() {
     setUndoPending(true);
@@ -29,8 +32,25 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
     }
   }
 
+  async function retry() {
+    if (!onRetry) return;
+    setRetryPending(true);
+    try {
+      await onRetry(sessionId, messageId);
+    } finally {
+      setRetryPending(false);
+    }
+  }
+
   return <>
     <div className="message-actions" role="group" aria-label="Last message actions">
+      {onRetry && (
+        <button type="button" className="icon-button" aria-label="Retry last turn" title="Retry last turn"
+          disabled={disabled} aria-busy={retryPending} onClick={() => void retry()}>
+          {retryPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <RefreshIcon size={16} />}
+          <span className="message-action-label" aria-hidden="true">{retryPending ? 'Retrying…' : 'Retry'}</span>
+        </button>
+      )}
       <button type="button" className="icon-button" aria-label="Edit and resend last message"
         title="Edit and resend last message" disabled={disabled} onClick={() => onEdit?.(sessionId, messageId)}>
         <EditIcon size={16} />
@@ -43,6 +63,7 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
       </button>
     </div>
     {undoPending && <div className="sr-only" role="status">Undoing last turn…</div>}
+    {retryPending && <div className="sr-only" role="status">Retrying last turn…</div>}
   </>;
 }
 

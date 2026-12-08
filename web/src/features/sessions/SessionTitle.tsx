@@ -60,7 +60,7 @@ export function SessionTitle({ session, editor }: {
   return <div className="topbar-title session-name">
     <label className="session-name-field">
       <span className="session-name-width" aria-hidden="true">{value}</span>
-      <input type="text" aria-label="Conversation title" title="Edit conversation title"
+      <input type="text" aria-label="Conversation title"
         autoComplete="off" enterKeyHint="done" value={value}
         readOnly={edit?.saving} aria-invalid={!!edit?.error}
         aria-describedby={edit?.error ? 'session-title-error' : undefined}

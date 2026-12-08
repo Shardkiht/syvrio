@@ -1,12 +1,21 @@
 /* 通用控件反馈、移动端适配与跨功能的样式调整。 */
-/* Shared feedback for controls without a more specific interaction style. */
-:where(body) :where(button:not(.icon-button):enabled, summary, a[href]):active {
-  filter: brightness(.9);
-}
+/* 统一按下反馈：用轻量缩放替代 filter: brightness()，避免按钮与图标发灰闪烁。 */
 @media (prefers-reduced-motion: no-preference) {
   :where(body) :where(button, summary, a[href], select, input, textarea) {
-    transition: background-color var(--control-motion), border-color var(--control-motion),
-      color var(--control-motion), box-shadow var(--control-motion), filter var(--control-motion);
+    transition: background-color 140ms ease-out, border-color 140ms ease-out,
+      color 140ms ease-out, box-shadow 140ms ease-out, scale 180ms cubic-bezier(.22, 1, .36, 1);
+  }
+  :where(body) :where(button:not(.icon-button):not([role="switch"]):not(.message-rail-tick):not(.session):enabled, summary):active {
+    scale: .95;
+    transition-duration: 70ms;
+  }
+  :where(body) :where(.session:enabled):active {
+    scale: .975;
+    transition-duration: 70ms;
+  }
+  :where(body) :where(.icon-button:enabled):active {
+    scale: .86;
+    transition-duration: 70ms;
   }
   .archive-list,
   .archive-controls,
@@ -300,8 +309,12 @@
 
 ::selection { background: var(--accent-soft); }
 
-* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* Chromium/Safari 走 ::-webkit-scrollbar（无上下箭头、轨道内缩不顶出圆角）；仅 Firefox 走标准 scrollbar-width。 */
+@supports (-moz-appearance: none) {
+  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+}
 ::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-button { display: none; }
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border: 3px solid transparent;
@@ -309,7 +322,7 @@
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: content-box; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-track { background: transparent; margin-block: 8px; }
 
 :where(button, a, textarea, input, select):focus-visible {
   outline: 2px solid var(--accent);

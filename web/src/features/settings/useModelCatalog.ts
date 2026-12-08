@@ -90,8 +90,20 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
 
   const activeProvider = health?.provider;
   const activeModel = health?.model;
+  // 切换模型时只把新的 recent 顺序静默写入共享缓存（供下次打开面板或输入框快捷列表使用），
+  // 当前打开的设置面板原地更新选中态，避免列表瞬间重排闪烁。
+  useEffect(() => {
+    if (!activeProvider || !activeModel) return;
+    const cached = cache.get(key);
+    if (!cached) return;
+    const head = cached.items[0];
+    if (head?.current && head.provider === activeProvider && head.model === activeModel) return;
+    const next = syncActiveModel(cached, { provider: activeProvider, model: activeModel }, true);
+    if (next) cache.set(key, next);
+  }, [activeProvider, activeModel, cache, key]);
+
   const synced = useMemo(
-    () => syncActiveModel(catalog, activeProvider && activeModel ? { provider: activeProvider, model: activeModel } : null),
+    () => syncActiveModel(catalog, activeProvider && activeModel ? { provider: activeProvider, model: activeModel } : null, false),
     [catalog, activeProvider, activeModel],
   );
 

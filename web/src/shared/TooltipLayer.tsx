@@ -60,8 +60,13 @@ export function TooltipLayer() {
     };
     const pick = (event: Event) => {
       const target = (event.target as Element | null)?.closest?.<HTMLElement>('[title], [data-tooltip]');
-      if (target) show(target);
-      else hide();
+      if (target) {
+        // 指针在同一个目标的子元素（如图标与角标）间移动时，不必重复触发定位。
+        if (target === current.current && !target.hasAttribute('title')) return;
+        show(target);
+      } else {
+        hide();
+      }
     };
     const leave = (event: PointerEvent | FocusEvent) => {
       // 指针或焦点还在同一个提示目标内部时不算离开。
@@ -92,13 +97,15 @@ export function TooltipLayer() {
     };
   }, []);
 
-  // 提示框以目标中心对齐，贴近视口左右边缘时整体平移回来。
+  // 提示框以目标中心对齐，按未平移的原始边界计算偏移，避免重复计算时在 0 与偏移值间来回跳动。
   useLayoutEffect(() => {
     const element = node.current;
     if (!tip || !element) return;
-    const rect = element.getBoundingClientRect();
-    if (rect.left < EDGE) setShift(EDGE - rect.left);
-    else if (rect.right > window.innerWidth - EDGE) setShift(window.innerWidth - EDGE - rect.right);
+    const half = element.offsetWidth / 2;
+    const rawLeft = tip.left - half;
+    const rawRight = tip.left + half;
+    if (rawLeft < EDGE) setShift(EDGE - rawLeft);
+    else if (rawRight > window.innerWidth - EDGE) setShift(window.innerWidth - EDGE - rawRight);
     else setShift(0);
   }, [tip]);
 

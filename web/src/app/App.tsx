@@ -4,7 +4,7 @@ import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { Composer } from '../features/chat/Composer';
 import { flushDrafts, loadDrafts } from '../features/chat/drafts';
 import type { MeterReading } from '../features/chat/ContextMeter';
-import { CommandsIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SettingsIcon } from '../shared/Icons';
+import { BellIcon, CommandsIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SettingsIcon } from '../shared/Icons';
 import { RecoveredEdit } from '../features/chat/MessageActions';
 import { MessageList } from '../features/chat/MessageList';
 import { OutgoingMessage } from '../features/chat/OutgoingMessage';
@@ -151,6 +151,7 @@ export default function App() {
     undoDraft,
     undoing,
     actOnLastMessage,
+    retryLastTurn,
     failedEdit,
     discardFailedEdit,
     reviseFailedEdit,
@@ -395,17 +396,18 @@ export default function App() {
               {jobPill && (
                 <button
                   type="button"
-                  className={`bg-job-pill is-${jobPill.tone}`}
+                  className={`icon-button bg-job-pill is-${jobPill.tone}`}
                   data-testid="bg-job-pill"
                   aria-haspopup="dialog"
+                  aria-label={jobPill.label}
                   title={jobPill.label}
                   onClick={() => {
                     if (jobPill.tone === 'done') setCompletedJob(null);
                     void runCommand(jobPill.command);
                   }}
                 >
+                  <BellIcon size={22} />
                   <span className="bg-job-dot" aria-hidden="true" />
-                  <span>{jobPill.label}</span>
                 </button>
               )}
               <button type="button" className="icon-button" aria-haspopup="dialog" aria-label="Read documents"
@@ -476,6 +478,7 @@ export default function App() {
               <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} cachedSelection={cachedSelection} onToggle={toggle} loading={loadingHistory}
                 outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
                 undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={checkingSelection ? undefined : actOnLastMessage} onEdit={openMessageEditor}
+                onRetry={checkingSelection ? undefined : retryLastTurn}
                 inlineEditor={messageEdit?.mode === 'compose' ? { messageId: messageEdit.messageId, content: editor } : undefined} locate={locate} />
             </ErrorBoundary>
             {messageEdit?.mode !== 'compose' && editor}

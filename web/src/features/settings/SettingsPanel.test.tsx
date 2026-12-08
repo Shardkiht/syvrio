@@ -100,7 +100,7 @@ describe('settings panel', () => {
     expect(refresh.title).toBe('Refresh model list');
     expect(search.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('Switch by model ID')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+    expect(within(screen.getByTestId('settings-models')).queryByRole('button', { name: 'Apply' })).toBeNull();
     fireEvent.change(search, { target: { value: '  PRO  ' } });
     expect(screen.queryByTestId('model-deepseek-deepseek-flash')).toBeNull();
     expect(await screen.findByTestId('model-deepseek-deepseek-pro')).toBeTruthy();
@@ -115,8 +115,8 @@ describe('settings panel', () => {
     expect(await screen.findByText('No matching models.')).toBeTruthy();
     expect(lines.filter(line => line.startsWith('/model '))).toEqual([]);
     fireEvent.change(search, { target: { value: '' } });
-    fireEvent.click(await screen.findByTestId('model-deepseek-deepseek-flash'));
-    await waitFor(() => expect(lines).toContain('/model deepseek/deepseek-flash'));
+    fireEvent.click(await screen.findByTestId('model-deepseek-deepseek-pro'));
+    await waitFor(() => expect(lines).toContain('/model deepseek/deepseek-pro'));
   });
 
   it('reveals all models without clearing the search and allows selecting a hidden model', async () => {
@@ -183,7 +183,6 @@ describe('settings panel', () => {
     );
 
     await waitFor(() => expect(screen.getByTestId('settings-models').textContent).toContain('deepseek-pro'));
-    expect(screen.getByTestId('settings-current-model').textContent).toBe('deepseek/deepseek-flash');
 
     expect(screen.getByRole('button', { name: 'deepseek/deepseek-flash', pressed: true })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'deepseek/deepseek-pro', pressed: false }));
@@ -197,7 +196,6 @@ describe('settings panel', () => {
     render(
       <SettingsPanel health={{ ...HEALTH, busy: true }} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />,
     );
-    fireEvent.click(screen.getByTestId('settings-tab-thinking'));
     await screen.findByTestId('think-auto');
     expect(screen.getByText('“default” uses the provider setting.')).toBeTruthy();
     const options = within(screen.getByRole('group', { name: 'Reasoning effort' })).getAllByRole('button');
@@ -213,7 +211,6 @@ describe('settings panel', () => {
     render(
       <SettingsPanel health={{ ...HEALTH, busy: true }} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />,
     );
-    fireEvent.click(screen.getByTestId('settings-tab-context'));
     const current = await screen.findByRole('button', { name: '100,000 tokens', pressed: true });
     expect(current.textContent).toBe('100k');
     fireEvent.click(screen.getByRole('button', { name: '200,000 tokens', pressed: false }));
@@ -531,5 +528,42 @@ describe('settings panel', () => {
     fireEvent.change(search, { target: { value: 'Other' } });
     expect(screen.queryByTestId('settings-models-recent')).toBeNull();
     expect(screen.getByRole('button', { name: 'Other A' })).toBeTruthy();
+  });
+
+  it('keeps model order stable while switching in Settings and updates Recent order for the next open', async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/settings/models?')) {
+        return json({
+          items: [
+            { provider: 'sensenova', model: 'm1', label: 'M1', current: true, recent: true },
+            { provider: 'sensenova', model: 'm2', label: 'M2', current: false, recent: true },
+            { provider: 'sensenova', model: 'm3', label: 'M3', current: false, recent: false },
+          ],
+          unavailable_providers: [],
+        });
+      }
+      if (url === '/api/commands' && init?.method === 'POST') {
+        return json(commandResult({ command: 'context', data: { current: 100000, options: [100000] } }));
+      }
+      return json({ items: [] });
+    });
+
+    const { rerender } = render(
+      <SettingsPanel health={{ ...HEALTH, provider: 'sensenova', model: 'm1' }} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />,
+    );
+    expect(within(await screen.findByTestId('settings-models-recent')).getAllByRole('button').map(b => b.textContent)).toEqual(['M1', 'M2']);
+
+    // 面板打开期间切换模型：原地更新选中态，不立即重排跳动。
+    rerender(
+      <SettingsPanel health={{ ...HEALTH, provider: 'sensenova', model: 'm3' }} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />,
+    );
+    expect(within(screen.getByTestId('settings-models-recent')).getAllByRole('button').map(b => b.textContent)).toEqual(['M1', 'M2']);
+    expect(screen.getByRole('button', { name: 'M3' }).getAttribute('aria-pressed')).toBe('true');
+
+    rerender(
+      <SettingsPanel health={{ ...HEALTH, provider: 'sensenova', model: 'm2' }} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />,
+    );
+    expect(within(screen.getByTestId('settings-models-recent')).getAllByRole('button').map(b => b.textContent)).toEqual(['M1', 'M2']);
+    expect(screen.getByRole('button', { name: 'M2' }).getAttribute('aria-pressed')).toBe('true');
   });
 });
