@@ -435,7 +435,10 @@ def test_recent_models_survive_reload_and_prioritize_matching_catalog_entries(
         ("deepseek", "unlisted"),
     ]
     options = settings.model_options(
-        {"deepseek": ["oldest", "shared", "two", "three", "four", "shared"], "dashscope": ["shared"]},
+        {
+            "deepseek": ["oldest", "shared", "two", "three", "four", "shared"],
+            "dashscope": ["shared"],
+        },
         capabilities=False,
     )
     assert [(row.provider, row.model, row.recent, row.current) for row in options] == [
