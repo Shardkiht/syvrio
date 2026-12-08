@@ -207,9 +207,11 @@ class Dream:
     def request_if_needed(self, evidence_fingerprint: str, *, fresh: bool = False) -> None:
         """调度器已在当前写事务中复核证据版本，按最新任务和画像状态决定是否入队。"""
         job = read_job(self.path) or {}
+        if job.get("state") == "queued":
+            return
         metadata = self.service.profile.metadata() or {}
         if (
-            job.get("state") in {"queued", "paused", "failed"}
+            job.get("state") in {"paused", "failed"}
             or evidence_fingerprint != metadata.get("version")
             or not self.service.profile.read_text()
         ):
