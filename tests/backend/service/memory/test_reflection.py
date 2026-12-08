@@ -34,6 +34,8 @@ def add(service, text, **context):
 
 def test_full_stage_fits_one_request_above_old_row_and_chat_limits(service, monkeypatch):
     service.config.chat.context_window = 50000
+    service.config.dream.profile_batch_tokens = 200000
+    service.config.dream.infer_batch_tokens = 200000
     records = [add(service, f"Fact {n}" + " sky" * 2700) for n in range(20)]
     monkeypatch.setattr(model, "model_metadata", lambda _: {})
     monkeypatch.setattr(dream, "effective_context_window", lambda _, configured: configured)
@@ -439,7 +441,7 @@ def test_dream_model_disables_retries_has_bounded_output_and_preserves_emotion(
     evidence = {"facts": [source.as_recall().model_dump(exclude_none=True)]}
     assert model.ask(service.config, dream.INFER, evidence, ReflectionResponse).proposals == []
     assert captured["retries"] == 0
-    assert 0 < captured["max_tokens"] <= min(1800, service.config.chat.context_window)
+    assert 0 < captured["max_tokens"] <= min(4000, service.config.dream.context_window)
     assert captured["facts"][0]["context"]["emotion"] == emotion
 
 
@@ -504,7 +506,7 @@ def test_truncated_dream_retries_same_batch_with_next_request_and_resets_between
     assert restored.due() and restored.status()["retry_at"] == 0
     restored.step(Event())
     assert calls[2][0] == calls[3][0]
-    assert [limit for _, limit in calls] == [4000, 7300, 1800, 7200]
+    assert [limit for _, limit in calls] == [4000, 7300, 4000, 7300]
     assert restored.status()["requests"] == 4 and restored.status()["state"] == "completed"
     assert [row.text for row in service.list_inferences()] == ["Synthetic inference"]
 
@@ -513,6 +515,8 @@ def test_dream_keeps_bounded_retry_settings_for_remaining_batches_in_same_phase(
     service, monkeypatch
 ):
     service.config.dream.context_window = 66000
+    service.config.dream.profile_batch_tokens = 66000
+    service.config.dream.infer_batch_tokens = 66000
     for index in range(17):
         add(service, f"Synthetic fact {index}" + " sky" * 3400)
     service.config.chat.default_budget = 2
@@ -560,8 +564,8 @@ def test_dream_keeps_bounded_retry_settings_for_remaining_batches_in_same_phase(
         (dream.PROFILE, 4000, "max"),
         (dream.PROFILE, 16000, "low"),
         (dream.PROFILE, 16000, "low"),
-        (dream.INFER, 1800, "max"),
-        (dream.INFER, 1800, "max"),
+        (dream.INFER, 4000, "max"),
+        (dream.INFER, 4000, "max"),
     ]
     status = restarted.status()
     assert (status["state"], status["requests"], status["remaining_requests"]) == (

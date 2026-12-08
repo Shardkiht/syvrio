@@ -215,13 +215,18 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
       top: originY + (rect.top - originY) / factor,
       bottom: originY + (rect.bottom - originY) / factor,
     });
-    const clip = unscaled(scaled);
-    // 裁剪框对齐浮窗：横条飞出浮窗上下边界的那一截直接被切掉，不会悬在浮窗外面。
-    // 浮窗可能比刻度条容器高，所以用 polygon 而不是 inset()，四个方向都不做截断。
-    const left = clip.left - trackRect.left;
-    const top = clip.top - trackRect.top;
-    const right = clip.right - trackRect.left;
-    const bottom = clip.bottom - trackRect.top;
+    const scrollBox = scrollRef.current;
+    const panelClip = unscaled(scaled);
+    const scrollRect = scrollBox ? unscaled(scrollBox.getBoundingClientRect()) : panelClip;
+    const insetY = scrollBox ? scrollBox.clientTop : 0;
+    const contentTop = scrollRect.top + insetY;
+    const contentBottom = scrollRect.bottom - insetY;
+    // 外层裁剪框对齐浮窗外框，保证最上/最下的刻度条在起始位置就在框内、不会先被裁掉再出现；
+    // 落在滚动可视内容区外的横条则通过 opacity 平滑淡出。
+    const left = panelClip.left - trackRect.left;
+    const top = panelClip.top - trackRect.top;
+    const right = panelClip.right - trackRect.left;
+    const bottom = panelClip.bottom - trackRect.top;
     track.style.clipPath = `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`;
     for (const tick of ticks.current) if (tick && !animate) tick.style.transition = 'none';
     rail.items.forEach((_, index) => {
@@ -233,7 +238,9 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
       const center = (to.top + to.bottom) / 2;
       const dx = to.right - (trackRect.right + base.right);
       const dy = center - (trackRect.top + base.top + TICK_HEIGHT / 2);
+      const inView = center >= contentTop && center <= contentBottom;
       tick.style.transform = `translate(${dx}px, ${dy}px)`;
+      tick.style.opacity = inView ? '' : '0';
     });
     if (animate) return;
     requestAnimationFrame(() => {
@@ -264,7 +271,11 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
         if (!tick) continue;
         tick.style.transition = 'none';
         tick.style.transform = '';
+        tick.style.opacity = '';
       }
+      panel.style.transition = '';
+      panel.style.opacity = '';
+      panel.style.scale = '';
       track.style.clipPath = '';
       captureBases(track, rail?.items ?? []);
       syncTicks(false);
@@ -278,6 +289,7 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
         if (!tick) continue;
         tick.style.transition = 'none';
         tick.style.transform = '';
+        tick.style.opacity = '';
       }
       track.style.clipPath = '';
       panel.style.transition = '';
@@ -294,23 +306,34 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
         if (!tick) continue;
         tick.style.transition = 'none';
         tick.style.transform = '';
+        tick.style.opacity = '';
       }
       panel.style.transition = 'none';
       panel.style.opacity = '0';
-      panel.style.scale = '.94';
+      panel.style.scale = '.92';
       track.style.clipPath = '';
       centerActiveRow();
       captureBases(track, rail?.items ?? []);
-      // 强制一次样式计算：刚挂载的浮窗与刚清掉位移的横条都要先有「起始态」，过渡才会真正播放。
-      void panel.offsetWidth;
-      for (const tick of ticks.current) if (tick) tick.style.transition = '';
-      panel.style.transition = '';
-      panel.style.opacity = '';
-      panel.style.scale = '';
-    } else {
-      // 收起途中又被碰到：从当前位移继续平移回行尾，不先跳回原位。
-      for (const tick of ticks.current) if (tick) tick.style.transition = '';
+      // 等浏览器提交起始帧后再切到目标态，避免新挂载浮窗在同一帧被合并成直接闪现。
+      let cancelled = false;
+      let started = false;
+      const frame = requestAnimationFrame(() => {
+        if (cancelled) return;
+        started = true;
+        for (const tick of ticks.current) if (tick) tick.style.transition = '';
+        panel.style.transition = '';
+        panel.style.opacity = '';
+        panel.style.scale = '';
+        syncTicks(true);
+      });
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(frame);
+        if (!started) moved.current = false;
+      };
     }
+    // 收起途中又被碰到：从当前位移继续平移回行尾，不先跳回原位。
+    for (const tick of ticks.current) if (tick) tick.style.transition = '';
     syncTicks(true);
   }, [phase, rail, syncTicks, captureBases, centerActiveRow]);
 
@@ -321,6 +344,7 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
       if (!tick) continue;
       tick.style.transition = '';
       tick.style.transform = '';
+      tick.style.opacity = '';
     }
     if (phase === 'idle' && trackRef.current) trackRef.current.style.clipPath = '';
   }, [phase]);

@@ -105,6 +105,14 @@ def register_memory_routes(
             raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
         return {"id": entry.id, "revision": entry.revision}
 
+    @app.get("/api/background/status", tags=["web"])
+    def background_status():
+        return background.status()
+
+    @app.post("/api/background/distillation/retry", tags=["web"])
+    def retry_distillation():
+        return background.retry_failed_distillation()
+
     @app.get("/api/maintenance", tags=["web"])
     def maintenance(after: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50)):
         with work.read():

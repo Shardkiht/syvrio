@@ -139,6 +139,19 @@ def isolate_search_daemon_warmup(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def isolate_background_pacing(monkeypatch):
+    """测试跳过后台模型调用的节流等待，需要验证节流行为的用例自行覆盖。"""
+    monkeypatch.setattr(
+        "syvrio.backend.modules.memory.background.model._pace_background_request",
+        lambda _interval: None,
+    )
+    monkeypatch.setattr(
+        "syvrio.backend.modules.memory.background.model._LAST_CALL_AT",
+        0.0,
+    )
+
+
 @pytest.fixture
 def config(tmp_path):
     # 测试默认 keyword，避免依赖 fastembed 是否安装。

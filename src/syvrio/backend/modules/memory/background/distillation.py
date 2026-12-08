@@ -94,7 +94,11 @@ def process(
     proposed: list[MemoryDraft] = []
     text = source["content"]
     settings = replace(
-        service.config, llm=replace(service.config.llm), chat=replace(service.config.chat)
+        service.config,
+        llm=replace(service.config.llm),
+        chat=replace(service.config.chat),
+        distillation=replace(service.config.distillation),
+        background=replace(service.config.background),
     )
     budget = _RequestBudget.for_task(settings, Result)
 
@@ -108,7 +112,7 @@ def process(
             "earlier": [],
         }
 
-    for chunk in split_chunks(text):
+    for chunk in split_chunks(text, max_chars=settings.distillation.chunk_max_chars):
         for part in fitting_parts(chunk, lambda s: budget.fits(PROMPT, source_payload(s))):
             if stop.is_set() or busy(session_id):
                 return False

@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date
+from threading import Lock
 
 from pydantic import BaseModel
 
-from syvrio.backend.modules.memory.models import ProfileSummaryResponse, ReflectionResponse
+from syvrio.backend.modules.memory.models import (
+    Assessment,
+    ProfileSummaryResponse,
+    ReflectionResponse,
+    Shortlist,
+    Title,
+)
 
 from ....infra.config import Config
 from ....infra.llm.catalog import (
@@ -28,6 +36,24 @@ from ..service.temporal import resolve_relative
 
 MAX_DREAM_OUTPUT_TOKENS = 16_000
 MESSAGE_OVERHEAD = 64
+TITLE_CONTEXT_WINDOW = 8_192
+
+_PACING_LOCK = Lock()
+_LAST_CALL_AT = 0.0
+
+
+def _pace_background_request(interval: float) -> None:
+    """后台任务共享最小请求间隔，避免连续批次触发供应商 RPM/TPM 限流。"""
+    global _LAST_CALL_AT
+    if interval <= 0:
+        return
+    with _PACING_LOCK:
+        now = time.monotonic()
+        wait = _LAST_CALL_AT + interval - now
+        if _LAST_CALL_AT > 0 and wait > 0:
+            time.sleep(wait)
+            now = time.monotonic()
+        _LAST_CALL_AT = now
 
 
 def encode_payload(payload: dict) -> str:
@@ -42,13 +68,20 @@ class _RequestBudget:
 
     @classmethod
     def for_task(cls, settings: Config, schema: type[BaseModel]) -> _RequestBudget:
-        limits = (
-            settings.dream
-            if schema in (ProfileSummaryResponse, ReflectionResponse)
-            else settings.chat
+        if schema in (ProfileSummaryResponse, ReflectionResponse):
+            task_window = settings.dream.context_window
+        elif schema in (Assessment, Shortlist):
+            task_window = settings.maintenance.context_window
+        elif schema is Title:
+            task_window = min(TITLE_CONTEXT_WINDOW, settings.maintenance.context_window)
+        else:
+            task_window = settings.distillation.context_window
+        window = effective_context_window(settings.llm, task_window)
+        output = (
+            4000
+            if schema in (ProfileSummaryResponse, ReflectionResponse) or settings.llm.is_spark
+            else 1800
         )
-        window = effective_context_window(settings.llm, limits.context_window)
-        output = 4000 if schema is ProfileSummaryResponse or settings.llm.is_spark else 1800
         return cls(window, output, 2048 if settings.llm.is_spark else 256)
 
     def available_output(self, prompt: str, content: str) -> int:
@@ -182,6 +215,7 @@ def ask(
     budget = min(output_limit or limits.output, available)
     if budget < limits.minimum_output:
         raise ValueError("Background task exceeds the model context window.")
+    _pace_background_request(settings.background.min_request_interval)
     response = complete(
         config,
         [{"role": "system", "content": prompt}, {"role": "user", "content": content}],

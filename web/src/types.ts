@@ -3,8 +3,50 @@
 export interface MaintenanceJob {
   state: 'idle' | 'queued' | 'failed' | 'completed';
   cursor: number;
+  start_cursor?: number;
   through?: number;
+  evidence_commit?: number;
+  started_at?: number | null;
+  completed_at?: number | null;
+  next_at?: number | null;
+  failures?: number;
+  checked?: number;
+  suggestions_found?: number;
+  pending_count?: number;
   error?: string;
+}
+export interface DistillationStatus {
+  state: 'idle' | 'queued' | 'running' | 'failed';
+  queued: number;
+  failed: number;
+  max_failures: number;
+  next_retry_at: number | null;
+  error: string | null;
+}
+export interface DreamJobStatus {
+  state: 'idle' | 'queued' | 'running' | 'paused' | 'failed' | 'completed' | 'cancelled';
+  pause_reason?: string | null;
+  can_run: boolean;
+  enabled: boolean;
+  next_at?: number | null;
+  phase?: string | null;
+  batch?: number;
+  requests?: number;
+  remaining_requests?: number;
+  proposed?: number;
+  phase_done?: number;
+  phase_total?: number;
+  items_done?: number;
+  items_total?: number;
+  retry_at?: number | null;
+  error?: string | null;
+  failures?: number;
+  updated_at?: string | null;
+}
+export interface BackgroundStatus {
+  dream: DreamJobStatus;
+  maintenance: MaintenanceJob;
+  distillation: DistillationStatus;
 }
 export interface MaintenanceFact {
   id: string; revision: number; text: string; topic: string; recorded_at: string;

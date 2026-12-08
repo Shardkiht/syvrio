@@ -31,6 +31,8 @@ const TopicBrowser = lazy(() => import('../features/commands/TopicBrowser')
   .then(module => ({ default: module.TopicBrowser })));
 const PendingReview = lazy(() => import('../features/commands/PendingReview')
   .then(module => ({ default: module.PendingReview })));
+const BackgroundPanel = lazy(() => import('../features/commands/BackgroundPanel')
+  .then(module => ({ default: module.BackgroundPanel })));
 const DreamPanel = lazy(() => import('../features/commands/DreamPanel')
   .then(module => ({ default: module.DreamPanel })));
 
@@ -269,6 +271,14 @@ export default function App() {
   const maintenanceState = health?.maintenance_state ?? 'idle';
   const prevJobs = useRef({ dream: dreamState, maintenance: maintenanceState });
   const [completedJob, setCompletedJob] = useState<'dream' | 'maintenance' | null>(null);
+  const [inboxTab, setInboxTab] = useState<'facts' | 'inferences' | 'suggestions'>('facts');
+  const openInbox = useCallback((tab: 'facts' | 'inferences' | 'suggestions' = 'facts') => {
+    setInboxTab(tab);
+    void runCommand('/pending');
+  }, [runCommand]);
+  useEffect(() => {
+    if (dialog === null) setInboxTab('facts');
+  }, [dialog]);
 
   useEffect(() => {
     const prev = prevJobs.current;
@@ -291,22 +301,22 @@ export default function App() {
 
   const jobPill = (() => {
     if (dreamState === 'running' || dreamState === 'queued') {
-      return { label: 'Dreaming…', tone: 'running', command: '/dream status' };
+      return { label: 'Dreaming…', tone: 'running', target: 'dream' as const };
     }
     if (maintenanceState === 'running' || maintenanceState === 'queued') {
-      return { label: 'Maintaining…', tone: 'running', command: '/pending' };
+      return { label: 'Maintaining…', tone: 'running', target: 'maintenance' as const };
     }
     if (dreamState === 'failed' || dreamState === 'paused') {
-      return { label: dreamState === 'paused' ? 'Dream paused' : 'Dream attention', tone: 'attention', command: '/dream status' };
+      return { label: dreamState === 'paused' ? 'Dream paused' : 'Dream attention', tone: 'attention', target: 'dream' as const };
     }
     if (maintenanceState === 'failed') {
-      return { label: 'Maintenance attention', tone: 'attention', command: '/pending' };
+      return { label: 'Maintenance attention', tone: 'attention', target: 'maintenance' as const };
     }
     if (completedJob === 'dream') {
-      return { label: 'Dream done', tone: 'done', command: '/dream status' };
+      return { label: 'Dream done', tone: 'done', target: 'dream' as const };
     }
     if (completedJob === 'maintenance') {
-      return { label: 'Maintenance done', tone: 'done', command: '/pending' };
+      return { label: 'Maintenance done', tone: 'done', target: 'maintenance' as const };
     }
     return null;
   })();
@@ -393,23 +403,21 @@ export default function App() {
                 : <div className="topbar-title">{title}</div>}
             </div>
             <div className="topbar-actions">
-              {jobPill && (
-                <button
-                  type="button"
-                  className={`icon-button bg-job-pill is-${jobPill.tone}`}
-                  data-testid="bg-job-pill"
-                  aria-haspopup="dialog"
-                  aria-label={jobPill.label}
-                  title={jobPill.label}
-                  onClick={() => {
-                    if (jobPill.tone === 'done') setCompletedJob(null);
-                    void runCommand(jobPill.command);
-                  }}
-                >
-                  <BellIcon size={22} />
-                  <span className="bg-job-dot" aria-hidden="true" />
-                </button>
-              )}
+              <button
+                type="button"
+                className={`icon-button bg-job-pill${jobPill ? ` is-${jobPill.tone}` : ''}`}
+                data-testid="bg-job-pill"
+                aria-haspopup="dialog"
+                aria-label={jobPill ? jobPill.label : 'Background tasks'}
+                title={jobPill ? jobPill.label : 'Background tasks'}
+                onClick={() => {
+                  if (jobPill?.tone === 'done') setCompletedJob(null);
+                  openDialog({ kind: 'background' });
+                }}
+              >
+                <BellIcon size={22} />
+                {jobPill && <span className="bg-job-dot" aria-hidden="true" />}
+              </button>
               <button type="button" className="icon-button" aria-haspopup="dialog" aria-label="Read documents"
                 title="Read documents" onClick={() => void runCommand('/topics')}><FileIcon size={22} /></button>
               <button
@@ -434,8 +442,8 @@ export default function App() {
               </button>
               <button type="button" className="icon-button pending-toggle" aria-haspopup="dialog"
                 aria-label={pendingCount > 0 ? `Open pending review (${pendingCount} pending)` : 'Open pending review'}
-                title={pendingCount > 0 ? `Pending review (${pendingCount})` : 'Pending review'}
-                onClick={() => void runCommand('/pending')}>
+                title={pendingCount > 0 ? `Inbox (${pendingCount})` : 'Inbox'}
+                onClick={() => openInbox('facts')}>
                 <InboxIcon size={22} />
                 {pendingCount > 0 && (
                   <span
@@ -608,10 +616,22 @@ export default function App() {
             </Suspense>
           </DialogBoundary>
         )}
+        {dialog?.kind === 'background' && (
+          <DialogBoundary key="background" onDismiss={closeDialog}>
+            <Suspense fallback={<PanelLoading />}>
+              <BackgroundPanel
+                onClose={closeDialog}
+                onOpenInbox={openInbox}
+                onChanged={() => { void refreshHealth(); }}
+              />
+            </Suspense>
+          </DialogBoundary>
+        )}
         {panel && ('rows' in panel ? (
           <DialogBoundary key={panel.kind} onDismiss={closeDialog}>
             <Suspense fallback={<PanelLoading />}>
               <PendingReview panel={panel}
+                initialTab={panel.kind === 'pending' ? inboxTab : 'facts'}
                 onRetry={() => void runCommand('/' + panel.kind)}
                 onResolve={(action, id, text) => reviewMemory(panel.kind, action, id, text)}
                 onBack={panel.kind === 'inferences' ? () => void runCommand('/topics') : undefined}

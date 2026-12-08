@@ -981,11 +981,11 @@ describe('Slash commands and shortcuts', () => {
     render(<App />);
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Open pending review' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Pending review' });
-    expect(drawer.classList.contains('pending-drawer')).toBe(true);
+    const drawer = await screen.findByRole('dialog', { name: 'Inbox' });
+    expect(drawer.classList.contains('inbox-dialog')).toBe(true);
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close pending review' }));
     send('/pending edit p-review');
-    const dialog = within(await screen.findByRole('dialog', { name: 'Pending review' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Inbox' }));
     expect((dialog.getByRole('textbox', { name: 'Edit candidate' }) as HTMLTextAreaElement).value).toBe(row.text);
     fireEvent.click(dialog.getByRole('button', { name: 'Save and approve' }));
     expect(dialog.getByText('No changes. Save the original text to memory?')).toBeTruthy();
@@ -1011,19 +1011,19 @@ describe('Slash commands and shortcuts', () => {
     await ready();
     const open = screen.getByRole('button', { name: 'Open pending review' });
     fireEvent.click(open);
-    const first = screen.getByRole('dialog', { name: 'Pending review' });
+    const first = screen.getByRole('dialog', { name: 'Inbox' });
     expect(within(first).getByRole('status').textContent).toBe('Loading candidates…');
     fireEvent.keyDown(first, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Pending review' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Inbox' })).toBeNull();
     const response = (text: string) => json(commandResult({ command: 'pending', intent: 'pending',
       data: { kind: 'pending', count: 1, rows: [{ id: 'test', topic: 'test', text }] } }));
     await act(async () => replies[0](response('Stale candidate')));
-    expect(screen.queryByRole('dialog', { name: 'Pending review' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Inbox' })).toBeNull();
     fireEvent.click(open);
-    const drawer = screen.getByRole('dialog', { name: 'Pending review' });
+    const drawer = screen.getByRole('dialog', { name: 'Inbox' });
     expect(within(drawer).getByRole('status').textContent).toBe('Loading candidates…');
     await act(async () => replies[1](response('Current candidate')));
-    expect(screen.getByRole('dialog', { name: 'Pending review' })).toBe(drawer);
+    expect(screen.getByRole('dialog', { name: 'Inbox' })).toBe(drawer);
     expect(within(drawer).getByText('Current candidate')).toBeTruthy();
   });
 
@@ -1085,7 +1085,7 @@ describe('Slash commands and shortcuts', () => {
       return other(url, init);
     });
     const reply = (labels: string[]) => json(commandResult({ command: 'inferences', intent: 'inferences',
-      data: { kind: 'inferences', count: labels.length, rows: labels.map(text => ({ id: text, text, topic: 'test', status: 'hypothesis' })) } }));
+      data: { kind: 'inferences', count: labels.length, rows: labels.map(text => ({ id: text, text, topic: 'test', status: 'confirmed' })) } }));
     render(<App />);
     await ready();
     // Documents 面板按需加载：窗口要等代码块到位，且这次打开的请求确实发出后再返回。
@@ -1097,7 +1097,7 @@ describe('Slash commands and shortcuts', () => {
     };
     const first = await open(1);
     expect(within(first).getByRole('status').textContent).toBe('Loading inferences…');
-    expect(within(first).queryByText('No inferences')).toBeNull();
+    expect(within(first).queryByText('No confirmed inferences')).toBeNull();
     await act(async () => replies[0](json(commandResult({ status: 'error', message: 'Read failed' }))));
     expect(within(first).getByRole('alert').textContent).toBe('Read failed');
     fireEvent.click(within(first).getByRole('button', { name: 'Retry' }));
@@ -1110,15 +1110,15 @@ describe('Slash commands and shortcuts', () => {
     fireEvent.keyDown(second, { key: 'Escape' });
     const third = await open(4);
     await act(async () => replies[3](reply([])));
-    expect(within(third).getByRole('status').textContent).toBe('No inferences');
+    expect(within(third).getByRole('status').textContent).toBe('No confirmed inferences');
     await act(async () => replies[2](reply(['Late response'])));
     expect(within(third).queryByText('Late response')).toBeNull();
-    expect(within(third).getByRole('status').textContent).toBe('No inferences');
+    expect(within(third).getByRole('status').textContent).toBe('No confirmed inferences');
   });
 
   it('combines inference status and search over the full list', async () => {
     const rows = Array.from({ length: 26 }, (_, i) => ({
-      id: `inf-${i}`, topic: 'profile', status: i < 24 ? 'confirmed' : 'hypothesis', text: `Synthetic row ${i}`,
+      id: `inf-${i}`, topic: 'profile', status: i < 24 ? 'confirmed' : 'deprecated', text: `Synthetic row ${i}`,
     }));
     const spy = spyCommands(() => commandResult({ command: 'inferences', intent: 'inferences',
       data: { kind: 'inferences', rows, count: rows.length } }));
@@ -1129,11 +1129,9 @@ describe('Slash commands and shortcuts', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Documents' }));
     const list = within(await dialog.findByRole('group', { name: 'Inferences' }));
     expect(dialog.queryByRole('button', { name: 'All' })).toBeNull();
-    expect(dialog.getByRole('button', { name: 'Pending', pressed: true })).toBeTruthy();
-    expect(list.getAllByRole('button')).toHaveLength(2);
-    fireEvent.click(dialog.getByRole('button', { name: 'Confirmed' }));
+    expect(dialog.getByRole('button', { name: 'Confirmed', pressed: true })).toBeTruthy();
     expect(list.getAllByRole('button')).toHaveLength(24);
-    fireEvent.click(dialog.getByRole('button', { name: 'Pending' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Deprecated' }));
     expect(list.getAllByRole('button')).toHaveLength(2);
     const search = dialog.getByRole('searchbox', { name: 'Search inferences' });
     fireEvent.change(search, { target: { value: 'INF-25' } });
@@ -1205,7 +1203,7 @@ describe('Slash commands and shortcuts', () => {
     render(<App />);
     await ready();
     send('/pending');
-    const dialog = within(await screen.findByRole('dialog', { name: 'Pending review' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Inbox' }));
     const list = within(dialog.getByRole('group', { name: 'Candidates' }));
     expect(list.getAllByRole('button')).toHaveLength(2);
     expect(dialog.queryByRole('button', { name: 'Edit' })).toBeNull();
@@ -1256,7 +1254,7 @@ describe('Slash commands and shortcuts', () => {
         const body = JSON.parse(String(init?.body)) as (typeof requests)[number];
         requests.push(body);
         const rows = body.inference_text ? [] : [{
-          id: 'inf-example', topic: 'profile', status: 'hypothesis', text,
+          id: 'inf-example', topic: 'profile', status: 'confirmed', text,
         }];
         return json(commandResult({
           command: 'inferences', intent: 'inferences',
@@ -1273,7 +1271,7 @@ describe('Slash commands and shortcuts', () => {
     fireEvent.keyDown(surface, { key: 'ArrowLeft' });
     expect(dialog.getByRole('button', { name: 'Deprecated', pressed: true })).toBeTruthy();
     fireEvent.keyDown(surface, { key: 'ArrowRight' });
-    expect(dialog.getByRole('button', { name: 'Pending' }).getAttribute('aria-pressed')).toBe('true');
+    expect(dialog.getByRole('button', { name: 'Confirmed' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(surface, { key: 'ArrowDown' });
     expect(dialog.getByRole('button', { name: /Full inference/ }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(document.activeElement!, { key: 'e' });
@@ -1286,7 +1284,7 @@ describe('Slash commands and shortcuts', () => {
     expect(document.activeElement).toBe(input);
     fireEvent.keyDown(input, { key: 's', ctrlKey: true });
     fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
-    expect(await dialog.findByText('No inferences')).toBeTruthy();
+    expect(await dialog.findByText('No confirmed inferences')).toBeTruthy();
     expect(requests[1]).toEqual({
       line: '/inferences correct inf-example', confirmed: true,
       inference_text: 'Edited\nwith a second line', session_id: null,
@@ -1412,7 +1410,7 @@ describe('Slash commands and shortcuts', () => {
     send('/status');
     const status = await screen.findByRole('dialog', { name: 'Session status' });
     fireEvent.click(within(status).getByRole('button', { name: 'Review pending' }));
-    expect(await screen.findByRole('dialog', { name: 'Pending review' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Inbox' })).toBeTruthy();
     await waitFor(() => expect(spy.lines).toEqual(['/status', '/pending']));
     expect(calls.some((entry) => entry === 'POST /api/chat')).toBe(false);
   });
@@ -1486,8 +1484,8 @@ describe('Slash commands and shortcuts', () => {
     expect(calls).not.toContain('POST /api/chat');
   });
 
-  it('opens Profile and editable Inferences from the document window while Pending stays a drawer', async () => {
-    const row = { id: 'inf-review', topic: 'general', status: 'hypothesis', text: 'Original inference.' };
+  it('opens Profile and editable Inferences from the document window and opens centered Inbox', async () => {
+    const row = { id: 'inf-review', topic: 'general', status: 'confirmed', text: 'Original inference.' };
     const spy = spyCommands(({ line }) => {
       if (line === '/topics') return commandResult({ command: 'topics', intent: 'topics', data: { topics: [] } });
       if (line === '/profile') return commandResult({ command: 'profile', intent: 'profile', message: '# Published profile', data: { fact_count: 1 } });
@@ -1514,13 +1512,13 @@ describe('Slash commands and shortcuts', () => {
     fireEvent.change(inferences.getByRole('textbox', { name: 'Edit inference' }), { target: { value: 'Corrected inference.' } });
     fireEvent.click(inferences.getByRole('button', { name: 'Save correction' }));
     fireEvent.click(inferences.getByRole('button', { name: 'Confirm' }));
-    await inferences.findByText('No inferences');
+    await inferences.findByText('No confirmed inferences');
     expect(spy.lines).toContain('/inferences correct inf-review');
     fireEvent.click(within(directory()).getByRole('button', { name: 'Close documents' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open pending review' }));
-    const pending = screen.getByRole('dialog', { name: 'Pending review' });
+    const pending = screen.getByRole('dialog', { name: 'Inbox' });
     await within(pending).findByText('No pending candidates');
-    expect(pending.classList.contains('pending-drawer')).toBe(true);
+    expect(pending.classList.contains('inbox-dialog')).toBe(true);
     expect(within(pending).queryByRole('button', { name: 'Back to documents' })).toBeNull();
   });
 
@@ -2042,7 +2040,7 @@ describe('Session archive', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close documents' }));
 
     fireEvent.click(screen.getByTestId('sidebar-pending'));
-    expect(await screen.findByRole('dialog', { name: 'Pending review' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Inbox' })).toBeTruthy();
   });
 
   it('reuses cached model list across reopening Settings and Composer popover without refetching', async () => {

@@ -81,7 +81,7 @@ Syvrio 只维护 `main` 正式版，安装和更新共用 PyPI 的 `syvrio` 包�
 default_limit = 15
 ```
 
-Dream 使用 `memory.toml` 中独立的 `[dream].context_window`，默认 200,000 tokens。后台先生成画像，再生成待审推断。每个阶段的输入和预留输出能放进有效窗口时，一次发送全部资料，超过才分批。模型声明的输入上限较小时按该上限执行。
+后台记忆任务的「窗口上限」与「单批/分片上限」拆开管理，统一配置在 `memory.toml`（与前台 `[chat].context_window` 解耦）：`[distillation]`、`[maintenance]`、`[dream]` 各自的 `context_window` 默认均为 200,000 tokens（受当前模型有效上限约束）；实际分片与批大小由 `[distillation].chunk_max_chars`（默认 8,000 字符）、`[maintenance].max_shortlist`（默认 160 条）以及 `[dream]` 的 `profile_batch_items / profile_batch_tokens`（默认 300 / 24,000）和 `infer_batch_items / infer_batch_tokens`（默认 80 / 16,000，按主题聚类）分别控制；所有后台调用共享 `[background].min_request_interval`（默认 1.5 秒）最小请求间隔。Dream 与 Maintenance 常规周期默认均为一周（`168.0` 小时）；同周期内中断会隔一段时间自动续跑（Dream 默认 `resume_interval_hours = 1.0` 小时，Maintenance 指数退避封顶 1 小时），若到下一周周期仍未跑完则忽略旧快照，按最新数据重开一轮。
 
 Dream 运行中切换模型会从下一批生效。任务失败后换模型再执行 `/dream run`，会沿用本轮固定的证据版本，从上次成功保存的位置继续。期间发生的事实修正和推断变化留给下一轮。
 
