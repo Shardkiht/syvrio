@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Query
 from pydantic import BaseModel, Field, StrictBool, ValidationError
@@ -34,6 +34,12 @@ class EditMemoryRequest(ManualMemoryRequest):
     expected_revision: int = Field(ge=1)
 
 
+class ResolveReviewRequest(BaseModel):
+    action: Literal["approve", "reject", "edit"]
+    text: str | None = None
+    confirmed: StrictBool
+
+
 def register_memory_routes(
     app: FastAPI,
     *,
@@ -43,6 +49,89 @@ def register_memory_routes(
     background: BackgroundMemory,
 ) -> None:
     """注册记忆与维护审阅端点；由装配方注入记忆域协作者。"""
+
+    @app.get("/api/documents/counts", tags=["web"])
+    def document_counts():
+        with work.read():
+            confirmed = memory.inference_count("confirmed")
+            deprecated = memory.inference_count("deprecated")
+        return {
+            "confirmed_inferences": confirmed,
+            "deprecated_inferences": deprecated,
+            "inferences": confirmed + deprecated,
+        }
+
+    @app.get("/api/inbox/counts", tags=["web"])
+    def inbox_counts():
+        with work.read():
+            facts = memory.pending_count()
+            inferences = memory.inference_count("hypothesis")
+            suggestions = maintenance_reviews.pending_count()
+        return {
+            "facts": facts,
+            "inferences": inferences,
+            "suggestions": suggestions,
+            "total": facts + inferences + suggestions,
+        }
+
+    @app.get("/api/pending", tags=["web"])
+    def browse_pending(
+        q: str = "",
+        after: int = Query(0, ge=0),
+        limit: int = Query(30, ge=1, le=100),
+    ):
+        return memory.browse_pending(q, after, limit)
+
+    @app.post("/api/pending/{item_id}/resolve", tags=["web"])
+    def resolve_pending(item_id: str, body: ResolveReviewRequest):
+        if not body.confirmed:
+            raise APIError(
+                ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_ADDING_A_MEMORY, 409
+            )
+        try:
+            if body.action == "reject":
+                memory.reject(item_id)
+            elif body.action == "edit":
+                if not body.text or not body.text.strip():
+                    raise ValueError(ErrorMessage.EDITED_TEXT_CANNOT_BE_BLANK)
+                memory.approve(item_id, text_override=body.text.strip())
+            else:
+                memory.approve(item_id)
+        except KeyError as exc:
+            raise APIError(
+                ErrorCode.NOT_FOUND, ErrorMessage.THIS_CANDIDATE_IS_NO_LONGER_PENDING, 404
+            ) from exc
+        except ValueError as exc:
+            raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
+        return {"status": "ok", "id": item_id, "pending_count": memory.pending_count()}
+
+    @app.get("/api/inferences", tags=["web"])
+    def browse_inferences(
+        status: Literal["", "hypothesis", "confirmed", "deprecated"] = "",
+        q: str = "",
+        after: str = "",
+        limit: int = Query(30, ge=1, le=100),
+    ):
+        return memory.browse_inferences(status, q, after, limit)
+
+    @app.post("/api/inferences/{item_id}/resolve", tags=["web"])
+    def resolve_inference(item_id: str, body: ResolveReviewRequest):
+        if not body.confirmed:
+            raise APIError(
+                ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_ADDING_A_MEMORY, 409
+            )
+        verb = {"approve": "confirm", "reject": "reject", "edit": "correct"}[body.action]
+        try:
+            if body.action == "edit" and (not body.text or not body.text.strip()):
+                raise ValueError(ErrorMessage.EDITED_TEXT_CANNOT_BE_BLANK)
+            updated = memory.resolve_inference(
+                item_id, verb, body.text.strip() if body.text else None
+            )
+        except KeyError as exc:
+            raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.INFERENCE_NOT_FOUND, 404) from exc
+        except ValueError as exc:
+            raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
+        return {"status": "ok", "id": updated.id, "status_after": updated.status}
 
     @app.get("/api/inferences/{item_id}/sources", tags=["web"])
     def inference_sources(item_id: str):
@@ -118,6 +207,7 @@ def register_memory_routes(
         with work.read():
             return {
                 "job": background.maintenance.status(),
+                "total": maintenance_reviews.pending_count(),
                 **maintenance_reviews.pending(after, limit),
             }
 

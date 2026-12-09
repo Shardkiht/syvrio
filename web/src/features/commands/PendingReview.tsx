@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PendingAction, ReviewPanel } from './commands';
 import { CommandDialog, DocumentNavigation, moveOption } from './CommandUI';
 import { SearchIcon } from '../../shared/Icons';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { api } from '../../api/client';
 import type { SourceVersion } from '../../types';
 import { usePanelRead } from './usePanelRead';
@@ -18,6 +19,8 @@ const INBOX_TABS = [
   { key: 'inferences', label: 'Inferences' },
   { key: 'suggestions', label: 'Suggestions' },
 ] as const;
+
+const PAGE_SIZE = 60;
 
 const INFERENCE_FILTERS_ALL = [
   ['hypothesis', 'Pending'], ['confirmed', 'Confirmed'], ['deprecated', 'Deprecated'],
@@ -90,6 +93,14 @@ export function PendingReview({
   embedded = false,
   initialTab = 'facts',
   inferenceScope = 'all',
+  serverPaginated = false,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  query: controlledQuery,
+  onQueryChange,
+  filterIndex: controlledFilter,
+  onFilterChange,
   keyHandler,
 }: {
   panel: ReviewPanel;
@@ -103,6 +114,15 @@ export function PendingReview({
   initialTab?: InboxTab;
   /** Inferences 视图作用域：Documents 仅展示已确认/历史，Inbox 仅展示待审。 */
   inferenceScope?: 'documents' | 'inbox' | 'all';
+  /** 后端游标分页模式：由外层按需分页加载与搜索，不在前端全量过滤。 */
+  serverPaginated?: boolean;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
+  query?: string;
+  onQueryChange?: (next: string) => void;
+  filterIndex?: number;
+  onFilterChange?: (next: number) => void;
   /** 供外层窗口转发键盘事件：焦点停在窗口上时也能操作内嵌的审核区。 */
   keyHandler?: { current: ((event: KeyboardEvent<HTMLDivElement>) => void) | null };
 }) {
@@ -111,9 +131,10 @@ export function PendingReview({
     ? panel.edit.text ?? panel.rows.find(row => row.id === panel.edit?.id)?.text ?? null : null);
   const [action, setAction] = useState<PendingAction | null>(null);
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState(0);
+  const [localFilter, setLocalFilter] = useState(0);
   const [inboxTab, setInboxTab] = useState<InboxTab>(initialTab);
-  const [query, setQuery] = useState('');
+  const [localQuery, setLocalQuery] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [error, setError] = useState('');
   const list = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLDivElement>(null);
@@ -122,26 +143,47 @@ export function PendingReview({
   const pending = panel.kind === 'pending';
   const inboxMode = pending && !embedded;
   const editing = draft !== null;
+  const filter = controlledFilter ?? localFilter;
+  const query = controlledQuery ?? localQuery;
+  const setQuery = (next: string) => {
+    if (onQueryChange) onQueryChange(next);
+    else setLocalQuery(next);
+  };
   const inferenceFilters = inferenceScope === 'documents' ? INFERENCE_FILTERS_DOCUMENTS : INFERENCE_FILTERS_ALL;
   const needle = query.trim().toLowerCase();
-  const scopedRows = pending
+  const scopedRows = serverPaginated
     ? panel.rows
-    : inferenceScope === 'inbox'
-      ? panel.rows.filter(row => row.status === 'hypothesis')
-      : inferenceScope === 'documents'
-        ? panel.rows.filter(row => row.status === 'confirmed' || row.status === 'deprecated')
-        : panel.rows;
-  const rows = scopedRows.filter(row =>
-    (pending || inferenceScope === 'inbox' || row.status === inferenceFilters[filter]?.[0])
-    && (!needle || [row.text, row.topic, row.id, row.question].some(value => value?.toLowerCase().includes(needle))));
+    : pending
+      ? panel.rows
+      : inferenceScope === 'inbox'
+        ? panel.rows.filter(row => row.status === 'hypothesis')
+        : inferenceScope === 'documents'
+          ? panel.rows.filter(row => row.status === 'confirmed' || row.status === 'deprecated')
+          : panel.rows;
+  const rows = serverPaginated
+    ? panel.rows
+    : scopedRows.filter(row =>
+      (pending || inferenceScope === 'inbox' || row.status === inferenceFilters[filter]?.[0])
+      && (!needle || [row.text, row.topic, row.id, row.question].some(value => value?.toLowerCase().includes(needle))));
   const selected = rows.find((row) => row.id === selectedId);
   const reviewable = selected && (pending || selected.status === 'hypothesis' || selected.status === 'confirmed');
   const unchanged = pending && action === 'edit' && draft?.trim() === selected?.text.trim();
 
   useEffect(() => { setInboxTab(initialTab); }, [initialTab]);
+  useEffect(() => { setVisibleLimit(PAGE_SIZE); }, [query, filter, panel.kind, inferenceScope]);
+
+  const selectedIndex = selectedId ? rows.findIndex(row => row.id === selectedId) : -1;
+  const effectiveLimit = selectedIndex >= visibleLimit ? selectedIndex + 1 : visibleLimit;
+  const visibleRows = serverPaginated
+    ? rows
+    : rows.length > effectiveLimit ? rows.slice(0, effectiveLimit) : rows;
+  const remainingCount = serverPaginated
+    ? Math.max(0, panel.count - rows.length)
+    : rows.length - visibleRows.length;
 
   const chooseFilter = (index: number) => {
-    setFilter(index);
+    if (onFilterChange) onFilterChange(index);
+    else setLocalFilter(index);
     setSelectedId(null);
     setError('');
   };
@@ -242,8 +284,11 @@ export function PendingReview({
     return () => { keyHandler.current = null; };
   });
 
-  const visibleCount = pending ? panel.count : scopedRows.length;
+  const visibleCount = serverPaginated || pending ? panel.count : scopedRows.length;
   const inboxBusy = busy || editing || action !== null;
+  const showControls = serverPaginated || scopedRows.length > 0;
+  const showBody = scopedRows.length > 0 || (serverPaginated && !panel.loading && !panel.loadError);
+  const canLoadMore = serverPaginated ? hasMore : remainingCount > 0;
 
   const factsBody = (
     <>
@@ -253,7 +298,7 @@ export function PendingReview({
           <button type="button" onClick={onRetry}>Retry</button>
         </div>
       )}
-      {scopedRows.length > 0 && (
+      {showControls && (
         <label className="review-search">
           <SearchIcon size={16} />
           <input type="search" value={query} aria-label={pending ? 'Search pending' : 'Search inferences'}
@@ -261,7 +306,7 @@ export function PendingReview({
             onChange={event => { setQuery(event.target.value); setSelectedId(null); setError(''); }} />
         </label>
       )}
-      {!pending && inferenceScope !== 'inbox' && scopedRows.length > 0 && (
+      {!pending && inferenceScope !== 'inbox' && showControls && (
         <div className="review-filters" role="group" aria-label="Inference status">
           {inferenceFilters.map(([key, label], index) => (
             <button type="button" key={key} aria-pressed={filter === index}
@@ -269,11 +314,31 @@ export function PendingReview({
           ))}
         </div>
       )}
-      {scopedRows.length > 0 && (
+      {embedded && pending && panel.loading && (
+        <p className="pending-meta" role="status">Loading candidates…</p>
+      )}
+      {showBody && (
         <div className={`pending-body${selected ? ' has-selection' : ''}`}>
-          <div className="panel-options pending-list" aria-label={pending ? 'Candidates' : 'Inferences'} role="group" ref={list}>
-            {!rows.length && <p className="pending-meta">{needle ? 'No matches.' : 'No inferences match this status.'}</p>}
-            {rows.map((row) => (
+          <div
+            className="panel-options pending-list"
+            aria-label={pending ? 'Candidates' : 'Inferences'}
+            role="group"
+            ref={list}
+            onScroll={(event) => {
+              if (!canLoadMore || loadingMore) return;
+              const el = event.currentTarget;
+              if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
+                if (serverPaginated) onLoadMore?.();
+                else setVisibleLimit(current => current + PAGE_SIZE);
+              }
+            }}
+          >
+            {!rows.length && !panel.loading && (
+              <p className="pending-meta">
+                {needle ? 'No matches.' : pending ? 'No pending candidates.' : 'No inferences match this status.'}
+              </p>
+            )}
+            {visibleRows.map((row) => (
               <button type="button" key={row.id} data-row-id={row.id} aria-pressed={row.id === selectedId}
                 disabled={busy || draft !== null || action !== null}
                 onClick={() => { setSelectedId(row.id); setError(''); }}>
@@ -281,6 +346,17 @@ export function PendingReview({
                 <span className="pending-preview">{row.text}</span>
               </button>
             ))}
+            {loadingMore && <p className="pending-meta pending-load-more" role="status">Loading more…</p>}
+            {!loadingMore && canLoadMore && (
+              <button type="button" className="pending-load-more"
+                disabled={busy || draft !== null || action !== null}
+                onClick={() => {
+                  if (serverPaginated) onLoadMore?.();
+                  else setVisibleLimit(current => current + PAGE_SIZE);
+                }}>
+                {remainingCount > 0 ? `Load more (${remainingCount} remaining)` : 'Load more'}
+              </button>
+            )}
           </div>
           {(!pending || selected) && <div key={selected?.id} className="pending-detail" ref={detail}>
             {selected ? (
@@ -304,32 +380,81 @@ export function PendingReview({
       {error && <div className="provider-error" role="alert">{error}</div>}
       {reviewable && (
         <div className="pending-footer">
-          {action && (
-            <div role="status">
-              {unchanged ? 'No changes. Save the original text to memory?'
-                : action === 'reject' ? 'Reject this item?' : pending ? 'Save this candidate to memory?'
-                : action === 'edit' ? 'Save the correction as a confirmed inference?' : 'Confirm this inference?'}
-            </div>
-          )}
           <div className="confirm-actions">
-            {action ? (
+            {draft !== null ? (
               <>
-                <button type="button" disabled={busy} ref={unchanged ? confirm : undefined}
-                  onClick={() => { setAction(null); setError(''); }}>Back</button>
-                <button type="button" className="confirm-ok" disabled={busy} ref={unchanged ? undefined : confirm}
-                  onClick={() => void resolve()}>{busy ? 'Working…' : unchanged ? 'Save unchanged' : 'Confirm'}</button>
-              </>
-            ) : draft !== null ? (
-              <>
-                <button type="button" onClick={() => setDraft(null)}>Cancel edit</button>
-                <button type="button" className="confirm-ok" disabled={!draft.trim()}
-                  onClick={() => setAction('edit')}>{pending ? 'Save and approve' : 'Save correction'}</button>
+                <button type="button" disabled={busy} onClick={() => { setAction(null); setDraft(null); }}>Cancel edit</button>
+                <span className="confirm-anchor">
+                  <button type="button" className="confirm-ok" disabled={busy || !draft.trim()}
+                    aria-expanded={action === 'edit'}
+                    onClick={() => setAction(current => (current === 'edit' ? null : 'edit'))}>
+                    {pending ? 'Save and approve' : 'Save correction'}
+                  </button>
+                  <ConfirmPopover
+                    open={action === 'edit'}
+                    onDismiss={() => { setAction(null); setError(''); }}
+                    busy={busy}
+                    placement="top"
+                    align="end"
+                    ariaLabel="Confirm save"
+                  >
+                    <div role="status">
+                      {unchanged ? 'No changes. Save the original text to memory?'
+                        : pending ? 'Save this candidate to memory?'
+                        : 'Save the correction as a confirmed inference?'}
+                    </div>
+                    <div className="confirm-popover-actions">
+                      <button type="button" disabled={busy} ref={unchanged ? confirm : undefined}
+                        onClick={() => { setAction(null); setError(''); }}>Back</button>
+                      <button type="button" className="is-primary" disabled={busy} ref={unchanged ? undefined : confirm}
+                        onClick={() => void resolve()}>{busy ? 'Working…' : unchanged ? 'Save unchanged' : 'Confirm'}</button>
+                    </div>
+                  </ConfirmPopover>
+                </span>
               </>
             ) : (
               <>
-                <button type="button" ref={editButton} onClick={() => setDraft(selected.text)}>Edit</button>
-                <button type="button" onClick={() => setAction('reject')}>Reject</button>
-                <button type="button" className="confirm-ok" onClick={() => setAction('approve')}>{pending ? 'Approve' : 'Confirm inference'}</button>
+                <button type="button" ref={editButton} disabled={busy} onClick={() => { setAction(null); setDraft(selected.text); }}>Edit</button>
+                <span className="confirm-anchor">
+                  <button type="button" disabled={busy} aria-expanded={action === 'reject'}
+                    onClick={() => setAction(current => (current === 'reject' ? null : 'reject'))}>Reject</button>
+                  <ConfirmPopover
+                    open={action === 'reject'}
+                    onDismiss={() => { setAction(null); setError(''); }}
+                    busy={busy}
+                    placement="top"
+                    align="end"
+                    ariaLabel="Confirm reject"
+                  >
+                    <div role="status">Reject this item?</div>
+                    <div className="confirm-popover-actions">
+                      <button type="button" disabled={busy} onClick={() => { setAction(null); setError(''); }}>Back</button>
+                      <button type="button" className="is-danger" disabled={busy} ref={action === 'reject' ? confirm : undefined}
+                        onClick={() => void resolve()}>{busy ? 'Working…' : 'Confirm'}</button>
+                    </div>
+                  </ConfirmPopover>
+                </span>
+                <span className="confirm-anchor">
+                  <button type="button" className="confirm-ok" disabled={busy} aria-expanded={action === 'approve'}
+                    onClick={() => setAction(current => (current === 'approve' ? null : 'approve'))}>
+                    {pending ? 'Approve' : 'Confirm inference'}
+                  </button>
+                  <ConfirmPopover
+                    open={action === 'approve'}
+                    onDismiss={() => { setAction(null); setError(''); }}
+                    busy={busy}
+                    placement="top"
+                    align="end"
+                    ariaLabel="Confirm approve"
+                  >
+                    <div role="status">{pending ? 'Save this candidate to memory?' : 'Confirm this inference?'}</div>
+                    <div className="confirm-popover-actions">
+                      <button type="button" disabled={busy} onClick={() => { setAction(null); setError(''); }}>Back</button>
+                      <button type="button" className="is-primary" disabled={busy} ref={action === 'approve' ? confirm : undefined}
+                        onClick={() => void resolve()}>{busy ? 'Working…' : 'Confirm'}</button>
+                    </div>
+                  </ConfirmPopover>
+                </span>
               </>
             )}
           </div>
@@ -342,25 +467,27 @@ export function PendingReview({
     <>
       {onBack && <DocumentNavigation onBack={onBack} onClose={onClose}
         backDisabled={inboxBusy} closeDisabled={busy} />}
-      <header className="pending-header">
-        <div>
-          <div className="confirm-title">
-            {inboxMode ? 'Inbox' : onBack || embedded ? (inferenceScope === 'inbox' ? 'Pending inferences' : 'Inferences') : panel.title}
-          </div>
-          {(!inboxMode || inboxTab === 'facts') && (
-            <div className="pending-meta" role="status">
-              {panel.loading ? (pending ? 'Loading candidates…' : 'Loading inferences…')
-                : panel.loadError && !panel.rows.length ? null : pending
-                ? (visibleCount === 0 ? 'No pending candidates' : `${visibleCount} pending`)
-                : (visibleCount === 0
-                  ? (inferenceScope === 'inbox' ? 'No pending inferences' : 'No confirmed inferences')
-                  : `${visibleCount} ${visibleCount === 1 ? 'inference' : 'inferences'}`)}
+      {!(embedded && pending) && (
+        <header className="pending-header">
+          <div>
+            <div className="confirm-title">
+              {inboxMode ? 'Inbox' : onBack || embedded ? (inferenceScope === 'inbox' ? 'Pending inferences' : 'Inferences') : panel.title}
             </div>
-          )}
-        </div>
-        {!onBack && !embedded && <button type="button" className="icon-button" aria-label={`Close ${panel.title.toLowerCase()}`}
-          disabled={busy} onClick={onClose}>×</button>}
-      </header>
+            {(!inboxMode || inboxTab === 'facts') && (
+              <div className="pending-meta" role="status">
+                {panel.loading ? (pending ? 'Loading candidates…' : 'Loading inferences…')
+                  : panel.loadError && !panel.rows.length ? null : pending
+                  ? (visibleCount === 0 ? 'No pending candidates' : `${visibleCount} pending`)
+                  : (visibleCount === 0
+                    ? (inferenceScope === 'inbox' ? 'No pending inferences' : 'No confirmed inferences')
+                    : `${visibleCount} ${visibleCount === 1 ? 'inference' : 'inferences'}`)}
+              </div>
+            )}
+          </div>
+          {!onBack && !embedded && <button type="button" className="icon-button" aria-label={`Close ${panel.title.toLowerCase()}`}
+            disabled={busy} onClick={onClose}>×</button>}
+        </header>
+      )}
       {inboxMode && (
         <TabBar
           tabs={INBOX_TABS}

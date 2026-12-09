@@ -184,7 +184,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
 
   const refreshHealth = useCallback(async () => {
     try {
-      setHealth(await api.health());
+      const next = await api.health();
+      setHealth(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
       setOnline(true);
       update((prev) => (prev.error === 'Could not reach the backend.' ? { ...prev, error: null } : prev));
     } catch {

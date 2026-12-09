@@ -167,11 +167,14 @@
 .confirm-actions .confirm-ok:disabled { opacity: 0.5; cursor: default; }
 
 .confirm-actions button {
-  padding: var(--space-3) var(--space-6);
+  padding: 6px 13px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  font-weight: 500;
 }
 
 .confirm-actions .confirm-ok { border-color: var(--danger); color: var(--danger); }
@@ -304,6 +307,33 @@
   height: min(656px, 100%);
   max-height: 100%;
 }
+.inbox-dialog > .pending-header {
+  align-items: center;
+}
+.inbox-dialog > .pending-header .confirm-title {
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+}
+.inbox-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.inbox-total-count {
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.inbox-dialog > .pending-header .icon-button,
+.bg-panel-head .icon-button:last-child {
+  font-size: var(--text-3xl);
+  line-height: var(--leading-none);
+}
 .inbox-dialog .pending-body {
   min-height: 0;
   flex: 1;
@@ -329,6 +359,15 @@
 }
 .inbox-dialog .pending-embedded .pending-footer {
   flex: none;
+}
+.pending-list > button {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+.pending-load-more {
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .sidebar-chat-search mark, .topics-browser mark {

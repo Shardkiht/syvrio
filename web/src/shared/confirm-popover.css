@@ -1,0 +1,103 @@
+/* 原地二次确认浮层：锚定在触发按钮旁，不挤动页面布局。 */
+.confirm-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.confirm-popover {
+  position: absolute;
+  z-index: 30;
+  min-width: 240px;
+  max-width: min(320px, 78vw);
+  width: max-content;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  text-align: start;
+  white-space: normal;
+}
+
+.confirm-popover[data-placement='top'] {
+  bottom: calc(100% + 8px);
+}
+.confirm-popover[data-placement='bottom'] {
+  top: calc(100% + 8px);
+}
+.confirm-popover[data-align='end'] {
+  inset-inline-end: 0;
+}
+.confirm-popover[data-align='start'] {
+  inset-inline-start: 0;
+}
+
+.confirm-popover p,
+.confirm-popover ul {
+  margin: 0;
+}
+.confirm-popover ul {
+  padding-inline-start: 1.25em;
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+}
+
+.confirm-popover .confirm-popover-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.confirm-popover .confirm-popover-actions button {
+  margin: 0;
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.confirm-popover .confirm-popover-actions button:hover:enabled {
+  border-color: var(--border-strong);
+}
+.confirm-popover .confirm-popover-actions button.is-primary {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.confirm-popover .confirm-popover-actions button.is-danger,
+.confirm-popover .confirm-popover-actions button.danger {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.confirm-popover .confirm-popover-actions button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .confirm-popover {
+    animation: confirm-pop-in 140ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  .confirm-popover[data-placement='top'] { transform-origin: bottom; }
+  .confirm-popover[data-placement='bottom'] { transform-origin: top; }
+}
+
+@keyframes confirm-pop-in {
+  from { opacity: 0; transform: scale(.96); }
+  to { opacity: 1; transform: scale(1); }
+}

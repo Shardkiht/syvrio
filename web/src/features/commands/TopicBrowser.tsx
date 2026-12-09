@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { api } from '../../api/client';
 import { usePanelRead } from './usePanelRead';
 import type { TopicListItem } from './commands';
 import { MemoryEntries } from './MemoryEntries';
@@ -18,6 +19,10 @@ function topicLabels(topic: string, title?: string) {
     category: slash < 0 ? '' : path.slice(0, slash),
     title: title?.trim() || path.slice(slash + 1),
   };
+}
+
+function memoryCount(n: number) {
+  return n === 1 ? '1 memory' : `${n} memories`;
 }
 
 function entryCount(n: number) {
@@ -65,11 +70,31 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   );
   const [tab, setTab] = useState<DocumentTab>(initialView ?? 'topics');
   const [filter, setFilter] = useState('');
+  const [inferencesCount, setInferencesCount] = useState<number | undefined>(undefined);
   const back = useRef<HTMLButtonElement>(null);
   const inferenceKeys = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const lastRow = useRef<HTMLButtonElement | null>(null);
   const scrollPosition = useRef(0);
+
+  const refreshDocumentCounts = useCallback((signal?: AbortSignal) => {
+    api.documentCounts(signal).then(
+      (counts) => {
+        if (!signal?.aborted) setInferencesCount(counts.inferences);
+      },
+      () => undefined,
+    );
+  }, []);
+  const handleInferencesChange = useCallback(() => {
+    refreshDocumentCounts();
+  }, [refreshDocumentCounts]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    refreshDocumentCounts(controller.signal);
+    return () => controller.abort();
+  }, [refreshDocumentCounts]);
+
   useLayoutEffect(() => {
     if (subview !== null) {
       back.current?.focus({ preventScroll: true });
@@ -96,7 +121,10 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   const pattern = literalPattern(filter);
   const groups = new Map<string, TopicListItem[]>();
   let matches = 0;
+  let totalEntries: number | null = topics && topics.length > 0 && topics.every((row) => typeof row.entries === 'number')
+    ? 0 : null;
   for (const row of topics ?? []) {
+    if (totalEntries !== null && typeof row.entries === 'number') totalEntries += row.entries;
     const { category, path, title } = topicLabels(row.topic, row.title);
     if (pattern && !pattern.test(title) && !pattern.test(path)) continue;
     const group = groups.get(category);
@@ -107,9 +135,16 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   const selected = subview?.kind === 'memories' ? subview.topic : null;
   const selectedRow = selected === null ? undefined
     : topics?.find((row) => row.topic === selected);
+  const subviewCount = selected === null ? undefined
+    : selected ? selectedRow?.entries : totalEntries ?? undefined;
   const closeButton = <button type="button" className="icon-button topics-close" aria-label="Close documents"
     title="Close documents" onClick={onClose}>×</button>;
   const catalogVisible = tab === 'topics' && subview === null;
+  const documentTabs = DOCUMENT_TABS.map((item) => ({
+    key: item.key,
+    label: item.label,
+    count: item.key === 'topics' ? topics?.length : item.key === 'inferences' ? inferencesCount : undefined,
+  }));
 
   return (
     <CommandDialog title="Documents" className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
@@ -124,25 +159,32 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       <header className="topics-head">
         <div className="topics-title">
           <h2>Documents</h2>
-          {catalogVisible && topics && <span aria-live="polite">{loading ? 'Refreshing…' : pattern ? `${matches} of ${topics.length}` : topics.length}</span>}
+          {catalogVisible && topics && (
+            <span className="topics-total-badge" aria-live="polite">
+              {loading ? 'Refreshing…' : pattern ? `${matches} of ${topics.length}` : totalEntries !== null ? memoryCount(totalEntries) : topics.length}
+            </span>
+          )}
         </div>
         {closeButton}
       </header>
-      <TabBar tabs={DOCUMENT_TABS} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel="Document views" />
+      <TabBar tabs={documentTabs} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel="Document views" />
       <div className="topics-view" hidden={!catalogVisible}>
-        <div className="memory-actions document-actions">
-          <button type="button" onClick={() => setSubview({ kind: 'memories', topic: '' })}>All memories</button>
+        <div className="topics-toolbar">
+          {topics && topics.length > 0 && (
+            <label className="review-search topics-search">
+              <SearchIcon size={16} />
+              <input type="search" aria-label="Filter topics" placeholder="Filter topics" value={filter}
+                onChange={(event) => {
+                  setFilter(event.target.value);
+                  if (list.current) list.current.scrollTop = 0;
+                }} />
+            </label>
+          )}
+          <button type="button" className="topics-all-btn" onClick={() => setSubview({ kind: 'memories', topic: '' })}>
+            <span>All memories</span>
+            {totalEntries !== null && <span className="topics-pill" aria-hidden="true">{totalEntries}</span>}
+          </button>
         </div>
-        {topics && topics.length > 0 && (
-          <label className="review-search topics-search">
-            <SearchIcon size={16} />
-            <input type="search" aria-label="Filter topics" placeholder="Filter topics" value={filter}
-              onChange={(event) => {
-                setFilter(event.target.value);
-                if (list.current) list.current.scrollTop = 0;
-              }} />
-          </label>
-        )}
         <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label="Topic list">
           {loadError && onRetryTopics && <ReadError label={loadError} detail="" retry={onRetryTopics} />}
           {error !== null ? <ReadError label="Couldn’t load topics." detail={error} retry={retry} />
@@ -182,7 +224,12 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
           <button type="button" className="topics-back" ref={back} aria-label="Back to documents"
             onClick={() => { setDirectoryOpened(true); setSubview(null); }}><ArrowUpIcon size={16} />Documents</button>
         </div>
-        <header className="topics-reader-head"><h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2></header>
+        <header className="topics-reader-head">
+          <div className="topics-reader-title">
+            <h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2>
+            {subviewCount !== undefined && <span className="topics-total-badge">{entryCount(subviewCount)}</span>}
+          </div>
+        </header>
         <MemoryEntries key={subview.topic} topic={subview.topic} onChanged={() => { setDirty(true); retry(); }} />
       </div>}
       {tab === 'soul' && <div className="topics-view">
@@ -193,7 +240,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
         <DocumentResult line="/profile" onRun={onRun} />
       </div>}
       {tab === 'inferences' && <div className="topics-view documents-tab-view">
-        <InferenceReview keyHandler={inferenceKeys} />
+        <InferenceReview keyHandler={inferenceKeys} onCountChange={handleInferencesChange} />
       </div>}
     </CommandDialog>
   );

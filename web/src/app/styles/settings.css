@@ -15,7 +15,7 @@
   align-items: center;
   justify-content: space-between;
   flex: none;
-  padding: var(--space-4) var(--space-6) var(--space-1) var(--space-8);
+  padding: var(--space-7) var(--space-7) var(--space-2) var(--space-8);
 }
 .settings-head .confirm-title { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 .settings-head .icon-button { font-size: var(--text-3xl); line-height: var(--leading-none); }
@@ -99,15 +99,15 @@
   gap: var(--space-2) var(--space-3);
 }
 .model-controls .setting-choice {
-  min-height: 30px;
-  padding: var(--space-1) var(--space-4);
-  font-size: var(--text-sm);
+  min-height: 28px;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
 }
 .model-controls .context-custom-controls input,
 .model-controls .context-custom-controls button {
-  min-height: 30px;
+  min-height: 28px;
   padding: var(--space-0) var(--space-3);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
 }
 .model-controls .context-custom-controls input { width: 88px; }
 .model-catalog { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
@@ -255,14 +255,14 @@
   gap: var(--space-2);
   max-width: 100%;
   min-width: 0;
-  min-height: 34px;
-  padding: var(--space-2) var(--space-5);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  font-size: var(--text-base);
+  font-size: var(--text-xs);
   line-height: var(--leading-tight);
   text-align: start;
 }
@@ -498,13 +498,14 @@
 .review-load-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
 .review-load-error button,
 .candidate-evidence [role="alert"] button {
-  min-height: 32px;
-  padding: var(--space-1) var(--space-4);
+  min-height: 28px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);
-  font-size: var(--text-base);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
 }
 .review-load-error button:enabled:hover,
 .candidate-evidence [role="alert"] button:enabled:hover { border-color: var(--border-strong); }
@@ -630,9 +631,12 @@
   border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);
-  padding: var(--space-1) var(--space-3);
+  padding: 5px 11px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  font-weight: 500;
 }
-.review-filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.review-filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
 .overlay.pending-drawer-overlay {
   justify-content: flex-end;

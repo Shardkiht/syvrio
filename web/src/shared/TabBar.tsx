@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import './tab-bar.css';
 
-export interface TabItem<K extends string> { key: K; label: string }
+export interface TabItem<K extends string> { key: K; label: string; count?: number }
 
 /** 左右切换的页签条：下划线跟随选中项滑动，方向键循环切换并移动焦点。
     idPrefix 用于生成页签与面板的关联 ID，同一界面内保持唯一。 */
@@ -49,7 +49,10 @@ export function TabBar<K extends string>({ tabs, active, onChange, idPrefix, ari
           data-testid={`${idPrefix}-tab-${item.key}`}
           onClick={() => onChange(item.key)}
         >
-          {item.label}
+          <span>{item.label}</span>
+          {item.count !== undefined && (
+            <span className="tab-bar-count" aria-hidden="true">{item.count}</span>
+          )}
         </button>
       ))}
       <span className="tab-bar-ink" aria-hidden="true"

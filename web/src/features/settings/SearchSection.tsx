@@ -1,6 +1,7 @@
 import { describeError, ErrorCode } from '../../shared/errors';
 import { useEffect, useRef, useState } from 'react';
 import { TabBar } from '../../shared/TabBar';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { ApiError, api } from '../../api/client';
 import type { SearchProviderInfo, SearchRoutingRequest, SearchSettings, SearchSettingsUpdate } from '../../types';
 import { SearchCredentials, type SearchKeyPrompt } from './SearchCredentials';
@@ -257,23 +258,32 @@ export function SearchSection({ active }: { active: boolean }) {
                 />
                 <span>Enable web search</span>
               </span>
-              {confirmReset ? (
-                <div className="search-reset-confirm" role="alertdialog" aria-label="Restore default routing"
-                  aria-describedby="search-reset-warning" data-testid="search-reset-confirm">
+              <span className="confirm-anchor">
+                <button type="button" className="search-reset" disabled={busy} aria-expanded={confirmReset}
+                  onClick={() => { setError(''); setConfirmReset(open => !open); }}>Restore defaults</button>
+                <ConfirmPopover
+                  open={confirmReset}
+                  onDismiss={() => setConfirmReset(false)}
+                  busy={busy}
+                  placement="bottom"
+                  align="end"
+                  ariaLabel="Restore default routing"
+                  ariaDescribedBy="search-reset-warning"
+                  testId="search-reset-confirm"
+                >
                   <span id="search-reset-warning">
                     Restoring defaults resets the switch and the order, and discards unsaved changes.
                   </span>
-                  <button type="button" className="danger" disabled={busy} onClick={() => void reset()}>
-                    Restore defaults
-                  </button>
-                  <button type="button" autoFocus disabled={busy} onClick={() => setConfirmReset(false)}>
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button type="button" className="search-reset" disabled={busy}
-                  onClick={() => { setError(''); setConfirmReset(true); }}>Restore defaults</button>
-              )}
+                  <div className="confirm-popover-actions">
+                    <button type="button" autoFocus disabled={busy} onClick={() => setConfirmReset(false)}>
+                      Cancel
+                    </button>
+                    <button type="button" className="danger" disabled={busy} onClick={() => void reset()}>
+                      Restore defaults
+                    </button>
+                  </div>
+                </ConfirmPopover>
+              </span>
             </div>
             {!draft.enabled && (
               <p className="settings-hint search-off-hint">When off, conversations and MCP no longer register search tools.</p>

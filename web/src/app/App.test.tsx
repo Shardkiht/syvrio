@@ -151,6 +151,10 @@ function installFetch(overrides: Record<string, (init?: RequestInit) => Response
     if (overrides[`${method} ${key}`]) return overrides[`${method} ${key}`](init);
     if (overrides[key]) return overrides[key](init);
     if (key === '/api/health') return json(HEALTH);
+    if (key === '/api/inbox/counts') return json({ facts: 0, inferences: 0, suggestions: 0, total: 0 });
+    if (key === '/api/documents/counts') return json({ confirmed_inferences: 0, deprecated_inferences: 0, inferences: 0 });
+    if (key === '/api/pending') return json({ items: [], total: 0, next: null });
+    if (key === '/api/inferences') return json({ items: [], total: 0, next: null });
     if (key === '/api/sessions') return json({ items: SESSIONS });
     if (key === '/api/settings/models') return json({ items: [], unavailable_providers: [] });
     if (key.endsWith('/deletion-preview')) return json({ pending: [], revision: '' });
@@ -991,11 +995,11 @@ describe('Slash commands and shortcuts', () => {
     expect(dialog.getByText('No changes. Save the original text to memory?')).toBeTruthy();
     expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Back' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Back' }));
-    expect(spy.confirmed).toEqual([false, false]);
+    expect(spy.confirmed).toEqual([false]);
     fireEvent.click(dialog.getByRole('button', { name: 'Save and approve' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Save unchanged' }));
     expect(await dialog.findByText('No pending candidates')).toBeTruthy();
-    expect(spy.confirmed).toEqual([false, false, true]);
+    expect(spy.confirmed).toEqual([false, true]);
   });
 
   it('opens Pending before the response and keeps late results out of a reopened drawer', async () => {
@@ -1003,7 +1007,7 @@ describe('Slash commands and shortcuts', () => {
     const fetchOther = globalThis.fetch;
     const replies: ((response: Response) => void)[] = [];
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-      if (url === '/api/commands' && init?.method === 'POST')
+      if (url.startsWith('/api/pending?'))
         return new Promise<Response>(resolve => replies.push(resolve));
       return fetchOther(url, init);
     });
@@ -1011,20 +1015,23 @@ describe('Slash commands and shortcuts', () => {
     await ready();
     const open = screen.getByRole('button', { name: 'Open pending review' });
     fireEvent.click(open);
-    const first = screen.getByRole('dialog', { name: 'Inbox' });
+    const first = await screen.findByRole('dialog', { name: 'Inbox' });
+    await waitFor(() => expect(replies).toHaveLength(1));
     expect(within(first).getByRole('status').textContent).toBe('Loading candidates…');
     fireEvent.keyDown(first, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Inbox' })).toBeNull();
-    const response = (text: string) => json(commandResult({ command: 'pending', intent: 'pending',
-      data: { kind: 'pending', count: 1, rows: [{ id: 'test', topic: 'test', text }] } }));
+    const response = (text: string) => json({
+      items: [{ id: 'test', topic: 'test', text }], total: 1, next: null,
+    });
     await act(async () => replies[0](response('Stale candidate')));
     expect(screen.queryByRole('dialog', { name: 'Inbox' })).toBeNull();
     fireEvent.click(open);
-    const drawer = screen.getByRole('dialog', { name: 'Inbox' });
+    const drawer = await screen.findByRole('dialog', { name: 'Inbox' });
+    await waitFor(() => expect(replies).toHaveLength(2));
     expect(within(drawer).getByRole('status').textContent).toBe('Loading candidates…');
     await act(async () => replies[1](response('Current candidate')));
     expect(screen.getByRole('dialog', { name: 'Inbox' })).toBe(drawer);
-    expect(within(drawer).getByText('Current candidate')).toBeTruthy();
+    expect(await within(drawer).findByText('Current candidate')).toBeTruthy();
   });
 
   it('opens Dream status immediately and ignores its reply after another window opens', async () => {
@@ -1079,13 +1086,16 @@ describe('Slash commands and shortcuts', () => {
     const other = globalThis.fetch;
     const replies: ((response: Response) => void)[] = [];
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-      if (url === '/api/commands' && init?.method === 'POST') {
+      if (url.startsWith('/api/inferences?')) {
         return new Promise<Response>(resolve => replies.push(resolve));
       }
       return other(url, init);
     });
-    const reply = (labels: string[]) => json(commandResult({ command: 'inferences', intent: 'inferences',
-      data: { kind: 'inferences', count: labels.length, rows: labels.map(text => ({ id: text, text, topic: 'test', status: 'confirmed' })) } }));
+    const reply = (labels: string[]) => json({
+      items: labels.map(text => ({ id: text, text, topic: 'test', status: 'confirmed' })),
+      total: labels.length,
+      next: null,
+    });
     render(<App />);
     await ready();
     // Documents 面板按需加载：窗口要等代码块到位，且这次打开的请求确实发出后再返回。
@@ -1098,15 +1108,15 @@ describe('Slash commands and shortcuts', () => {
     const first = await open(1);
     expect(within(first).getByRole('status').textContent).toBe('Loading inferences…');
     expect(within(first).queryByText('No confirmed inferences')).toBeNull();
-    await act(async () => replies[0](json(commandResult({ status: 'error', message: 'Read failed' }))));
-    expect(within(first).getByRole('alert').textContent).toBe('Read failed');
+    await act(async () => replies[0](json({ error: { code: 'failed', message: 'Read failed' } }, 500)));
+    expect(await within(first).findByRole('alert')).toHaveProperty('textContent', 'Read failed');
     fireEvent.click(within(first).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(replies).toHaveLength(2));
     expect(within(first).getByRole('status').textContent).toBe('Loading inferences…');
-    await act(async () => replies[1](reply(['Cached inference'])));
-    expect(within(first).getByText('Cached inference')).toBeTruthy();
+    await act(async () => replies[1](reply(['Loaded inference'])));
+    expect(await within(first).findByText('Loaded inference')).toBeTruthy();
     fireEvent.keyDown(first, { key: 'Escape' });
     const second = await open(3);
-    expect(within(second).getByText('Cached inference')).toBeTruthy();
     fireEvent.keyDown(second, { key: 'Escape' });
     const third = await open(4);
     await act(async () => replies[3](reply([])));
@@ -1120,9 +1130,21 @@ describe('Slash commands and shortcuts', () => {
     const rows = Array.from({ length: 26 }, (_, i) => ({
       id: `inf-${i}`, topic: 'profile', status: i < 24 ? 'confirmed' : 'deprecated', text: `Synthetic row ${i}`,
     }));
-    const spy = spyCommands(() => commandResult({ command: 'inferences', intent: 'inferences',
-      data: { kind: 'inferences', rows, count: rows.length } }));
-    installFetch(spy.overrides);
+    installFetch();
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/inferences?')) {
+        const params = new URLSearchParams(url.split('?')[1]);
+        const status = params.get('status') ?? '';
+        const q = (params.get('q') ?? '').trim().toLowerCase();
+        const filtered = rows.filter(row => (
+          (!status || row.status === status)
+          && (!q || row.id.toLowerCase().includes(q) || row.text.toLowerCase().includes(q) || row.topic.toLowerCase().includes(q))
+        ));
+        return Promise.resolve(json({ items: filtered, total: filtered.length, next: null }));
+      }
+      return baseFetch(url, init);
+    });
     render(<App />);
     await ready();
     send('/inferences');
@@ -1132,13 +1154,13 @@ describe('Slash commands and shortcuts', () => {
     expect(dialog.getByRole('button', { name: 'Confirmed', pressed: true })).toBeTruthy();
     expect(list.getAllByRole('button')).toHaveLength(24);
     fireEvent.click(dialog.getByRole('button', { name: 'Deprecated' }));
-    expect(list.getAllByRole('button')).toHaveLength(2);
+    await waitFor(() => expect(list.getAllByRole('button')).toHaveLength(2));
     const search = dialog.getByRole('searchbox', { name: 'Search inferences' });
     fireEvent.change(search, { target: { value: 'INF-25' } });
-    expect(list.getAllByRole('button')).toHaveLength(1);
+    await waitFor(() => expect(list.getAllByRole('button')).toHaveLength(1));
     expect(list.getByRole('button', { name: /Synthetic row 25/ })).toBeTruthy();
     fireEvent.change(search, { target: { value: 'missing' } });
-    expect(list.getByText('No matches.')).toBeTruthy();
+    expect(await dialog.findByText('No matches.')).toBeTruthy();
   });
 
   it('opens a matching conversation in one click and keeps the sidebar search', async () => {
@@ -1248,18 +1270,17 @@ describe('Slash commands and shortcuts', () => {
 
   it('edits an inference with the TUI keys and keeps the response in review', async () => {
     const text = 'Full inference text used as the edit draft.';
-    const requests: { line: string; confirmed: boolean; inference_text?: string }[] = [];
+    const resolves: { action: string; text?: string; confirmed: boolean }[] = [];
     installFetch({
-      'POST /api/commands': (init) => {
-        const body = JSON.parse(String(init?.body)) as (typeof requests)[number];
-        requests.push(body);
-        const rows = body.inference_text ? [] : [{
-          id: 'inf-example', topic: 'profile', status: 'confirmed', text,
-        }];
-        return json(commandResult({
-          command: 'inferences', intent: 'inferences',
-          data: { kind: 'inferences', count: rows.length, rows },
-        }));
+      'GET /api/inferences': () => json({
+        items: [{ id: 'inf-example', topic: 'profile', status: 'confirmed', text }],
+        total: 1,
+        next: null,
+      }),
+      'POST /api/inferences/inf-example/resolve': (init) => {
+        const body = JSON.parse(String(init?.body)) as (typeof resolves)[number];
+        resolves.push(body);
+        return json({ status: 'ok', id: 'inf-updated', status_after: 'confirmed' });
       },
     });
     render(<App />);
@@ -1272,6 +1293,7 @@ describe('Slash commands and shortcuts', () => {
     expect(dialog.getByRole('button', { name: 'Deprecated', pressed: true })).toBeTruthy();
     fireEvent.keyDown(surface, { key: 'ArrowRight' });
     expect(dialog.getByRole('button', { name: 'Confirmed' }).getAttribute('aria-pressed')).toBe('true');
+    await dialog.findByRole('button', { name: /Full inference/ });
     fireEvent.keyDown(surface, { key: 'ArrowDown' });
     expect(dialog.getByRole('button', { name: /Full inference/ }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(document.activeElement!, { key: 'e' });
@@ -1279,15 +1301,14 @@ describe('Slash commands and shortcuts', () => {
     expect(input.value).toBe(text);
     fireEvent.change(input, { target: { value: 'Edited\nwith a second line' } });
     fireEvent.keyDown(input, { key: 's', ctrlKey: true });
-    expect(requests).toHaveLength(1);
+    expect(resolves).toHaveLength(0);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(document.activeElement).toBe(input);
     fireEvent.keyDown(input, { key: 's', ctrlKey: true });
     fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
-    expect(await dialog.findByText('No confirmed inferences')).toBeTruthy();
-    expect(requests[1]).toEqual({
-      line: '/inferences correct inf-example', confirmed: true,
-      inference_text: 'Edited\nwith a second line', session_id: null,
+    await waitFor(() => expect(resolves).toHaveLength(1));
+    expect(resolves[0]).toEqual({
+      action: 'edit', text: 'Edited\nwith a second line', confirmed: true,
     });
     expect(screen.getByTestId('message-list').textContent).not.toContain('Edited');
   });
@@ -1486,14 +1507,21 @@ describe('Slash commands and shortcuts', () => {
 
   it('opens Profile and editable Inferences from the document window and opens centered Inbox', async () => {
     const row = { id: 'inf-review', topic: 'general', status: 'confirmed', text: 'Original inference.' };
+    const resolved: { action: string; text?: string; confirmed: boolean }[] = [];
     const spy = spyCommands(({ line }) => {
       if (line === '/topics') return commandResult({ command: 'topics', intent: 'topics', data: { topics: [] } });
       if (line === '/profile') return commandResult({ command: 'profile', intent: 'profile', message: '# Published profile', data: { fact_count: 1 } });
-      if (line.startsWith('/inferences')) return commandResult({ command: 'inferences', intent: 'inferences',
-        data: { kind: 'inferences', rows: line === '/inferences' ? [row] : [], count: line === '/inferences' ? 1 : 0 } });
       return commandResult({ command: 'pending', intent: 'pending', data: { kind: 'pending', rows: [], count: 0 } });
     });
-    installFetch(spy.overrides);
+    installFetch({
+      ...spy.overrides,
+      'GET /api/inferences': () => json({ items: [row], total: 1, next: null }),
+      'POST /api/inferences/inf-review/resolve': (init) => {
+        const body = JSON.parse(String(init?.body)) as (typeof resolved)[number];
+        resolved.push(body);
+        return json({ status: 'ok', id: 'inf-review-2', status_after: 'confirmed' });
+      },
+    });
     render(<App />);
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Read documents' }));
@@ -1512,12 +1540,13 @@ describe('Slash commands and shortcuts', () => {
     fireEvent.change(inferences.getByRole('textbox', { name: 'Edit inference' }), { target: { value: 'Corrected inference.' } });
     fireEvent.click(inferences.getByRole('button', { name: 'Save correction' }));
     fireEvent.click(inferences.getByRole('button', { name: 'Confirm' }));
-    await inferences.findByText('No confirmed inferences');
-    expect(spy.lines).toContain('/inferences correct inf-review');
+    await waitFor(() => expect(resolved).toHaveLength(1));
+    expect(resolved[0]).toEqual({ action: 'edit', text: 'Corrected inference.', confirmed: true });
+    expect(await inferences.findByRole('button', { name: /Corrected inference\./ })).toBeTruthy();
     fireEvent.click(within(directory()).getByRole('button', { name: 'Close documents' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open pending review' }));
-    const pending = screen.getByRole('dialog', { name: 'Inbox' });
-    await within(pending).findByText('No pending candidates');
+    const pending = await screen.findByRole('dialog', { name: 'Inbox' });
+    await within(pending).findByText(/No pending candidates/);
     expect(pending.classList.contains('inbox-dialog')).toBe(true);
     expect(within(pending).queryByRole('button', { name: 'Back to documents' })).toBeNull();
   });

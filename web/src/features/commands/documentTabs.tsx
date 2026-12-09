@@ -1,11 +1,32 @@
 import { describeError } from '../../shared/errors';
-import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../../api/client';
-import { panelFor, resultPanelFor, type PendingAction, type ResultPanel, type ReviewPanel } from './commands';
-import { cachedReview, saveReview } from './reviewCache';
+import { resultPanelFor, type PendingAction, type ResultPanel, type ReviewPanel } from './commands';
+type ReviewRow = ReviewPanel['rows'][number];
 import { usePanelRead } from './usePanelRead';
 import { Markdown } from '../../shared/Markdown';
-import { PendingReview } from './PendingReview';
+import { TabBar } from '../../shared/TabBar';
+import { CommandDialog } from './CommandUI';
+import { MaintenanceReview } from './MaintenanceReview';
+import { PendingReview, type InboxTab } from './PendingReview';
+
+const REVIEW_PAGE_SIZE = 30;
+const SEARCH_DEBOUNCE_MS = 250;
+const DOCUMENT_STATUSES = ['confirmed', 'deprecated'] as const;
+const INBOX_TABS = [
+  { key: 'facts', label: 'Facts' },
+  { key: 'inferences', label: 'Inferences' },
+  { key: 'suggestions', label: 'Suggestions' },
+] as const;
+
+function useDebounced(value: string, delayMs: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 /** 结果面板的页签内视图：与弹窗版同源的结构与样式，不带返回与关闭按钮。 */
 function ResultView({ panel, onRun }: { panel: ResultPanel; onRun: (line: string) => void | Promise<unknown> }) {
@@ -71,68 +92,298 @@ export function DocumentResult({ line, onRun }: { line: string; onRun: (line: st
   return <ResultView panel={panel} onRun={onRun} />;
 }
 
-const INFERENCE_VERBS: Record<PendingAction, string> = { approve: 'confirm', reject: 'reject', edit: 'correct' };
-
-/** Documents 或 Inbox 的 Inferences 页签：按 scope 展示已生效/历史推断或待审推断。 */
+/** Documents 或 Inbox 的 Inferences 页签：按状态后端游标分页，滚动到底自动续加载。 */
 export function InferenceReview({
   keyHandler,
   scope = 'documents',
+  onCountChange,
 }: {
   keyHandler?: { current: ((event: KeyboardEvent<HTMLDivElement>) => void) | null };
   scope?: 'documents' | 'inbox';
+  onCountChange?: (total: number) => void;
 }) {
-  // 缓存先行显示，随后由本次读取覆盖；缓存只在内存里，刷新页面即清空。
-  const [panel, setPanel] = useState<ReviewPanel | null>(() => {
-    const cached = cachedReview('inferences');
-    return cached
-      ? { kind: 'inferences', title: 'Inference review', rows: cached.rows, count: cached.count, loading: true }
-      : null;
-  });
+  const [filterIndex, setFilterIndex] = useState(0);
+  const [query, setQuery] = useState('');
+  const debouncedQuery = useDebounced(query, SEARCH_DEBOUNCE_MS);
+  const [rows, setRows] = useState<ReviewRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const moreInFlight = useRef(false);
+  const onCountChangeRef = useRef(onCountChange);
+  useEffect(() => { onCountChangeRef.current = onCountChange; }, [onCountChange]);
+
+  const status = scope === 'inbox' ? 'hypothesis' : DOCUMENT_STATUSES[filterIndex] ?? 'confirmed';
 
   useEffect(() => {
     const controller = new AbortController();
+    moreInFlight.current = false;
+    setLoading(true);
+    setLoadingMore(false);
     setLoadError('');
-    api.runCommand({ line: '/inferences', session_id: null, confirmed: false }).then(
-      (result) => {
+    setNextCursor(null);
+    api.inferencesPage(status, debouncedQuery, '', REVIEW_PAGE_SIZE, controller.signal).then(
+      (page) => {
         if (controller.signal.aborted) return;
-        const next = panelFor(result);
-        if (!next || !('rows' in next) || next.kind !== 'inferences') {
-          setLoadError(result.message || 'Could not read inferences.');
-          return;
-        }
-        saveReview('inferences', { rows: next.rows, count: next.count });
-        setPanel(next);
+        setRows(page.items);
+        setTotal(page.total);
+        if (!debouncedQuery) onCountChangeRef.current?.(page.total);
+        setNextCursor(page.next);
+        setLoading(false);
       },
-      (reason: unknown) => { if (!controller.signal.aborted) setLoadError(describeError(reason)); },
+      (reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoadError(describeError(reason));
+        setLoading(false);
+      },
     );
     return () => controller.abort();
-  }, [attempt]);
+  }, [status, debouncedQuery, attempt]);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || moreInFlight.current) return;
+    moreInFlight.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await api.inferencesPage(status, debouncedQuery, nextCursor, REVIEW_PAGE_SIZE);
+      setRows((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+      });
+      setTotal(page.total);
+      setNextCursor(page.next);
+    } catch (reason) {
+      setLoadError(describeError(reason));
+    } finally {
+      moreInFlight.current = false;
+      setLoadingMore(false);
+    }
+  }, [debouncedQuery, nextCursor, status]);
 
   const resolve = useCallback(async (action: PendingAction, id: string, text?: string) => {
-    const result = await api.runCommand({
-      line: `/inferences ${INFERENCE_VERBS[action]} ${id}`,
-      inference_text: text,
-      session_id: null,
-      confirmed: true,
-    });
-    const next = panelFor(result);
-    if (result.status !== 'ok' || !next || !('rows' in next) || next.kind !== 'inferences') {
-      throw new Error(result.message || 'Unable to update the inference.');
+    const result = await api.resolveInference(id, action, text);
+    if (scope === 'documents' && action === 'edit' && status === 'confirmed') {
+      setRows((prev) => prev.map((row) => (
+        row.id === id ? { ...row, id: result.id, text: text?.trim() || row.text } : row
+      )));
+    } else {
+      setRows((prev) => prev.filter((row) => row.id !== id));
+      setTotal((prev) => {
+        const next = Math.max(0, prev - 1);
+        if (!debouncedQuery) onCountChange?.(next);
+        return next;
+      });
     }
-    saveReview('inferences', { rows: next.rows, count: next.count });
-    setPanel(next);
+  }, [debouncedQuery, onCountChange, scope, status]);
+
+  const panel: ReviewPanel = {
+    kind: 'inferences',
+    title: scope === 'inbox' ? 'Pending inferences' : 'Inferences',
+    rows,
+    count: total,
+    loading,
+    loadError: loadError || undefined,
+  };
+
+  return (
+    <PendingReview
+      panel={panel}
+      onRetry={() => setAttempt((value) => value + 1)}
+      onResolve={resolve}
+      onClose={() => {}}
+      embedded
+      inferenceScope={scope}
+      serverPaginated
+      hasMore={nextCursor !== null}
+      loadingMore={loadingMore}
+      onLoadMore={() => { void loadMore(); }}
+      query={query}
+      onQueryChange={setQuery}
+      filterIndex={filterIndex}
+      onFilterChange={setFilterIndex}
+      keyHandler={keyHandler}
+    />
+  );
+}
+
+/** 独立居中 Inbox 窗口：Facts / Inferences / Suggestions 全部按需分页加载。 */
+export function InboxPanel({
+  initialTab = 'facts',
+  onClose,
+  onChanged,
+}: {
+  initialTab?: InboxTab;
+  onClose: () => void;
+  onChanged?: () => void;
+}) {
+  const [tab, setTab] = useState<InboxTab>(initialTab);
+  const [counts, setCounts] = useState<{ facts: number; inferences: number; suggestions: number } | null>(null);
+  const [query, setQuery] = useState('');
+  const debouncedQuery = useDebounced(query, SEARCH_DEBOUNCE_MS);
+  const [rows, setRows] = useState<ReviewRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const moreInFlight = useRef(false);
+  const childKeyHandler = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
+
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.inboxCounts(controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) {
+          setCounts({ facts: result.facts, inferences: result.inferences, suggestions: result.suggestions });
+        }
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
   }, []);
 
-  if (!panel) {
-    return loadError ? (
-      <div className="topics-error">
-        <p role="alert">{loadError}</p>
-        <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button>
-      </div>
-    ) : <p className="topics-notice" role="status">Loading inferences…</p>;
-  }
-  return <PendingReview panel={panel} onRetry={() => setAttempt((value) => value + 1)}
-    onResolve={resolve} onClose={() => {}} embedded inferenceScope={scope} keyHandler={keyHandler} />;
+  const updateCount = useCallback((key: InboxTab, value: number) => {
+    setCounts((prev) => (prev ? { ...prev, [key]: value } : prev));
+  }, []);
+  const updateInferencesCount = useCallback((value: number) => updateCount('inferences', value), [updateCount]);
+  const updateSuggestionsCount = useCallback((value: number) => updateCount('suggestions', value), [updateCount]);
+
+  useEffect(() => {
+    if (tab !== 'facts') return;
+    const controller = new AbortController();
+    moreInFlight.current = false;
+    setLoading(true);
+    setLoadingMore(false);
+    setLoadError('');
+    setNextCursor(null);
+    api.pendingPage(debouncedQuery, 0, REVIEW_PAGE_SIZE, controller.signal).then(
+      (page) => {
+        if (controller.signal.aborted) return;
+        setRows(page.items);
+        setTotal(page.total);
+        if (!debouncedQuery) updateCount('facts', page.total);
+        setNextCursor(page.next);
+        setLoading(false);
+      },
+      (reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoadError(describeError(reason));
+        setLoading(false);
+      },
+    );
+    return () => controller.abort();
+  }, [tab, debouncedQuery, attempt, updateCount]);
+
+  const loadMoreFacts = useCallback(async () => {
+    if (nextCursor === null || moreInFlight.current) return;
+    moreInFlight.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await api.pendingPage(debouncedQuery, nextCursor, REVIEW_PAGE_SIZE);
+      setRows((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+      });
+      setTotal(page.total);
+      setNextCursor(page.next);
+    } catch (reason) {
+      setLoadError(describeError(reason));
+    } finally {
+      moreInFlight.current = false;
+      setLoadingMore(false);
+    }
+  }, [debouncedQuery, nextCursor]);
+
+  const resolveFact = useCallback(async (action: PendingAction, id: string, text?: string) => {
+    const result = await api.resolvePending(id, action, text);
+    setRows((prev) => prev.filter((row) => row.id !== id));
+    setTotal(result.pending_count);
+    updateCount('facts', result.pending_count);
+    onChanged?.();
+  }, [onChanged, updateCount]);
+
+  const grandTotal = counts ? counts.facts + counts.inferences + counts.suggestions : null;
+  const inboxTabs = INBOX_TABS.map((item) => ({
+    key: item.key,
+    label: item.label,
+    count: counts ? counts[item.key] : undefined,
+  }));
+
+  const factsPanel: ReviewPanel = {
+    kind: 'pending',
+    title: 'Pending review',
+    rows,
+    count: total,
+    loading,
+    loadError: loadError || undefined,
+  };
+
+  return (
+    <CommandDialog
+      title="Inbox"
+      className="command-panel pending-review inbox-dialog"
+      overlayClass="fixed-panel-overlay"
+      onClose={onClose}
+      onKeyDown={(event) => {
+        if (tab === 'facts' || tab === 'inferences') {
+          childKeyHandler.current?.(event);
+          if (event.defaultPrevented) return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <header className="pending-header">
+        <div className="inbox-title-row">
+          <div className="confirm-title">Inbox</div>
+          {grandTotal !== null && <span className="inbox-total-count" aria-live="polite">{grandTotal}</span>}
+        </div>
+        <button type="button" className="icon-button" aria-label="Close pending review" onClick={onClose}>×</button>
+      </header>
+      <TabBar
+        tabs={inboxTabs}
+        active={tab}
+        onChange={setTab}
+        idPrefix="inbox"
+        ariaLabel="Inbox sections"
+      />
+      {tab === 'inferences' ? (
+        <InferenceReview
+          scope="inbox"
+          keyHandler={childKeyHandler}
+          onCountChange={updateInferencesCount}
+        />
+      ) : tab === 'suggestions' ? (
+        <MaintenanceReview
+          embedded
+          onClose={onClose}
+          onCountChange={updateSuggestionsCount}
+        />
+      ) : (
+        <PendingReview
+          panel={factsPanel}
+          embedded
+          serverPaginated
+          hasMore={nextCursor !== null}
+          loadingMore={loadingMore}
+          onLoadMore={() => { void loadMoreFacts(); }}
+          query={query}
+          onQueryChange={setQuery}
+          onRetry={() => setAttempt((value) => value + 1)}
+          onResolve={resolveFact}
+          onClose={onClose}
+          keyHandler={childKeyHandler}
+        />
+      )}
+    </CommandDialog>
+  );
 }

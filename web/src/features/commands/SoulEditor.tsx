@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../../api/client';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { describeError } from '../../shared/errors';
 import type { SoulDocument } from '../../types';
 import { usePanelRead } from './usePanelRead';
@@ -85,47 +86,73 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
         </label>
         {notice && <p className="memory-notice soul-notice" role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
-        {confirm ? (
-          <div role="group" aria-label={confirm === 'reset' ? 'Confirm reset' : 'Confirm save'}>
-            <p>
-              {confirm === 'reset'
-                ? 'Reset SOUL.md to the default persona? This will replace the saved file.'
-                : empty
-                  ? 'Save empty SOUL.md? Chat prompts will fall back to the default persona.'
-                  : 'Save changes to SOUL.md? Changes take effect on the next turn.'}
-            </p>
-            <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
-            <button type="button" disabled={busy} onClick={() => void commit(confirm)}>
-              {busy
-                ? 'Saving…'
-                : confirm === 'reset' ? 'Confirm reset' : 'Confirm save'}
-            </button>
-          </div>
-        ) : (
-          <div className="soul-actions">
-            <button type="button" disabled={busy || isDefault} onClick={() => setConfirm('reset')}>
+        <div className="soul-actions">
+          <span className="confirm-anchor">
+            <button type="button" disabled={busy || isDefault} aria-expanded={confirm === 'reset'}
+              onClick={() => setConfirm(current => (current === 'reset' ? null : 'reset'))}>
               Reset to default
             </button>
-            <div className="soul-actions-right">
-              {dirty && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setDraft(saved.text);
-                    setError('');
-                    setNotice('');
-                  }}
-                >
-                  Revert
+            <ConfirmPopover
+              open={confirm === 'reset'}
+              onDismiss={() => setConfirm(null)}
+              busy={busy}
+              placement="top"
+              align="start"
+              role="group"
+              ariaLabel="Confirm reset"
+            >
+              <p>Reset SOUL.md to the default persona? This will replace the saved file.</p>
+              <div className="confirm-popover-actions">
+                <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
+                <button type="button" className="is-danger" disabled={busy} onClick={() => void commit('reset')}>
+                  {busy ? 'Saving…' : 'Confirm reset'}
                 </button>
-              )}
-              <button type="button" disabled={busy || !dirty} onClick={() => setConfirm('save')}>
+              </div>
+            </ConfirmPopover>
+          </span>
+          <div className="soul-actions-right">
+            {dirty && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(saved.text);
+                  setError('');
+                  setNotice('');
+                }}
+              >
+                Revert
+              </button>
+            )}
+            <span className="confirm-anchor">
+              <button type="button" disabled={busy || !dirty} aria-expanded={confirm === 'save'}
+                onClick={() => setConfirm(current => (current === 'save' ? null : 'save'))}>
                 Save
               </button>
-            </div>
+              <ConfirmPopover
+                open={confirm === 'save'}
+                onDismiss={() => setConfirm(null)}
+                busy={busy}
+                placement="top"
+                align="end"
+                role="group"
+                ariaLabel="Confirm save"
+              >
+                <p>
+                  {empty
+                    ? 'Save empty SOUL.md? Chat prompts will fall back to the default persona.'
+                    : 'Save changes to SOUL.md? Changes take effect on the next turn.'}
+                </p>
+                <div className="confirm-popover-actions">
+                  <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
+                  <button type="button" className="is-primary" disabled={busy} onClick={() => void commit('save')}>
+                    {busy ? 'Saving…' : 'Confirm save'}
+                  </button>
+                </div>
+              </ConfirmPopover>
+            </span>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

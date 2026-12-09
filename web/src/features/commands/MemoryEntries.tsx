@@ -4,7 +4,8 @@ import { api, ApiError, newRequestId } from '../../api/client';
 import type { MemoryRow } from '../../types';
 import { usePanelRead } from './usePanelRead';
 import { Highlight, literalPattern } from '../../shared/Highlight';
-import { EditIcon } from '../../shared/Icons';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { EditIcon, SearchIcon } from '../../shared/Icons';
 
 function MemoryEditor({ entry, topic, onCancel, onSaved }: {
   entry?: MemoryRow; topic: string; onCancel: (refresh: boolean) => void; onSaved: () => void;
@@ -61,15 +62,29 @@ function MemoryEditor({ entry, topic, onCancel, onSaved }: {
     <label>Memory text<textarea autoFocus={!!entry} rows={4} value={text} readOnly={confirm}
       onChange={e => setText(e.target.value)} /></label>
     {error && <p role="alert">{error}</p>}
-    {confirm ? <div role="group" aria-label="Confirm save">
-      <p>{entry ? 'Save this change to the existing memory?' : 'Add this memory to'} {!entry && <strong>{name}?</strong>}</p>
-      <button autoFocus disabled={busy} onClick={() => setConfirm(false)}>Back</button>
-      <button disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Confirm save'}</button>
-    </div> : <div>
-      <button onClick={() => onCancel(conflict || unavailable)}>Cancel</button>
-      <button disabled={unavailable || (conflict && !latest) || !name.trim() || !text.trim() || text === base?.text}
-        onClick={() => setConfirm(true)}>Save</button>
-    </div>}
+    <div className="memory-editor-actions">
+      <button type="button" disabled={busy} onClick={() => onCancel(conflict || unavailable)}>Cancel</button>
+      <span className="confirm-anchor">
+        <button type="button" disabled={busy || unavailable || (conflict && !latest) || !name.trim() || !text.trim() || text === base?.text}
+          aria-expanded={confirm}
+          onClick={() => setConfirm(open => !open)}>Save</button>
+        <ConfirmPopover
+          open={confirm}
+          onDismiss={() => setConfirm(false)}
+          busy={busy}
+          placement="top"
+          align="start"
+          role="group"
+          ariaLabel="Confirm save"
+        >
+          <p>{entry ? 'Save this change to the existing memory?' : 'Add this memory to'} {!entry && <strong>{name}?</strong>}</p>
+          <div className="confirm-popover-actions">
+            <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(false)}>Back</button>
+            <button type="button" className="is-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Confirm save'}</button>
+          </div>
+        </ConfirmPopover>
+      </span>
+    </div>
   </div>;
 }
 
@@ -83,8 +98,6 @@ function MemoryPage({ topic, query, after, page, editing, setEditing, previous, 
   const { value, error, retry } = usePanelRead(undefined, signal => api.memories(topic, query, after, signal));
   const pattern = literalPattern(query, 'ascii');
   return <>
-    <div className="memory-actions"><button type="button" disabled={editing !== null}
-      onClick={() => setEditing('')}>Add memory</button></div>
     <div className="topics-scroll topics-reader-body" role="region" aria-label="Topic entries" tabIndex={0}>
       {editing === '' && <MemoryEditor topic={topic} onCancel={() => setEditing(null)} onSaved={changed} />}
       {error ? <div role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>
@@ -114,10 +127,17 @@ export function MemoryEntries({ topic, onChanged }: { topic: string; onChanged: 
   const [notice, setNotice] = useState('');
   const after = cursors[cursors.length - 1];
   return <>
-    <label className="review-search topics-search"><input type="search" aria-label="Search memory text"
-      placeholder="Search memory text" value={query} disabled={editing !== null} onChange={e => {
-        setQuery(e.target.value); setCursors(['']); setNotice('');
-      }} /></label>
+    <div className="topics-toolbar">
+      <label className="review-search topics-search">
+        <SearchIcon size={16} />
+        <input type="search" aria-label="Search memory text"
+          placeholder="Search memory text" value={query} disabled={editing !== null} onChange={e => {
+            setQuery(e.target.value); setCursors(['']); setNotice('');
+          }} />
+      </label>
+      <button type="button" className="topics-all-btn" disabled={editing !== null}
+        onClick={() => setEditing('')}>Add memory</button>
+    </div>
     {notice && <p className="memory-notice" role="status">{notice}</p>}
     <MemoryPage key={JSON.stringify([query, after, generation])} topic={topic} query={query} after={after}
       editing={editing} setEditing={setEditing} page={cursors.length} previous={() => setCursors(v => v.slice(0, -1))}

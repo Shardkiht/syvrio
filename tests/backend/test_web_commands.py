@@ -161,7 +161,7 @@ def test_topic_directory_returns_metadata_and_opens_each_exact_path(client, back
     assert data["count"] == 2
     assert [row["topic"] for row in data["topics"]] == [first.topic, second.topic]
     for row, fact in zip(data["topics"], (first, second), strict=True):
-        assert row["title"] == "reading" and row["updated"]
+        assert row["title"] == "reading" and row["updated"] and row["entries"] == 1
         detail = run(client, f"/topics {row['topic']}").json()
         assert parsed == [row["topic"]]
         parsed.clear()

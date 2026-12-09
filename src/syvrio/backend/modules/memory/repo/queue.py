@@ -68,6 +68,46 @@ class PendingQueue:
         with transaction(self.paths, write=False) as db:
             return db.execute("SELECT count(*) FROM candidates WHERE state='pending'").fetchone()[0]
 
+    def browse_page(self, query: str = "", after: int = 0, limit: int = 30) -> dict:
+        """按稳定 rowid 游标分页读取待审事实，支持按正文/主题/ID/问题字面筛选。"""
+        with transaction(self.paths, write=False) as db:
+            base_filters = ["state='pending'"]
+            base_args: list = []
+            needle = query.strip()
+            if needle:
+                base_filters.append(
+                    "(instr(lower(text),lower(?))>0 OR instr(lower(topic),lower(?))>0 "
+                    "OR instr(lower(id),lower(?))>0 OR instr(lower(question),lower(?))>0)"
+                )
+                base_args.extend([needle, needle, needle, needle])
+            where_base = " AND ".join(base_filters)
+            total = int(
+                db.execute(
+                    f"SELECT count(*) FROM candidates WHERE {where_base}", base_args
+                ).fetchone()[0]
+            )
+            page_filters = [*base_filters, "rowid>?"]
+            rows = db.execute(
+                "SELECT rowid,id,topic,text,question FROM candidates WHERE "
+                + " AND ".join(page_filters)
+                + " ORDER BY rowid LIMIT ?",
+                (*base_args, after, limit + 1),
+            ).fetchall()
+            page_rows = rows[:limit]
+            return {
+                "items": [
+                    {
+                        "id": row["id"],
+                        "topic": row["topic"],
+                        "text": row["text"],
+                        "question": row["question"],
+                    }
+                    for row in page_rows
+                ],
+                "total": total,
+                "next": int(page_rows[-1]["rowid"]) if len(rows) > limit else None,
+            }
+
     def get(self, item_id):
         with transaction(self.paths, write=False) as db:
             row = db.execute(

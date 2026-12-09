@@ -1,10 +1,11 @@
 import { describeError } from '../../shared/errors';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { usePageHidden } from '../../shared/usePageHidden';
 import { formatLocalTimestamp } from '../../shared/time';
 import type { MaintenanceDecision, MaintenanceJob, MaintenancePage, MaintenanceSuggestion } from '../../types';
 import { CommandDialog } from './CommandUI';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import './maintenance.css';
 
 const maintenanceErrorText: Record<string, string> = {
@@ -91,33 +92,66 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
       </details>
     </section>)}
     {error && <p role="alert">{error}</p>}
-    {decision ? <div className="maintenance-confirm">
-      <p>{decision.action === 'ignore' ? 'Ignore this pair at these versions?' :
-        decision.action === 'transition' ? 'Link both facts as a change over time?' :
-        `Keep “${chosen?.text}” and deprecate the other fact?`}</p>
-      {decision.action === 'transition' && <ul>
-        <li>Previous fact “{previous?.text}” is valid through {decision.previous_end}.</li>
-        <li>Later fact “{chosen?.text}” is valid from {decision.current_start}.</li>
-      </ul>}
-      <button disabled={busy} onClick={() => setDecision(null)}>Back</button>
-      <button disabled={busy} onClick={() => void confirm()}>{busy ? 'Saving…' : 'Confirm'}</button>
-    </div> : <>
-      {item.kind === 'conflict' && <label>Resolution <select value={mode}
-        onChange={e => { setMode(e.target.value as typeof mode); select(''); }}>
-        <option value="deprecate">One fact was incorrect</option>
-        <option value="transition">The situation changed</option></select></label>}
-      <label>{mode === 'transition' ? 'Later fact' : 'Fact to keep'} <select value={selected} onChange={e => select(e.target.value)}>
-        <option value="">Choose a fact</option>{item.facts.map((f,i) => <option key={f.id} value={f.id}>Fact {i + 1}</option>)}
-      </select></label>
-      {mode === 'transition' && <><label>Previous fact valid through <input value={end} placeholder="YYYY, YYYY-MM or YYYY-MM-DD"
-        onChange={e => setEnd(e.target.value)} /></label>
-        <label>Later fact valid from <input value={start} placeholder="YYYY, YYYY-MM or YYYY-MM-DD"
-          onChange={e => setStart(e.target.value)} /></label></>}
-      <div><button disabled={!chosen || (mode === 'transition' && (!end.trim() || !start.trim()))}
-        onClick={() => setDecision({action: mode, selected_id: selected, ...(mode === 'transition' ?
-          {previous_end:end.trim(), current_start:start.trim()} : {})})}>Review change</button>
-        <button onClick={() => setDecision({action:'ignore'})}>Ignore</button></div>
-    </>}
+    {item.kind === 'conflict' && <label>Resolution <select value={mode} disabled={busy}
+      onChange={e => { setDecision(null); setMode(e.target.value as typeof mode); select(''); }}>
+      <option value="deprecate">One fact was incorrect</option>
+      <option value="transition">The situation changed</option></select></label>}
+    <label>{mode === 'transition' ? 'Later fact' : 'Fact to keep'} <select value={selected} disabled={busy}
+      onChange={e => { setDecision(null); select(e.target.value); }}>
+      <option value="">Choose a fact</option>{item.facts.map((f,i) => <option key={f.id} value={f.id}>Fact {i + 1}</option>)}
+    </select></label>
+    {mode === 'transition' && <><label>Previous fact valid through <input value={end} disabled={busy} placeholder="YYYY, YYYY-MM or YYYY-MM-DD"
+      onChange={e => { setDecision(null); setEnd(e.target.value); }} /></label>
+      <label>Later fact valid from <input value={start} disabled={busy} placeholder="YYYY, YYYY-MM or YYYY-MM-DD"
+        onChange={e => { setDecision(null); setStart(e.target.value); }} /></label></>}
+    <div className="maintenance-card-actions">
+      <span className="confirm-anchor">
+        <button type="button" disabled={busy || !chosen || (mode === 'transition' && (!end.trim() || !start.trim()))}
+          aria-expanded={decision !== null && decision.action !== 'ignore'}
+          onClick={() => setDecision(current => (current && current.action !== 'ignore' ? null : {
+            action: mode, selected_id: selected,
+            ...(mode === 'transition' ? { previous_end: end.trim(), current_start: start.trim() } : {}),
+          }))}>Review change</button>
+        <ConfirmPopover
+          open={decision !== null && decision.action !== 'ignore'}
+          onDismiss={() => setDecision(null)}
+          busy={busy}
+          placement="top"
+          align="start"
+          ariaLabel="Confirm maintenance change"
+        >
+          <p>{decision?.action === 'transition'
+            ? 'Link both facts as a change over time?'
+            : `Keep “${chosen?.text}” and deprecate the other fact?`}</p>
+          {decision?.action === 'transition' && <ul>
+            <li>Previous fact “{previous?.text}” is valid through {decision.previous_end}.</li>
+            <li>Later fact “{chosen?.text}” is valid from {decision.current_start}.</li>
+          </ul>}
+          <div className="confirm-popover-actions">
+            <button type="button" disabled={busy} onClick={() => setDecision(null)}>Back</button>
+            <button type="button" className="is-primary" autoFocus disabled={busy} onClick={() => void confirm()}>{busy ? 'Saving…' : 'Confirm'}</button>
+          </div>
+        </ConfirmPopover>
+      </span>
+      <span className="confirm-anchor">
+        <button type="button" disabled={busy} aria-expanded={decision?.action === 'ignore'}
+          onClick={() => setDecision(current => (current?.action === 'ignore' ? null : { action: 'ignore' }))}>Ignore</button>
+        <ConfirmPopover
+          open={decision?.action === 'ignore'}
+          onDismiss={() => setDecision(null)}
+          busy={busy}
+          placement="top"
+          align="start"
+          ariaLabel="Confirm ignore"
+        >
+          <p>Ignore this pair at these versions?</p>
+          <div className="confirm-popover-actions">
+            <button type="button" disabled={busy} onClick={() => setDecision(null)}>Back</button>
+            <button type="button" className="is-primary" autoFocus disabled={busy} onClick={() => void confirm()}>{busy ? 'Saving…' : 'Confirm'}</button>
+          </div>
+        </ConfirmPopover>
+      </span>
+    </div>
   </article>;
 }
 
@@ -125,31 +159,40 @@ export function MaintenanceReview({
   onBack,
   onClose,
   embedded = false,
+  onCountChange,
 }: {
   onBack?: () => void;
   onClose: () => void;
   embedded?: boolean;
+  onCountChange?: (total: number) => void;
 }) {
   const [pages, setPages] = useState([0]);
-  const after = pages[pages.length - 1];
+  const after = embedded ? 0 : pages[pages.length - 1];
   const [version, refresh] = useState(0);
   const [page, setPage] = useState<MaintenancePage | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [running, setRunning] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const moreInFlight = useRef(false);
+  const onCountChangeRef = useRef(onCountChange);
+  onCountChangeRef.current = onCountChange;
   const hidden = usePageHidden();
   useEffect(() => {
     // 后台标签页暂停审计进度轮询，回前台立即重新读取当前页。
     if (hidden) return;
     const ctl = new AbortController();
+    moreInFlight.current = false;
+    setLoadingMore(false);
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       try {
         const result = await api.maintenance(after, ctl.signal);
         if (ctl.signal.aborted) return;
         setPage(result);
+        if (result.total != null) onCountChangeRef.current?.(result.total);
         setError('');
-        if (result.job.state === 'queued') timer = setTimeout(() => void read(), 1500);
+        if (!embedded && result.job.state === 'queued') timer = setTimeout(() => void read(), 1500);
       } catch (e) {
         if (!ctl.signal.aborted) setError(describeError(e));
       } finally {
@@ -158,7 +201,33 @@ export function MaintenanceReview({
     }
     void read();
     return () => { ctl.abort(); clearTimeout(timer); };
-  }, [after, version, hidden]);
+  }, [after, embedded, version, hidden]);
+
+  const loadMore = useCallback(async () => {
+    const nextCursor = page?.next;
+    if (nextCursor == null || moreInFlight.current) return;
+    moreInFlight.current = true;
+    setLoadingMore(true);
+    try {
+      const ctl = new AbortController();
+      const result = await api.maintenance(nextCursor, ctl.signal);
+      setPage(prev => {
+        if (!prev) return result;
+        const seen = new Set(prev.items.map(item => item.id));
+        return {
+          ...result,
+          items: [...prev.items, ...result.items.filter(item => !seen.has(item.id))],
+        };
+      });
+      if (result.total != null) onCountChangeRef.current?.(result.total);
+      setError('');
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      moreInFlight.current = false;
+      setLoadingMore(false);
+    }
+  }, [page?.next]);
   async function run() {
     setRunning(true);
     try {
@@ -183,25 +252,52 @@ export function MaintenanceReview({
   const completedTime = formatUnix(job?.completed_at);
 
   if (embedded) {
+    const total = page?.total;
+    const loadedCount = page?.items.length ?? 0;
+    const remaining = total != null ? Math.max(0, total - loadedCount) : 0;
+    const countLabel = !page && !error
+      ? 'Loading suggestions…'
+      : page
+        ? (total != null
+          ? (total === 0 ? 'No pending suggestions' : `${total} ${total === 1 ? 'suggestion' : 'suggestions'}`)
+          : (page.items.length === 0 ? 'No pending suggestions' : `${page.items.length}${page.next != null ? '+' : ''} suggestions`))
+        : '';
     return (
       <div className="maintenance-embedded">
         <div className="maintenance-embedded-bar">
-          <span className="pending-meta" role="status">
-            {!page && !error ? 'Loading suggestions…'
-              : page ? (page.items.length === 0 ? 'No pending suggestions' : `${page.items.length}${page.next != null ? '+' : ''} suggestions`) : ''}
-          </span>
+          <span className="pending-meta" role="status">{countLabel}</span>
           <button type="button" disabled={refreshing} onClick={() => { setRefreshing(true); refresh(n => n + 1); }}>
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
-        <div className="maintenance-list">{page?.items.map(item => <Suggestion key={item.id} item={item}
-          onResolved={() => { setPage(p => p && {...p, items:p.items.filter(v => v.id !== item.id)}); refresh(n => n + 1); }} />)}
-          {page && !page.items.length && <p>No maintenance suggestions on this page.</p>}</div>
-        {(pages.length > 1 || page?.next != null) && (
-          <footer>{pages.length > 1 && <button onClick={() => navigate(pages.slice(0,-1))}>Previous page</button>}
-            {page?.next != null && <button onClick={() => navigate([...pages, page.next!])}>Next page</button>}</footer>
-        )}
+        <div
+          className="maintenance-list"
+          onScroll={(event) => {
+            if (page?.next == null || loadingMore) return;
+            const el = event.currentTarget;
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 240) {
+              void loadMore();
+            }
+          }}
+        >
+          {page?.items.map(item => <Suggestion key={item.id} item={item}
+            onResolved={() => {
+              setPage(p => p && {
+                ...p,
+                items: p.items.filter(v => v.id !== item.id),
+                total: p.total != null ? Math.max(0, p.total - 1) : p.total,
+              });
+              if (page?.total != null) onCountChange?.(Math.max(0, page.total - 1));
+            }} />)}
+          {page && !page.items.length && <p>No maintenance suggestions on this page.</p>}
+          {loadingMore && <p className="pending-meta maintenance-load-more" role="status">Loading more…</p>}
+          {!loadingMore && page?.next != null && (
+            <button type="button" className="maintenance-load-more-btn" onClick={() => void loadMore()}>
+              {remaining > 0 ? `Load more (${remaining} remaining)` : 'Load more'}
+            </button>
+          )}
+        </div>
       </div>
     );
   }

@@ -523,7 +523,7 @@ class MemoryStore:
             ]
 
     def topic_directory(self):
-        return [r.model_dump(exclude={"entries"}) for r in self.topics()]
+        return [r.model_dump() for r in self.topics()]
 
     def has_text(self, text):
         return any(normalize_text(row.text) == normalize_text(text) for row in self.entries())

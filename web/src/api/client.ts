@@ -11,20 +11,24 @@ import type {
   CreateSessionResponse,
   DeleteSessionResponse,
   DistillationStatus,
+  DocumentCounts,
   HealthResponse,
+  InboxCounts,
   ProviderActionRequest,
   ProviderListResponse,
   HistoryResponse,
   MessageDraft,
   ModelSearchResponse,
   ModelType,
-  PendingEvidence,
-  MemoryPage,
+  InferencePageResponse,
+  InferenceSource,
   MaintenanceDecision,
   MaintenanceJob,
   MaintenancePage,
   MemoryRow,
-  InferenceSource,
+  PendingEvidence,
+  PendingPageResponse,
+  MemoryPage,
   ChatSearchHit,
   SearchQuotaResponse,
   SearchRoutingRequest,
@@ -117,6 +121,30 @@ export const api = {
   saveSoul: (text: string) =>
     jsonRequest<SoulDocument>('/api/soul', { method: 'PUT', headers: jsonHeaders,
       body: JSON.stringify({ text, confirmed: true }) }),
+  documentCounts: (signal?: AbortSignal) =>
+    jsonRequest<DocumentCounts>('/api/documents/counts', { signal, cache: 'no-store' }),
+  inboxCounts: (signal?: AbortSignal) =>
+    jsonRequest<InboxCounts>('/api/inbox/counts', { signal, cache: 'no-store' }),
+  pendingPage: (q: string, after: number, limit: number, signal?: AbortSignal) =>
+    jsonRequest<PendingPageResponse>(
+      '/api/pending?' + new URLSearchParams({ q, after: String(after), limit: String(limit) }),
+      { signal, cache: 'no-store' },
+    ),
+  resolvePending: (id: string, action: 'approve' | 'reject' | 'edit', text?: string) =>
+    jsonRequest<{ status: string; id: string; pending_count: number }>(
+      `/api/pending/${encodeURIComponent(id)}/resolve`,
+      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ action, text, confirmed: true }) },
+    ),
+  inferencesPage: (status: string, q: string, after: string, limit: number, signal?: AbortSignal) =>
+    jsonRequest<InferencePageResponse>(
+      '/api/inferences?' + new URLSearchParams({ status, q, after, limit: String(limit) }),
+      { signal, cache: 'no-store' },
+    ),
+  resolveInference: (id: string, action: 'approve' | 'reject' | 'edit', text?: string) =>
+    jsonRequest<{ status: string; id: string; status_after: string }>(
+      `/api/inferences/${encodeURIComponent(id)}/resolve`,
+      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ action, text, confirmed: true }) },
+    ),
   inferenceSources: (id: string, signal: AbortSignal) =>
     jsonRequest<{ sources: InferenceSource[] }>(`/api/inferences/${encodeURIComponent(id)}/sources`, { signal, cache: 'no-store' }),
   searchChats: (q: string, signal: AbortSignal) =>
