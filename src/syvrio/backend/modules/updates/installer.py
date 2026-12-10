@@ -140,6 +140,13 @@ def _probe(candidate: Path) -> tuple[int, int, int] | None:
     return (int(match[1]), int(match[2]), int(match[3])) if match else None
 
 
+def _base_candidates(base: Path, version: str, *, windows: bool | None = None) -> list[Path]:
+    """按平台布局定位虚拟环境所依赖的基础 Python 解释器。"""
+    if os.name == "nt" if windows is None else windows:
+        return [base / "python.exe", base / "Scripts" / "python.exe"]
+    return [base / "bin" / f"python{version}"]
+
+
 def _interpreter(python: str | None, requires_python: str | None) -> str:
     """为新虚拟环境选择本地解释器，禁止 uv 下载解释器。"""
     if python:
@@ -150,13 +157,14 @@ def _interpreter(python: str | None, requires_python: str | None) -> str:
         # 更新器在上一版本的虚拟环境内运行。用该环境的基础解释器创建新环境，
         # 避免复用旧虚拟环境本身。
         version = f"{sys.version_info[0]}.{sys.version_info[1]}"
-        candidates = [Path(sys.base_prefix) / "bin" / f"python{version}", Path(sys.executable)]
+        candidates = [*_base_candidates(Path(sys.base_prefix), version), Path(sys.executable)]
+    prefix = Path(sys.prefix).resolve()
     attempts = []
     for candidate in candidates:
         # 虚拟环境中的 Python 符号链接可解析到基础解释器，而 --copies 生成的副本仍在旧环境内，
         # 不能用作新环境的基础解释器。
         candidate = candidate.resolve()
-        if sys.prefix != sys.base_prefix and candidate.is_relative_to(sys.prefix):
+        if sys.prefix != sys.base_prefix and candidate.is_relative_to(prefix):
             attempts.append(f"{candidate} is inside the running venv")
             continue
         if not candidate.is_file() or not os.access(candidate, os.X_OK):

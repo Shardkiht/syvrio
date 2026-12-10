@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import httpx
@@ -28,6 +30,20 @@ def fake_interpreter(directory: Path, version: str = "3.13.5", name: str = "pyth
     script.write_text(f"#!/bin/sh\nprintf '{version}'\n", encoding="utf-8")
     script.chmod(0o755)
     return script
+
+
+def stub_probe(monkeypatch, versions: dict[Path, str]) -> None:
+    """跨平台拦截测试假解释器的版本探测，避免 Windows 无法直接执行 POSIX shebang。"""
+    resolved = {path.resolve(): tuple(map(int, ver.split("."))) for path, ver in versions.items()}
+    real_probe = update._probe
+
+    def probe(candidate: Path) -> tuple[int, int, int] | None:
+        key = candidate.resolve()
+        if key in resolved:
+            return resolved[key]
+        return real_probe(candidate)
+
+    monkeypatch.setattr(update, "_probe", probe)
 
 
 def patch_release_transport(monkeypatch) -> None:
@@ -141,19 +157,41 @@ def test_download_reports_actual_bytes_before_verification(tmp_path, size_source
 # --- 解释器选择（任务一）：只用本地解释器，绝不触发 uv 联网下载。 ---
 
 
+def test_probe_reads_running_python_version(tmp_path):
+    assert update._probe(Path(sys.executable)) == sys.version_info[:3]
+    assert update._probe(tmp_path / "missing-python") is None
+
+
+def test_base_candidates_cover_posix_and_windows_layouts(tmp_path):
+    assert update._base_candidates(tmp_path, "3.13", windows=False) == [
+        tmp_path / "bin" / "python3.13"
+    ]
+    assert update._base_candidates(tmp_path, "3.13", windows=True) == [
+        tmp_path / "python.exe",
+        tmp_path / "Scripts" / "python.exe",
+    ]
+
+
 def test_interpreter_prefers_base_of_running_venv(tmp_path, monkeypatch):
     base = tmp_path / "base"
-    (base / "bin").mkdir(parents=True)
-    real = fake_interpreter(base / "bin")
+    if os.name == "nt":
+        base.mkdir(parents=True)
+        real = fake_interpreter(base, name="python.exe")
+    else:
+        (base / "bin").mkdir(parents=True)
+        real = fake_interpreter(base / "bin")
+    stub_probe(monkeypatch, {real: "3.13.5"})
     monkeypatch.setattr(update.sys, "prefix", str(tmp_path / "venv"))
     monkeypatch.setattr(update.sys, "base_prefix", str(base))
     monkeypatch.setattr(update.sys, "version_info", (3, 13, 5, "final", 0))
-    assert update._interpreter(None, ">=3.12") == str(real)
+    monkeypatch.setattr(update.sys, "executable", str(tmp_path / "venv" / "python"))
+    assert update._interpreter(None, ">=3.12") == str(real.resolve())
 
 
-def test_interpreter_uses_explicitly_configured_python(tmp_path):
+def test_interpreter_uses_explicitly_configured_python(tmp_path, monkeypatch):
     configured = fake_interpreter(tmp_path, name="python3.12")
-    assert update._interpreter(str(configured), ">=3.12") == str(configured)
+    stub_probe(monkeypatch, {configured: "3.13.5"})
+    assert update._interpreter(str(configured), ">=3.12") == str(configured.resolve())
 
 
 def test_interpreter_config_never_reuses_the_running_venv(tmp_path, monkeypatch):
@@ -162,17 +200,18 @@ def test_interpreter_config_never_reuses_the_running_venv(tmp_path, monkeypatch)
     real = fake_interpreter(base / "bin")
     venv_bin = tmp_path / "venv" / "bin"
     venv_bin.mkdir(parents=True)
+    copied = fake_interpreter(venv_bin)
+    stub_probe(monkeypatch, {real: "3.13.5", copied: "3.13.5"})
     monkeypatch.setattr(update.sys, "prefix", str(tmp_path / "venv"))
     monkeypatch.setattr(update.sys, "base_prefix", str(tmp_path / "base"))
     # --copies 的 venv 内解释器：解析后仍在旧 venv 内，不得作为新基础环境。
-    copied = fake_interpreter(venv_bin)
     with pytest.raises(update.UpdateError) as raised:
         update._interpreter(str(copied), ">=3.12")
     assert "inside the running venv" in str(raised.value)
     # 符号链接的 venv 内解释器：解析到真实基础解释器，可用。
     link = venv_bin / "python"
     link.symlink_to(real)
-    assert update._interpreter(str(link), ">=3.12") == str(real)
+    assert update._interpreter(str(link), ">=3.12") == str(real.resolve())
 
 
 def test_interpreter_missing_fails_fast_without_subprocess_work(tmp_path, monkeypatch):
@@ -189,8 +228,9 @@ def test_interpreter_missing_fails_fast_without_subprocess_work(tmp_path, monkey
     assert calls == []
 
 
-def test_interpreter_rejects_incompatible_wheel(tmp_path):
+def test_interpreter_rejects_incompatible_wheel(tmp_path, monkeypatch):
     old = fake_interpreter(tmp_path, version="3.13.5", name="python3.13")
+    stub_probe(monkeypatch, {old: "3.13.5"})
     with pytest.raises(update.UpdateError) as raised:
         update._interpreter(str(old), ">=3.14")
     assert raised.value.stage == "interpreter"

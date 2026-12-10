@@ -69,7 +69,7 @@ def test_dream_window_round_trip_and_deleted_override(tmp_path):
     memory.unlink()
     restored = load_config(entry)
     assert (restored.dream.context_window, restored.chat.context_window) == (200000, 64000)
-    memory.write_text("[dream]\ncontext_window = 0\n")
+    memory.write_text("[dream]\ncontext_window = 0\n", encoding="utf-8")
     with pytest.raises(ConfigError, match=r"dream\.context_window"):
         load_config(entry)
 
@@ -77,7 +77,7 @@ def test_dream_window_round_trip_and_deleted_override(tmp_path):
 def test_saving_one_setting_preserves_independent_edits_and_follows_deleted_group(tmp_path):
     entry = tmp_path / "config.toml"
     model = tmp_path / "models.toml"
-    model.write_text('# manual note\n[llm]\nmodel = "example"\n')
+    model.write_text('# manual note\n[llm]\nmodel = "example"\n', encoding="utf-8")
     cfg = load_config(entry)
     old_bytes = model.read_bytes()
     other = load_config(entry)
@@ -106,7 +106,8 @@ def test_packaged_defaults_are_required_and_used(tmp_path, monkeypatch):
     monkeypatch.setattr(config_files, "files", lambda package: bundle)
     memory = defaults / "memory.toml"
     memory.write_text(
-        memory.read_text(encoding="utf-8").replace("default_limit = 10", "default_limit = 17")
+        memory.read_text(encoding="utf-8").replace("default_limit = 10", "default_limit = 17"),
+        encoding="utf-8",
     )
     assert load_config(entry).retrieval.default_limit == 17
     memory.unlink()
