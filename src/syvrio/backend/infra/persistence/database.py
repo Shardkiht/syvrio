@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +28,6 @@ class Unit:
     depth: int = 0
     preparing: list[Callable[[sqlite3.Connection], None]] = field(default_factory=list)
     committed: list = field(default_factory=list)
-    reversals: list[Callable[[], None]] = field(default_factory=list)
 
 
 APPLICATION_ID = int.from_bytes(b"SYVR", "big")
@@ -179,21 +178,6 @@ def before_commit(callback: Callable[[sqlite3.Connection], None]) -> None:
     unit.preparing.append(callback)
 
 
-def on_rollback(callback: Callable[[], None]) -> None:
-    """写事务或登记它的保存点回滚时，按倒序撤回关联的内存变更。"""
-    unit = _current.get()
-    if unit is None or unit.owner != _owner() or not unit.writable:
-        raise DatabaseError("Rollback callback outside its write transaction.")
-    unit.reversals.append(callback)
-
-
-def _revert(unit: Unit, start: int = 0) -> None:
-    with ExitStack() as cleanup:
-        for callback in unit.reversals[start:]:
-            cleanup.callback(callback)
-        del unit.reversals[start:]
-
-
 def on_commit(callback):
     unit = _current.get()
     if unit is None or unit.owner != _owner():
@@ -267,7 +251,6 @@ def transaction(paths: SyvrioPaths, *, write: bool = True) -> Iterator[sqlite3.C
                 "A nested operation cannot switch databases or promote a read snapshot."
             )
         db = parent.connection
-        reversals = len(parent.reversals)
         preparations = len(parent.preparing)
         callbacks = len(parent.committed)
         parent.depth += 1
@@ -279,10 +262,7 @@ def transaction(paths: SyvrioPaths, *, write: bool = True) -> Iterator[sqlite3.C
             except BaseException:
                 del parent.preparing[preparations:]
                 del parent.committed[callbacks:]
-                try:
-                    _revert(parent, reversals)
-                finally:
-                    db.execute(f"ROLLBACK TO {savepoint}")
+                db.execute(f"ROLLBACK TO {savepoint}")
                 raise
             finally:
                 db.execute(f"RELEASE {savepoint}")
@@ -304,10 +284,7 @@ def transaction(paths: SyvrioPaths, *, write: bool = True) -> Iterator[sqlite3.C
                 callback(db)
             db.commit()
         except BaseException:
-            try:
-                _revert(unit)
-            finally:
-                db.rollback()
+            db.rollback()
             raise
         finally:
             _current.reset(token)
