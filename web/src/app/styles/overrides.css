@@ -22,7 +22,6 @@
   .archive-panel .messages-content,
   .memory-editor,
   .memory-editor [aria-label="Confirm save"],
-  .maintenance-confirm,
   .candidate-evidence[open] > :not(summary),
   .source-fact details[open] > :not(summary),
   .pending-footer [role="status"] {
@@ -259,7 +258,7 @@
   .model-group-items { grid-template-columns: minmax(0, 1fr); }
   .settings-section { gap: var(--space-6); }
   .settings-section-title { font-size: var(--text-xl); }
-  .provider-buttons button, .providers-actions button, .provider-form button {
+  .provider-buttons button, .provider-form button {
     min-height: 36px;
   }
 }

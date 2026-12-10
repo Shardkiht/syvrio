@@ -29,7 +29,6 @@
     row-gap: var(--space-3);
   }
 }
-.document-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .fixed-panel-overlay > .command-panel.document-subview { width: min(680px, 100%); max-height: 100%; }
 .document-subview .document-nav { flex: none; }
 .document-subview.pending-review .document-nav { padding: 0; }
@@ -64,10 +63,10 @@
     animation: surface-fade-in var(--view-motion) both;
   }
 }
-.memory-actions, .memory-pages, .memory-notice { padding: var(--space-2) var(--space-7); }
+.memory-pages, .memory-notice { padding: var(--space-2) var(--space-7); }
 .memory-pages, .memory-editor > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .memory-pages { justify-content: space-between; border-top: 1px solid var(--border); }
-.memory-actions button, .memory-pages button, .memory-editor > div > button,
+.memory-pages button, .memory-editor > div > button,
 .memory-editor .confirm-anchor > button, .soul-actions-right > button,
 .topics-reader-body [role="alert"] button {
   color: var(--text); background: var(--panel-2); border: 1px solid var(--border);
@@ -132,12 +131,10 @@
 
 .topics-title,
 .topics-reader-title,
-.topics-back,
-.topics-byline { display: flex; align-items: center; gap: var(--space-3); }
+.topics-back { display: flex; align-items: center; gap: var(--space-3); }
 /* 详情页标题（topic 名称、All memories、Soul）清晰拉开层级。 */
 .topics-view h2 { font-size: var(--text-2xl); line-height: var(--leading-tight); font-weight: 600; overflow-wrap: anywhere; }
-.topics-count,
-.topics-byline { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.topics-count { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .topics-total-badge {
   padding: 2px 9px;
   border-radius: var(--radius-full);
@@ -285,8 +282,6 @@
   padding: var(--space-2) var(--space-7) var(--space-5);
   border-bottom: 1px solid var(--border);
 }
-.topics-byline { flex-wrap: wrap; margin-top: var(--space-1); overflow-wrap: anywhere; }
-.topics-byline > span + span::before { content: '·'; margin-inline-end: var(--space-3); }
 .topics-reader-body { padding: 0 var(--space-7); }
 /* 条目正文与 Edit 同行：按钮贴右上角，不再单独占一行。 */
 .topics-entries li {

@@ -567,7 +567,6 @@ a.message-file-link:hover {
 .message-editor-inline .message-editor-buttons { height: 32px; margin-top: 0; flex-wrap: nowrap; }
 .message-editor-inline .message-editor-buttons button { white-space: nowrap; line-height: var(--leading-none); }
 .message-editor-buttons button[type=submit] { background: var(--text); color: var(--panel); }
-.message-action-error { color: var(--text); overflow-wrap: anywhere; }
 
 .bubble {
   max-width: 82%;

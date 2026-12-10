@@ -1,5 +1,3 @@
-.maintenance-tab { align-self: flex-start; }
-.maintenance-tab,
 :is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer, .maintenance-embedded > footer) button:not(.icon-button),
 .maintenance-card :is(input, select) {
   min-height: 30px;
@@ -12,11 +10,9 @@
   font-size: var(--text-sm);
   line-height: var(--leading-tight);
 }
-.maintenance-tab:hover:enabled,
 :is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer, .maintenance-embedded > footer) button:hover:enabled:not(.icon-button) {
   border-color: var(--accent);
 }
-.maintenance-tab:disabled,
 :is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer, .maintenance-embedded > footer) button:disabled:not(.icon-button) {
   opacity: .5;
   cursor: default;
@@ -115,8 +111,7 @@
 .maintenance-stats div { display: grid; gap: 2px; min-width: 0; }
 .maintenance-stats dt { font-size: var(--text-xs); color: var(--muted); }
 .maintenance-stats dd { margin: 0; font-size: var(--text-sm); color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.maintenance-controls, .maintenance-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
-.maintenance-confirm p { width: 100%; }
+.maintenance-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
 .maintenance-card { display: grid; gap: var(--space-4); padding: var(--space-6) var(--space-0); border-block-end: 1px solid var(--border); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 220px; }
 .maintenance-card:has(.confirm-popover) { content-visibility: visible; }
 .maintenance-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
