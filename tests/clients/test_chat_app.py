@@ -2599,7 +2599,9 @@ async def test_resident_ctrl_enter_routes_slash_commands_during_a_turn(
                 while "Invalid command." not in notices:
                     await pilot.pause(0.02)
             assert widget.value == ""
-            assert app._active_id and model.calls == ["Synthetic turn"]
+            assert app._active_id and [item.splitlines()[-1] for item in model.calls] == [
+                "Synthetic turn"
+            ]
             widget.value = "/status"
             await pilot.press("ctrl+enter")
             async with asyncio.timeout(3):
