@@ -57,7 +57,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* 标题与右侧图标同一套语言：实心底 + 普通按钮的圆角矩形，不用胶囊。 */
@@ -72,8 +72,8 @@
 }
 .topbar-identity > .topbar-title:hover { background: var(--panel-2); }
 
-/* 顶栏会话标题与新建会话标题同级，避免与右侧图标按钮争抢视觉权重。 */
-.topbar-identity .session-name { font-size: var(--text-md); font-weight: 600; }
+/* 顶栏会话标题与侧边会话标题同级（15px），字重 500 避免 Windows 微软雅黑 600/700 粗体糊成一团。 */
+.topbar-identity .session-name { font-size: var(--text-md); font-weight: 500; }
 
 .session-name { white-space: normal; }
 .session-name-field {

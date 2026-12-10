@@ -335,7 +335,6 @@
     --content: 810px;
     --chat-inset-start: 24px;
   }
-  .new-chat, .session-title, .sidebar .empty { font-size: inherit; }
   .topbar-actions .icon-button svg { width: 24px; height: 24px; stroke-width: 2; }
   /* 工具栏图标中较长的水平笔画居中对齐到半单位坐标。 */
   .topbar-actions .icon-button svg > * { transform: translate(.5px, .5px); }
