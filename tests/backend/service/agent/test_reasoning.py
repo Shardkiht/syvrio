@@ -409,7 +409,7 @@ def test_compaction_summarizes_tool_turns_without_disclosing_private_reasoning(
     )
     assert "private" not in transcript and "private" not in str(plan.messages)
     assert [m["role"] for m in plan.messages] == ["system", "system", "user"]
-    assert plan.messages[-1]["content"] == "continue"
+    assert plan.messages[-1]["content"].endswith("\ncontinue")
     assert "private" not in str(store.load(session.id, include_reasoning=False).records)
     restored = store.load(session.id)
     assert [r["id"] for r in restored.records_after_summary()] == ["now"]

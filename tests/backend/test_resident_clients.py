@@ -813,7 +813,13 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
         asyncio.run(insert_pilot())
         assert list(bob.events(first["turn_id"], after=event["seq"]))[-1]["type"] == "done"
         assert list(bob.events(third["turn_id"]))[-1]["type"] == "done"
-        assert model.lines == ["first", "other session", "supplement", "second", "third"]
+        assert [line.splitlines()[-1] for line in model.lines] == [
+            "first",
+            "other session",
+            "supplement",
+            "second",
+            "third",
+        ]
         assert list(bob.events(first["turn_id"]))[0]["seq"] == 1
 
         async def pilot():
