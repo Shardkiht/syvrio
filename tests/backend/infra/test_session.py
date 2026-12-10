@@ -675,3 +675,71 @@ def test_latest_turn_inputs_matches_full_session_load(tmp_path):
     store.set_archived(session.id, True)
     with pytest.raises(KeyError):
         store.latest_turn_inputs(session.id)
+
+
+def test_pin_orders_pinned_sessions_first_and_archive_clears_pin(tmp_path, monkeypatch):
+    from syvrio.backend.modules.sessions.repo import store as session_store_module
+
+    store = SessionStore(tmp_path)
+    first, second, third = store.create(), store.create(), store.create()
+    store.append(
+        first,
+        {
+            "type": "message",
+            "id": "m1",
+            "role": "user",
+            "content": "oldest",
+            "at": "2026-12-01T00:00:01+00:00",
+        },
+    )
+    store.append(
+        second,
+        {
+            "type": "message",
+            "id": "m2",
+            "role": "user",
+            "content": "middle",
+            "at": "2026-12-01T00:00:02+00:00",
+        },
+    )
+    store.append(
+        third,
+        {
+            "type": "message",
+            "id": "m3",
+            "role": "user",
+            "content": "newest",
+            "at": "2026-12-01T00:00:03+00:00",
+        },
+    )
+
+    tick = 0
+
+    def next_stamp():
+        nonlocal tick
+        tick += 1
+        return f"2026-12-10T00:00:{tick:02d}+00:00"
+
+    monkeypatch.setattr(session_store_module, "now_iso", next_stamp)
+
+    first_pin = store.set_pinned(first.id, True)
+    assert first_pin == "2026-12-10T00:00:01+00:00"
+    assert [row["id"] for row in store.list()] == [first.id, third.id, second.id]
+
+    second_pin = store.set_pinned(second.id, True)
+    assert second_pin == "2026-12-10T00:00:02+00:00"
+    assert [row["id"] for row in store.list()] == [second.id, first.id, third.id]
+
+    # 取消置顶后按最近消息时间回到原顺序。
+    assert store.set_pinned(second.id, False) == ""
+    assert [row["id"] for row in store.list()] == [first.id, third.id, second.id]
+
+    # 归档会清除置顶状态；还原后仍为未置顶，且归档会话不可置顶。
+    store.set_archived(first.id, True)
+    with pytest.raises(KeyError):
+        store.set_pinned(first.id, True)
+    store.set_archived(first.id, False)
+    listed = {row["id"]: row for row in store.list()}
+    assert listed[first.id]["pinned_at"] == ""
+    with pytest.raises(KeyError):
+        store.set_pinned("s-missing", True)
