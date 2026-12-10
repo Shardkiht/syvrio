@@ -57,7 +57,6 @@ export const Composer = memo(function Composer({
   stopping?: boolean;
   checkingSelection?: boolean;
   onSendAfterSelection?: (text: string, files: readonly File[], handedOff: () => void) => Promise<void>;
-  progress?: string;
   newChat?: boolean;
   contextUsage?: ContextUsage | null;
   meterReading?: MutableRefObject<MeterReading | null>;

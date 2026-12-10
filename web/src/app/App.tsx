@@ -513,7 +513,6 @@ export default function App() {
                 openFiles={openFiles}
                 busy={chat.busy}
                 stopping={stopping}
-                progress={chat.progress}
                 newChat={chat.sessionId === null}
                 contextUsage={preview ? undefined : contextUsage}
                 meterReading={meterReading}
