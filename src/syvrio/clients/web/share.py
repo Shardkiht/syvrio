@@ -102,13 +102,28 @@ def _write_policy_file(directory: Path, policy: dict) -> Path:
     return path
 
 
+_PUBLIC_PWA_PATHS = (
+    "/manifest.webmanifest",
+    "/syvrio.svg",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/apple-touch-icon.png",
+)
+
+
 def run_shared_gateway(gateway: FastAPI, port: int, share: WebShareConfig) -> None:
+    # 浏览器与系统桌面快捷方式拉取 manifest 和图标时通常不带 Cookie，放行这几个公开静态文件。
+    public_paths = ", ".join(f"'{item}'" for item in _PUBLIC_PWA_PATHS)
+    protected = f"!(req.method in ['GET', 'HEAD'] && req.url.path in [{public_paths}])"
     policy = {
         "on_http_request": [
-            {"actions": [{"type": "oauth", "config": {"provider": "github"}}]},
+            {
+                "expressions": [protected],
+                "actions": [{"type": "oauth", "config": {"provider": "github"}}],
+            },
             {
                 "expressions": [
-                    f"!(actions.ngrok.oauth.identity.provider_user_id in ['{share.github_user_id}'])"
+                    f"{protected} && !(actions.ngrok.oauth.identity.provider_user_id in ['{share.github_user_id}'])"
                 ],
                 "actions": [{"type": "deny", "config": {"status_code": 403}}],
             },
