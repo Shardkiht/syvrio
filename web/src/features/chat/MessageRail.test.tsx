@@ -231,11 +231,39 @@ describe('message rail', () => {
       await hoverRail();
       const box = panelScroll() as HTMLElement;
       expect(box.scrollTop).toBeGreaterThan(400);
+      // 即便程序定位 scrollTop 未触发 scroll 事件，下一帧也应自动解除忽略标记，不吞掉用户首次滚动。
+      await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+      fireEvent.pointerMove(nav(), { clientX: 20, clientY: 20 });
+      const host = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null };
+      const original = host.elementFromPoint;
+      try {
+        host.elementFromPoint = () => panelRows()[5];
+        fireEvent.scroll(box);
+        expect(ticks()[5].hasAttribute('data-hover')).toBe(true);
+      } finally {
+        if (original) host.elementFromPoint = original;
+        else delete host.elementFromPoint;
+      }
     } finally {
       scrollGetter.mockRestore();
       clientGetter.mockRestore();
       offsetTopGetter.mockRestore();
       offsetHeightGetter.mockRestore();
+    }
+  });
+
+  it('cancels any active panel animation when unmounted while open', async () => {
+    const cancel = vi.fn();
+    const originalAnimate = HTMLElement.prototype.animate;
+    HTMLElement.prototype.animate = vi.fn(() => ({ cancel } as unknown as Animation));
+    try {
+      const { unmount } = render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
+      await hoverRail();
+      expect(cancel).not.toHaveBeenCalled();
+      unmount();
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      HTMLElement.prototype.animate = originalAnimate;
     }
   });
 });

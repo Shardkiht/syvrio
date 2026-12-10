@@ -78,7 +78,6 @@
   /* 浮窗从右侧刻度条向左展开并淡入，收起时原路折回右侧。 */
   opacity: 0;
   clip-path: inset(-24px -24px -24px 92% round var(--radius-lg));
-  transform-origin: 100% 50%;
   transition: opacity var(--rail-duration) var(--rail-ease), clip-path var(--rail-duration) var(--rail-ease);
   width: max-content;
   min-width: 10rem;
@@ -179,7 +178,7 @@
   color: var(--text);
 }
 
-:dir(rtl) .message-rail-panel { transform-origin: 0 50%; }
+:dir(rtl) .message-rail-panel { clip-path: inset(-24px 92% -24px -24px round var(--radius-lg)); }
 @media (prefers-reduced-motion: reduce) {
   .message-rail-panel, .message-rail-tick { transition: none; }
 }
