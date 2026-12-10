@@ -62,3 +62,62 @@ jobs:
           /tmp/syvrio-wheel/bin/syvrio --version
           /tmp/syvrio-wheel/bin/python -m syvrio --version
           /tmp/syvrio-wheel/bin/python -c "from pathlib import Path; import syvrio.clients.web as w; root = Path(w.__file__).parent / 'static'; assert (root / 'index.html').is_file(); assert list((root / 'assets').glob('*.js')); assert list((root / 'assets').glob('*.css'))"
+
+  # Windows 与 Linux 的差异集中在路径、换行和文件权限上，需要在原生 Windows 上验一遍。
+  test-windows:
+    name: test (windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - name: Enable Corepack
+        run: corepack enable
+      - run: uv lock --check
+      - run: uv sync --frozen
+      - name: Lint Python
+        run: uv run --frozen ruff check src tests scripts evals
+      - name: Check Python formatting
+        run: uv run --frozen ruff format --check src tests scripts evals
+      - name: Build and stage Web assets
+        run: uv run python scripts/build_web.py
+      - name: Verify staged Web assets
+        run: uv run python scripts/build_web.py --check
+      - name: Frontend lint
+        working-directory: web
+        run: corepack pnpm lint
+      - name: Frontend tests
+        working-directory: web
+        run: corepack pnpm test
+      # Windows 特有失败（symlink 权限、换行、反斜杠）必须在这里暴露；
+      # 依赖 tzdata 的用例由 pyproject 中 platform_system == 'Windows' 的条件依赖覆盖。
+      - name: Backend tests
+        run: uv run pytest -q
+      - run: uv build --clear
+      - name: Verify wheel contains Web assets
+        run: |
+          $wheel = Get-ChildItem dist/*.whl | Select-Object -First 1
+          uv run python scripts/build_web.py --wheel $wheel.FullName
+      - name: Verify distribution contents
+        run: uv run --frozen python scripts/check_distributions.py
+      - run: uv run syvrio --help
+      - run: uv run syvrio --version
+      - run: uv run python -m syvrio --version
+      - run: uv run python -c "import syvrio; from syvrio.clients.cli import app"
+      - name: Test packaged wheel
+        shell: pwsh
+        run: |
+          $wheel = (Get-ChildItem dist/*.whl | Select-Object -First 1).FullName
+          $root = Join-Path $env:RUNNER_TEMP "syvrio-wheel"
+          uv venv $root
+          uv pip install --python (Join-Path $root "Scripts\python.exe") $wheel
+          & (Join-Path $root "Scripts\syvrio.exe") --help
+          & (Join-Path $root "Scripts\syvrio.exe") --version
+          & (Join-Path $root "Scripts\python.exe") -m syvrio --version
+          & (Join-Path $root "Scripts\python.exe") -c "from pathlib import Path; import syvrio.clients.web as w; root = Path(w.__file__).parent / 'static'; assert (root / 'index.html').is_file(); assert list((root / 'assets').glob('*.js')); assert list((root / 'assets').glob('*.css'))"
