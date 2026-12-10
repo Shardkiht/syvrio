@@ -195,7 +195,7 @@ def test_trigger_boundary_compacts_completed_history_once(tmp_path, has_current_
     again = manager.prepare(restored, "system", text, current_id, tool_tokens=tools_at_threshold)
     assert not again.compacted and summarizer.calls == [("", history)]
     assert again.messages == plan.messages
-    assert [m["content"] for m in plan.messages if m["role"] == "user"] == (
+    assert [m["content"].splitlines()[-1] for m in plan.messages if m["role"] == "user"] == (
         [text] if has_current_input else []
     )
 
@@ -222,12 +222,13 @@ def test_full_summary_includes_recent_tool_exchange_and_preserves_current_input(
     assert summarizer.calls == [("", transcript(history))]
     assert "调用工具：recall" in summarizer.calls[0][1] and "已找到" in summarizer.calls[0][1]
     assert plan.estimated_tokens == estimate_messages_tokens(plan.messages) <= manager.input_budget
-    assert plan.messages == [
+    assert plan.messages[:-1] == [
         {"role": "system", "content": "系统"},
         {"role": "system", "content": SUMMARY_TEMPLATE.format("摘要-1")},
         {"role": "user", "content": "<long_term_memory>\n参考\n</long_term_memory>"},
-        {"role": "user", "content": "继续"},
     ]
+    assert plan.messages[-1]["role"] == "user"
+    assert plan.messages[-1]["content"].endswith("\n继续")
     restored = store.load(session.id)
     assert [record["id"] for record in restored.records_after_summary()] == ["now"]
     assert records_to_messages(restored.active_records())[:-1] == persisted
@@ -252,7 +253,8 @@ def test_small_window_fits_long_summary_without_overwriting_it(tmp_path):
     assert plan.estimated_tokens <= manager.input_budget
     assert plan.messages[1]["content"].startswith("<session_summary>\n历史摘要")
     assert summary not in plan.messages[1]["content"]
-    assert plan.messages[-1] == {"role": "user", "content": "继续"}
+    assert plan.messages[-1]["role"] == "user"
+    assert plan.messages[-1]["content"].endswith("\n继续")
     assert store.load(session.id).summary_text() == summary
     previous_summary = manager.prepare(store.load(session.id), "系统", "继续", current_id="now")
     assert not previous_summary.compacted
@@ -291,7 +293,7 @@ def test_compaction_summarizes_inserted_input_with_its_root_turn(tmp_path):
     plan = manager.prepare(session, "系统", "")
     assert plan.compacted and not session.records_after_summary()
     assert summarizer.calls == [("", expected)]
-    assert expected.index("第 5 轮用户消息") < expected.index("用户：补充资料")
+    assert expected.index("第 5 轮用户消息") < expected.index("补充资料")
     assert expected.endswith("助手：补充资料已处理")
 
 
@@ -539,7 +541,7 @@ def test_compaction_requests_distillation_after_persisting_summary(tmp_path):
     assert plan.compacted and plan.evicted_records > 0
     assert requests and "current" not in requests
     assert plan.summary.startswith("摘要-")
-    assert sum(m["content"] == "当前问题" for m in plan.messages) == 1
+    assert sum(m["content"].endswith("\n当前问题") for m in plan.messages) == 1
     assert store.load(session.id).user_texts_after_distilled() == session.user_texts()
 
 
@@ -703,3 +705,83 @@ def test_compaction_skips_messages_before_the_distillation_cursor(tmp_path):
     )
     assert manager.prepare(session, "系统提示", "继续").compacted
     assert not requests and not store.load(session.id).needs_consolidation()
+
+
+def test_user_prompt_timestamps_reuse_persisted_at_and_keep_system_static(tmp_path):
+    from datetime import timedelta, timezone
+
+    from syvrio.backend.modules.agent.service.context import format_user_content, record_to_message
+    from syvrio.backend.modules.agent.service.prompts import build_runtime_system_prompt
+    from syvrio.backend.shared.time import format_prompt_timestamp
+
+    tz_sh = timezone(timedelta(hours=8))
+    tz_neg = timezone(timedelta(hours=-5, minutes=-30))
+    assert (
+        format_prompt_timestamp("2026-12-10T01:28:47+00:00", zone=tz_sh)
+        == "[2026-12-10 09:28 Thu UTC+08:00]"
+    )
+    assert (
+        format_prompt_timestamp("2026-12-10T01:28:47+00:00", zone=tz_neg)
+        == "[2026-12-09 19:58 Wed UTC-05:30]"
+    )
+
+    store = SessionStore(tmp_path)
+    session = store.create()
+    first = store.append(
+        session,
+        {
+            "type": "message",
+            "id": "m1",
+            "role": "user",
+            "content": "Going for a checkup tomorrow",
+            "at": "2026-12-07T01:24:00+00:00",
+        },
+    )
+    store.append(session, {"type": "assistant", "id": "a1", "content": "Got it."})
+    second = store.append(
+        session,
+        {
+            "type": "message",
+            "id": "m2",
+            "role": "user",
+            "content": "Checkup results are back",
+            "at": "2026-12-10T01:29:00+00:00",
+        },
+    )
+
+    manager = ContextManager(ChatConfig(context_window=8000), FakeSummarizer(), store)
+    system = build_runtime_system_prompt(tmp_path, search_enabled=False)
+    assert "当前日期：" not in system
+    assert "[YYYY-MM-DD HH:MM Day UTC±HH:MM]" in system
+
+    plan = manager.prepare(
+        session,
+        system,
+        second["content"],
+        current_id=second["id"],
+        current_at=second["at"],
+    )
+    assert plan.messages[1] == {
+        "role": "user",
+        "content": f"{format_prompt_timestamp(first['at'])}\nGoing for a checkup tomorrow",
+    }
+    assert plan.messages[2] == {"role": "assistant", "content": "Got it."}
+    assert plan.messages[3] == {
+        "role": "user",
+        "content": f"{format_prompt_timestamp(second['at'])}\nCheckup results are back",
+    }
+    assert record_to_message(second) == plan.messages[3]
+    assert record_to_message({"type": "message", "role": "user", "content": "no stamp"}) == {
+        "role": "user",
+        "content": "no stamp",
+    }
+    multimodal = format_user_content(
+        [{"type": "text", "text": "See image"}, {"type": "image_url", "image_url": {"url": "x"}}],
+        second["at"],
+    )
+    assert multimodal[0] == {
+        "type": "text",
+        "text": f"{format_prompt_timestamp(second['at'])}\nSee image",
+    }
+    assert multimodal[1] == {"type": "image_url", "image_url": {"url": "x"}}
+    assert format_prompt_timestamp(first["at"]) in transcript(session.records_after_summary())

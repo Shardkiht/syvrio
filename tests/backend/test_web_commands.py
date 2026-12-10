@@ -648,11 +648,13 @@ def test_running_tool_turn_keeps_settings_and_queued_and_new_sessions_pick_up_ch
     prepare = ContextManager.prepare
 
     def record_budget(manager, session, system_prompt, current_text, **kwargs):
-        budgets[current_text] = manager.config.context_window
+        label = current_text.splitlines()[-1] if isinstance(current_text, str) else current_text
+        budgets[label] = manager.config.context_window
         return prepare(manager, session, system_prompt, current_text, **kwargs)
 
     def respond(model, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
         text = next(msg["content"] for msg in reversed(messages) if msg["role"] == "user")
+        text = text.splitlines()[-1] if isinstance(text, str) else text
         calls.append((text, model.config.model, model.config.spark_thinking, model.config.base_url))
         if text == "running" and messages[-1]["role"] == "user":
             entered.set()

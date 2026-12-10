@@ -13,6 +13,7 @@ from ....infra.config import ChatConfig, LLMConfig
 from ....infra.llm import ChatModelError
 from ....infra.llm.stream import chat_history
 from ....infra.observability.diagnostics import record_event
+from ....shared.time import format_prompt_timestamp
 from ....shared.tokens import estimate_messages_tokens, estimate_tokens, truncate_to_tokens
 from .summarizer import LLMSummarizer, Summarizer
 
@@ -50,10 +51,34 @@ def _context_block(role: str, template: str, text: str, budget: int) -> list[dic
     return []
 
 
+def format_user_content(content: str | list[dict], at: str | None) -> str | list[dict]:
+    """仅在发往模型的用户消息前拼入发送时间头，不修改持久化原话。"""
+    if not at:
+        return content
+    try:
+        stamp = format_prompt_timestamp(at)
+    except ValueError:
+        return content
+    if isinstance(content, str):
+        return f"{stamp}\n{content}" if content else stamp
+    if isinstance(content, list):
+        for index, part in enumerate(content):
+            if isinstance(part, dict) and part.get("type") == "text":
+                text = part.get("text", "")
+                updated = f"{stamp}\n{text}" if text else stamp
+                return [*content[:index], {**part, "text": updated}, *content[index + 1 :]]
+        return [{"type": "text", "text": stamp}, *content]
+    return content
+
+
 def record_to_message(record: dict) -> dict | None:
     record_type = record.get("type")
     if record_type == "message":
-        return {"role": record.get("role", "user"), "content": record.get("content", "")}
+        role = record.get("role", "user")
+        content = record.get("content", "")
+        if role == "user":
+            content = format_user_content(content, record.get("at"))
+        return {"role": role, "content": content}
     if record_type == "assistant":
         if record.get("interrupted") is True:
             return None
@@ -236,6 +261,7 @@ class ContextManager:
         on_compaction: Callable[[CompactionPhase], None] | None = None,
         tool_tokens: int = 0,
         *,
+        current_at: str | None = None,
         active_plan: ContextPlan | None = None,
         additional_inputs: list[dict] | None = None,
     ) -> ContextPlan:
@@ -248,10 +274,24 @@ class ContextManager:
 
         history = session.records_after_summary()
         if active_plan is None and current_id is not None:
+            if current_at is None:
+                current_at = next(
+                    (
+                        record.get("at")
+                        for record in reversed(history)
+                        if record.get("id") == current_id and record.get("at")
+                    ),
+                    None,
+                )
             history = [record for record in history if record.get("id") != current_id]
         summary_text = session.summary_text()
         system = [{"role": "system", "content": system_prompt}]
-        current = [{"role": "user", "content": current_text}] if current_text else []
+        formatted_current = (
+            format_user_content(current_text, current_at)
+            if current_text and current_at
+            else current_text
+        )
+        current = [{"role": "user", "content": formatted_current}] if formatted_current else []
         current.extend(additional_inputs or ())
         base_tokens = tool_tokens + estimate_messages_tokens(system + current)
         self.check_input_budget(base_tokens, tool_tokens)

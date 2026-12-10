@@ -6,7 +6,13 @@ import secrets
 from datetime import date
 from typing import Any
 
-from ...shared.time import parse_timestamp, serialize_timestamp, utc_now, utc_timestamp
+from ...shared.time import (
+    format_prompt_timestamp,
+    parse_timestamp,
+    serialize_timestamp,
+    utc_now,
+    utc_timestamp,
+)
 
 
 def now_iso() -> str:
@@ -66,6 +72,12 @@ def validate_record(record: Any) -> None:
 def record_label(record: dict) -> str:
     record_type = record.get("type")
     if record_type == "message":
+        at = record.get("at")
+        if at and record.get("role", "user") == "user":
+            try:
+                return f"用户 {format_prompt_timestamp(at)}：{record.get('content', '')}"
+            except ValueError:
+                pass
         return f"用户：{record.get('content', '')}"
     if record_type == "assistant":
         content = (record.get("content") or "").strip()

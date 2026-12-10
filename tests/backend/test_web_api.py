@@ -772,7 +772,7 @@ def test_clients_generate_in_parallel_and_share_fifo_for_the_same_session(client
 
     class Model(FakeModel):
         def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
-            label = messages[-1]["content"]
+            label = messages[-1]["content"].splitlines()[-1]
             if label in entered:
                 entered[label].set()
                 assert finish.wait(10)
@@ -1130,7 +1130,8 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
     if reserve_before_tools:
         assert types(events).index("tool_end") < types(events).index("message_inserted")
         assert model.followup[-2]["role"] == "tool"
-        assert model.followup[-1] == {"role": "user", "content": "a supplement"}
+        assert model.followup[-1]["role"] == "user"
+        assert model.followup[-1]["content"].endswith("\na supplement")
         assert backend._conversation.current.user_texts() == ["original", "a supplement"]
         inserted = next(item for item in events if item["type"] == "message_inserted")
         sid, mid = inserted["session_id"], inserted["message_id"]
