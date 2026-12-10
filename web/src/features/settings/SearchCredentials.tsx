@@ -2,6 +2,7 @@ import { describeError } from '../../shared/errors';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { FeedbackMessage, type ActionFeedback } from '../../shared/ActionFeedback';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { RefreshIcon } from '../../shared/Icons';
 import { formatLocalTimestamp } from '../../shared/time';
 import type { SearchProviderInfo, SearchSettingsUpdate } from '../../types';
@@ -203,7 +204,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
       if (mode === 'remove') {
         const update = await api.deleteSearchProviderKey(id);
         // 删除后原按钮会消失，把焦点交给同一家供应商剩下的 Key 按钮。
-        opener.current = opener.current?.parentElement?.querySelector('button') ?? null;
+        opener.current = opener.current?.closest('.provider-buttons')?.querySelector('button') ?? null;
         onKeyRemoved(id, update);
       } else {
         onSaved(await api.setSearchProviderKey(id, value.trim()), id);
@@ -290,9 +291,35 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                   {provider.has_key ? 'Update key' : 'Add key'}
                 </button>
                 {provider.has_key && (
-                  <button type="button" className="danger" disabled={busy} aria-expanded={mode === 'remove'}
-                    aria-controls={mode === 'remove' ? editorId : undefined}
-                    onClick={(event) => openEditor(provider, 'remove', event.currentTarget)}>Remove API key</button>
+                  <span className="confirm-anchor">
+                    <button type="button" className="danger" disabled={busy} aria-expanded={mode === 'remove'}
+                      aria-controls={mode === 'remove' ? editorId : undefined}
+                      onClick={(event) => openEditor(provider, 'remove', event.currentTarget)}>Remove API key</button>
+                    <ConfirmPopover
+                      open={mode === 'remove'}
+                      onDismiss={() => { closeEditor(); setFeedback(null); }}
+                      onSubmit={() => { void apply(provider, 'remove'); }}
+                      busy={busy}
+                      placement="bottom"
+                      align="end"
+                      ariaLabel={`Remove API key for ${label}`}
+                      ariaDescribedBy={`${editorId}-warning`}
+                      testId="search-remove-key"
+                    >
+                      <div id={`${editorId}-warning`}>
+                        {provider.key_required
+                          ? `Remove the saved API key for ${label}? It will also be removed from routing.`
+                          : `Remove the saved API key for ${label}? It will keep running anonymously with a lower quota.`}
+                      </div>
+                      <div className="confirm-popover-actions">
+                        <button type="button" autoFocus disabled={busy}
+                          onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
+                        <button type="submit" className="danger" disabled={busy}>
+                          {busy ? keyLabels.remove.pending : keyLabels.remove.submit}
+                        </button>
+                      </div>
+                    </ConfirmPopover>
+                  </span>
                 )}
               </div>
             </div>
@@ -308,12 +335,10 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
               </div>
             )}
             {prompt?.id === id && <p className="settings-hint">{prompt.note}</p>}
-            {mode && (
+            {mode && mode !== 'remove' && (
               <form key={editorKey} id={editorId} className="provider-form provider-editor"
-                role={mode === 'remove' ? 'alertdialog' : undefined}
-                aria-label={mode === 'remove' ? `Remove API key for ${label}` : `Edit ${label} API key`}
-                aria-describedby={mode === 'remove' ? `${editorId}-warning` : undefined}
-                data-testid={mode === 'remove' ? 'search-remove-key' : 'search-key-form'}
+                aria-label={`Edit ${label} API key`}
+                data-testid="search-key-form"
                 onKeyDown={(event) => {
                   if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
                   event.preventDefault();
@@ -321,24 +346,15 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                   if (!busy) { closeEditor(); setFeedback(null); }
                 }}
                 onSubmit={(event) => { event.preventDefault(); void apply(provider, mode); }}>
-                {mode === 'remove' ? (
-                  <div id={`${editorId}-warning`}>
-                    {provider.key_required
-                      ? `Remove the saved API key for ${label}? It will also be removed from routing.`
-                      : `Remove the saved API key for ${label}? It will keep running anonymously with a lower quota.`}
-                  </div>
-                ) : (
-                  <label>
-                    {label} API key ({provider.key_env})
-                    <input autoFocus type="password" value={value} readOnly={busy} autoComplete="off" spellCheck={false}
-                      onChange={(event) => setEntry({ key: editorKey, value: event.target.value })} />
-                  </label>
-                )}
+                <label>
+                  {label} API key ({provider.key_env})
+                  <input autoFocus type="password" value={value} readOnly={busy} autoComplete="off" spellCheck={false}
+                    onChange={(event) => setEntry({ key: editorKey, value: event.target.value })} />
+                </label>
                 <div className="confirm-actions">
-                  <button type="button" autoFocus={mode === 'remove'} disabled={busy}
+                  <button type="button" disabled={busy}
                     onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
-                  <button type="submit" className={mode === 'remove' ? 'danger' : undefined}
-                    disabled={busy || (mode !== 'remove' && !value.trim())}>
+                  <button type="submit" disabled={busy || !value.trim()}>
                     {busy ? keyLabels[mode].pending : keyLabels[mode].submit}
                   </button>
                 </div>

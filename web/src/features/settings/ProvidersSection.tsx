@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { api } from '../../api/client';
 import type { ProviderAction, ProviderActionRequest, ProviderInfo } from '../../types';
 import { FeedbackMessage, type ActionFeedback } from '../../shared/ActionFeedback';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 
 type Editor = { key: string; action: ProviderAction };
 type ProviderFeedback = ActionFeedback & { target: string };
@@ -92,7 +93,7 @@ export function ProvidersSection({ onChanged, refreshControl }: {
       const message = await submitProviderEdit(target, action, value.trim());
       if (action === 'remove_key') {
         // 密钥删除后原按钮会消失，将焦点还给同一行的密钥编辑按钮。
-        opener.current = opener.current?.parentElement?.querySelector('button') ?? null;
+        opener.current = opener.current?.closest('.provider-buttons')?.querySelector('button') ?? null;
       }
       await load();
       closeEditor();
@@ -132,23 +133,51 @@ export function ProvidersSection({ onChanged, refreshControl }: {
               <div className="provider-endpoint">{provider.endpoint}</div>
               <div className="provider-buttons">
                 {actions.map(([choice, label]) => (
-                  <button key={choice === 'update_key' ? 'set_key' : choice} type="button"
-                    className={choice === 'remove_key' ? 'danger' : undefined} disabled={busy}
-                    aria-expanded={action === choice} aria-controls={action === choice ? editorId : undefined}
-                    onClick={(event) => openEditor(provider, choice, event.currentTarget)}>
-                    {label}
-                  </button>
+                  choice === 'remove_key' ? (
+                    <span className="confirm-anchor" key="remove_key">
+                      <button type="button" className="danger" disabled={busy}
+                        aria-expanded={action === 'remove_key'} aria-controls={action === 'remove_key' ? editorId : undefined}
+                        onClick={(event) => openEditor(provider, 'remove_key', event.currentTarget)}>
+                        {label}
+                      </button>
+                      <ConfirmPopover
+                        open={action === 'remove_key'}
+                        onDismiss={() => { closeEditor(); setFeedback(null); }}
+                        onSubmit={() => { void apply(provider, 'remove_key'); }}
+                        busy={busy}
+                        placement="bottom"
+                        align="end"
+                        ariaLabel={`Remove API key for ${provider.label}`}
+                        ariaDescribedBy={`${editorId}-warning`}
+                        testId="provider-remove-key"
+                      >
+                        <div id={`${editorId}-warning`}>Remove the saved API key for {provider.label}?</div>
+                        <div className="confirm-popover-actions">
+                          <button type="button" autoFocus disabled={busy}
+                            onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
+                          <button type="submit" className="danger" disabled={busy}>
+                            {busy ? editorLabels.remove_key.pending : editorLabels.remove_key.submit}
+                          </button>
+                        </div>
+                      </ConfirmPopover>
+                    </span>
+                  ) : (
+                    <button key={choice === 'update_key' ? 'set_key' : choice} type="button"
+                      disabled={busy}
+                      aria-expanded={action === choice} aria-controls={action === choice ? editorId : undefined}
+                      onClick={(event) => openEditor(provider, choice, event.currentTarget)}>
+                      {label}
+                    </button>
+                  )
                 ))}
               </div>
               {provider.configured && !provider.can_remove_key && (
                 <p className="settings-hint">Switch to a model that uses a different API key before removing this one.</p>
               )}
-              {action && (
+              {action && action !== 'remove_key' && (
                 <form key={action} id={editorId} className="provider-form provider-editor"
-                  role={action === 'remove_key' ? 'alertdialog' : undefined}
-                  aria-label={action === 'remove_key' ? `Remove API key for ${provider.label}` : `Edit ${provider.label}`}
-                  aria-describedby={action === 'remove_key' ? `${editorId}-warning` : undefined}
-                  data-testid={action === 'remove_key' ? 'provider-remove-key' : 'provider-form'}
+                  aria-label={`Edit ${provider.label}`}
+                  data-testid="provider-form"
                   onKeyDown={(event) => {
                     if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
                     event.preventDefault();
@@ -156,21 +185,17 @@ export function ProvidersSection({ onChanged, refreshControl }: {
                     if (!busy) { closeEditor(); setFeedback(null); }
                   }}
                   onSubmit={(event) => { event.preventDefault(); void apply(provider, action); }}>
-                  {action === 'remove_key' ? (
-                    <div id={`${editorId}-warning`}>Remove the saved API key for {provider.label}?</div>
-                  ) : (
-                    <label>
-                      {provider.label} {editorLabels[action].field}
-                      <input autoFocus type={keyField ? 'password' : 'text'}
-                        value={value} readOnly={busy} autoComplete="off" spellCheck={false}
-                        onChange={(event) => setValue(event.target.value)} />
-                    </label>
-                  )}
+                  <label>
+                    {provider.label} {editorLabels[action].field}
+                    <input autoFocus type={keyField ? 'password' : 'text'}
+                      value={value} readOnly={busy} autoComplete="off" spellCheck={false}
+                      onChange={(event) => setValue(event.target.value)} />
+                  </label>
                   <div className="confirm-actions">
-                    <button type="button" autoFocus={action === 'remove_key'} disabled={busy}
+                    <button type="button" disabled={busy}
                       onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
-                    <button type="submit" className={action === 'remove_key' ? 'danger' : undefined}
-                      disabled={action !== 'remove_key' && !value.trim()} aria-disabled={busy || (action !== 'remove_key' && !value.trim())}>
+                    <button type="submit"
+                      disabled={!value.trim()} aria-disabled={busy || !value.trim()}>
                       {busy ? editorLabels[action].pending : editorLabels[action].submit}
                     </button>
                   </div>

@@ -34,6 +34,9 @@ class MemoryUseCases:
     def pending_count(self) -> int:
         return self.service.queue.count()
 
+    def browse_pending(self, query: str = "", after: int = 0, limit: int = 30) -> dict:
+        return self.service.queue.browse_page(query, after, limit)
+
     def pending_item(self, item_id: str):
         return self.service.queue.get(item_id)
 
@@ -63,6 +66,17 @@ class MemoryUseCases:
         return self.service.reject(item_id)
 
     # 推断
+
+    def inference_count(self, status: str = "") -> int:
+        return self.service.inferences.count(status)
+
+    def browse_inferences(
+        self, status: str = "", query: str = "", after: str = "", limit: int = 30
+    ) -> dict:
+        return self.service.inferences.browse_page(status, query, after, limit)
+
+    def resolve_inference(self, item_id: str, action: str, text: str | None = None):
+        return self.service.review_inference(item_id, action, text)
 
     def load_inference_review(self, *, include_sources: bool = True) -> InferenceReview:
         items = self.service.list_inferences()
@@ -101,7 +115,7 @@ class MemoryUseCases:
     def topics(self) -> list[dict]:
         return self.service.topics()
 
-    def topic_directory(self) -> list[dict[str, str]]:
+    def topic_directory(self) -> list[dict]:
         return self.service.store.topic_directory()
 
     def topic_entries(self, topic: str):

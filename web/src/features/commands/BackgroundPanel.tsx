@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { describeError } from '../../shared/errors';
 import { CheckIcon, RefreshIcon } from '../../shared/Icons';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { formatLocalTimestamp } from '../../shared/time';
 import { usePageHidden } from '../../shared/usePageHidden';
 import type { BackgroundStatus, DreamJobStatus, MaintenanceJob } from '../../types';
@@ -105,22 +106,48 @@ export function BackgroundPanel({
   const [status, setStatus] = useState<BackgroundStatus | null>(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const spinTimer = useRef<number | null>(null);
+  const mounted = useRef(true);
   const [busy, setBusy] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
   const [confirmDream, setConfirmDream] = useState(false);
   const hidden = usePageHidden();
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (spinTimer.current !== null) window.clearTimeout(spinTimer.current);
+    };
+  }, []);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const next = await api.backgroundStatus(signal);
       if (signal?.aborted) return;
-      setStatus(next);
+      setStatus(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
       setError('');
     } catch (cause) {
       if (!signal?.aborted) setError(describeError(cause));
-    } finally {
-      if (!signal?.aborted) setRefreshing(false);
     }
   }, []);
+
+  const handleRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    const startedAt = performance.now();
+    await load();
+    onChanged?.();
+    const remaining = Math.max(0, 600 - (performance.now() - startedAt));
+    if (remaining === 0) {
+      if (mounted.current) setRefreshing(false);
+      return;
+    }
+    if (spinTimer.current !== null) window.clearTimeout(spinTimer.current);
+    spinTimer.current = window.setTimeout(() => {
+      spinTimer.current = null;
+      if (mounted.current) setRefreshing(false);
+    }, remaining);
+  }, [load, onChanged, refreshing]);
 
   const anyActive = Boolean(
     status && (
@@ -224,7 +251,7 @@ export function BackgroundPanel({
             aria-label="Refresh background tasks"
             title="Refresh"
             aria-busy={refreshing || undefined}
-            onClick={() => { setRefreshing(true); void load(); }}
+            onClick={() => { void handleRefresh(); }}
           >
             <RefreshIcon size={18} />
           </button>
@@ -240,8 +267,43 @@ export function BackgroundPanel({
           {/* 1. Dream */}
           <section className="bg-card" data-testid="bg-card-dream">
             <div className="bg-card-head">
-              <h3>Dream</h3>
-              <span className={`bg-badge is-${badgeTone(dream.state)}`}>{dream.state}</span>
+              <div className="bg-card-title">
+                <h3>Dream</h3>
+                <span className={`bg-badge is-${badgeTone(dream.state)}`}>{dream.state}</span>
+              </div>
+              <div className="bg-card-actions">
+                {(dream.proposed ?? 0) > 0 && (
+                  <button type="button" onClick={() => onOpenInbox('inferences')}>
+                    Inferences ({dream.proposed})
+                  </button>
+                )}
+                {!dreamActive && (
+                  <span className="confirm-anchor">
+                    <button type="button" className={dream.state === 'failed' || dreamQueuedRetry ? 'is-primary' : undefined}
+                      disabled={!dream.can_run || busy !== null}
+                      aria-expanded={confirmDream}
+                      onClick={() => setConfirmDream(open => !open)}>
+                      {dreamActionLabel}
+                    </button>
+                    <ConfirmPopover
+                      open={confirmDream}
+                      onDismiss={() => setConfirmDream(false)}
+                      busy={busy === 'dream'}
+                      placement="bottom"
+                      align="end"
+                      ariaLabel={`Confirm ${dreamActionLabel}`}
+                    >
+                      <p>Start or resume Dream in the background?</p>
+                      <div className="confirm-popover-actions">
+                        <button type="button" disabled={busy !== null} onClick={() => setConfirmDream(false)}>Cancel</button>
+                        <button type="button" className="is-primary" autoFocus disabled={busy !== null} onClick={() => void runDream()}>
+                          {busy === 'dream' ? 'Starting…' : 'Confirm'}
+                        </button>
+                      </div>
+                    </ConfirmPopover>
+                  </span>
+                )}
+              </div>
             </div>
             <p className="bg-card-desc" data-tone={dream.state === 'failed' ? 'danger' : undefined}>
               {dreamDescription(dream)}
@@ -258,7 +320,10 @@ export function BackgroundPanel({
                     {dreamProg.inferencesDone ? <CheckIcon size={12} /> : <span className="bg-step-num">2</span>}
                     Inferences
                   </span>
-                  {!dreamProg.indeterminate && <span className="bg-pct">{dreamProg.percent}%</span>}
+                  <span className="bg-progress-right">
+                    {dreamProg.summary && <span className="bg-progress-meta">{dreamProg.summary}</span>}
+                    {!dreamProg.indeterminate && <span className="bg-pct">{dreamProg.percent}%</span>}
+                  </span>
                 </div>
                 <div className="bg-bar" role="progressbar" aria-label="Dream progress"
                   aria-valuemin={0} aria-valuemax={100}
@@ -266,52 +331,43 @@ export function BackgroundPanel({
                   <span className={dreamProg.indeterminate ? 'bg-bar-fill is-indeterminate' : 'bg-bar-fill'}
                     style={dreamProg.indeterminate ? undefined : { width: `${dreamProg.percent}%` }} />
                 </div>
-                {dreamProg.summary && <div className="bg-progress-meta">{dreamProg.summary}</div>}
               </div>
             )}
             <dl className="bg-stats">
               <div><dt>Schedule</dt><dd>{dream.enabled ? (formatUnix(dream.next_at) ?? 'Enabled') : 'Disabled'}</dd></div>
               {dream.requests != null && dream.requests > 0 && <div><dt>Requests</dt><dd>{dream.requests}</dd></div>}
               {dream.remaining_requests != null && dream.state !== 'idle' && dream.state !== 'completed' && (
-                <div><dt>Remaining budget</dt><dd>{dream.remaining_requests}</dd></div>
+                <div><dt>Budget left</dt><dd>{dream.remaining_requests}</dd></div>
               )}
               {dream.proposed != null && dream.proposed > 0 && <div><dt>Proposed</dt><dd>{dream.proposed}</dd></div>}
               {(dream.failures ?? 0) > 0 && <div><dt>Failures</dt><dd>{dream.failures}</dd></div>}
             </dl>
-            {confirmDream ? (
-              <div className="bg-confirm">
-                <span>Start or resume Dream in the background?</span>
-                <div className="bg-card-actions">
-                  <button type="button" disabled={busy !== null} onClick={() => setConfirmDream(false)}>Cancel</button>
-                  <button type="button" className="is-primary" disabled={busy !== null} onClick={() => void runDream()}>
-                    {busy === 'dream' ? 'Starting…' : dreamActionLabel}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="bg-card-actions">
-                {!dreamActive && (
-                  <button type="button" className={dream.state === 'failed' || dreamQueuedRetry ? 'is-primary' : undefined}
-                    disabled={!dream.can_run || busy !== null} onClick={() => setConfirmDream(true)}>
-                    {dreamActionLabel}
-                  </button>
-                )}
-                {(dream.proposed ?? 0) > 0 && (
-                  <button type="button" onClick={() => onOpenInbox('inferences')}>
-                    Review inferences ({dream.proposed})
-                  </button>
-                )}
-              </div>
-            )}
           </section>
 
           {/* 2. Maintenance */}
           <section className="bg-card" data-testid="bg-card-maintenance">
             <div className="bg-card-head">
-              <h3>Maintenance</h3>
-              <span className={`bg-badge is-${badgeTone(maint.state)}`}>
-                {maint.state === 'queued' ? 'running' : maint.state}
-              </span>
+              <div className="bg-card-title">
+                <h3>Maintenance</h3>
+                <span className={`bg-badge is-${badgeTone(maint.state)}`}>
+                  {maint.state === 'queued' ? 'running' : maint.state}
+                </span>
+              </div>
+              <div className="bg-card-actions">
+                {(maint.pending_count ?? 0) > 0 && (
+                  <button type="button" onClick={() => onOpenInbox('suggestions')}>
+                    Suggestions ({maint.pending_count})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={maint.state === 'failed' ? 'is-primary' : undefined}
+                  disabled={busy !== null || maint.state === 'queued'}
+                  onClick={() => void runMaintenance()}
+                >
+                  {maintActionLabel}
+                </button>
+              </div>
             </div>
             <p className="bg-card-desc" data-tone={maint.state === 'failed' ? 'danger' : undefined}>
               {maintenanceDescription(maint)}
@@ -330,10 +386,10 @@ export function BackgroundPanel({
               </div>
             )}
             <dl className="bg-stats">
-              <div><dt>Audit cursor</dt><dd>{maint.through != null ? `${maint.cursor} / ${maint.through}` : maint.cursor}</dd></div>
+              <div><dt>Audit</dt><dd>{maint.through != null ? `${maint.cursor} / ${maint.through}` : maint.cursor}</dd></div>
               {maint.checked != null && <div><dt>Checked</dt><dd>{maint.checked}</dd></div>}
-              <div><dt>Pending suggestions</dt><dd>{maint.pending_count ?? 0}</dd></div>
-              {maint.suggestions_found != null && <div><dt>Found (last run)</dt><dd>{maint.suggestions_found}</dd></div>}
+              <div><dt>Pending</dt><dd>{maint.pending_count ?? 0}</dd></div>
+              {maint.suggestions_found != null && <div><dt>Found</dt><dd>{maint.suggestions_found}</dd></div>}
               {(maint.failures ?? 0) > 0 && <div><dt>Failures</dt><dd>{maint.failures}</dd></div>}
               {formatUnix(maint.started_at) && <div><dt>Started</dt><dd>{formatUnix(maint.started_at)}</dd></div>}
               {maint.state === 'completed' && formatUnix(maint.completed_at) && (
@@ -343,28 +399,26 @@ export function BackgroundPanel({
                 <div><dt>{maint.state === 'failed' ? 'Next retry' : 'Next check'}</dt><dd>{formatUnix(maint.next_at)}</dd></div>
               )}
             </dl>
-            <div className="bg-card-actions">
-              <button
-                type="button"
-                className={maint.state === 'failed' ? 'is-primary' : undefined}
-                disabled={busy !== null || maint.state === 'queued'}
-                onClick={() => void runMaintenance()}
-              >
-                {maintActionLabel}
-              </button>
-              {(maint.pending_count ?? 0) > 0 && (
-                <button type="button" onClick={() => onOpenInbox('suggestions')}>
-                  Review suggestions ({maint.pending_count})
-                </button>
-              )}
-            </div>
           </section>
 
           {/* 3. Distillation */}
-          <section className="bg-card" data-testid="bg-card-distillation">
+          <section className="bg-card bg-card--compact" data-testid="bg-card-distillation">
             <div className="bg-card-head">
-              <h3>Distillation</h3>
-              <span className={`bg-badge is-${badgeTone(dist.state)}`}>{dist.state}</span>
+              <div className="bg-card-title">
+                <h3>Distillation</h3>
+                <span className={`bg-badge is-${badgeTone(dist.state)}`}>{dist.state}</span>
+              </div>
+              {(dist.failed > 0 || dist.queued > 0) && (
+                <div className="bg-card-actions">
+                  <button type="button" onClick={() => onOpenInbox('facts')}>Open Inbox</button>
+                  {dist.failed > 0 && (
+                    <button type="button" className="is-primary" disabled={busy !== null}
+                      onClick={() => void retryDistillation()}>
+                      {busy === 'distillation' ? 'Retrying…' : 'Retry now'}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <p className="bg-card-desc" data-tone={dist.state === 'failed' ? 'danger' : undefined}>
               {dist.state === 'running'
@@ -376,22 +430,11 @@ export function BackgroundPanel({
                     : 'All recent chats have been distilled.'}
             </p>
             <dl className="bg-stats">
-              <div><dt>Queued sessions</dt><dd>{dist.queued}</dd></div>
+              <div><dt>Queued</dt><dd>{dist.queued}</dd></div>
               {dist.failed > 0 && <div><dt>Failed</dt><dd>{dist.failed}</dd></div>}
               {dist.max_failures > 0 && <div><dt>Max retries</dt><dd>{dist.max_failures}</dd></div>}
               {dist.next_retry_at && <div><dt>Next retry</dt><dd>{formatUnix(dist.next_retry_at)}</dd></div>}
             </dl>
-            {(dist.failed > 0 || dist.queued > 0) && (
-              <div className="bg-card-actions">
-                {dist.failed > 0 && (
-                  <button type="button" className="is-primary" disabled={busy !== null}
-                    onClick={() => void retryDistillation()}>
-                    {busy === 'distillation' ? 'Retrying…' : 'Retry now'}
-                  </button>
-                )}
-                <button type="button" onClick={() => onOpenInbox('facts')}>Open Inbox</button>
-              </div>
-            )}
           </section>
         </div>
       )}

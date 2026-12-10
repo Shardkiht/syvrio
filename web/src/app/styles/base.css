@@ -42,14 +42,14 @@
 
   /* 字号标尺：界面文字只从这八档取值，不再出现 13.5px、12.5px 这类半档。
      上下文用量表盘里的 8px / 10px 属于图形内标注，刻意保持在标尺之外。 */
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-base: 14px;
-  --text-md: 15px;
-  --text-lg: 16px;
-  --text-xl: 18px;
-  --text-2xl: 20px;
-  --text-3xl: 23px;
+  --text-xs: 14px;
+  --text-sm: 15px;
+  --text-base: 16px;
+  --text-md: 17px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 22px;
+  --text-3xl: 26px;
 
   /* 行高标尺：标题收紧，密集控件居中，长文放松。 */
   --leading-none: 1;

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DreamPanelState } from './commands';
 import { formatLocalTimestamp } from '../../shared/time';
 import { CommandDialog } from './CommandUI';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { CheckIcon, RefreshIcon } from '../../shared/Icons';
 
 const POLL_MS = 3000;
@@ -202,39 +203,36 @@ export function DreamPanel({ panel, onPick, onClose }: {
       {panel.receipt && <p className="action-feedback" data-kind="success" role="status">{panel.receipt}</p>}
       {status && <div className="confirm-message" aria-live="polite">{status}</div>}
       {error && <div role="alert" className="confirm-message">{error}</div>}
-      {confirming && !activeRun ? (
-        <div
-          className="dream-inline-confirm"
-          role="alertdialog"
-          aria-label={`Confirm ${actionLabel}`}
-          aria-describedby="dream-confirm-message"
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape') return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (submitting === null) setConfirming(false);
-          }}
-        >
-          <span id="dream-confirm-message">{confirmPrompt}</span>
-          <div className="confirm-actions">
-            <button type="button" disabled={submitting !== null} onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="button" className="dream-run" autoFocus disabled={submitting !== null}
-              onClick={() => void pick('run')}>
-              {submitting === 'run' ? <span role="status">Submitting…</span> : 'Confirm'}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="confirm-actions">
-          <button type="button" onClick={onClose}>Close</button>
-          {!activeRun && (
+      <div className="confirm-actions">
+        <button type="button" onClick={onClose}>Close</button>
+        {!activeRun && (
+          <span className="confirm-anchor">
             <button type="button" className="dream-run" autoFocus disabled={loading || submitting !== null || panel.canRun === false}
-              onClick={() => { setError(''); setConfirming(true); }}>
+              aria-expanded={confirming}
+              onClick={() => { setError(''); setConfirming(open => !open); }}>
               {actionLabel}
             </button>
-          )}
-        </div>
-      )}
+            <ConfirmPopover
+              open={confirming}
+              onDismiss={() => setConfirming(false)}
+              busy={submitting !== null}
+              placement="top"
+              align="end"
+              ariaLabel={`Confirm ${actionLabel}`}
+              ariaDescribedBy="dream-confirm-message"
+            >
+              <span id="dream-confirm-message">{confirmPrompt}</span>
+              <div className="confirm-popover-actions">
+                <button type="button" disabled={submitting !== null} onClick={() => setConfirming(false)}>Cancel</button>
+                <button type="button" className="is-primary" autoFocus disabled={submitting !== null}
+                  onClick={() => void pick('run')}>
+                  {submitting === 'run' ? <span role="status">Submitting…</span> : 'Confirm'}
+                </button>
+              </div>
+            </ConfirmPopover>
+          </span>
+        )}
+      </div>
     </CommandDialog>
   );
 }

@@ -31,6 +31,8 @@ const TopicBrowser = lazy(() => import('../features/commands/TopicBrowser')
   .then(module => ({ default: module.TopicBrowser })));
 const PendingReview = lazy(() => import('../features/commands/PendingReview')
   .then(module => ({ default: module.PendingReview })));
+const InboxPanel = lazy(() => import('../features/commands/documentTabs')
+  .then(module => ({ default: module.InboxPanel })));
 const BackgroundPanel = lazy(() => import('../features/commands/BackgroundPanel')
   .then(module => ({ default: module.BackgroundPanel })));
 const DreamPanel = lazy(() => import('../features/commands/DreamPanel')
@@ -271,14 +273,9 @@ export default function App() {
   const maintenanceState = health?.maintenance_state ?? 'idle';
   const prevJobs = useRef({ dream: dreamState, maintenance: maintenanceState });
   const [completedJob, setCompletedJob] = useState<'dream' | 'maintenance' | null>(null);
-  const [inboxTab, setInboxTab] = useState<'facts' | 'inferences' | 'suggestions'>('facts');
   const openInbox = useCallback((tab: 'facts' | 'inferences' | 'suggestions' = 'facts') => {
-    setInboxTab(tab);
-    void runCommand('/pending');
-  }, [runCommand]);
-  useEffect(() => {
-    if (dialog === null) setInboxTab('facts');
-  }, [dialog]);
+    openDialog({ kind: 'inbox', tab });
+  }, [openDialog]);
 
   useEffect(() => {
     const prev = prevJobs.current;
@@ -616,6 +613,17 @@ export default function App() {
             </Suspense>
           </DialogBoundary>
         )}
+        {dialog?.kind === 'inbox' && (
+          <DialogBoundary key="inbox" onDismiss={closeDialog}>
+            <Suspense fallback={<PanelLoading />}>
+              <InboxPanel
+                initialTab={dialog.tab}
+                onClose={closeDialog}
+                onChanged={() => { void refreshHealth(); }}
+              />
+            </Suspense>
+          </DialogBoundary>
+        )}
         {dialog?.kind === 'background' && (
           <DialogBoundary key="background" onDismiss={closeDialog}>
             <Suspense fallback={<PanelLoading />}>
@@ -631,7 +639,6 @@ export default function App() {
           <DialogBoundary key={panel.kind} onDismiss={closeDialog}>
             <Suspense fallback={<PanelLoading />}>
               <PendingReview panel={panel}
-                initialTab={panel.kind === 'pending' ? inboxTab : 'facts'}
                 onRetry={() => void runCommand('/' + panel.kind)}
                 onResolve={(action, id, text) => reviewMemory(panel.kind, action, id, text)}
                 onBack={panel.kind === 'inferences' ? () => void runCommand('/topics') : undefined}

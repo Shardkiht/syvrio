@@ -77,6 +77,65 @@ class InferenceStore:
                 source_versions={key: version for key, version in refs if version is not None},
             )
 
+    def count(self, status: str = "") -> int:
+        with transaction(self.paths, write=False) as db:
+            if status:
+                row = db.execute(
+                    "SELECT count(*) FROM inferences WHERE status=?", (status,)
+                ).fetchone()
+            else:
+                row = db.execute("SELECT count(*) FROM inferences").fetchone()
+            return int(row[0]) if row else 0
+
+    def browse_page(
+        self, status: str = "", query: str = "", after: str = "", limit: int = 30
+    ) -> dict:
+        """按 (kind, id) 稳定游标分页读取推断，不预加载来源原文（由 /sources 按需加载）。"""
+        with transaction(self.paths, write=False) as db:
+            base_filters: list[str] = []
+            base_args: list = []
+            if status:
+                base_filters.append("status=?")
+                base_args.append(status)
+            needle = query.strip()
+            if needle:
+                base_filters.append(
+                    "(instr(lower(text),lower(?))>0 OR instr(lower(kind),lower(?))>0 "
+                    "OR instr(lower(id),lower(?))>0)"
+                )
+                base_args.extend([needle, needle, needle])
+            where_base = (" WHERE " + " AND ".join(base_filters)) if base_filters else ""
+            total = int(
+                db.execute(f"SELECT count(*) FROM inferences{where_base}", base_args).fetchone()[0]
+            )
+            page_filters = list(base_filters)
+            page_args = list(base_args)
+            if after and "\n" in after:
+                after_kind, after_id = after.split("\n", 1)
+                page_filters.append("(kind>? OR (kind=? AND id>?))")
+                page_args.extend([after_kind, after_kind, after_id])
+            where_page = (" WHERE " + " AND ".join(page_filters)) if page_filters else ""
+            rows = db.execute(
+                f"SELECT id,kind,status,text FROM inferences{where_page} ORDER BY kind,id LIMIT ?",
+                (*page_args, limit + 1),
+            ).fetchall()
+            page_rows = rows[:limit]
+            return {
+                "items": [
+                    {
+                        "id": row["id"],
+                        "topic": row["kind"],
+                        "text": row["text"],
+                        "status": row["status"],
+                    }
+                    for row in page_rows
+                ],
+                "total": total,
+                "next": (
+                    f"{page_rows[-1]['kind']}\n{page_rows[-1]['id']}" if len(rows) > limit else None
+                ),
+            }
+
     def candidates_for_source(self, kind: str, key: str, version: int) -> list[tuple[str, str]]:
         with transaction(self.paths, write=False) as db:
             return [

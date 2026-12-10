@@ -56,7 +56,7 @@ export interface MaintenanceFact {
 export interface MaintenanceSuggestion {
   id: number; kind: 'conflict' | 'duplicate'; reason: string; facts: [MaintenanceFact, MaintenanceFact];
 }
-export interface MaintenancePage { job: MaintenanceJob; items: MaintenanceSuggestion[]; next: number | null }
+export interface MaintenancePage { job: MaintenanceJob; items: MaintenanceSuggestion[]; next: number | null; total?: number }
 export interface MaintenanceDecision {
   action: 'ignore' | 'deprecate' | 'transition'; selected_id?: string; previous_end?: string; current_start?: string;
 }
@@ -406,6 +406,29 @@ export interface MemoryRow {
 }
 export interface MemoryPage {
   entries: MemoryRow[]; next: string | null;
+}
+export interface DocumentCounts {
+  confirmed_inferences: number;
+  deprecated_inferences: number;
+  inferences: number;
+}
+export interface InboxCounts {
+  facts: number;
+  inferences: number;
+  suggestions: number;
+  total: number;
+}
+export interface PendingPageItem {
+  id: string; topic: string; text: string; question?: string;
+}
+export interface PendingPageResponse {
+  items: PendingPageItem[]; total: number; next: number | null;
+}
+export interface InferencePageItem {
+  id: string; topic: string; text: string; status: string;
+}
+export interface InferencePageResponse {
+  items: InferencePageItem[]; total: number; next: string | null;
 }
 export interface SourceVersion {
   commit: number; text: string; topic: string; status: string; context: Record<string, unknown> | null;

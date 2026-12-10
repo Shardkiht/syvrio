@@ -332,6 +332,110 @@ def test_manual_memory_browser_and_source_comparison(client, backend):
     assert client.get("/api/inferences/missing/sources").status_code == 404
 
 
+def test_paginated_inbox_and_inferences_endpoints(client, backend):
+    from syvrio.backend.modules.memory.models import PendingItem
+
+    service = backend._service
+    fact_a = service.note("Synthetic base fact A.", topic="test/base")
+    fact_b = service.note("Synthetic base fact B.", topic="test/base")
+    p1 = PendingItem(
+        id="pend-1", topic="test/one", text="Synthetic candidate alpha", question="Keep alpha?"
+    )
+    p2 = PendingItem(
+        id="pend-2", topic="test/two", text="Synthetic candidate beta", question="Keep beta?"
+    )
+    p3 = PendingItem(id="pend-3", topic="test/three", text="Unrelated item", question="Keep it?")
+    for item in (p1, p2, p3):
+        service.queue.add(item)
+    h1 = service.propose_inference("Synthetic hypothesis one", [fact_a.id], "habit")
+    h2 = service.propose_inference("Synthetic hypothesis two", [fact_b.id], "habit")
+    c1 = service.propose_inference("Confirmed inference", [fact_a.id], "habit")
+    service.review_inference(c1.id, "confirm")
+
+    assert client.get("/api/inbox/counts").json() == {
+        "facts": 3,
+        "inferences": 2,
+        "suggestions": 0,
+        "total": 5,
+    }
+    assert client.get("/api/documents/counts").json() == {
+        "confirmed_inferences": 1,
+        "deprecated_inferences": 0,
+        "inferences": 1,
+    }
+
+    first_page = client.get("/api/pending", params={"q": "Synthetic", "limit": 1}).json()
+    assert first_page["total"] == 2
+    assert [row["id"] for row in first_page["items"]] == [p1.id]
+    assert first_page["next"] is not None
+    second_page = client.get(
+        "/api/pending", params={"q": "Synthetic", "after": first_page["next"], "limit": 1}
+    ).json()
+    assert [row["id"] for row in second_page["items"]] == [p2.id]
+    assert second_page["next"] is None
+
+    assert (
+        client.post(
+            f"/api/pending/{p1.id}/resolve", json={"action": "approve", "confirmed": False}
+        ).status_code
+        == 409
+    )
+    resolved = client.post(
+        f"/api/pending/{p1.id}/resolve",
+        json={"action": "edit", "text": "Edited alpha", "confirmed": True},
+    )
+    assert resolved.status_code == 200 and resolved.json()["pending_count"] == 2
+    assert (
+        client.post(
+            f"/api/pending/{p3.id}/resolve", json={"action": "reject", "confirmed": True}
+        ).json()["pending_count"]
+        == 1
+    )
+    assert (
+        client.post(
+            f"/api/pending/{p3.id}/resolve", json={"action": "reject", "confirmed": True}
+        ).status_code
+        == 404
+    )
+
+    inf_page = client.get(
+        "/api/inferences", params={"status": "hypothesis", "q": "Synthetic", "limit": 1}
+    ).json()
+    assert inf_page["total"] == 2
+    assert len(inf_page["items"]) == 1 and inf_page["next"] is not None
+    inf_more = client.get(
+        "/api/inferences",
+        params={"status": "hypothesis", "q": "Synthetic", "after": inf_page["next"], "limit": 1},
+    ).json()
+    assert {inf_page["items"][0]["id"], inf_more["items"][0]["id"]} == {h1.id, h2.id}
+    assert inf_more["next"] is None
+
+    assert (
+        client.post(
+            f"/api/inferences/{h1.id}/resolve", json={"action": "approve", "confirmed": False}
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/api/inferences/{h1.id}/resolve", json={"action": "approve", "confirmed": True}
+        ).json()["status_after"]
+        == "confirmed"
+    )
+    assert (
+        client.post(
+            f"/api/inferences/{h2.id}/resolve", json={"action": "reject", "confirmed": True}
+        ).json()["status_after"]
+        == "deprecated"
+    )
+    assert client.get("/api/documents/counts").json() == {
+        "confirmed_inferences": 2,
+        "deprecated_inferences": 1,
+        "inferences": 3,
+    }
+    assert client.get("/api/maintenance").json()["total"] == 0
+
+
 def test_memory_edit_conflict_reloads_only_the_active_entry(client, backend):
     added = client.post(
         "/api/memories",
