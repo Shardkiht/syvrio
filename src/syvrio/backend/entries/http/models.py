@@ -56,6 +56,7 @@ class SessionInfo(BaseModel):
     started_at: str = ""
     updated_at: str = ""
     last_message_at: str = ""
+    pinned_at: str = ""
     current: bool = False
 
 

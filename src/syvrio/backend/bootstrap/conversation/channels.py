@@ -195,6 +195,13 @@ class ConversationDirectory[C: ConversationOwner]:
                     del self._views[key]
                 self._retire(bound)
 
+    def set_pinned(self, session_id: str, pinned: bool) -> str:
+        with self._lock:
+            self._require_open()
+            return (self._bound(session_id) or self.owner).conversation.set_pinned(
+                session_id, pinned
+            )
+
     def queue_state(self, view: str) -> dict:
         channel = self.channel(view)
         while True:

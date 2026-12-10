@@ -81,12 +81,31 @@ def require_current_schema(db: sqlite3.Connection) -> None:
     _check_layout(db)
 
 
+def _ensure_session_pin_column(db: sqlite3.Connection) -> None:
+    if db.execute("SELECT 1 FROM pragma_table_info('sessions') WHERE name='pinned_at'").fetchone():
+        return
+    in_tx = db.in_transaction
+    if not in_tx:
+        db.execute("BEGIN IMMEDIATE")
+    if not db.execute(
+        "SELECT 1 FROM pragma_table_info('sessions') WHERE name='pinned_at'"
+    ).fetchone():
+        db.execute("ALTER TABLE sessions ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''")
+        db.execute("DROP INDEX IF EXISTS session_listing")
+        db.execute(
+            "CREATE INDEX session_listing ON sessions(archived,pinned_at DESC,last_message_at DESC,id ASC)"
+        )
+    if not in_tx:
+        db.commit()
+
+
 def _initialize(db: sqlite3.Connection) -> None:
     owner, pages = db.execute(
         "SELECT application_id,page_count FROM pragma_application_id,pragma_page_count"
     ).fetchone()
     if owner == APPLICATION_ID:
         _check_layout(db)
+        _ensure_session_pin_column(db)
         return
     if owner or pages:
         raise DatabaseError("Choose an empty database or an existing Syvrio Vault.")
@@ -95,6 +114,7 @@ def _initialize(db: sqlite3.Connection) -> None:
     owner = db.execute("PRAGMA application_id").fetchone()[0]
     if owner == APPLICATION_ID:
         _check_layout(db)
+        _ensure_session_pin_column(db)
     elif owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
         raise DatabaseError("The configured database does not belong to Syvrio.")
     else:

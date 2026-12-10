@@ -35,6 +35,7 @@ class SessionInfo(BaseModel):
     started_at: str = ""
     updated_at: str = ""
     last_message_at: str = ""
+    pinned_at: str = ""
     current: bool = False
 
 
@@ -236,6 +237,16 @@ def register_sessions_routes(
     async def restore_session(request: Request, session_id: str):
         view_key(request)
         return await asyncio.to_thread(views.archive, session_id, False)
+
+    @app.post("/api/sessions/{session_id}/pin", tags=["sessions"])
+    async def pin_session(request: Request, session_id: str):
+        view_key(request)
+        return await asyncio.to_thread(views.pin, session_id, True)
+
+    @app.post("/api/sessions/{session_id}/unpin", tags=["sessions"])
+    async def unpin_session(request: Request, session_id: str):
+        view_key(request)
+        return await asyncio.to_thread(views.pin, session_id, False)
 
     @app.get(
         "/api/sessions/{session_id}/deletion-preview",

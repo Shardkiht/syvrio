@@ -236,6 +236,7 @@ class APIChannel(ResidentChannel):
                     started_at=str(row["started_at"]),
                     updated_at=str(row["updated_at"]),
                     last_message_at=str(row.get("last_message_at") or ""),
+                    pinned_at=str(row.get("pinned_at") or ""),
                     current=str(row["id"]) == current,
                 )
                 for row in rows

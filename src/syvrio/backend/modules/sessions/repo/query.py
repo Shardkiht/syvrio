@@ -412,8 +412,8 @@ class SessionQuery:
         with transaction(self.paths, write=False) as db:
             rows = []
             for row in db.execute(
-                """SELECT id,started_at,updated_at,last_message_at,messages,summaries,title,tokens FROM sessions
-                WHERE archived=? ORDER BY last_message_at DESC,id ASC LIMIT ? OFFSET ?""",
+                """SELECT id,started_at,updated_at,last_message_at,pinned_at,messages,summaries,title,tokens FROM sessions
+                WHERE archived=? ORDER BY pinned_at DESC,last_message_at DESC,id ASC LIMIT ? OFFSET ?""",
                 (archived, max(0, limit), max(0, offset)),
             ):
                 item = dict(row)
