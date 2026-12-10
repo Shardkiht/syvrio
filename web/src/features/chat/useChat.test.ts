@@ -683,3 +683,64 @@ it('restores the stop control when the cancel request fails', async () => {
   await act(async () => { release(); });
   await waitFor(() => expect(result.current.chat.busy).toBe(false));
 });
+
+it('serializes rapid pin and unpin toggles without letting stale refreshes bounce the order', async () => {
+  const older = {
+    id: 'older', title: 'Older', messages: 1,
+    started_at: '2026-12-01T00:00:00+00:00', updated_at: '2026-12-01T00:00:00+00:00',
+    last_message_at: '2026-12-01T00:00:00+00:00', pinned_at: '', current: false,
+  };
+  const newer = {
+    id: 'newer', title: 'Newer', messages: 1,
+    started_at: '2026-12-02T00:00:00+00:00', updated_at: '2026-12-02T00:00:00+00:00',
+    last_message_at: '2026-12-02T00:00:00+00:00', pinned_at: '', current: false,
+  };
+  vi.spyOn(api, 'health').mockResolvedValue({
+    status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
+    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+  });
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  const list = vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [newer, older] });
+  let resolvePin!: () => void;
+  const pinGate = new Promise<void>((done) => { resolvePin = done; });
+  const calls: string[] = [];
+  vi.spyOn(api, 'pinSession').mockImplementation(async (id) => {
+    calls.push(`pin:${id}`);
+    await pinGate;
+    return { session_id: id, pinned: true, pinned_at: '2026-12-10T00:00:00+00:00' };
+  });
+  vi.spyOn(api, 'unpinSession').mockImplementation(async (id) => {
+    calls.push(`unpin:${id}`);
+    return { session_id: id, pinned: false, pinned_at: '' };
+  });
+
+  const { result } = renderHook(() => useChat());
+  await waitFor(() => expect(result.current.sessions.map(s => s.id)).toEqual(['newer', 'older']));
+  list.mockClear();
+
+  // 第一次点击置顶（请求挂起），随后再点一次取消置顶。
+  let firstPromise!: Promise<void>;
+  await act(async () => {
+    firstPromise = result.current.pinSession(result.current.sessions[1]);
+    await Promise.resolve();
+  });
+  expect(result.current.sessions.map(s => s.id)).toEqual(['older', 'newer']);
+  expect(result.current.sessions[0].pinned_at).toMatch(/\+00:00$/);
+  expect(calls).toEqual(['pin:older']);
+
+  let secondPromise!: Promise<void>;
+  await act(async () => {
+    secondPromise = result.current.pinSession(result.current.sessions[0]);
+    await Promise.resolve();
+  });
+  // 取消置顶立即生效，且第二次网络请求需等待第一次完成后再发出。
+  expect(result.current.sessions.map(s => s.id)).toEqual(['newer', 'older']);
+  expect(calls).toEqual(['pin:older']);
+
+  await act(async () => {
+    resolvePin();
+    await Promise.all([firstPromise, secondPromise]);
+  });
+  expect(calls).toEqual(['pin:older', 'unpin:older']);
+  expect(list).toHaveBeenCalledTimes(1);
+});
