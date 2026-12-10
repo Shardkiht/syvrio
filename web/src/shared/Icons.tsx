@@ -47,6 +47,17 @@ export function ArchiveIcon(props: IconProps) {
   return <Svg {...props}><path d="M4 8h16v12H4zM3 4h18v4H3zM9 12h6" /></Svg>;
 }
 
+export function PinIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...props}>
+      <path
+        d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </Svg>
+  );
+}
+
 export function SearchIcon(props: IconProps) {
   return <Svg {...props}><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></Svg>;
 }
@@ -130,24 +141,20 @@ export function GripIcon(props: IconProps) {
   );
 }
 
-export function SendIcon(props: IconProps) {
+/** 纸飞机两翼沿中缝对折收起、方块沿同轴展开的发送/停止复合图标。 */
+export function SendStopIcon({ busy }: { busy: boolean }) {
   return (
-    <Svg {...props}>
-      <path
-        fill="currentColor"
-        stroke="none"
-        d="M3.15 10.1 20.1 3.4c.82-.33 1.53.33 1.3 1.17l-4.28 15.26c-.22.8-.98 1.05-1.64.54l-4.02-3.11-2.48 2.31c-.37.34-.87.17-.91-.33l-.35-4.57
-           L16 7.95c.53-.43.02-1.17-.56-.8L7.32 12.66l-4.12-1.24c-.7-.21-.75-1.04-.05-1.32Z"
-      />
-    </Svg>
-  );
-}
-
-export function StopIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect x="3.5" y="3.5" width="17" height="17" rx="2" fill="currentColor" stroke="none" />
-    </Svg>
+    <span className="send-stop-morph" data-busy={busy ? 'true' : 'false'} aria-hidden="true">
+      <svg className="send-plane send-wing-top" viewBox="0 0 24 24" fill="currentColor" focusable="false">
+        <path d="M3.15 10.1 20.1 3.4c.42-.17.85-.05 1.07.22L15.44 7.15 7.32 12.66l-4.12-1.24c-.7-.21-.75-1.04-.05-1.32Z" />
+      </svg>
+      <svg className="send-plane send-wing-bottom" viewBox="0 0 24 24" fill="currentColor" focusable="false">
+        <path d="M21.17 3.62c.24.28.34.68.23 1.05l-4.28 15.16c-.22.8-.98 1.05-1.64.54l-4.02-3.11-2.48 2.31c-.37.34-.87.17-.91-.33l-.35-4.57L16 7.95Z" />
+      </svg>
+      <svg className="stop-square" viewBox="0 0 24 24" fill="currentColor" focusable="false">
+        <rect x="3.5" y="3.5" width="17" height="17" rx="2.5" />
+      </svg>
+    </span>
   );
 }
 

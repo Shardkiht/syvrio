@@ -139,6 +139,7 @@ export interface SessionInfo {
   started_at: string;
   updated_at: string;
   last_message_at?: string;
+  pinned_at?: string;
   current: boolean;
 }
 

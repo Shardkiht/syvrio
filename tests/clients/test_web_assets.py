@@ -27,8 +27,9 @@ def static_dir(tmp_path: Path) -> Path:
     (tmp_path / "index.html").write_text(
         "<!doctype html><title>Syvrio</title>" + "<!-- entry -->" * 60, encoding="utf-8"
     )
-    (tmp_path / "assets" / "index-cCKYEHGt.js").write_text(_SCRIPT, encoding="utf-8")
-    (tmp_path / "assets" / "plain.js").write_text(_SCRIPT, encoding="utf-8")
+    # 必须按字节写入：文本模式会把 \n 翻译成 \r\n，网关比对的正文就与 _SCRIPT 不一致。
+    (tmp_path / "assets" / "index-cCKYEHGt.js").write_bytes(_SCRIPT.encode("utf-8"))
+    (tmp_path / "assets" / "plain.js").write_bytes(_SCRIPT.encode("utf-8"))
     (tmp_path / "apple-touch-icon.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 800)
     return tmp_path
 

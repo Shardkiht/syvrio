@@ -83,8 +83,12 @@ def start(
         Mock(return_value=None),
     )
     path = tmp_path / "config.toml"
+    # TOML 基本字符串里反斜杠是转义符；用 POSIX 形式写入，Windows 路径才不会解析失败。
     path.write_text(
-        CONFIG.format(vault=tmp_path / "vault", runtime=tmp_path / "runtime"), encoding="utf-8"
+        CONFIG.format(
+            vault=(tmp_path / "vault").as_posix(), runtime=(tmp_path / "runtime").as_posix()
+        ),
+        encoding="utf-8",
     )
     config = Config(
         vault=tmp_path / "vault",

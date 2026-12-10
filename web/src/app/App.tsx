@@ -168,6 +168,7 @@ export default function App() {
     catalog,
     dialog, openDialog, closeDialog, confirmCommand,
     requestDeleteSession,
+    pinSession,
     archiveSession,
     refreshSessions,
     renameSession,
@@ -221,12 +222,20 @@ export default function App() {
       setLocate(current => ({ sessionId: id, messageId, query: query || undefined, nonce: (current?.nonce ?? 0) + 1 }));
     });
   }, [selectSession]);
+  const togglePin = useCallback((session: SessionInfo) => {
+    void pinSession(session);
+  }, [pinSession]);
   const requestArchive = useCallback((session: SessionInfo, trigger: HTMLButtonElement) => {
     openDialog({ kind: 'archive-confirm', session }, trigger);
   }, [openDialog]);
   const openArchive = useCallback(() => openDialog({ kind: 'archive' }), [openDialog]);
+  const openBackground = useCallback(() => {
+    setCompletedJob(null);
+    openDialog({ kind: 'background' });
+  }, [openDialog]);
   const openDocuments = useCallback(() => { void runCommand('/topics'); }, [runCommand]);
-  const openPending = useCallback(() => { void runCommand('/pending'); }, [runCommand]);
+  const openCommands = useCallback(() => openDialog({ kind: 'palette' }), [openDialog]);
+  const openPending = useCallback(() => openDialog({ kind: 'inbox', tab: 'facts' }), [openDialog]);
   const openSettings = useCallback(() => openDialog({ kind: 'settings', section: 'model' }), [openDialog]);
   const closeSidebar = useCallback(() => setSidebarOpen(false), [setSidebarOpen]);
   const sendMessage = useCallback((text: string, files?: File[]) => { void send(text, files); }, [send]);
@@ -298,22 +307,22 @@ export default function App() {
 
   const jobPill = (() => {
     if (dreamState === 'running' || dreamState === 'queued') {
-      return { label: 'Dreaming…', tone: 'running', target: 'dream' as const };
+      return { label: 'Dreaming…', tone: 'running' as const, target: 'dream' as const };
     }
     if (maintenanceState === 'running' || maintenanceState === 'queued') {
-      return { label: 'Maintaining…', tone: 'running', target: 'maintenance' as const };
+      return { label: 'Maintaining…', tone: 'running' as const, target: 'maintenance' as const };
     }
     if (dreamState === 'failed' || dreamState === 'paused') {
-      return { label: dreamState === 'paused' ? 'Dream paused' : 'Dream attention', tone: 'attention', target: 'dream' as const };
+      return { label: dreamState === 'paused' ? 'Dream paused' : 'Dream attention', tone: 'attention' as const, target: 'dream' as const };
     }
     if (maintenanceState === 'failed') {
-      return { label: 'Maintenance attention', tone: 'attention', target: 'maintenance' as const };
+      return { label: 'Maintenance attention', tone: 'attention' as const, target: 'maintenance' as const };
     }
     if (completedJob === 'dream') {
-      return { label: 'Dream done', tone: 'done', target: 'dream' as const };
+      return { label: 'Dream done', tone: 'done' as const, target: 'dream' as const };
     }
     if (completedJob === 'maintenance') {
-      return { label: 'Maintenance done', tone: 'done', target: 'maintenance' as const };
+      return { label: 'Maintenance done', tone: 'done' as const, target: 'maintenance' as const };
     }
     return null;
   })();
@@ -372,11 +381,16 @@ export default function App() {
             open={sidebarOpen}
             onNew={startNewSession}
             onSelect={pickSession}
+            onPin={togglePin}
             onArchive={requestArchive}
             onOpenArchive={openArchive}
+            onOpenBackground={openBackground}
             onOpenDocuments={openDocuments}
+            onOpenCommands={openCommands}
             onOpenPending={openPending}
             onOpenSettings={openSettings}
+            backgroundTone={jobPill?.tone}
+            pendingCount={pendingCount}
             onClose={closeSidebar}
           />
         </ErrorBoundary>
@@ -499,7 +513,6 @@ export default function App() {
                 openFiles={openFiles}
                 busy={chat.busy}
                 stopping={stopping}
-                progress={chat.progress}
                 newChat={chat.sessionId === null}
                 contextUsage={preview ? undefined : contextUsage}
                 meterReading={meterReading}

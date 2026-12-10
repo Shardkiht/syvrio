@@ -117,3 +117,13 @@ class ClientViews:
                 409,
             ) from exc
         return {"session_id": session_id, "archived": archived}
+
+    def pin(self, session_id: str, pinned: bool) -> dict:
+        self.owner._validate_session_id(session_id)
+        try:
+            pinned_at = self.owner.directory.set_pinned(session_id, pinned)
+        except KeyError as exc:
+            raise APIError(
+                ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND, 404
+            ) from exc
+        return {"session_id": session_id, "pinned": pinned, "pinned_at": pinned_at}

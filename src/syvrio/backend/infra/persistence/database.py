@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +28,6 @@ class Unit:
     depth: int = 0
     preparing: list[Callable[[sqlite3.Connection], None]] = field(default_factory=list)
     committed: list = field(default_factory=list)
-    reversals: list[Callable[[], None]] = field(default_factory=list)
 
 
 APPLICATION_ID = int.from_bytes(b"SYVR", "big")
@@ -81,12 +80,36 @@ def require_current_schema(db: sqlite3.Connection) -> None:
     _check_layout(db)
 
 
+def _ensure_session_pin_column(db: sqlite3.Connection) -> None:
+    if db.execute("SELECT 1 FROM pragma_table_info('sessions') WHERE name='pinned_at'").fetchone():
+        return
+    in_tx = db.in_transaction
+    if not in_tx:
+        db.execute("BEGIN IMMEDIATE")
+    try:
+        if not db.execute(
+            "SELECT 1 FROM pragma_table_info('sessions') WHERE name='pinned_at'"
+        ).fetchone():
+            db.execute("ALTER TABLE sessions ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''")
+            db.execute("DROP INDEX IF EXISTS session_listing")
+            db.execute(
+                "CREATE INDEX session_listing ON sessions(archived,pinned_at DESC,last_message_at DESC,id ASC)"
+            )
+    except BaseException:
+        if not in_tx and db.in_transaction:
+            db.rollback()
+        raise
+    if not in_tx:
+        db.commit()
+
+
 def _initialize(db: sqlite3.Connection) -> None:
     owner, pages = db.execute(
         "SELECT application_id,page_count FROM pragma_application_id,pragma_page_count"
     ).fetchone()
     if owner == APPLICATION_ID:
         _check_layout(db)
+        _ensure_session_pin_column(db)
         return
     if owner or pages:
         raise DatabaseError("Choose an empty database or an existing Syvrio Vault.")
@@ -95,6 +118,7 @@ def _initialize(db: sqlite3.Connection) -> None:
     owner = db.execute("PRAGMA application_id").fetchone()[0]
     if owner == APPLICATION_ID:
         _check_layout(db)
+        _ensure_session_pin_column(db)
     elif owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
         raise DatabaseError("The configured database does not belong to Syvrio.")
     else:
@@ -157,21 +181,6 @@ def before_commit(callback: Callable[[sqlite3.Connection], None]) -> None:
     if unit is None or unit.owner != _owner() or not unit.writable:
         raise DatabaseError("Commit preparation outside its write transaction.")
     unit.preparing.append(callback)
-
-
-def on_rollback(callback: Callable[[], None]) -> None:
-    """写事务或登记它的保存点回滚时，按倒序撤回关联的内存变更。"""
-    unit = _current.get()
-    if unit is None or unit.owner != _owner() or not unit.writable:
-        raise DatabaseError("Rollback callback outside its write transaction.")
-    unit.reversals.append(callback)
-
-
-def _revert(unit: Unit, start: int = 0) -> None:
-    with ExitStack() as cleanup:
-        for callback in unit.reversals[start:]:
-            cleanup.callback(callback)
-        del unit.reversals[start:]
 
 
 def on_commit(callback):
@@ -247,7 +256,6 @@ def transaction(paths: SyvrioPaths, *, write: bool = True) -> Iterator[sqlite3.C
                 "A nested operation cannot switch databases or promote a read snapshot."
             )
         db = parent.connection
-        reversals = len(parent.reversals)
         preparations = len(parent.preparing)
         callbacks = len(parent.committed)
         parent.depth += 1
@@ -259,10 +267,7 @@ def transaction(paths: SyvrioPaths, *, write: bool = True) -> Iterator[sqlite3.C
             except BaseException:
                 del parent.preparing[preparations:]
                 del parent.committed[callbacks:]
-                try:
-                    _revert(parent, reversals)
-                finally:
-                    db.execute(f"ROLLBACK TO {savepoint}")
+                db.execute(f"ROLLBACK TO {savepoint}")
                 raise
             finally:
                 db.execute(f"RELEASE {savepoint}")
@@ -284,10 +289,7 @@ def transaction(paths: SyvrioPaths, *, write: bool = True) -> Iterator[sqlite3.C
                 callback(db)
             db.commit()
         except BaseException:
-            try:
-                _revert(unit)
-            finally:
-                db.rollback()
+            db.rollback()
             raise
         finally:
             _current.reset(token)

@@ -342,11 +342,10 @@ export function SettingsPanel({
     );
   };
   const refreshButton = (
-    <button ref={refreshControl} type="button" className={section === 'model' ? 'model-refresh icon-button' : 'model-refresh'}
+    <button ref={refreshControl} type="button" className="model-refresh icon-button"
       aria-label="Refresh model list" title="Refresh model list" aria-busy={refreshing}
       disabled={busy} aria-disabled={busy || refreshing} onClick={() => void catalog.refresh()}>
       <RefreshIcon size={20} />
-      {section === 'providers' && 'Refresh model list'}
     </button>
   );
 
@@ -576,10 +575,6 @@ export function SettingsPanel({
             {section === 'providers' && (
               <ProvidersSection
                 onChanged={() => { catalog.invalidate(); onChanged(); }}
-                refreshControl={<div className="providers-actions">
-                  {refreshButton}
-                  <FeedbackMessage feedback={catalog.feedback} />
-                </div>}
               />
             )}
 

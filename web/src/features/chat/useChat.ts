@@ -113,6 +113,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const navigationVersion = useRef(0);
   const navigationHistory = useRef<Promise<void> | null>(null);
   const sessionsVersion = useRef(0);
+  const pinQueue = useRef(new Map<string, { version: number; tail: Promise<void> }>());
   const commandSequence = useRef(0);
   const commandWaitingForSwitch = useRef<number | null>(null);
 
@@ -949,6 +950,48 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     return navigate(sessionId);
   }, [checkingSelection, navigate, navigation]);
 
+  const pinSession = useCallback(async (session: SessionInfo) => {
+    const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const entry = pinQueue.current.get(session.id) ?? { version: 0, tail: Promise.resolve() };
+    const version = entry.version + 1;
+    const nextPinned = !session.pinned_at;
+    // 与后端 UTC ISO 8601（+00:00）格式及 SQLite 字典序保持一致，避免乐观排序抖动。
+    const optimisticPinnedAt = nextPinned ? new Date().toISOString().replace(/Z$/, '+00:00') : '';
+    ++sessionsVersion.current;
+    setSessions((rows) => rows
+      .map(row => (row.id === session.id ? { ...row, pinned_at: optimisticPinnedAt } : row))
+      .sort((a, b) => {
+        const pinDiff = compareText(b.pinned_at || '', a.pinned_at || '');
+        if (pinDiff !== 0) return pinDiff;
+        const timeDiff = compareText(b.last_message_at || b.updated_at || '', a.last_message_at || a.updated_at || '');
+        if (timeDiff !== 0) return timeDiff;
+        return compareText(a.id, b.id);
+      }));
+    const run = entry.tail.then(async () => {
+      // 同一会话连续点击时按顺序执行，并跳过已被更新意图覆盖的中间请求。
+      if (pinQueue.current.get(session.id)?.version !== version) return;
+      try {
+        if (nextPinned) await api.pinSession(session.id);
+        else await api.unpinSession(session.id);
+        if (pinQueue.current.get(session.id)?.version === version) {
+          void refreshSessions();
+        }
+      } catch (error) {
+        if (pinQueue.current.get(session.id)?.version === version) {
+          void refreshSessions();
+          update(prev => ({ ...prev, error: describeError(error) }));
+        }
+      }
+    });
+    const settled = run.finally(() => {
+      if (pinQueue.current.get(session.id)?.version === version) {
+        pinQueue.current.delete(session.id);
+      }
+    });
+    pinQueue.current.set(session.id, { version, tail: settled });
+    await settled;
+  }, [refreshSessions, update]);
+
   const archiveSession = useCallback(async (session: SessionInfo) => {
     const wasCurrent = chatRef.current.sessionId === session.id;
     const previousChat = wasCurrent ? chatRef.current : null;
@@ -1219,6 +1262,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     closeDialog,
     confirmCommand,
     requestDeleteSession,
+    pinSession,
     archiveSession,
     confirmDeleteSession,
     refreshHealth,

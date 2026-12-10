@@ -11,6 +11,8 @@ const MIN_SPACING = 10;
 /** 浮窗最大高度（与 message-rail.css 的 max-height 保持一致），刻度条不超过它才能被完整盖住。 */
 const PANEL_MAX_VIEWPORT = 0.44;
 const PANEL_MAX_REM = 17;
+/** 刚触碰到刻度条时稍等片刻再展开，避免指针无意扫过右侧边缘就弹出浮窗。 */
+const OPEN_DELAY = 220;
 /** 指针从刻度条移到浮窗要跨过一段间隙，稍等一下再关，避免中途消失。 */
 const CLOSE_DELAY = 160;
 /** 收起：与展开同长，播完再卸载浮窗。 */
@@ -63,8 +65,14 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
   const items = useRef<Item[]>([]);
   const thread = useRef<HTMLElement | null>(null);
   const rangeFrame = useRef<number | null>(null);
+  const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
   const unmountTimer = useRef<number | null>(null);
+  const phaseRef = useRef<Phase>(phase);
+  phaseRef.current = phase;
+  const panelAnim = useRef<Animation | null>(null);
+  const ignoreScroll = useRef(false);
+  const ignoreScrollFrame = useRef<number | null>(null);
   const moved = useRef(false);
   const suppressFocusOpen = useRef(false);
   const ticks = useRef<(HTMLButtonElement | null)[]>([]);
@@ -156,22 +164,39 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
   }, [listRef]);
 
   useEffect(() => () => {
+    if (openTimer.current !== null) window.clearTimeout(openTimer.current);
     if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
     if (unmountTimer.current !== null) window.clearTimeout(unmountTimer.current);
+    if (ignoreScrollFrame.current !== null) cancelAnimationFrame(ignoreScrollFrame.current);
+    ignoreScrollFrame.current = null;
+    ignoreScroll.current = false;
+    panelAnim.current?.cancel();
+    panelAnim.current = null;
     thread.current?.style.removeProperty('--rail-top');
     thread.current?.style.removeProperty('--rail-height');
   }, []);
 
-  const show = () => {
+  const show = (immediate = false) => {
+    if (openTimer.current !== null) window.clearTimeout(openTimer.current);
     if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
     if (unmountTimer.current !== null) window.clearTimeout(unmountTimer.current);
+    openTimer.current = null;
     closeTimer.current = null;
     unmountTimer.current = null;
-    setPhase(current => (current === 'idle' || current === 'closing' ? 'open' : current));
+    if (immediate || phaseRef.current !== 'idle') {
+      setPhase(current => (current === 'idle' || current === 'closing' ? 'open' : current));
+      return;
+    }
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = null;
+      setPhase(current => (current === 'idle' || current === 'closing' ? 'open' : current));
+    }, OPEN_DELAY);
   };
   const hide = () => {
+    if (openTimer.current !== null) window.clearTimeout(openTimer.current);
     if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
     if (unmountTimer.current !== null) window.clearTimeout(unmountTimer.current);
+    openTimer.current = null;
     unmountTimer.current = null;
     closeTimer.current = window.setTimeout(() => {
       closeTimer.current = null;
@@ -256,7 +281,21 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
     const activeRow = rows.current[activeIndex];
     if (!activeRow) return;
     const targetTop = activeRow.offsetTop - (scrollBox.clientHeight - activeRow.offsetHeight) / 2;
-    scrollBox.scrollTop = Math.max(0, Math.min(targetTop, scrollBox.scrollHeight - scrollBox.clientHeight));
+    const nextTop = Math.max(0, Math.min(targetTop, scrollBox.scrollHeight - scrollBox.clientHeight));
+    const before = scrollBox.scrollTop;
+    if (Math.abs(before - nextTop) > 0.5) {
+      scrollBox.scrollTop = nextTop;
+      if (scrollBox.scrollTop !== before) {
+        // 展开前自动定位滚动条会异步触发一次 scroll 事件，忽略这次程序滚动，避免 onScroll 里的 syncTicks(false) 把入场过渡瞬间打断成瞬移；
+        // 若浏览器未派发 scroll（或测试环境无自动事件），下一帧自动清零避免吞掉用户首次滚动。
+        ignoreScroll.current = true;
+        if (ignoreScrollFrame.current !== null) cancelAnimationFrame(ignoreScrollFrame.current);
+        ignoreScrollFrame.current = requestAnimationFrame(() => {
+          ignoreScrollFrame.current = null;
+          ignoreScroll.current = false;
+        });
+      }
+    }
   }, []);
 
   // 展开：刻度条只做平移，落到浮窗里对应消息的行尾位置；浮窗同步淡入并缓慢放大。
@@ -273,9 +312,6 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
         tick.style.transform = '';
         tick.style.opacity = '';
       }
-      panel.style.transition = '';
-      panel.style.opacity = '';
-      panel.style.scale = '';
       track.style.clipPath = '';
       captureBases(track, rail?.items ?? []);
       syncTicks(false);
@@ -292,45 +328,41 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
         tick.style.opacity = '';
       }
       track.style.clipPath = '';
-      panel.style.transition = '';
-      panel.style.opacity = '';
-      panel.style.scale = '';
       centerActiveRow();
       captureBases(track, rail?.items ?? []);
       syncTicks(false);
       return;
     }
     if (!resuming) {
-      // 起始态：横条留在刻度条原位，浮窗停在透明与缩小状态。
+      // 起始态：横条原本就已经以空闲态绘制在屏幕上且保留 transition，
+      // 不要把 tick.style.transition 设为 none（否则同帧 rAF 会导致横条直接瞬移），
+      // 直接采集原位并写入目标位移，即可与浮窗同步平滑过渡。
+      panelAnim.current?.cancel();
+      panelAnim.current = null;
       for (const tick of ticks.current) {
         if (!tick) continue;
-        tick.style.transition = 'none';
+        tick.style.transition = '';
         tick.style.transform = '';
         tick.style.opacity = '';
       }
-      panel.style.transition = 'none';
-      panel.style.opacity = '0';
-      panel.style.scale = '.92';
       track.style.clipPath = '';
       centerActiveRow();
       captureBases(track, rail?.items ?? []);
-      // 等浏览器提交起始帧后再切到目标态，避免新挂载浮窗在同一帧被合并成直接闪现。
-      let cancelled = false;
-      let started = false;
-      const frame = requestAnimationFrame(() => {
-        if (cancelled) return;
-        started = true;
-        for (const tick of ticks.current) if (tick) tick.style.transition = '';
-        panel.style.transition = '';
-        panel.style.opacity = '';
-        panel.style.scale = '';
-        syncTicks(true);
-      });
-      return () => {
-        cancelled = true;
-        cancelAnimationFrame(frame);
-        if (!started) moved.current = false;
-      };
+      if (typeof panel.animate === 'function') {
+        const rtl = getComputedStyle(panel).direction === 'rtl';
+        const closedClip = rtl
+          ? 'inset(-24px 92% -24px -24px round var(--radius-lg))'
+          : 'inset(-24px -24px -24px 92% round var(--radius-lg))';
+        panelAnim.current = panel.animate(
+          [
+            { opacity: 0, clipPath: closedClip },
+            { opacity: 1, clipPath: 'inset(-24px -24px -24px -24px round var(--radius-lg))' },
+          ],
+          { duration: 420, easing: 'cubic-bezier(.38, 0, .2, 1)', fill: 'backwards' },
+        );
+      }
+      syncTicks(true);
+      return;
     }
     // 收起途中又被碰到：从当前位移继续平移回行尾，不先跳回原位。
     for (const tick of ticks.current) if (tick) tick.style.transition = '';
@@ -340,6 +372,11 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
   // 收起：与展开严格互逆——浮窗缩回并淡出，横条平移回刻度条原位；回位完成后才撤掉裁剪框。
   useLayoutEffect(() => {
     if (phase !== 'closing' && phase !== 'idle') return;
+    if (ignoreScrollFrame.current !== null) cancelAnimationFrame(ignoreScrollFrame.current);
+    ignoreScrollFrame.current = null;
+    ignoreScroll.current = false;
+    panelAnim.current?.cancel();
+    panelAnim.current = null;
     for (const tick of ticks.current) {
       if (!tick) continue;
       tick.style.transition = '';
@@ -366,8 +403,10 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'Escape') {
+      if (openTimer.current !== null) window.clearTimeout(openTimer.current);
       if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
       if (unmountTimer.current !== null) window.clearTimeout(unmountTimer.current);
+      openTimer.current = null;
       closeTimer.current = null;
       unmountTimer.current = null;
       const target = event.target as HTMLElement;
@@ -409,10 +448,10 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
       className="message-rail"
       aria-label="Message navigation"
       data-phase={phase}
-      onPointerEnter={show}
+      onPointerEnter={() => show(false)}
       onPointerLeave={hide}
       onPointerMove={event => { pointer.current = { x: event.clientX, y: event.clientY }; }}
-      onFocus={() => { if (!suppressFocusOpen.current) show(); }}
+      onFocus={() => { if (!suppressFocusOpen.current) show(true); }}
       onBlur={(event: FocusEvent<HTMLElement>) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) hide();
       }}
@@ -441,7 +480,18 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
       {phase !== 'idle' && (
         <div className="message-rail-panel" role="group" aria-label="Messages in this conversation" ref={panelRef}>
           {/* 内层才是滚动容器：外层用 overflow: hidden 把滚动条裁在圆角之内。 */}
-          <div className="message-rail-panel-scroll" ref={scrollRef} onScroll={() => { syncHover(); syncTicks(false); }}>
+          <div className="message-rail-panel-scroll" ref={scrollRef} onScroll={() => {
+            if (ignoreScroll.current) {
+              ignoreScroll.current = false;
+              if (ignoreScrollFrame.current !== null) {
+                cancelAnimationFrame(ignoreScrollFrame.current);
+                ignoreScrollFrame.current = null;
+              }
+              return;
+            }
+            syncHover();
+            syncTicks(false);
+          }}>
             {rail.items.map((item, index) => (
               <button
                 key={item.id}

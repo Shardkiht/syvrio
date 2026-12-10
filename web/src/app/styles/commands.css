@@ -278,18 +278,6 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.dream-inline-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--sidebar-bg);
-  font-size: var(--text-sm);
-  color: var(--text);
-}
-
 .fixed-panel-overlay {
   align-items: center;
   padding-block: var(--overlay-top) var(--overlay-bottom);

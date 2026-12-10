@@ -3056,3 +3056,49 @@ def test_manifest_webmanifest_is_served_with_manifest_media_type(tmp_path):
     response = WebAssets(tmp_path).serve("manifest.webmanifest")
     assert response.status_code == 200
     assert response.media_type == "application/manifest+json"
+
+
+def test_pin_and_unpin_session_api(client, backend):
+    store = backend._sessions
+    first, second = store.create(), store.create()
+    store.append(
+        first,
+        {
+            "type": "message",
+            "id": "m1",
+            "role": "user",
+            "content": "older",
+            "at": "2026-12-01T00:00:01+00:00",
+        },
+    )
+    store.append(
+        second,
+        {
+            "type": "message",
+            "id": "m2",
+            "role": "user",
+            "content": "newer",
+            "at": "2026-12-01T00:00:02+00:00",
+        },
+    )
+
+    pinned = client.post(f"/api/sessions/{first.id}/pin")
+    assert pinned.status_code == 200
+    body = pinned.json()
+    assert body["session_id"] == first.id and body["pinned"] is True and body["pinned_at"]
+
+    items = client.get("/api/sessions").json()["items"]
+    assert [row["id"] for row in items[:2]] == [first.id, second.id]
+    assert items[0]["pinned_at"] == body["pinned_at"]
+    assert items[1]["pinned_at"] == ""
+
+    unpinned = client.post(f"/api/sessions/{first.id}/unpin")
+    assert unpinned.status_code == 200
+    assert unpinned.json() == {"session_id": first.id, "pinned": False, "pinned_at": ""}
+    items = client.get("/api/sessions").json()["items"]
+    assert [row["id"] for row in items[:2]] == [second.id, first.id]
+
+    assert client.post(f"/api/sessions/{first.id}/pin").status_code == 200
+    assert client.post(f"/api/sessions/{first.id}/archive").status_code == 200
+    assert client.post(f"/api/sessions/{first.id}/pin").status_code == 404
+    assert client.post("/api/sessions/s-missing/pin").status_code == 404

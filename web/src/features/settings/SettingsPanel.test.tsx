@@ -345,30 +345,32 @@ describe('settings panel', () => {
     expect(document.activeElement).toBe(row.getByRole('button', { name: 'Add key' }));
   });
 
-  it('shares refresh progress across tabs, prevents repeat requests and confirms unchanged results', async () => {
+  it('prevents repeat refresh requests, preserves progress across tabs, and confirms unchanged results', async () => {
     installFetch();
     const pending = deferred<ModelSearchResponse>();
     const read = vi.spyOn(api, 'searchModels').mockReturnValue(pending.promise);
-    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} initialSection="providers" />);
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
     const button = screen.getByRole('button', { name: 'Refresh model list' });
     fireEvent.click(button);
-    const providers = within(screen.getByTestId('providers-section'));
-    expect(providers.getByText('Refreshing model list…')).toBeTruthy();
+    expect(button.getAttribute('aria-busy')).toBe('true');
     fireEvent.click(button);
+    fireEvent.click(screen.getByTestId('settings-tab-providers'));
+    expect(screen.queryByRole('button', { name: 'Refresh model list' })).toBeNull();
     fireEvent.click(screen.getByTestId('settings-tab-model'));
     expect(screen.getByRole('button', { name: 'Refresh model list' }).getAttribute('aria-busy')).toBe('true');
     pending.resolve({ items: [], unavailable_providers: [] });
     expect(await screen.findByText('Model list refreshed.')).toBeTruthy();
     expect(screen.getByText('No models available.')).toBeTruthy();
-    expect(read).toHaveBeenCalledTimes(1);
+    // 切回 model 分区会再读一次列表（refresh=false），重复点击只允许存在一次真正的刷新。
+    expect(read.mock.calls.filter(([, refresh]) => refresh)).toHaveLength(1);
     expect(read).toHaveBeenCalledWith('', true, expect.any(AbortSignal));
   });
 
-  it('shows a slow provider refresh result immediately and finishes the current revolution', async () => {
+  it('shows a slow model refresh result immediately and finishes the current revolution', async () => {
     installFetch();
     const pending = deferred<ModelSearchResponse>();
     vi.spyOn(api, 'searchModels').mockReturnValueOnce(pending.promise);
-    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} initialSection="providers" />);
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
     const button = screen.getByRole('button', { name: 'Refresh model list' });
     const spin = mockRefreshSpin(button);
     fireEvent.click(button);
@@ -565,5 +567,26 @@ describe('settings panel', () => {
     );
     expect(within(screen.getByTestId('settings-models-recent')).getAllByRole('button').map(b => b.textContent)).toEqual(['M1', 'M2']);
     expect(screen.getByRole('button', { name: 'M2' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('filters providers by label, key, or endpoint in place', async () => {
+    installFetch();
+    vi.spyOn(api, 'providers').mockResolvedValue({
+      items: [
+        { key: 'openai', label: 'OpenAI', endpoint: 'https://api.openai.com/v1', current: true, configured: true, can_remove_key: false },
+        { key: 'sensenova', label: '商汤 SenseNova', endpoint: 'https://api.sensenova.cn/v1', current: false, configured: false, can_remove_key: false },
+      ],
+    });
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} initialSection="providers" />);
+    await screen.findByTestId('provider-openai');
+    const search = screen.getByRole('searchbox', { name: 'Search providers' });
+    fireEvent.change(search, { target: { value: 'sensenova' } });
+    expect(screen.queryByTestId('provider-openai')).toBeNull();
+    expect(screen.getByTestId('provider-sensenova')).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'api.openai.com' } });
+    expect(screen.getByTestId('provider-openai')).toBeTruthy();
+    expect(screen.queryByTestId('provider-sensenova')).toBeNull();
+    fireEvent.change(search, { target: { value: 'missing-provider' } });
+    expect(screen.getByText('No matching providers.')).toBeTruthy();
   });
 });

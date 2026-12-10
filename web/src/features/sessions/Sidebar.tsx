@@ -3,7 +3,7 @@ import type { SessionInfo } from '../../types';
 import { ResizableSidebar } from './ResizableSidebar';
 import { ChatSearchField, ChatSearchPanel, useChatSearch } from './ChatSearchPanel';
 import { groupSessions } from './sessionGroups';
-import { ArchiveIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SearchIcon, SettingsIcon } from '../../shared/Icons';
+import { ArchiveIcon, BellIcon, CommandsIcon, FileIcon, InboxIcon, PanelIcon, PinIcon, PlusIcon, SearchIcon, SettingsIcon } from '../../shared/Icons';
 
 // 会话列表在流式回复期间不应随聊天状态重绘：App 传入的回调保持稳定后即可整体跳过。
 export const Sidebar = memo(function Sidebar({
@@ -14,11 +14,16 @@ export const Sidebar = memo(function Sidebar({
   open,
   onNew,
   onSelect,
+  onPin,
   onArchive,
   onOpenArchive,
+  onOpenBackground,
   onOpenDocuments,
+  onOpenCommands,
   onOpenPending,
   onOpenSettings,
+  backgroundTone,
+  pendingCount = 0,
   onClose,
 }: {
   sessions: SessionInfo[];
@@ -28,11 +33,16 @@ export const Sidebar = memo(function Sidebar({
   open: boolean;
   onNew: () => void;
   onSelect: (sessionId: string, messageId?: string, query?: string) => void;
+  onPin?: (session: SessionInfo) => void;
   onArchive: (session: SessionInfo, trigger: HTMLButtonElement) => void;
   onOpenArchive: () => void;
+  onOpenBackground?: () => void;
   onOpenDocuments?: () => void;
+  onOpenCommands?: () => void;
   onOpenPending?: () => void;
   onOpenSettings?: () => void;
+  backgroundTone?: 'running' | 'attention' | 'done';
+  pendingCount?: number;
   onClose: () => void;
 }) {
   const search = useChatSearch();
@@ -103,17 +113,33 @@ export const Sidebar = memo(function Sidebar({
                       )}
                       <span className="session-title">{previewTitle(session)}</span>
                     </button>
-                    <button
-                      type="button"
-                      className="session-delete"
-                      aria-haspopup="dialog"
-                      onClick={event => onArchive(session, event.currentTarget)}
-                      aria-label={`Archive ${session.title}`}
-                      title="Move to Archive"
-                      data-testid={`archive-${session.id}`}
-                    >
-                      <ArchiveIcon size={15} />
-                    </button>
+                    <div className="session-actions">
+                      {onPin && (
+                        <button
+                          type="button"
+                          className={`session-pin${session.pinned_at ? ' is-pinned' : ''}`}
+                          onMouseDown={keepComposerFocus}
+                          onClick={() => onPin(session)}
+                          aria-label={session.pinned_at ? `Unpin ${session.title}` : `Pin ${session.title}`}
+                          aria-pressed={Boolean(session.pinned_at)}
+                          title={session.pinned_at ? 'Unpin' : 'Pin to top'}
+                          data-testid={`pin-${session.id}`}
+                        >
+                          <PinIcon size={14} filled={Boolean(session.pinned_at)} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="session-delete"
+                        aria-haspopup="dialog"
+                        onClick={event => onArchive(session, event.currentTarget)}
+                        aria-label={`Archive ${session.title}`}
+                        title="Move to Archive"
+                        data-testid={`archive-${session.id}`}
+                      >
+                        <ArchiveIcon size={15} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </section>
@@ -121,8 +147,25 @@ export const Sidebar = memo(function Sidebar({
           </div>
         </ChatSearchPanel>
         <div className="sidebar-footer">
-          {(onOpenDocuments || onOpenPending || onOpenSettings) && (
+          {(onOpenBackground || onOpenDocuments || onOpenCommands || onOpenSettings || onOpenPending) && (
             <div className="sidebar-mobile-actions">
+              {onOpenBackground && (
+                <button
+                  type="button"
+                  className="archive-link"
+                  data-testid="sidebar-background"
+                  onClick={() => {
+                    onClose();
+                    onOpenBackground();
+                  }}
+                >
+                  <BellIcon size={16} />
+                  <span>Background tasks</span>
+                  {backgroundTone && (
+                    <span className={`sidebar-action-dot is-${backgroundTone}`} aria-hidden="true" />
+                  )}
+                </button>
+              )}
               {onOpenDocuments && (
                 <button
                   type="button"
@@ -133,20 +176,22 @@ export const Sidebar = memo(function Sidebar({
                     onOpenDocuments();
                   }}
                 >
-                  <FileIcon size={16} />Documents
+                  <FileIcon size={16} />
+                  <span>Documents</span>
                 </button>
               )}
-              {onOpenPending && (
+              {onOpenCommands && (
                 <button
                   type="button"
                   className="archive-link"
-                  data-testid="sidebar-pending"
+                  data-testid="sidebar-commands"
                   onClick={() => {
                     onClose();
-                    onOpenPending();
+                    onOpenCommands();
                   }}
                 >
-                  <InboxIcon size={16} />Pending
+                  <CommandsIcon size={16} />
+                  <span>Commands</span>
                 </button>
               )}
               {onOpenSettings && (
@@ -159,7 +204,27 @@ export const Sidebar = memo(function Sidebar({
                     onOpenSettings();
                   }}
                 >
-                  <SettingsIcon size={16} />Settings
+                  <SettingsIcon size={16} />
+                  <span>Settings</span>
+                </button>
+              )}
+              {onOpenPending && (
+                <button
+                  type="button"
+                  className="archive-link"
+                  data-testid="sidebar-pending"
+                  onClick={() => {
+                    onClose();
+                    onOpenPending();
+                  }}
+                >
+                  <InboxIcon size={16} />
+                  <span>Inbox</span>
+                  {pendingCount > 0 && (
+                    <span className="sidebar-action-badge" aria-hidden="true">
+                      {pendingCount > 99 ? '99+' : pendingCount}
+                    </span>
+                  )}
                 </button>
               )}
             </div>

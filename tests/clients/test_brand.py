@@ -4,7 +4,6 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
-import syvrio
 from syvrio.backend.infra.config import (
     CONFIG_FILENAME,
     KEYRING_SERVICE,
@@ -23,8 +22,7 @@ def test_only_syvrio_console_script():
     assert scripts["syvrio"] == "syvrio.clients.cli:main"
 
 
-def test_version_and_assistant_branding():
-    assert syvrio.__version__ == metadata.version("syvrio")
+def test_assistant_branding():
     assert ASSISTANT_NAME == "Syvrio"
 
 

@@ -96,10 +96,19 @@ def test_ngrok_argv_and_restricted_policy(monkeypatch, tmp_path):
             assert stat.S_IMODE(os.stat(server.policy_dir).st_mode) == 0o700
             assert stat.S_IMODE(os.stat(written).st_mode) == 0o600
         rules = json.loads(written.read_text(encoding="utf-8"))["on_http_request"]
+        protected = (
+            "!(req.method in ['GET', 'HEAD'] && req.url.path in "
+            "['/manifest.webmanifest', '/syvrio.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'])"
+        )
         assert rules == [
-            {"actions": [{"type": "oauth", "config": {"provider": "github"}}]},
             {
-                "expressions": ["!(actions.ngrok.oauth.identity.provider_user_id in ['123'])"],
+                "expressions": [protected],
+                "actions": [{"type": "oauth", "config": {"provider": "github"}}],
+            },
+            {
+                "expressions": [
+                    f"{protected} && !(actions.ngrok.oauth.identity.provider_user_id in ['123'])"
+                ],
                 "actions": [{"type": "deny", "config": {"status_code": 403}}],
             },
         ]
@@ -394,6 +403,9 @@ def test_policy_writer_rejects_symlink_directory(tmp_path):
     target = tmp_path / "other"
     target.mkdir()
     link = tmp_path / "syvrio-ngrok-link"
-    link.symlink_to(target)
+    try:
+        link.symlink_to(target)
+    except OSError as exc:  # Windows 未开放创建符号链接的特权
+        pytest.skip(f"symlink unavailable: {exc}")
     with pytest.raises(SyvrioError):
         share._write_policy_file(link, {"on_http_request": []})

@@ -613,6 +613,10 @@ class ConversationUseCases:
                 self.runtime.start()
                 self.scheduling.history_changed()
 
+    def set_pinned(self, session_id: str, pinned: bool) -> str:
+        with self._lock, self.runtime.service.work.write():
+            return self.sessions.set_pinned(session_id, pinned)
+
     def delete_guard(self, session_id: str) -> tuple[bool, str | None]:
         if self.current_id == session_id:
             return False, "Archive the conversation before permanently deleting it."

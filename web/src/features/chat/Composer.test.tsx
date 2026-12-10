@@ -8,14 +8,14 @@ import { loadDrafts } from './drafts';
 
 function renderComposer() {
   return render(
-    <Composer busy={false} progress="" onSend={() => {}} onStop={() => {}} />,
+    <Composer busy={false} onSend={() => {}} onStop={() => {}} />,
   );
 }
 
 it('restores draft text from storage after a simulated reload', () => {
   sessionStorage.clear();
   const drafts = new Map<string | null, ComposerDraft>();
-  const shared = { busy: false, progress: '', onSend: vi.fn(), onStop: vi.fn() };
+  const shared = { busy: false, onSend: vi.fn(), onStop: vi.fn() };
   vi.useFakeTimers();
   try {
     const view = render(<Composer {...shared} drafts={drafts} />);
@@ -32,7 +32,7 @@ it('restores draft text from storage after a simulated reload', () => {
 });
 
 it('shows a dedicated stopping state and returns to an active stop on failure', () => {
-  const props = { progress: '', onSend: vi.fn(), onStop: vi.fn() };
+  const props = { onSend: vi.fn(), onStop: vi.fn() };
   const { rerender } = render(<Composer {...props} busy stopping />);
   expect(screen.getByRole('button', { name: 'Stopping' }).hasAttribute('disabled')).toBe(true);
   // 取消请求失败后回到可点击的停止按钮，即重试入口。
@@ -69,7 +69,7 @@ it('replays the context ball rebound on activation and respects reduced motion',
 });
 
 it('uses the same primary button to send, stop, and send again', () => {
-  const props = { progress: '', onSend: vi.fn(), onStop: vi.fn(), onInsert: vi.fn() };
+  const props = { onSend: vi.fn(), onStop: vi.fn(), onInsert: vi.fn() };
   const { rerender } = render(<Composer {...props} busy={false} />);
   const primary = screen.getByRole('button', { name: 'Send' });
   rerender(<Composer {...props} busy />);
@@ -91,7 +91,7 @@ it('uses the same primary button to send, stop, and send again', () => {
 });
 
 it('preserves unfinished input while the destination of a switch is unconfirmed', () => {
-  const props = { busy: false, progress: '', onSend: vi.fn(), onStop: vi.fn() };
+  const props = { busy: false, onSend: vi.fn(), onStop: vi.fn() };
   const { rerender } = render(<Composer {...props} checkingSelection />);
   const input = screen.getByRole('textbox', { name: 'Message' });
   fireEvent.change(input, { target: { value: 'still drafting' } });
@@ -114,7 +114,7 @@ it('previews draft images locally and releases their URLs when removed or sent',
   vi.stubGlobal('URL', PreviewURL);
   try {
     const onSend = vi.fn();
-    render(<Composer attachmentPolicy={testAttachmentPolicy} busy={false} progress="" onSend={onSend} onStop={() => {}} />);
+    render(<Composer attachmentPolicy={testAttachmentPolicy} busy={false} onSend={onSend} onStop={() => {}} />);
     const png = new File(['a'], 'one.png', { type: 'image/png' });
     const gif = new File(['b'], 'two.gif');
     const note = new File(['c'], 'notes.txt');
@@ -142,7 +142,7 @@ it('previews draft images locally and releases their URLs when removed or sent',
 
 it('pastes files and clipboard images into the draft and leaves plain text to the browser', async () => {
   const onSend = vi.fn();
-  render(<Composer attachmentPolicy={testAttachmentPolicy} busy={false} progress="" onSend={onSend} onStop={() => {}} />);
+  render(<Composer attachmentPolicy={testAttachmentPolicy} busy={false} onSend={onSend} onStop={() => {}} />);
   const input = screen.getByRole('textbox', { name: 'Message' });
   expect(fireEvent.paste(input, { clipboardData: { files: [], items: [{ kind: 'string' }] } })).toBe(true);
   const note = new File(['first'], 'report.txt');
@@ -164,7 +164,7 @@ it('pastes files and clipboard images into the draft and leaves plain text to th
 
 it('uses the plus button to pick and send multiple attachments', async () => {
   const onSend = vi.fn();
-  render(<Composer attachmentPolicy={testAttachmentPolicy} busy={false} progress="" onSend={onSend} onStop={() => {}} />);
+  render(<Composer attachmentPolicy={testAttachmentPolicy} busy={false} onSend={onSend} onStop={() => {}} />);
   const picker = screen.getByLabelText('Select attachments') as HTMLInputElement;
   const openPicker = vi.spyOn(picker, 'click');
   fireEvent.click(screen.getByRole('button', { name: 'Attach files' }));
@@ -242,7 +242,7 @@ describe('Composer sizing', () => {
 it('applies the backend policy to selection and keeps previous files on an invalid addition', async () => {
   const policy = { ...testAttachmentPolicy, extensions: ['.custom'], max_files: 2, max_file_bytes: 4, max_batch_bytes: 5 };
   const send = vi.fn();
-  render(<Composer attachmentPolicy={policy} busy={false} progress="" onSend={send} onStop={() => {}} />);
+  render(<Composer attachmentPolicy={policy} busy={false} onSend={send} onStop={() => {}} />);
   const picker = screen.getByLabelText('Select attachments') as HTMLInputElement;
   expect(picker.accept).toBe('.custom');
   const first = new File(['aa'], 'first.custom');
@@ -308,7 +308,6 @@ describe('Composer model and thinking controls', () => {
     render(
       <Composer
         busy={false}
-        progress=""
         health={baseHealth}
         onSend={vi.fn()}
         onStop={vi.fn()}
@@ -357,7 +356,6 @@ describe('Composer model and thinking controls', () => {
     const { rerender } = render(
       <Composer
         busy={true}
-        progress="Thinking"
         health={baseHealth}
         onSend={vi.fn()}
         onStop={vi.fn()}
@@ -385,7 +383,6 @@ describe('Composer model and thinking controls', () => {
     rerender(
       <Composer
         busy={false}
-        progress=""
         health={{ ...baseHealth, model: 'plain-chat', thinking_effort: '', thinking_options: [] }}
         onSend={vi.fn()}
         onStop={vi.fn()}
@@ -407,7 +404,6 @@ describe('Composer model and thinking controls', () => {
     render(
       <Composer
         busy={false}
-        progress=""
         health={baseHealth}
         onSend={vi.fn()}
         onStop={vi.fn()}

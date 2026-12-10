@@ -315,7 +315,8 @@ class SessionStore(SessionQuery):
     def set_archived(self, session_id, archived):
         with transaction(self.paths) as db:
             if not db.execute(
-                "UPDATE sessions SET archived=? WHERE id=?", (archived, session_id)
+                "UPDATE sessions SET archived=?, pinned_at=CASE WHEN ? THEN '' ELSE pinned_at END WHERE id=?",
+                (archived, archived, session_id),
             ).rowcount:
                 raise KeyError(session_id)
             if archived:
@@ -323,6 +324,16 @@ class SessionStore(SessionQuery):
                     "DELETE FROM jobs WHERE kind IN ('title','distillation') AND target=?",
                     (session_id,),
                 )
+
+    def set_pinned(self, session_id: str, pinned: bool) -> str:
+        pinned_at = now_iso() if pinned else ""
+        with transaction(self.paths) as db:
+            if not db.execute(
+                "UPDATE sessions SET pinned_at=? WHERE id=? AND archived=0",
+                (pinned_at, session_id),
+            ).rowcount:
+                raise KeyError(session_id)
+        return pinned_at
 
     def delete(self, session_id, *, archived=False, before_delete=None):
         with transaction(self.paths) as db:

@@ -52,7 +52,6 @@ export interface ChatState {
   turnId: number | null;
   sessionId: string | null;
   error: string | null;
-  progress: string;
 }
 
 let counter = 0;
@@ -64,7 +63,6 @@ export const initialChatState: ChatState = {
   turnId: null,
   sessionId: null,
   error: null,
-  progress: '',
 };
 
 export function startTurn(state: ChatState, text: string, sessionId: string | null, savedId?: string, submissionId?: string): ChatState {
@@ -79,7 +77,6 @@ export function startTurn(state: ChatState, text: string, sessionId: string | nu
     turnId: null,
     sessionId,
     error: null,
-    progress: 'Connecting',
   };
 }
 
@@ -119,7 +116,7 @@ function finishLive(
     const live = messages[index];
     if (live.role === 'assistant') messages[index] = patch(live);
   }
-  return { ...state, messages, busy: false, turnId: null, progress: '' };
+  return { ...state, messages, busy: false, turnId: null };
 }
 
 function patchLive(
@@ -146,7 +143,7 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
 
   switch (event.type) {
     case 'start':
-      return { ...base, turnId: event.turn_id ?? null, progress: 'Thinking' };
+      return { ...base, turnId: event.turn_id ?? null };
 
     case 'message_saved': {
       if (!event.message_id) return base;
@@ -167,7 +164,7 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
     }
 
     case 'progress':
-      return { ...base, progress: event.text || '' };
+      return sessionId === state.sessionId ? state : base;
 
     case 'reasoning_delta': {
       const phase = event.phase ?? 0;
@@ -424,6 +421,5 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
     turnId: null,
     sessionId: history.session_id,
     error: null,
-    progress: '',
   };
 }

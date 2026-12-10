@@ -5,6 +5,7 @@ CREATE TABLE sessions (
     title TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT '',
     last_message_at TEXT NOT NULL DEFAULT '',
+    pinned_at TEXT NOT NULL DEFAULT '',
     tokens INTEGER NOT NULL DEFAULT 0,
     messages INTEGER NOT NULL DEFAULT 0,
     summaries INTEGER NOT NULL DEFAULT 0,
@@ -12,7 +13,7 @@ CREATE TABLE sessions (
     revision INTEGER NOT NULL DEFAULT 0,
     history_revision INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX session_listing ON sessions(archived,last_message_at DESC,id ASC);
+CREATE INDEX session_listing ON sessions(archived,pinned_at DESC,last_message_at DESC,id ASC);
 
 CREATE TABLE session_events (
     seq INTEGER PRIMARY KEY,

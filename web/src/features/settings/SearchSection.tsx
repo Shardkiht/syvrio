@@ -299,6 +299,7 @@ export function SearchSection({ active }: { active: boolean }) {
                       a local service can be enabled only once it is configured or running.
                     </p>
                     <SearchRouting
+                      active={active}
                       order={draft.order}
                       providers={providers}
                       locked={!draft.enabled || busy}
