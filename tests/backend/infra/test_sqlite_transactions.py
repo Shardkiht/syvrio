@@ -310,3 +310,42 @@ def test_failed_preparation_rolls_back_evidence_and_publication(service):
             == 0
         )
     assert published == []
+
+
+def test_ensure_session_pin_column_upgrades_legacy_database_and_rolls_back_on_error(tmp_path):
+    from syvrio.backend.infra.persistence.database import _ensure_session_pin_column
+
+    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
+    store = SessionStore(paths)
+    existing = store.create()
+    # 模拟未包含 pinned_at 列的既有 Vault。
+    with sqlite3.connect(database_path(paths), isolation_level=None) as db:
+        db.execute("DROP INDEX IF EXISTS session_listing")
+        db.execute("ALTER TABLE sessions DROP COLUMN pinned_at")
+        db.execute("CREATE INDEX session_listing ON sessions(archived,last_message_at DESC,id ASC)")
+    with transaction(paths, write=False) as db:
+        columns = {
+            row["name"] for row in db.execute("SELECT name FROM pragma_table_info('sessions')")
+        }
+        assert "pinned_at" in columns
+        index_sql = db.execute(
+            "SELECT sql FROM sqlite_schema WHERE type='index' AND name='session_listing'"
+        ).fetchone()[0]
+        assert "pinned_at DESC" in index_sql
+        row = db.execute("SELECT id, pinned_at FROM sessions WHERE id=?", (existing.id,)).fetchone()
+        assert tuple(row) == (existing.id, "")
+
+    # 升级中途失败时应回滚事务，不残留未提交写锁。
+    broken = sqlite3.connect(":memory:", isolation_level=None)
+    try:
+        broken.execute(
+            "CREATE TABLE sessions(id TEXT PRIMARY KEY, archived INTEGER, last_message_at TEXT)"
+        )
+        # 故意缺少 sessions.archived / last_message_at 之外导致索引失败的条件：用只读表或触发器难以阻断 ALTER，
+        # 这里用同名视图阻止 CREATE INDEX，验证失败后事务被干净回滚。
+        broken.execute("CREATE VIEW session_listing AS SELECT 1")
+        with pytest.raises(sqlite3.OperationalError):
+            _ensure_session_pin_column(broken)
+        assert not broken.in_transaction
+    finally:
+        broken.close()

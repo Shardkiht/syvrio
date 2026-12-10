@@ -86,14 +86,19 @@ def _ensure_session_pin_column(db: sqlite3.Connection) -> None:
     in_tx = db.in_transaction
     if not in_tx:
         db.execute("BEGIN IMMEDIATE")
-    if not db.execute(
-        "SELECT 1 FROM pragma_table_info('sessions') WHERE name='pinned_at'"
-    ).fetchone():
-        db.execute("ALTER TABLE sessions ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''")
-        db.execute("DROP INDEX IF EXISTS session_listing")
-        db.execute(
-            "CREATE INDEX session_listing ON sessions(archived,pinned_at DESC,last_message_at DESC,id ASC)"
-        )
+    try:
+        if not db.execute(
+            "SELECT 1 FROM pragma_table_info('sessions') WHERE name='pinned_at'"
+        ).fetchone():
+            db.execute("ALTER TABLE sessions ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''")
+            db.execute("DROP INDEX IF EXISTS session_listing")
+            db.execute(
+                "CREATE INDEX session_listing ON sessions(archived,pinned_at DESC,last_message_at DESC,id ASC)"
+            )
+    except BaseException:
+        if not in_tx and db.in_transaction:
+            db.rollback()
+        raise
     if not in_tx:
         db.commit()
 
