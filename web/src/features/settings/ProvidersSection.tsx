@@ -1,9 +1,11 @@
 import { describeError } from '../../shared/errors';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import type { ProviderAction, ProviderActionRequest, ProviderInfo } from '../../types';
 import { FeedbackMessage, type ActionFeedback } from '../../shared/ActionFeedback';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { Highlight, literalPattern } from '../../shared/Highlight';
+import { SearchIcon } from '../../shared/Icons';
 
 type Editor = { key: string; action: ProviderAction };
 type ProviderFeedback = ActionFeedback & { target: string };
@@ -25,15 +27,15 @@ async function submitProviderEdit(provider: string, action: ProviderAction, valu
   return result.message;
 }
 
-export function ProvidersSection({ onChanged, refreshControl }: {
+export function ProvidersSection({ onChanged }: {
   onChanged: () => void;
-  refreshControl: ReactNode;
 }) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [editor, setEditor] = useState<Editor | null>(null);
   const [value, setValue] = useState('');
+  const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState<ProviderFeedback | null>(null);
   const busy = feedback?.kind === 'pending';
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -104,18 +106,38 @@ export function ProvidersSection({ onChanged, refreshControl }: {
     }
   }
 
+  const pattern = literalPattern(query);
+  const filtered = pattern
+    ? providers.filter((provider) =>
+      pattern.test(provider.label) || pattern.test(provider.key) || pattern.test(provider.endpoint))
+    : providers;
+
   return (
     <div className="settings-section" data-testid="providers-section">
       <div className="settings-section-title">Providers</div>
       <p className="settings-hint">
         API keys are saved in the system credential store.
       </p>
-      {refreshControl}
+      {providers.length > 0 && (
+        <label className="review-search providers-search">
+          <SearchIcon size={16} />
+          <input
+            type="search"
+            aria-label="Search providers"
+            placeholder="Search providers"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+      )}
       <div className="providers-list" data-testid="providers-list">
         {!loaded && <div className="empty" role="status">Loading providers…</div>}
         {loadError && <p className="provider-error" role="alert">{loadError}</p>}
         {loaded && !loadError && providers.length === 0 && <div className="empty">No providers available.</div>}
-        {providers.map((provider) => {
+        {loaded && !loadError && providers.length > 0 && filtered.length === 0 && (
+          <div className="empty" role="status">No matching providers.</div>
+        )}
+        {filtered.map((provider) => {
           const action = editor?.key === provider.key ? editor.action : null;
           const editorId = `provider-editor-${provider.key}`;
           const actions: [ProviderAction, string][] = [
@@ -127,10 +149,10 @@ export function ProvidersSection({ onChanged, refreshControl }: {
           return (
             <div className="provider-row" key={provider.key} data-testid={`provider-${provider.key}`}>
               <div className="provider-head">
-                <span>{provider.label}{provider.current ? ' · current' : ''}</span>
+                <span><Highlight text={provider.label} pattern={pattern} />{provider.current ? ' · current' : ''}</span>
                 <span className="provider-state">{provider.configured ? 'configured' : 'no key'}</span>
               </div>
-              <div className="provider-endpoint">{provider.endpoint}</div>
+              <div className="provider-endpoint"><Highlight text={provider.endpoint} pattern={pattern} /></div>
               <div className="provider-buttons">
                 {actions.map(([choice, label]) => (
                   choice === 'remove_key' ? (

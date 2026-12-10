@@ -949,6 +949,29 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     return navigate(sessionId);
   }, [checkingSelection, navigate, navigation]);
 
+  const pinSession = useCallback(async (session: SessionInfo) => {
+    const nextPinned = !session.pinned_at;
+    const optimisticPinnedAt = nextPinned ? new Date().toISOString() : '';
+    ++sessionsVersion.current;
+    setSessions((rows) => rows
+      .map(row => (row.id === session.id ? { ...row, pinned_at: optimisticPinnedAt } : row))
+      .sort((a, b) => {
+        const pinDiff = (b.pinned_at || '').localeCompare(a.pinned_at || '');
+        if (pinDiff !== 0) return pinDiff;
+        const timeDiff = (b.last_message_at || b.updated_at || '').localeCompare(a.last_message_at || a.updated_at || '');
+        if (timeDiff !== 0) return timeDiff;
+        return a.id.localeCompare(b.id);
+      }));
+    try {
+      if (nextPinned) await api.pinSession(session.id);
+      else await api.unpinSession(session.id);
+      void refreshSessions();
+    } catch (error) {
+      void refreshSessions();
+      update(prev => ({ ...prev, error: describeError(error) }));
+    }
+  }, [refreshSessions, update]);
+
   const archiveSession = useCallback(async (session: SessionInfo) => {
     const wasCurrent = chatRef.current.sessionId === session.id;
     const previousChat = wasCurrent ? chatRef.current : null;
@@ -1219,6 +1242,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     closeDialog,
     confirmCommand,
     requestDeleteSession,
+    pinSession,
     archiveSession,
     confirmDeleteSession,
     refreshHealth,

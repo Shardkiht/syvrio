@@ -54,6 +54,10 @@ const ticks = () => Array.from(nav().querySelectorAll<HTMLButtonElement>('.messa
 const panel = () => nav().querySelector('.message-rail-panel');
 const panelScroll = () => nav().querySelector('.message-rail-panel-scroll');
 const panelRows = () => Array.from(nav().querySelectorAll<HTMLButtonElement>('.message-rail-row'));
+async function hoverRail() {
+  fireEvent.pointerEnter(nav());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 240)); });
+}
 
 describe('message rail', () => {
   it('draws one tick per user message and stays hidden while the list fits', () => {
@@ -75,11 +79,11 @@ describe('message rail', () => {
     expect(ticks().map(tick => tick.getAttribute('aria-current'))).toEqual([null, 'true', 'true']);
   });
 
-  it('opens a scrollable message list on hover, pairs rows with ticks and jumps on click', () => {
+  it('opens a scrollable message list on hover, pairs rows with ticks and jumps on click', async () => {
     const onJump = vi.fn();
     render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} onJump={onJump} />);
     expect(panel()).toBeNull();
-    fireEvent.pointerEnter(nav());
+    await hoverRail();
     expect(panelRows().map(row => row.textContent)).toEqual(['first question', 'second question', 'third question']);
     // 每行自带一根小横条，与列表融为一体。
     expect(panelRows().every(row => row.querySelector('.message-rail-row-slot'))).toBe(true);
@@ -91,9 +95,9 @@ describe('message rail', () => {
     expect(onJump).toHaveBeenCalledWith('u3');
   });
 
-  it('keeps the highlighted row under the pointer while the list scrolls', () => {
+  it('keeps the highlighted row under the pointer while the list scrolls', async () => {
     render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
-    fireEvent.pointerEnter(nav());
+    await hoverRail();
     fireEvent.pointerMove(nav(), { clientX: 30, clientY: 40 });
     const host = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null };
     const original = host.elementFromPoint;
@@ -115,7 +119,7 @@ describe('message rail', () => {
   it('translates the rail ticks onto the matching list rows while the list fades in', async () => {
     render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
     expect(nav().getAttribute('data-phase')).toBe('idle');
-    fireEvent.pointerEnter(nav());
+    await hoverRail();
     // 展开即进入展开态：横条拿到目标位移，浮窗同步淡入。
     expect(nav().getAttribute('data-phase')).toBe('open');
     await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
@@ -128,13 +132,15 @@ describe('message rail', () => {
     try {
       render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
       fireEvent.pointerEnter(nav());
+      expect(panel()).toBeNull();
+      await act(async () => { vi.advanceTimersByTime(240); });
       expect(panel()).toBeTruthy();
       fireEvent.pointerLeave(nav());
       await act(async () => { vi.advanceTimersByTime(200); });
       // 收起：横条平移回刻度条原位，浮窗淡出。
       expect(nav().getAttribute('data-phase')).toBe('closing');
       expect(ticks()[0].style.transform).toBe('');
-      await act(async () => { vi.advanceTimersByTime(500); });
+      await act(async () => { vi.advanceTimersByTime(520); });
       expect(panel()).toBeNull();
       expect(nav().getAttribute('data-phase')).toBe('idle');
     } finally {
@@ -156,7 +162,7 @@ describe('message rail', () => {
     expect(panel()).toBeNull();
   });
 
-  it('thins the ticks while collapsed and lists every message on hover', () => {
+  it('thins the ticks while collapsed and lists every message on hover', async () => {
     const many = Array.from({ length: 300 }, (_, index) => ({ id: `u${index}`, text: `question ${index}` }));
     render(<Harness rows={many} scrollHeight={30000} clientHeight={400} />);
     const visible = () => ticks().filter(tick => !tick.hasAttribute('data-thin'));
@@ -164,7 +170,7 @@ describe('message rail', () => {
     expect(visible().length).toBeGreaterThan(0);
     expect(visible().length).toBeLessThanOrEqual(Math.floor(200 / 10));
     expect(ticks()[0].getAttribute('aria-label')).toBe('Message 1 of 300: question 0');
-    fireEvent.pointerEnter(nav());
+    await hoverRail();
     expect(nav().getAttribute('data-phase')).toBe('open');
     // 刻度条保持抽稀，只做平移；每条消息在浮窗里各有一根行尾横条。
     expect(visible().length).toBeLessThan(300);
@@ -172,12 +178,12 @@ describe('message rail', () => {
     expect(panelRows().every(row => row.querySelector('.message-rail-row-slot'))).toBe(true);
   });
 
-  it('aligns ticks onto panel rows under reduced motion and restores focus when Escape closes from a row', () => {
+  it('aligns ticks onto panel rows under reduced motion and restores focus when Escape closes from a row', async () => {
     const matchMedia = vi.fn().mockReturnValue({ matches: true });
     vi.stubGlobal('matchMedia', matchMedia);
     try {
       render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
-      fireEvent.pointerEnter(nav());
+      await hoverRail();
       expect(nav().getAttribute('data-phase')).toBe('open');
       expect(ticks()[0].style.transform).toContain('translate(');
 
@@ -193,7 +199,7 @@ describe('message rail', () => {
 
   it('re-aligns newly added ticks while the panel stays open', async () => {
     const { rerender } = render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
-    fireEvent.pointerEnter(nav());
+    await hoverRail();
     await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
     expect(ticks()).toHaveLength(3);
     rerender(<Harness rows={[...rows, { id: 'u4', text: 'fourth question' }]} scrollHeight={2800} clientHeight={400} />);
@@ -222,7 +228,7 @@ describe('message rail', () => {
       return this.classList.contains('message-rail-row') ? 30 : 0;
     });
     try {
-      fireEvent.pointerEnter(nav());
+      await hoverRail();
       const box = panelScroll() as HTMLElement;
       expect(box.scrollTop).toBeGreaterThan(400);
     } finally {

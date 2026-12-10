@@ -421,6 +421,9 @@
 }
 @keyframes model-refresh-spin { to { transform: rotate(360deg); } }
 
+.providers-search { background: var(--panel-2); }
+.providers-search > svg { flex: none; }
+.providers-search input { min-height: 36px; }
 .providers-list {
   display: flex;
   flex-direction: column;

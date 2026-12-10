@@ -664,7 +664,7 @@ describe('search settings section', () => {
     const { scope } = await openSection();
     const daemon = row(scope, 'open_websearch');
     expect(within(daemon).getByText('Search only')).toBeTruthy();
-    expect(daemon.textContent).toContain('Cannot fetch pages over MCP (stdio) transport');
+    expect(daemon.textContent).toContain('MCP (stdio): search only');
 
     fireEvent.click(within(daemon).getByRole('switch', { name: 'Enable open-websearch' }));
     save.mockResolvedValue(updateOf(settings({ transport: 'mcp', search_providers: ['exa', 'open_websearch'], fetch_providers: ['exa'] })));
@@ -681,8 +681,8 @@ describe('search settings section', () => {
     const { scope } = await openSection();
     const searxng = row(scope, 'searxng');
     expect(within(searxng).getByText('Not configured')).toBeTruthy();
-    expect(searxng.textContent).toContain('set search.searxng_base_url in config.toml');
-    expect(searxng.textContent).not.toContain('The instance URL is set in config.toml');
+    expect(searxng.textContent).toContain('Set search.searxng_base_url in config.toml');
+    expect(searxng.textContent).not.toContain('Configured in config.toml');
     const toggle = within(searxng).getByRole('switch', { name: 'Enable SearXNG' });
     expect(isDisabled(toggle)).toBe(true);
     fireEvent.click(toggle);
@@ -698,7 +698,7 @@ describe('search settings section', () => {
     const { scope } = await openSection();
     const daemon = row(scope, 'open_websearch');
     expect(within(daemon).getByText('Not configured')).toBeTruthy();
-    expect(daemon.textContent).toContain('the daemon is not running and npx was not found');
+    expect(daemon.textContent).toContain('Start the daemon or install Node.js');
     const toggle = within(daemon).getByRole('switch', { name: 'Disable open-websearch' });
     expect(isDisabled(toggle)).toBe(false);
     fireEvent.click(toggle);

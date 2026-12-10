@@ -1,10 +1,10 @@
 /* 对话区右侧的消息导航：绝对定位在 .thread 内，只占侧边中间一段，不参与列表的 flex 布局。 */
 .message-rail {
-  /* 展开用平缓的缓出曲线，前段不过冲、后段稳稳收住。 */
-  --rail-ease: cubic-bezier(.25, .8, .25, 1);
+  /* 展开从右侧刻度条向左舒展拉出，收起反向收回右侧。 */
+  --rail-ease: cubic-bezier(.38, 0, .2, 1);
   --rail-duration: 420ms;
-  /* 被抽稀的横条展开时慢慢长回来，比平移更慢，避免一排横条同时「蹦」出来。 */
-  --rail-grow-duration: 2100ms;
+  /* 抽稀横条与其余横条保持同一时长和速率，避免上下观感快慢不一。 */
+  --rail-grow-duration: var(--rail-duration);
   position: absolute;
   top: var(--rail-top, 0px);
   height: var(--rail-height, 0px);
@@ -12,6 +12,12 @@
   inset-inline-end: calc(var(--message-scrollbar-width, 0px) + 4px);
   width: 10px;
   z-index: 1;
+}
+/* 扩大刻度条整体悬停命中区：消息多导致横条抽稀变密时，指针靠近右侧就能稳定触发，不挤占滚动条。 */
+.message-rail::before {
+  content: '';
+  position: absolute;
+  inset: -12px -4px -12px -16px;
 }
 
 /* 收起态的刻度条：横条按序号等距排布，上下间距一致，不跟随消息的实际高度。 */
@@ -51,11 +57,11 @@
 }
 .message-rail[data-phase="open"] .message-rail-tick[data-thin],
 .message-rail[data-phase="closing"] .message-rail-tick[data-thin] { clip-path: inset(0); }
-/* 横条只有 3px 高，命中区向外扩一小圈，指针不必精确对准。 */
+/* 横条只有 3px 高，命中区向外扩一圈，指针不必精确对准。 */
 .message-rail-tick::before {
   content: '';
   position: absolute;
-  inset: -3px -2px;
+  inset: -5px -6px;
 }
 .message-rail-tick:hover,
 .message-rail-tick:focus-visible,
@@ -69,11 +75,11 @@
   top: 50%;
   translate: 0 -50%;
   z-index: 1;
-  /* 浮窗与横条平移同时淡入并缓慢放大，用同一条缓动曲线；缩放原点贴着刻度条一侧。 */
+  /* 浮窗从右侧刻度条向左展开并淡入，收起时原路折回右侧。 */
   opacity: 0;
-  scale: .92;
+  clip-path: inset(-24px -24px -24px 92% round var(--radius-lg));
   transform-origin: 100% 50%;
-  transition: opacity var(--rail-duration) var(--rail-ease), scale var(--rail-duration) var(--rail-ease);
+  transition: opacity var(--rail-duration) var(--rail-ease), clip-path var(--rail-duration) var(--rail-ease);
   width: max-content;
   min-width: 10rem;
   max-width: min(17rem, 60vw);
@@ -145,7 +151,10 @@
 .message-rail-row:hover,
 .message-rail-row[data-hover],
 .message-rail-row:focus-visible { background: var(--panel-2); }
-.message-rail[data-phase="open"] .message-rail-panel { opacity: 1; scale: 1; }
+.message-rail[data-phase="open"] .message-rail-panel {
+  opacity: 1;
+  clip-path: inset(-24px -24px -24px -24px round var(--radius-lg));
+}
 /* 收起过程中浮窗不接收指针：否则鼠标扫过正在淡出的浮窗区域会把它重新展开。 */
 .message-rail[data-phase="closing"] .message-rail-panel { pointer-events: none; }
 /* 展开与收起期间横条只做平移，交互交给浮窗里的行。 */

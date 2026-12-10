@@ -2,6 +2,7 @@ import type { SessionInfo } from '../../types';
 
 /** 侧栏分组顺序固定为最近到更早，组内保持后端给出的排序。 */
 export const SESSION_GROUPS = [
+  { key: 'pinned', label: 'Pinned' },
   { key: 'today', label: 'Today' },
   { key: 'yesterday', label: 'Yesterday' },
   { key: 'week', label: 'Previous 7 days' },
@@ -24,8 +25,9 @@ function daysAgo(value: string | undefined, now: Date): number {
   return Math.round((startOfDay(now) - startOfDay(parsed)) / DAY);
 }
 
-/** 按最后一次活动所在自然日归类；未来时间戳按今天处理。 */
+/** 置顶会话归入独立分组；其余按最后一次活动所在自然日归类，未来时间戳按今天处理。 */
 export function sessionGroupKey(session: SessionInfo, now = new Date()): SessionGroupKey {
+  if (session.pinned_at) return 'pinned';
   const days = daysAgo(session.last_message_at ?? session.updated_at ?? session.started_at, now);
   if (days <= 0) return 'today';
   if (days === 1) return 'yesterday';

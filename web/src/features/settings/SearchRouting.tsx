@@ -6,12 +6,10 @@ import type { SearchProviderInfo } from '../../types';
 const MOVE_MS = 260;
 const MOVE_EASING = 'cubic-bezier(.2, .8, .2, 1)';
 
-/** 未就绪的本地服务为什么不能启用；与后端的 unconfigured 原因一一对应。 */
+/** 未就绪的本地服务为什么不能启用；简短单行展示，避免撑高列表行。 */
 const SETUP_HINTS: Record<string, string> = {
-  instance_url: 'Not configured: no SearXNG instance answers at the default address. '
-    + 'Start one or set search.searxng_base_url in config.toml.',
-  daemon: 'Cannot run on this device: the daemon is not running and npx was not found. '
-    + 'Start the daemon or install Node.js.',
+  instance_url: 'Set search.searxng_base_url in config.toml',
+  daemon: 'Start the daemon or install Node.js',
 };
 
 /** 列表里的轻量状态标签；未配置的本地服务优先于它的类型，暂停优先于 Key 状态。 */
@@ -33,22 +31,29 @@ function tagKind(provider: SearchProviderInfo): string {
 }
 
 /**
- * 让行从原位置滑到新位置（FLIP）。capture 在改动之前记下各行位置，随后的布局阶段
- * 按新旧位置差播放位移动画。行始终是同一个 DOM 节点，移动时焦点不会丢。
+ * 让行从原位置滑到新位置（FLIP）。记录每一行相对列表容器的 offsetTop，
+ * 无论通过行内按钮、拖动还是外部的 Discard / Restore defaults 改变顺序，
+ * 都会平滑过渡而不闪现，且不受滚动位置影响。
  */
 function useRouteFlip(order: string[]) {
   const list = useRef<HTMLDivElement | null>(null);
-  const before = useRef<Map<string, number>>(new Map());
-  const lastOrder = useRef(order);
+  const previous = useRef<Map<string, number>>(new Map());
+  const orderKey = order.join(',');
 
   useLayoutEffect(() => {
-    const previous = before.current;
-    before.current = new Map();
-    if (!previous.size || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    list.current?.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => {
-      if (typeof row.animate !== 'function') return;
-      const top = previous.get(row.dataset.row ?? '');
-      const shift = top === undefined ? 0 : top - row.getBoundingClientRect().top;
+    const container = list.current;
+    if (!container) return;
+    const prev = previous.current;
+    const next = new Map<string, number>();
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    container.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => {
+      const id = row.dataset.row;
+      if (!id) return;
+      const top = row.offsetTop;
+      next.set(id, top);
+      if (reduce || !prev.size || typeof row.animate !== 'function') return;
+      const before = prev.get(id);
+      const shift = before === undefined ? 0 : before - top;
       if (shift) {
         row.animate(
           [{ transform: `translateY(${shift}px)` }, { transform: 'none' }],
@@ -56,24 +61,10 @@ function useRouteFlip(order: string[]) {
         );
       }
     });
-  }, [order]);
+    previous.current = next;
+  }, [orderKey]);
 
-  // 顺序没有变化的提交会让记下的位置失效（例如开关只是打开了 Key 输入框）。
-  useLayoutEffect(() => {
-    if (lastOrder.current !== order) lastOrder.current = order;
-    else before.current = new Map();
-  });
-
-  return {
-    list,
-    capture() {
-      const tops = new Map<string, number>();
-      list.current?.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => {
-        if (row.dataset.row) tops.set(row.dataset.row, row.getBoundingClientRect().top);
-      });
-      before.current = tops;
-    },
-  };
+  return { list };
 }
 
 /**
@@ -118,7 +109,6 @@ export function SearchRouting({ order, providers, locked, onToggle, onMove, onDr
     const middle = rect.top + rect.height / 2;
     const upward = rows.indexOf(dragging) > rows.indexOf(target);
     if (upward ? event.clientY > middle : event.clientY < middle) return;
-    flip.capture();
     onDrop(dragging, target);
   }
 
@@ -133,11 +123,10 @@ export function SearchRouting({ order, providers, locked, onToggle, onMove, onDr
     const start = origin.current;
     origin.current = null;
     setDragging(null);
-    if (start) { flip.capture(); onReorder(start); }
+    if (start) onReorder(start);
   }
 
   function toggle(provider: SearchProviderInfo, on: boolean) {
-    if (!on || !provider.key_required || provider.has_key) flip.capture();
     onToggle(provider.id, !on);
   }
 
@@ -176,10 +165,10 @@ export function SearchRouting({ order, providers, locked, onToggle, onMove, onDr
           {label}
           {!provider.configured && <small>{SETUP_HINTS[provider.unconfigured]}</small>}
           {id === 'searxng' && provider.configured && (
-            <small>The instance URL is set in config.toml (search.searxng_base_url).</small>
+            <small>Configured in config.toml</small>
           )}
           {id === 'open_websearch' && daemon?.fetch_reason === 'mcp_transport' && (
-            <small>Cannot fetch pages over MCP (stdio) transport, so it is routed for search only.</small>
+            <small>MCP (stdio): search only</small>
           )}
         </span>
         <span className="search-route-tags">
@@ -189,12 +178,12 @@ export function SearchRouting({ order, providers, locked, onToggle, onMove, onDr
         <span className="search-route-actions">
           <span className="search-steps">
             <button type="button" className="search-step" aria-label={`Move ${label} up`} title="Move up"
-              disabled={locked || Boolean(dragging) || index === 0} onClick={() => { flip.capture(); onMove(id, -1); }}>
+              disabled={locked || Boolean(dragging) || index === 0} onClick={() => onMove(id, -1)}>
               <ArrowUpIcon size={18} />
             </button>
             <button type="button" className="search-step" aria-label={`Move ${label} down`} title="Move down"
               disabled={locked || Boolean(dragging) || index === enabled.length - 1}
-              onClick={() => { flip.capture(); onMove(id, 1); }}>
+              onClick={() => onMove(id, 1)}>
               <ArrowDownIcon size={18} />
             </button>
           </span>

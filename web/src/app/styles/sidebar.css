@@ -140,13 +140,21 @@
   50% { opacity: .5; }
 }
 
+.session-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-0);
+  margin-right: var(--space-1);
+}
+
+.session-pin,
 .session-delete {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
   width: 26px;
   height: 26px;
-  margin-right: var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -157,14 +165,40 @@
   transition: opacity .12s ease, color .12s ease, background .12s ease;
 }
 
+.session-pin.is-pinned { opacity: 1; color: var(--accent); }
+.session-row:hover .session-pin,
+.session-row:focus-within .session-pin,
 .session-row:hover .session-delete,
 .session-row:focus-within .session-delete { opacity: 1; }
+.session-pin:hover,
 .session-delete:hover { color: var(--text); background: var(--panel-3); }
+.session-pin.is-pinned:hover { color: var(--accent); background: var(--panel-3); }
 .sidebar-footer { display: grid; gap: var(--space-0); }
 .sidebar-mobile-actions { display: none; }
 .archive-link, .archive-controls { display: flex; align-items: center; gap: var(--space-3); }
-.archive-link { padding: var(--space-3); border: 0; background: transparent; color: var(--muted); font-size: var(--text-base); }
+.archive-link { padding: var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--text-base); }
 .archive-link:hover { color: var(--text); }
+.sidebar-action-dot {
+  margin-inline-start: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.sidebar-action-dot.is-attention { background: var(--danger); }
+.sidebar-action-dot.is-done { background: var(--ok); }
+.sidebar-action-badge {
+  margin-inline-start: auto;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
 .archive-panel { width: min(600px, 94vw); height: min(530px, 85dvh); display: flex; flex-direction: column; gap: var(--space-5); }
 .archive-list { min-height: 0; overflow: auto; display: grid; align-content: start; }
 .archive-list .session:hover { background: var(--panel-2); }
@@ -175,6 +209,7 @@
 
 /* 触屏设备在任何宽度下都可能没有悬停，包括平板和触屏笔记本。 */
 @media (hover: none) {
+  .session-pin,
   .session-delete { opacity: 1; }
 }
 

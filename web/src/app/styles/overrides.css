@@ -117,16 +117,8 @@
 /* 移动端 */
 
 @media (pointer: coarse) {
-  button:is(.icon-button, .context-dial, .session-delete, .attachment-remove, .send, .stop, .jump-to-bottom button),
-  .settings-dialog button {
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .settings-nav button {
-    -webkit-user-select: none;
-    user-select: none;
-  }
   .icon-button:enabled:active,
+  .archive-link:enabled:active,
   .settings-nav button:enabled:not(.active):active { background-color: var(--panel-2); }
   .code-head button { min-height: 34px; padding: 0 var(--space-4); }
   .queued-action { min-height: 32px; padding: 0 var(--space-3); }
@@ -165,7 +157,8 @@
   .session-list { overscroll-behavior-y: contain; }
   .session { min-height: 44px; }
   .sessions-toggle { display: inline-flex; }
-  /* 对没有悬停的触屏设备，删除入口须保持可见。 */
+  /* 对没有悬停的触屏设备，置顶与归档入口须保持可见。 */
+  .session-pin,
   .session-delete { opacity: 1; width: 32px; height: 32px; font-size: var(--text-xl); }
   .thread {
     --composer-radius: 24px;

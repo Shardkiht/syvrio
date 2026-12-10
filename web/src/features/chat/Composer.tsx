@@ -11,7 +11,7 @@ import { SurfacePresence } from '../../shared/SurfacePresence';
 import { clipboardFiles, uniqueDraftFiles } from './draftAttachments';
 import { schedulePersist } from './drafts';
 import { DraftAttachmentIcon, isPreviewableImageFile } from './AttachmentImage';
-import { PlusIcon, SendIcon, StopIcon } from '../../shared/Icons';
+import { PlusIcon, SendStopIcon } from '../../shared/Icons';
 
 /** 首页输入框下的快捷命令，按显示顺序排列。 */
 const STARTER_COMMANDS = ['model', 'status', 'help', 'sessions'];
@@ -26,7 +26,6 @@ export const Composer = memo(function Composer({
   stopping = false,
   checkingSelection = false,
   onSendAfterSelection,
-  progress,
   newChat = false,
   contextUsage,
   meterReading,
@@ -58,7 +57,7 @@ export const Composer = memo(function Composer({
   stopping?: boolean;
   checkingSelection?: boolean;
   onSendAfterSelection?: (text: string, files: readonly File[], handedOff: () => void) => Promise<void>;
-  progress: string;
+  progress?: string;
   newChat?: boolean;
   contextUsage?: ContextUsage | null;
   meterReading?: MutableRefObject<MeterReading | null>;
@@ -338,11 +337,6 @@ export const Composer = memo(function Composer({
         void addFiles(selection);
       }
     }}>
-      {busy && (
-        <div className="progress" data-testid="progress">
-          <span>{progress || 'Working...'}</span>
-        </div>
-      )}
       <QueuedStrip
         items={queued}
         paused={queuePaused}
@@ -449,7 +443,7 @@ export const Composer = memo(function Composer({
                 disabled={stopping || waitingToSend || (!busy && checkingFiles) || (checkingSelection && !canOpenDuringSelection(value) && (!onSendAfterSelection || busy || commandDraft)) || (!busy && !hasDraft)}
                 aria-label={busy ? (stopping ? 'Stopping' : 'Stop') : 'Send'}
                 title={busy ? (stopping ? 'Stop request in flight' : 'Stop generating') : 'Send'}>
-                {busy ? <StopIcon size={18} /> : <SendIcon />}
+                <SendStopIcon busy={busy} />
               </button>
             </div>
           </div>
