@@ -35,7 +35,7 @@ function tagKind(provider: SearchProviderInfo): string {
  * 无论通过行内按钮、拖动还是外部的 Discard / Restore defaults 改变顺序，
  * 都会平滑过渡而不闪现，且不受滚动位置影响。
  */
-function useRouteFlip(order: string[]) {
+function useRouteFlip(order: string[], active: boolean) {
   const list = useRef<HTMLDivElement | null>(null);
   const previous = useRef<Map<string, number>>(new Map());
   const orderKey = order.join(',');
@@ -43,10 +43,21 @@ function useRouteFlip(order: string[]) {
   useLayoutEffect(() => {
     const container = list.current;
     if (!container) return;
+    if (!active || container.closest('[hidden]')) {
+      previous.current = new Map();
+      return;
+    }
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-row]'));
+    // 隐藏态或尚未完成布局时所有行 offsetTop 均为 0，跳过记录以避免首次重排时整表从顶部飞入。
+    const hasLayout = rows.length <= 1 || rows.some((row) => row.offsetTop > 0 || row.offsetHeight > 0);
+    if (!hasLayout) {
+      previous.current = new Map();
+      return;
+    }
     const prev = previous.current;
     const next = new Map<string, number>();
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    container.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => {
+    rows.forEach((row) => {
       const id = row.dataset.row;
       if (!id) return;
       const top = row.offsetTop;
@@ -62,7 +73,7 @@ function useRouteFlip(order: string[]) {
       }
     });
     previous.current = next;
-  }, [orderKey]);
+  }, [orderKey, active]);
 
   return { list };
 }
@@ -71,7 +82,9 @@ function useRouteFlip(order: string[]) {
  * 路由与优先级：一家供应商一行、一个开关。开着的行按优先级从高到低排列，其余的
  * 列在“Not enabled”之后。所有更改只改草稿，由父组件统一保存。
  */
-export function SearchRouting({ order, providers, locked, onToggle, onMove, onDrop, onReorder }: {
+export function SearchRouting({ active = true, order, providers, locked, onToggle, onMove, onDrop, onReorder }: {
+  /** 面板是否可见；隐藏态跳过位置采集，避免从 0 偏移触发误动画。 */
+  active?: boolean;
   /** 已启用的供应商，按优先级排列。 */
   order: string[];
   providers: SearchProviderInfo[];
@@ -85,7 +98,7 @@ export function SearchRouting({ order, providers, locked, onToggle, onMove, onDr
 }) {
   const [dragging, setDragging] = useState<string | null>(null);
   const origin = useRef<string[] | null>(null);
-  const flip = useRouteFlip(order);
+  const flip = useRouteFlip(order, active);
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
   const enabled = order.filter((id) => byId.has(id));
   const parked = providers.filter((provider) => !order.includes(provider.id));

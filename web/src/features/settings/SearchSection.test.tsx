@@ -760,6 +760,41 @@ describe('search settings section', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Backend offline');
     expect(screen.queryByTestId('search-unsaved')).toBeNull();
   });
+
+  it('does not animate rows from zero offset on first reorder after mounting hidden', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    const offsetTop = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.closest('[hidden]')) return 0;
+      const list = this.parentElement;
+      if (!this.dataset.row || !list) return 0;
+      const siblings = Array.from(list.querySelectorAll<HTMLElement>('[data-row]'));
+      return siblings.indexOf(this) * 48;
+    });
+    const animated: Array<{ id: string; transform: string }> = [];
+    const originalAnimate = HTMLElement.prototype.animate;
+    HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement, keyframes: Keyframe[] | PropertyIndexedKeyframes | null) {
+      const first = Array.isArray(keyframes) ? keyframes[0] : null;
+      animated.push({ id: this.dataset.row ?? '', transform: String(first?.transform ?? '') });
+      return { cancel: vi.fn() } as unknown as Animation;
+    }) as typeof HTMLElement.prototype.animate;
+    try {
+      const { rerender } = render(<SearchSection active={false} />);
+      await screen.findByTestId('search-route-exa');
+      // 隐藏态完成挂载后切到可见态：仅采集真实位置，不应触发任何位移动画。
+      rerender(<SearchSection active />);
+      expect(animated).toEqual([]);
+
+      // 首次交换前两行：只有被交换的两行按 ±48px 移动，其他行不动（不会从 0 飞下）。
+      fireEvent.click(within(screen.getByTestId('search-route-exa')).getByRole('button', { name: 'Move Exa up' }));
+      expect(animated).toEqual([
+        { id: 'exa', transform: 'translateY(48px)' },
+        { id: 'open_websearch', transform: 'translateY(-48px)' },
+      ]);
+    } finally {
+      offsetTop.mockRestore();
+      HTMLElement.prototype.animate = originalAnimate;
+    }
+  });
 });
 
 describe('settings panel integration', () => {
