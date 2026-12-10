@@ -229,8 +229,12 @@ def test_system_prompt_includes_current_date(tmp_path):
     runtime, _ = build_runtime(tmp_path, FakeChatModel([AssistantTurn(content="好")]))
     runtime.ask("今天几号")
 
-    system_message = runtime.model.calls[0][0][0]["content"]
-    assert date.today().isoformat() in system_message
+    messages = runtime.model.calls[0][0]
+    system_message = messages[0]["content"]
+    user_message = messages[-1]["content"]
+    assert "[YYYY-MM-DD HH:MM Day UTC±HH:MM]" in system_message
+    assert date.today().isoformat() in user_message
+    assert user_message.endswith("\n今天几号")
 
 
 def test_resume_restores_prior_messages_for_model(tmp_path):
@@ -250,10 +254,10 @@ def test_resume_restores_prior_messages_for_model(tmp_path):
     resumed.resume(session_id)
     resumed.ask("第二问")
 
-    contents = [message.get("content") for message in model.calls[0][0]]
-    assert "第一问" in contents
+    contents = [message.get("content") or "" for message in model.calls[0][0]]
+    assert any(item.endswith("\n第一问") for item in contents)
     assert "第一次回答" in contents
-    assert "第二问" in contents
+    assert any(item.endswith("\n第二问") for item in contents)
 
 
 def test_undo_excludes_original_turn_from_next_model_call(tmp_path):
@@ -264,9 +268,9 @@ def test_undo_excludes_original_turn_from_next_model_call(tmp_path):
     assert runtime.undo() == "原始提问"
     runtime.ask("编辑后的提问")
 
-    contents = [message.get("content") for message in model.calls[1][0]]
-    assert "编辑后的提问" in contents
-    assert "原始提问" not in contents
+    contents = [message.get("content") or "" for message in model.calls[1][0]]
+    assert any(item.endswith("\n编辑后的提问") for item in contents)
+    assert not any("原始提问" in item for item in contents)
     assert "旧回答" not in contents
     assert runtime.current.user_texts() == ["编辑后的提问"]
     assert any(record.get("type") == "undo" for record in runtime.current.records)
@@ -640,7 +644,7 @@ def test_auto_recall_injects_long_term_memory(tmp_path):
         if "<long_term_memory>" in m["content"] and m["role"] == "user"
     )
     assert entry.text in messages[i]["content"] and "raw_markdown" not in messages[i]["content"]
-    assert messages[i + 1]["content"] == "我喜欢清淡吗"
+    assert messages[i + 1]["content"].endswith("\n我喜欢清淡吗")
 
 
 def test_auto_recall_uses_recent_context_for_followup(tmp_path, monkeypatch):
@@ -1424,7 +1428,7 @@ def test_overflowing_tool_batch_uses_session_summary_and_keeps_original(
     assert reply.compacted and phases == ["running", "done"]
     assert len(summaries) == 1 and page in summaries[0] and question in summaries[0]
     sent = model.calls[1][0]
-    assert any(m["content"] == question for m in sent)
+    assert any((m["content"] or "").endswith(f"\n{question}") for m in sent)
     assert "已读到终点" in str(sent)
     if max_steps == 1:
         assert "不要再调用工具" in str(sent) and not model.calls[1][1]

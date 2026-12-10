@@ -47,7 +47,32 @@ def utc_timestamp() -> str:
     return serialize_timestamp(utc_now().replace(microsecond=0))
 
 
+_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
 def format_local_timestamp(
     value: str | None, pattern: str = "%Y-%m-%d %H:%M", *, zone: tzinfo | None = None
 ) -> str:
     return parse_timestamp(value).astimezone(zone).strftime(pattern) if value else ""
+
+
+def format_prompt_timestamp(
+    value: str | datetime | None = None, *, zone: tzinfo | None = None
+) -> str:
+    """生成纯 ASCII 英文标准时间头，精度到分钟，不依赖系统 locale 或 tzdata。"""
+    if value is None:
+        moment = utc_now().astimezone(zone)
+    elif isinstance(value, datetime):
+        moment = _as_utc(value).astimezone(zone)
+    else:
+        moment = parse_timestamp(value).astimezone(zone)
+    offset = moment.utcoffset()
+    if offset is None:
+        tz_label = "UTC+00:00"
+    else:
+        total_minutes = int(offset.total_seconds() // 60)
+        sign = "+" if total_minutes >= 0 else "-"
+        hours, minutes = divmod(abs(total_minutes), 60)
+        tz_label = f"UTC{sign}{hours:02d}:{minutes:02d}"
+    weekday = _WEEKDAYS[moment.weekday()]
+    return f"[{moment.strftime('%Y-%m-%d %H:%M')} {weekday} {tz_label}]"

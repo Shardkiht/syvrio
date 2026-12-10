@@ -29,7 +29,7 @@ from ....infra.observability.latency import TurnLatency, elapsed_ms
 from ....infra.persistence.attachments import AttachmentBatch
 from ....infra.security.secrets import redact_secrets
 from ....shared.errors import ErrorMessage
-from .context import estimate_tool_tokens, record_to_message
+from .context import estimate_tool_tokens, format_user_content, record_to_message
 from .evidence import RecallContext
 from .file_tools import document_paths
 from .insertion import TurnInsertion
@@ -281,8 +281,18 @@ def run_turn(
     if not paths:
         runtime._meter_tools = runtime._tool_settings(), schema_tokens
     system_prompt = runtime._system_prompt()
-    user_text = text
-    current_input = attachments.model_content(text) if attachments else text
+    current_at = next(
+        (
+            item.get("at")
+            for item in reversed(session.records)
+            if item.get("id") == message_id and item.get("at")
+        ),
+        None,
+    )
+    user_text = format_user_content(text, current_at)
+    current_input = format_user_content(
+        attachments.model_content(text) if attachments else text, current_at
+    )
     additional_inputs: list[dict] = []
 
     def prepare_context(tool_tokens: int, active_plan: ContextPlan | None = None) -> ContextPlan:
@@ -291,6 +301,7 @@ def run_turn(
             system_prompt,
             current_input,
             current_id=message_id,
+            current_at="",
             memory_context=memory_context,
             on_compaction=on_compaction,
             tool_tokens=tool_tokens,
@@ -405,8 +416,9 @@ def run_turn(
             session,
             {"type": "message", "id": new_message_id(), "turn_root": message_id, **candidate},
         )
-        additional_inputs.append(candidate)
-        plan.messages.append(_message_from_record(message))
+        stamped = _message_from_record(message)
+        additional_inputs.append(stamped)
+        plan.messages.append(stamped)
         insertion.settle(applied=True)
         if on_inserted is not None:
             on_inserted(message["id"], text)
