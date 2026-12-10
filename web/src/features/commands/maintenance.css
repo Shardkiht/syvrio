@@ -9,7 +9,7 @@
   background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: var(--leading-tight);
 }
 .maintenance-tab:hover:enabled,
@@ -60,7 +60,7 @@
   background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: var(--leading-tight);
 }
 .maintenance-embedded-bar button:hover:enabled { border-color: var(--accent); }
