@@ -40,7 +40,7 @@ pytestmark = pytest.mark.web
 BASE_URL = "http://127.0.0.1:8765"
 SETTINGS = "/api/search/settings"
 ROUTING = "/api/search/routing"
-PROVIDER_IDS = ["open_websearch", "anysearch", "parallel_mcp", "searxng", "tavily", "exa", "you"]
+PROVIDER_IDS = ["open_websearch", "anysearch", "parallel_mcp", "searxng", "tavily", "exa", "you", "zhihu", "zhihu_global"]
 # 入口配置里带有注释：保存路由不得把它们抹掉。
 CONFIG = """\
 # 开发环境配置
