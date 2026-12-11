@@ -90,7 +90,7 @@ class ZhihuGlobalSearchProvider(_ZhihuProvider):
 
 
 class _ZhihuQuota:
-    """两个搜索池共享同一 Access Secret，聚合为一条额度；routing 仍保持两个 provider。"""
+    """两个 APIID 共用同一个额度池，只报一份额度；routing 仍保持两个 provider。"""
 
     name = NAME
     api_ids = ("zhihu_search", "global_search")
@@ -132,9 +132,11 @@ class _ZhihuQuota:
         }
         if set(rows) != set(self.api_ids):
             raise ProviderError(self.name, ProviderErrorKind.BAD_RESPONSE, "额度响应缺少目标 API")
-        # 两个搜索池都计入共享额度；任一项未知则整体视为未知。
-        limit = sum(_number(rows[i], "TotalQuota") or 0 for i in self.api_ids)
-        remaining = sum(_number(rows[i], "RemainingQuota") or 0 for i in self.api_ids)
+        # 两个 APIID 共用同一个额度池，各自返回相同的 TotalQuota/RemainingQuota；
+        # 取其中之一即可，绝不能相加（相加会让额度凭空翻倍）。
+        shared = rows[self.api_ids[0]]
+        limit = _number(shared, "TotalQuota")
+        remaining = _number(shared, "RemainingQuota")
         return QuotaSnapshot(
             provider=self.name,
             limit=limit,

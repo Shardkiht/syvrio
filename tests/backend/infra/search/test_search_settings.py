@@ -361,6 +361,18 @@ def test_changing_or_removing_a_key_clears_the_cached_quota(tmp_path):
     assert rig.by_id()["tavily"].quota is None
 
 
+def test_removing_a_shared_key_drops_the_whole_group_from_routing(tmp_path):
+    # 知乎站内与全网共用同一凭据：删 Key 要整组移出路由，避免留下无 Key 的 zhihu_global。
+    keys = {**ALL_KEYS, "ZHIHU_ACCESS_SECRET": "synthetic-zhihu"}
+    search = local_search(providers=["zhihu", "zhihu_global", "tavily"])
+    rig = Rig(tmp_path, keys, search=search, fetch=())
+
+    rig.service.remove_key("zhihu")
+
+    assert "ZHIHU_ACCESS_SECRET" not in rig.keys
+    assert rig.config.search.providers == ["tavily"]
+
+
 # ---------- 路由保存与恢复默认 ----------
 
 

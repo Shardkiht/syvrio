@@ -109,6 +109,8 @@ class QuotaSnapshotResponse(BaseModel):
     # upstream：官方额度接口；headers：正常请求响应头的被动采集。
     source: str
     at: float
+    # 数值单位：空串表示计数（次）；usd_cents 表示美分金额。
+    unit: str = ""
 
 
 class ProviderUsageResponse(BaseModel):

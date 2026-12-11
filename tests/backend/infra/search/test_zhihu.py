@@ -103,7 +103,7 @@ def test_malformed_items_fail(provider_cls):
     assert caught.value.kind == ProviderErrorKind.BAD_RESPONSE
 
 
-def test_quota_merges_both_search_pools():
+def test_quota_reports_the_shared_pool_without_summing():
     seen = []
 
     def handler(request):
@@ -113,8 +113,9 @@ def test_quota_merges_both_search_pools():
             json={
                 "Code": 0,
                 "Data": [
+                    # 两个 APIID 共用同一个 5000 池，分别返回相同的读数。
                     {"APIID": "zhihu_search", "TotalQuota": 5000, "RemainingQuota": 4998},
-                    {"APIID": "global_search", "TotalQuota": 5000, "RemainingQuota": 4999},
+                    {"APIID": "global_search", "TotalQuota": 5000, "RemainingQuota": 4998},
                 ],
             },
         )
@@ -122,8 +123,9 @@ def test_quota_merges_both_search_pools():
     source = ZhihuQuota(lambda _: KEY, client_factory=factory(handler), clock=lambda: 1758470400)
     snapshot = source.quota()
     assert snapshot.provider == "zhihu"
-    assert snapshot.limit == 10000
-    assert snapshot.remaining == 9997
+    # 共享池只取一份：5000 / 4998，而不是相加后的 10000 / 9996。
+    assert snapshot.limit == 5000
+    assert snapshot.remaining == 4998
     assert snapshot.window == "daily"
     assert dict(seen[0].url.params) == {"APIIDs": "zhihu_search,global_search"}
 

@@ -54,6 +54,13 @@ LOCAL_AUTH = "local"
 PROBE_TTL = 60.0
 
 
+def shared_key_providers(key_env: str) -> set[str]:
+    """共用同一凭据条目的供应商（如知乎站内与全网）：增删 Key 要整组处理。"""
+    if not key_env:
+        return set()
+    return {name for name, spec in PROVIDERS.items() if spec.key_env == key_env}
+
+
 def tidy_names(names: Sequence[str]) -> list[str]:
     """去掉空白项与重复项，保持先后顺序。"""
     return list(dict.fromkeys(name.strip() for name in names if name.strip()))
@@ -311,10 +318,12 @@ class SearchSettingsService:
             )
         if not self.save_key(spec.key_env, key):
             raise SearchSettingsError("key_save_failed", provider=provider_id)
-        self.quotas.clear(provider_id)
-        # 换 Key 通常意味着额度或账号已恢复：清掉此前因额度不足留下的暂停。
-        if self.pauses.get(provider_id):
-            self.pauses.resume(provider_id)
+        # 共用同一凭据的供应商（如知乎站内与全网）一起清：换 Key 通常意味着
+        # 额度或账号已恢复，清掉缓存的额度与因额度不足留下的暂停。
+        for name in shared_key_providers(spec.key_env):
+            self.quotas.clear(name)
+            if self.pauses.get(name):
+                self.pauses.resume(name)
         return self.view()
 
     def remove_key(self, provider_id: str) -> SettingsUpdate:
@@ -323,14 +332,16 @@ class SearchSettingsService:
             raise SearchSettingsError("key_not_supported", provider=provider_id)
         if self.read_key(spec.key_env) and not self.delete_key(spec.key_env):
             raise SearchSettingsError("key_delete_failed", provider=provider_id)
-        self.quotas.clear(provider_id)
-        if self.pauses.get(provider_id):
-            self.pauses.resume(provider_id)
+        shared = shared_key_providers(spec.key_env)
+        for name in shared:
+            self.quotas.clear(name)
+            if self.pauses.get(name):
+                self.pauses.resume(name)
         if spec.optional_key:
             # 可选 Key 的供应商回到匿名模式，路由保持不变。
             return SettingsUpdate(self.view(), False)
-        search = [name for name in self.config.search.providers if name != provider_id]
-        fetch = [name for name in self.config.fetch.providers if name != provider_id]
+        search = [name for name in self.config.search.providers if name not in shared]
+        fetch = [name for name in self.config.fetch.providers if name not in shared]
         if len(search) == len(self.config.search.providers) and len(fetch) == len(
             self.config.fetch.providers
         ):
