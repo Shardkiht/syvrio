@@ -39,7 +39,7 @@ function provider(id: string, patch: Partial<SearchProviderInfo> = {}): SearchPr
     search: true,
     fetch: id !== 'searxng',
     fetch_reason: id === 'searxng' ? 'unsupported' : '',
-    key_env: cloud ? CLOUD_ENV[id] : '',
+    credential_name: cloud ? CLOUD_ENV[id] : '',
     key_required: REQUIRED.has(id),
     has_key: false,
     auth_mode: id === 'open_websearch' ? 'local' : 'anonymous',
@@ -209,7 +209,7 @@ describe('search settings section', () => {
       ...keyed('tavily'),
       id: 'zhihu',
       label: 'Zhihu',
-      key_env: shared,
+      credential_name: shared,
       key_required: true,
       quota_supported: true,
       quota: quotaOf('zhihu'),
@@ -218,7 +218,7 @@ describe('search settings section', () => {
       ...keyed('tavily'),
       id: 'zhihu_global',
       label: 'Zhihu Global',
-      key_env: shared,
+      credential_name: shared,
       key_required: true,
     };
     vi.spyOn(api, 'searchSettings').mockResolvedValue({
@@ -461,7 +461,7 @@ describe('search settings section', () => {
     expect(selectedTab()).toBe('search-tab-quota');
     expect(within(card('you')).getByText(/You\.com needs an API key first\. Saving one adds it to the end of the routing\./))
       .toBeTruthy();
-    expect(within(form).getByText('You.com API key (YDC_API_KEY)')).toBeTruthy();
+    expect(within(form).getByText('You.com API key')).toBeTruthy();
     expect(isDisabled(within(form).getByRole('button', { name: 'Save' }))).toBe(true);
     expect(put).not.toHaveBeenCalled();
 

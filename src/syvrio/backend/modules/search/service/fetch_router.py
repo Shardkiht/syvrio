@@ -123,7 +123,7 @@ def build_fetch_registry(
             )
         else:
             spec = PROVIDERS[name]
-            api_key = read_key(spec.key_env) if spec.key_env else ""
+            api_key = read_key(spec.credential_name) if spec.credential_name else ""
             if not api_key and not spec.optional_key:
                 # 未配置 Key 的厂商直接跳过：不参与尝试，也不报错。
                 continue

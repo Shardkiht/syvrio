@@ -149,7 +149,7 @@ class YouQuota:
         self._clock = clock
 
     def quota(self) -> QuotaSnapshot:
-        key = self._read_key(PROVIDERS[NAME].key_env)
+        key = self._read_key(PROVIDERS[NAME].credential_name)
         if not key:
             # 没有 Key 不发请求：上游只会回 401。
             raise ProviderError(NAME, ProviderErrorKind.AUTH, "未配置 API Key")

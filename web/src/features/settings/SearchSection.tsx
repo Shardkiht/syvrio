@@ -54,14 +54,14 @@ const STALE_CODES: string[] = [
  * Key 与暂停恢复立即生效。
  */
 /**
- * 共用同一凭据（key_env）的云端供应商（如知乎站内 + 全网）在 Keys & quota 只显示一张卡：
+ * 共用同一凭据（credential_name）的云端供应商（如知乎站内 + 全网）在 Keys & quota 只显示一张卡：
  * 保留有官方额度的那个作代表（否则取第一个），其余不单独出现；路由页签仍按 provider 分开。
  */
 function mergeSharedCredentialCards(providers: SearchProviderInfo[]): SearchProviderInfo[] {
   const order: string[] = [];
   const groups = new Map<string, SearchProviderInfo[]>();
   for (const provider of providers) {
-    const key = provider.key_env || `id:${provider.id}`;
+    const key = provider.credential_name || `id:${provider.id}`;
     const members = groups.get(key);
     if (members) members.push(provider);
     else {

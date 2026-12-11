@@ -75,7 +75,7 @@ def _dry_report(config) -> list[dict]:
     ):
         for name in listed:
             spec = PROVIDERS.get(name)
-            key_name = spec.key_env if spec else None
+            key_name = spec.credential_name if spec else None
             key_present = None if key_name is None else bool(read_api_key(key_name))
             would_register = bool(
                 spec

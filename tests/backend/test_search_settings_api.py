@@ -167,7 +167,7 @@ def test_the_view_describes_every_provider_and_never_carries_key_material(client
     # 云端供应商恒为已配置；本地服务要看运行条件。
     assert (tavily["configured"], tavily["unconfigured"]) == (True, "")
     local = provider(view, "open_websearch")
-    assert (local["kind"], local["auth_mode"], local["has_key"], local["key_env"]) == (
+    assert (local["kind"], local["auth_mode"], local["has_key"], local["credential_name"]) == (
         "local",
         "local",
         False,

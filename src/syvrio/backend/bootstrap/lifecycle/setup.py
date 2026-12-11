@@ -32,7 +32,9 @@ from ...infra.security.credentials import delete_api_key, save_api_key
 from .maintenance import configured_maintenance, prepare_vault_runtime
 
 SEARCH_PROVIDER_LABELS = {name: spec.label for name, spec in PROVIDERS.items()}
-SEARCH_KEY_ENVS = {name: spec.key_env for name, spec in PROVIDERS.items() if spec.key_env}
+SEARCH_CREDENTIAL_NAMES = {
+    name: spec.credential_name for name, spec in PROVIDERS.items() if spec.credential_name
+}
 ANONYMOUS_SEARCH_PROVIDERS = {name for name, spec in PROVIDERS.items() if spec.optional_key}
 
 

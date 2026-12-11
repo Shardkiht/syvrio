@@ -28,7 +28,7 @@ _FETCH_EXTERNALS = {"tavily", "exa", "you"}
 @pytest.fixture
 def provider_keys(isolate_llm_credentials):
     for name in _SEARCH_EXTERNALS:
-        isolate_llm_credentials[PROVIDERS[name].key_env] = KEY
+        isolate_llm_credentials[PROVIDERS[name].credential_name] = KEY
     return isolate_llm_credentials
 
 
@@ -157,7 +157,7 @@ def test_smoke_script_live_requires_single_provider(tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
-    "name,key_env",
+    "name,credential_name",
     [
         ("anysearch", "ANYSEARCH_API_KEY"),
         ("parallel_mcp", "PARALLEL_API_KEY"),
@@ -168,10 +168,10 @@ def test_fetch_smoke_dry_optional_key_and_one_live_call(
     tmp_path,
     capsys,
     name,
-    key_env,
+    credential_name,
 ):
     module = _load_smoke_module()
-    monkeypatch.setenv(key_env, KEY)
+    monkeypatch.setenv(credential_name, KEY)
     config = Config(vault=tmp_path, fetch=FetchConfig(providers=[name]))
     args = ["--provider", name, "--operation", "fetch"]
     assert module.main(args, config=config) == 0

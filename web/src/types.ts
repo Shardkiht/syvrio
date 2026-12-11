@@ -225,7 +225,7 @@ export interface SearchProviderInfo {
   fetch: boolean;
   /** 当前不能抓取的原因；可抓取时为空串。 */
   fetch_reason: '' | 'unsupported' | 'mcp_transport';
-  key_env: string;
+  credential_name: string;
   key_required: boolean;
   /** 后端只报告是否已配置，永不返回 Key 本身。 */
   has_key: boolean;

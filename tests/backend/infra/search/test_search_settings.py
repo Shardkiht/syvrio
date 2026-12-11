@@ -256,7 +256,7 @@ def test_view_describes_every_provider_without_key_material(tmp_path):
         "zhihu_global",
     ]
     tavily = rows["tavily"]
-    assert (tavily.label, tavily.kind, tavily.key_env, tavily.key_required) == (
+    assert (tavily.label, tavily.kind, tavily.credential_name, tavily.key_required) == (
         "Tavily",
         "cloud",
         "TAVILY_API_KEY",
@@ -278,13 +278,13 @@ def test_view_describes_every_provider_without_key_material(tmp_path):
         True,
     )
     anysearch = rows["anysearch"]
-    assert (anysearch.key_required, anysearch.has_key, anysearch.key_env) == (
+    assert (anysearch.key_required, anysearch.has_key, anysearch.credential_name) == (
         False,
         False,
         "ANYSEARCH_API_KEY",
     )
     daemon = rows["open_websearch"]
-    assert (daemon.label, daemon.kind, daemon.key_env, daemon.key_required) == (
+    assert (daemon.label, daemon.kind, daemon.credential_name, daemon.key_required) == (
         "open-websearch",
         "local",
         "",
@@ -296,7 +296,7 @@ def test_view_describes_every_provider_without_key_material(tmp_path):
     assert (searxng.label, searxng.kind, searxng.auth_mode) == ("SearXNG", "self_hosted", "local")
     assert (searxng.fetch, searxng.fetch_reason) == (False, "unsupported")
     assert (searxng.configured, searxng.unconfigured) == (False, "instance_url")
-    assert rows["you"].key_env == "YDC_API_KEY"
+    assert rows["you"].credential_name == "YDC_API_KEY"
     # 接口客户端用英文展示名；视图里绝不出现 Key 本身。
     assert all(row.label.isascii() for row in rows.values())
     assert "synthetic-secret-value" not in repr(view)

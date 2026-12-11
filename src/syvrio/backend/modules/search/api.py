@@ -127,7 +127,7 @@ class SearchProviderResponse(BaseModel):
     fetch: bool
     # 当前不能抓取的原因；可抓取时为空串。
     fetch_reason: Literal["", "unsupported", "mcp_transport"]
-    key_env: str
+    credential_name: str
     key_required: bool
     # 只报告是否已配置，绝不返回 Key 本身。
     has_key: bool

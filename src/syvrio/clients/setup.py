@@ -9,7 +9,7 @@ from pathlib import Path
 from syvrio.backend.bootstrap.lifecycle.setup import (
     ANONYMOUS_SEARCH_PROVIDERS,
     PRESETS,
-    SEARCH_KEY_ENVS,
+    SEARCH_CREDENTIAL_NAMES,
     SEARCH_PROVIDER_LABELS,
     ProviderPreset,
     SetupSession,
@@ -204,7 +204,7 @@ def _configure_search_provider(setup: SetupSession, messages: list[str]) -> None
     name = _select("选择厂商", choices)
     if name is None:
         raise KeyboardInterrupt
-    env_name = SEARCH_KEY_ENVS.get(name)
+    env_name = SEARCH_CREDENTIAL_NAMES.get(name)
     if name == "searxng":
         _console().print(
             "[dim]自托管 SearXNG 无需 API Key；请确认实例已在 settings.yml 启用 JSON 输出。[/dim]"
