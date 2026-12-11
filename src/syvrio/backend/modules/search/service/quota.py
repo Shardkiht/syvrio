@@ -102,7 +102,12 @@ class QuotaSnapshots:
             pass
 
     def current(self, provider: str) -> QuotaSnapshot | None:
-        """缓存里的快照；优先返回未过期的官方额度，其次回退到响应头快照，不访问上游。"""
+        """缓存里的快照；从不访问上游。
+
+        优先返回未过期的官方额度，其次有效的限流头快照；都已过期时仍回退到最近的
+        官方额度旧快照，让首屏尽量显示上次结果而非空白（是否陈旧由 updated 时间戳体现）。
+        限流头按窗口失效，过期后不再回退。真正刷新走 refresh()。
+        """
         with self._lock:
             upstream = self._upstream.get(provider)
             headers = self._headers.get(provider)
@@ -112,7 +117,8 @@ class QuotaSnapshots:
         # 响应头快照每次真实请求都会覆盖，保留到下一次请求；已知重置时间的，过了就作废。
         if headers is not None and (headers.reset_at is None or now < headers.reset_at):
             return headers
-        return None
+        # 官方额度虽已过 TTL，仍作为首屏缓存回退，避免展示层明明有历史数据却显示为空。
+        return upstream
 
     def refresh(self, provider: str) -> tuple[bool, QuotaSnapshot | None]:
         """显式刷新。返回 (是否支持官方查询, 快照)；不支持时只回缓存，不发请求。"""

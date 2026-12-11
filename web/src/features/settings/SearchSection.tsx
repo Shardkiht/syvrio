@@ -53,6 +53,28 @@ const STALE_CODES: string[] = [
  * Keys & quota 管云端供应商的 Key 与额度。路由更改先进草稿，点保存才写入；
  * Key 与暂停恢复立即生效。
  */
+/**
+ * 共用同一凭据（key_env）的云端供应商（如知乎站内 + 全网）在 Keys & quota 只显示一张卡：
+ * 保留有官方额度的那个作代表（否则取第一个），其余不单独出现；路由页签仍按 provider 分开。
+ */
+function mergeSharedCredentialCards(providers: SearchProviderInfo[]): SearchProviderInfo[] {
+  const order: string[] = [];
+  const groups = new Map<string, SearchProviderInfo[]>();
+  for (const provider of providers) {
+    const key = provider.key_env || `id:${provider.id}`;
+    const members = groups.get(key);
+    if (members) members.push(provider);
+    else {
+      groups.set(key, [provider]);
+      order.push(key);
+    }
+  }
+  return order.map((key) => {
+    const members = groups.get(key)!;
+    return members.find((item) => item.quota_supported) ?? members[0];
+  });
+}
+
 export function SearchSection({ active }: { active: boolean }) {
   const { settings, loaded, loadError, accept, patch, reload } = useSearchSettings();
   const [tab, setTab] = useState<SearchTab>('routing');
@@ -63,7 +85,7 @@ export function SearchSection({ active }: { active: boolean }) {
   const [keyPrompt, setKeyPrompt] = useState<SearchKeyPrompt | null>(null);
   const [autoRefreshingIds, setAutoRefreshingIds] = useState<ReadonlySet<string>>(() => new Set());
   const mounted = useRef(true);
-  const autoRefreshed = useRef<Set<string>>(new Set());
+  const lastAutoRefresh = useRef(0);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -72,19 +94,20 @@ export function SearchSection({ active }: { active: boolean }) {
     if (settings && draft === null) setDraft(draftFrom(settings));
   }, [settings, draft]);
 
-  // 设置面板一打开（拿到供应商列表后），就并发预刷新支持官方额度接口且已配 Key 的供应商。
+  // 每次进入 Search 分区（或拿到供应商列表）时，并发刷新支持官方额度且已配 Key 的供应商。
+  // 用时间节流避免分区内反复切换轰炸上游；失败不记缓存，下次进入会重新尝试。
   useEffect(() => {
+    if (!active) return;
     const list = settings?.providers;
     if (!list) return;
-    for (const provider of list) {
-      if (!provider.has_key) autoRefreshed.current.delete(provider.id);
-    }
     const targets = list.filter(
-      (provider) => provider.kind === 'cloud' && provider.quota_supported && provider.has_key && !autoRefreshed.current.has(provider.id),
+      (provider) => provider.kind === 'cloud' && provider.quota_supported && provider.has_key,
     );
     if (targets.length === 0) return;
+    const now = Date.now();
+    if (now - lastAutoRefresh.current < 20_000) return;
+    lastAutoRefresh.current = now;
 
-    for (const provider of targets) autoRefreshed.current.add(provider.id);
     setAutoRefreshingIds((current) => {
       const next = new Set(current);
       for (const provider of targets) next.add(provider.id);
@@ -98,7 +121,7 @@ export function SearchSection({ active }: { active: boolean }) {
           if (mounted.current) patch(result.provider);
         })
         .catch(() => {
-          // 后台预刷新静默失败，用户可随时手动点 Refresh 查看具体错误。
+          // 静默：可随时手动点 Refresh 查看具体错误；下次进入本分区会重试。
         })
         .finally(() => {
           if (!mounted.current) return;
@@ -110,13 +133,13 @@ export function SearchSection({ active }: { active: boolean }) {
           });
         });
     }
-  }, [patch, settings?.providers]);
+  }, [active, patch, settings?.providers]);
 
   const saved = settings ? draftFrom(settings) : null;
   const dirty = draft !== null && saved !== null && !sameDraft(draft, saved);
   const providers = settings?.providers ?? [];
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
-  const cloud = providers.filter((provider) => provider.kind === 'cloud');
+  const cloud = mergeSharedCredentialCards(providers.filter((provider) => provider.kind === 'cloud'));
   const needsKey = (id: string) => Boolean(byId.get(id)?.key_required && !byId.get(id)?.has_key);
   // 缺少必需 Key 的供应商不能留在路由里，并且至少保留一家。
   const blocked = draft ? draft.order.filter(needsKey) : [];

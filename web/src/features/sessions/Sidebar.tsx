@@ -154,13 +154,14 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-background"
+                  aria-label="Background tasks"
                   onClick={() => {
                     onClose();
                     onOpenBackground();
                   }}
                 >
                   <BellIcon size={16} />
-                  <span>Background tasks</span>
+                  <span>Tasks</span>
                   {backgroundTone && (
                     <span className={`sidebar-action-dot is-${backgroundTone}`} aria-hidden="true" />
                   )}
@@ -171,13 +172,14 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-documents"
+                  aria-label="Documents"
                   onClick={() => {
                     onClose();
                     onOpenDocuments();
                   }}
                 >
                   <FileIcon size={16} />
-                  <span>Documents</span>
+                  <span>Docs</span>
                 </button>
               )}
               {onOpenCommands && (
@@ -185,6 +187,7 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-commands"
+                  aria-label="Commands"
                   onClick={() => {
                     onClose();
                     onOpenCommands();
@@ -199,6 +202,7 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-settings"
+                  aria-label="Settings"
                   onClick={() => {
                     onClose();
                     onOpenSettings();
@@ -213,6 +217,7 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-pending"
+                  aria-label="Inbox"
                   onClick={() => {
                     onClose();
                     onOpenPending();
@@ -229,7 +234,7 @@ export const Sidebar = memo(function Sidebar({
               )}
             </div>
           )}
-          <button type="button" className="archive-link" onClick={onOpenArchive}><ArchiveIcon size={16} />Archive</button>
+          <button type="button" className="archive-link" aria-label="Archive" onClick={onOpenArchive}><ArchiveIcon size={16} /><span>Archive</span></button>
         </div>
       </ResizableSidebar>
     </>

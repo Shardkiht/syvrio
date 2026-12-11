@@ -11,7 +11,10 @@ from syvrio.backend.infra.config import read_api_key
 from syvrio.backend.modules.search.protocols import QuotaQueryable
 
 from .providers.tavily import TavilyQuota
+from .providers.you import YouQuota
+from .providers.zhihu import ZhihuQuota
 
 
 def official_quota_sources(read_key: Callable[[str], str] = read_api_key) -> list[QuotaQueryable]:
-    return [TavilyQuota(read_key)]
+    # 知乎两个搜索池共享同一 Access Secret，聚合成一条额度，只登记一个查询源。
+    return [TavilyQuota(read_key), YouQuota(read_key), ZhihuQuota(read_key)]

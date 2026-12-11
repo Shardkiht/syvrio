@@ -54,6 +54,12 @@ function QuotaBlock({ provider, busy, onRefresh }: {
 }) {
   const quota = provider.quota;
   const showQuota = provider.quota_supported || quota !== null;
+  // 只返回余额、没有总额（limit）的接口（如 You.com 预付余额、仅响应头给出剩余额度）
+  // 画不了百分比：不画进度条、不显示「/ 总额」，只展示余额。美分金额按美元格式化。
+  const money = quota?.unit === 'usd_cents';
+  const hasLimit = quota?.limit != null;
+  const amount = (value: number | null | undefined) =>
+    value == null ? '—' : money ? `$${(value / 100).toFixed(2)}` : String(value);
   const percent = quota?.limit && quota.remaining !== null
     ? Math.max(0, Math.min(100, quota.remaining / quota.limit * 100))
     : null;
@@ -73,8 +79,8 @@ function QuotaBlock({ provider, busy, onRefresh }: {
             {quota ? (
               <div className="search-quota-summary">
                 <span className="search-quota-label">Remaining</span>{' '}
-                <strong className="search-quota-value">{quota.remaining ?? '—'}</strong>
-                <span className="search-quota-total"> / {quota.limit ?? '—'}</span>
+                <strong className="search-quota-value">{amount(quota.remaining)}</strong>
+                {hasLimit && <span className="search-quota-total"> / {amount(quota.limit)}</span>}
                 {quota.window && <span className="search-quota-extra"> · window {quota.window}</span>}
                 {quota.reset_at !== null && (
                   <span className="search-quota-extra"> · resets at {clock(quota.reset_at)}</span>
@@ -100,19 +106,21 @@ function QuotaBlock({ provider, busy, onRefresh }: {
               </button>
             )}
           </div>
-          <div
-            className="search-quota-bar"
-            role="progressbar"
-            aria-label="Remaining quota"
-            data-state={state}
-            data-low={low || undefined}
-            aria-valuemin={0}
-            aria-valuemax={quota?.limit ?? undefined}
-            aria-valuenow={quota?.remaining ?? undefined}
-            aria-valuetext={quota ? undefined : waitingText}
-          >
-            <span style={{ width: percent === null ? '0%' : `${percent}%` }} />
-          </div>
+          {hasLimit && (
+            <div
+              className="search-quota-bar"
+              role="progressbar"
+              aria-label="Remaining quota"
+              data-state={state}
+              data-low={low || undefined}
+              aria-valuemin={0}
+              aria-valuemax={quota?.limit ?? undefined}
+              aria-valuenow={quota?.remaining ?? undefined}
+              aria-valuetext={quota ? undefined : waitingText}
+            >
+              <span style={{ width: percent === null ? '0%' : `${percent}%` }} />
+            </div>
+          )}
         </div>
       )}
       <div className="search-usage-row">

@@ -229,14 +229,80 @@
   .icon-button svg { width: 22px; height: 22px; }
   .topbar-identity { flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 0; text-align: center; }
   .topbar-title { flex: none; max-width: 100%; line-height: var(--leading-tight); text-align: center; }
-  .session-name { width: 100%; justify-content: center; }
+  .session-name { justify-content: center; }
   .session-name-field { font-size: var(--text-lg); text-align: center; }
+  /* 手机版标题用胶囊外框包裹；桌面版保持圆角矩形（见 main.css 的 .topbar-identity > .topbar-title）。
+     胶囊宽度用 fit-content 随标题长度伸缩，过长时按容器宽度省略，不做定长。 */
+  .topbar-identity > .topbar-title {
+    width: fit-content;
+    max-width: 100%;
+    border-radius: var(--radius-full);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: var(--space-1) var(--space-4);
+  }
+  .topbar-identity > .topbar-title:hover,
+  .topbar-identity > .topbar-title:active {
+    background: var(--panel-2);
+  }
   .topbar-actions { display: none; }
-  .topbar-new-chat { display: inline-flex; flex: none; width: 40px; height: 44px; }
-  .sidebar-footer { padding-top: var(--space-3); border-top: 1px solid var(--border); }
-  .sidebar-mobile-actions { display: grid; gap: var(--space-0); }
-  .sidebar-footer .archive-link { min-height: 40px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); }
-  .sidebar-footer .archive-link:hover, .sidebar-footer .archive-link:active { background: var(--panel-2); color: var(--text); }
+  /* 与 40×44 的椭圆底不同：做成正方形，50% 圆角才是正圆形的按压反馈。 */
+  .topbar-new-chat { display: inline-flex; flex: none; width: 40px; height: 40px; }
+  /* 顶栏两侧按钮与标题统一为带外框的样式（标题是胶囊，按钮是圆形）。 */
+  .sessions-toggle,
+  .topbar-new-chat {
+    border: 1px solid var(--border);
+  }
+  /* 侧栏底部动作：桌面纵向整行；移动端 3 列 × 2 行图标网格，高频在上、低频在下。 */
+  .sidebar-footer {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+  }
+  /* 展开内部 5 个动作，让它们与 Archive 一起成为网格项。 */
+  .sidebar-mobile-actions { display: contents; }
+  /* 按使用频率排序：Inbox / Commands / Documents 在上，Tasks / Settings / Archive 在下。 */
+  .sidebar-footer [data-testid="sidebar-pending"] { order: 1; }
+  .sidebar-footer [data-testid="sidebar-commands"] { order: 2; }
+  .sidebar-footer [data-testid="sidebar-documents"] { order: 3; }
+  .sidebar-footer [data-testid="sidebar-background"] { order: 4; }
+  .sidebar-footer [data-testid="sidebar-settings"] { order: 5; }
+  .sidebar-footer > .archive-link { order: 6; }
+  .sidebar-footer .archive-link {
+    position: relative;
+    justify-content: center; /* 只放图标，居中 */
+    min-height: 40px;
+    padding: var(--space-2) var(--space-1);
+    border-radius: var(--radius-sm);
+  }
+  .sidebar-footer .archive-link svg { width: 20px; height: 20px; }
+  /* 图标模式：隐藏文字标签（可访问名称由各按钮的 aria-label 提供）。 */
+  .sidebar-footer .archive-link > span:not(.sidebar-action-badge):not(.sidebar-action-dot) {
+    display: none;
+  }
+  /* 状态角标：缩小后压到右上角，避免在窄格里压到图标。 */
+  .sidebar-footer .sidebar-action-badge {
+    position: absolute;
+    top: 1px;
+    inset-inline-end: 1px;
+    margin: 0;
+    padding: 0 3px;
+    font-size: 9px;
+    line-height: 1.4;
+  }
+  .sidebar-footer .sidebar-action-dot {
+    position: absolute;
+    top: 5px;
+    inset-inline-end: 5px;
+    margin: 0;
+  }
+  .sidebar-footer .archive-link:hover,
+  .sidebar-footer .archive-link:active {
+    background: var(--panel-2);
+    color: var(--text);
+  }
   .command-suggestions {
     max-height: 30cqh;
   }
@@ -260,6 +326,40 @@
   .settings-section-title { font-size: var(--text-xl); }
   .provider-buttons button, .provider-form button {
     min-height: 36px;
+  }
+}
+
+@keyframes title-pill-pop {
+  0% { scale: 1; }
+  30% { scale: .88; }   /* 缩小 */
+  65% { scale: 1.05; }  /* 放大过冲 */
+  100% { scale: 1; }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  /* 首页静态 “New chat”：不可聚焦，用按下缩小 + 松手过渡回弹。 */
+  .topbar-identity > .topbar-title:not(.session-name) {
+    scale: 1;
+    transition: background-color 140ms ease-out,
+      scale 240ms cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .topbar-identity > .topbar-title:not(.session-name):active {
+    scale: .88;
+  }
+
+  /* 会话页可编辑标题：点击聚焦输入框，用关键帧播一次“缩小→放大过冲→归位”。 */
+  .topbar-identity > .topbar-title.session-name:focus-within {
+    animation: title-pill-pop 380ms ease-in-out;
+  }
+
+  /* + 新建按钮：按下缩小、松手回弹。 */
+  .topbar-new-chat {
+    scale: 1;
+    transition: background-color 140ms ease-out, color 140ms ease-out,
+      scale 240ms cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .topbar-new-chat:enabled:active {
+    scale: .86;
   }
 }
 

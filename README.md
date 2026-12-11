@@ -176,6 +176,30 @@ npx -y open-websearch@latest serve
 
 搜索结果只有标题、摘要和链接；`fetch_web` 会打开其中某个链接并提取正文，用于核对发布日期、原文细节或摘要。open-websearch 抓取只通过 HTTP transport 提供，MCP 接口仍只有 `search`。抓取入口只接受公网 http(s) 地址，拒绝 localhost、私网与链路本地地址，并对重定向后的最终地址复验；默认兼容 fake-IP 代理的 `198.18.0.0/15` 与 `2001:2::/48` 合成 DNS 段，仅对域名解析结果放行，直接填写非公网 IP 仍拒绝。`FAKE_IP_CIDRS` 可覆盖默认网段（空值关闭兼容）；自动启动的 daemon 保留显式配置的网段顺序。open-websearch 2.2 遇到不同地址族的网段会提前结束匹配；未显式配置时，没有合成 IPv6 网段路由的主机只传 IPv4 网段，有路由时优先 IPv6。双栈代理若只返回 IPv4 合成地址，可显式配置它的 IPv4 网段。更改已运行的外部 daemon 的设置后需重启该服务。自动启动时优先使用 PATH 中已安装的 `open-websearch`，未安装时才通过 `npx open-websearch@latest` 拉起。
 
+### 知乎搜索
+
+知乎提供两个独立搜索供应商，共用凭据库条目 `ZHIHU_ACCESS_SECRET`（在知乎数据开放平台个人中心创建 Access Secret）：
+
+- `zhihu`：知乎站内搜索，调用 `GET /api/v1/content/zhihu_search`，每次最多 10 条，不翻页。
+- `zhihu_global`：知乎全网搜索，调用 `GET /api/v1/content/global_search`，每次最多 20 条；当前按单页返回，不自动翻页。
+
+两者仅支持 Search，不支持 Fetch；请求自动携带 Bearer Token 与秒级 `X-Request-Timestamp`。两个搜索共用同一凭据与额度池，官方 `GET /api/v1/quota` 一次查询两个池并聚合为一条额度，仅在 `zhihu` 供应商下展示。业务错误码 20001（鉴权）、30001（限流）、30002（额度耗尽）分别映射为失败、限流和供应商暂停。
+
+```toml
+[search]
+providers = ["open_websearch", "zhihu", "zhihu_global"]
+
+[search.usage_limits.zhihu]
+daily = 0
+monthly = 0
+
+[search.usage_limits.zhihu_global]
+daily = 0
+monthly = 0
+```
+
+默认不启用；只有显式加入 `[search].providers` 且配置 Key 后才注册。
+
 ### AnySearch 与 Parallel MCP
 
 AnySearch 和 Parallel MCP 都支持 Search 和 Fetch，可分别加入 `[search].providers` 或 `[fetch].providers`。两类操作共用同一个 Key，未配置 Key 时使用匿名模式：
@@ -241,7 +265,7 @@ Bing 对部分中文专有名词会按单字切词（例如「智谱」只按「
 
 LLM 可以在 `search` 调用里用 `providers` 指定多个已启用来源的优先顺序，并用 `strategy` 选择调度方式（Agent Function Calling 与 MCP 参数一致）：
 
-供应商按目标信源选择，不按提问语言选择；普通查询或拿不准时省略 `providers`，沿用用户配置顺序。工具说明只推荐当前已启用的供应商：AnySearch 可补查中文资料；英文技术资料优先 Exa，Tavily 可补查，复杂资料查找可用 Parallel MCP 补充。
+供应商按目标信源选择，不按提问语言选择；普通查询或拿不准时省略 `providers`，沿用用户配置顺序。工具说明只推荐当前已启用的供应商：AnySearch 可补查中文资料；英文技术资料优先 Exa，Tavily 可补查，复杂资料查找可用 Parallel MCP 补充；知乎站内问答用 `zhihu`，知乎全网搜索用 `zhihu_global`。
 
 - `auto`（默认）：按 `providers` 顺序请求，去重后的结果数量够了就停；失败、空结果或数量不足时继续，直到预算用完或没有可试的来源。列表耗尽后允许按用户配置的剩余 provider 顺序回退。
 - `compare`：用于最新新闻、重要事实等需要交叉验证的场景。预算允许时至少尝试拿到两家非空 provider 返回，不因第一家够数而立即停止；结果按 provider 优先级交错并统一去重，同一页面被多家返回只保留第一次出现的位置，不构成独立证据。若受额度、超时或可用性限制无法完成两家，`hint` 会明确写“交叉验证未完成”及失败类型，不会伪称已验证。缓存会同时保存验证状态、实际尝试顺序、贡献来源和失败诊断；命中缓存仍恢复同一提示，缺少验证字段时会重新搜索。所有超时或请求次数预算截断的结果都不写入缓存，下次搜索会重新请求。

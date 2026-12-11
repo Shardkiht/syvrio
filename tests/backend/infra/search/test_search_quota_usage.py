@@ -21,6 +21,7 @@ from syvrio.backend.modules.search.service import http_client as http_client_mod
 from syvrio.backend.modules.search.service.fetch_router import FetchRouter
 from syvrio.backend.modules.search.service.http_client import JsonApiClient
 from syvrio.backend.modules.search.service.providers.tavily import TavilyQuota
+from syvrio.backend.modules.search.service.providers.you import YouQuota
 from syvrio.backend.modules.search.service.quota import (
     CACHE_TTL,
     QuotaSnapshots,
@@ -161,7 +162,7 @@ def test_header_snapshots_expire_once_the_known_reset_time_passes():
     assert quotas.current("tavily") is None
 
 
-def test_upstream_snapshots_expire_after_the_cache_ttl():
+def test_upstream_snapshots_survive_past_the_cache_ttl_for_display():
     clock = [NOW]
     quotas = QuotaSnapshots(clock=lambda: clock[0])
     upstream = QuotaSnapshot("tavily", 1000, 896, None, "", "upstream", NOW)
@@ -169,8 +170,9 @@ def test_upstream_snapshots_expire_after_the_cache_ttl():
     assert quotas.refresh("tavily") == (True, upstream)
     clock[0] = NOW + CACHE_TTL - 1
     assert quotas.current("tavily") == upstream
+    # 超过 TTL 仍作为首屏缓存返回（旧值优先于空白），是否陈旧交给 updated 时间戳体现。
     clock[0] = NOW + CACHE_TTL + 1
-    assert quotas.current("tavily") is None
+    assert quotas.current("tavily") == upstream
 
 
 def test_note_headers_never_raises_on_unreadable_input():
@@ -192,7 +194,7 @@ def test_refreshing_an_unsupported_provider_only_returns_the_cache():
 
 def test_only_providers_with_a_verified_official_endpoint_are_registered():
     sources = official_quota_sources(lambda _name: "")
-    assert [source.name for source in sources] == ["tavily"]
+    assert [source.name for source in sources] == ["tavily", "you", "zhihu"]
 
 
 # ---------- JSON 客户端 ----------
@@ -362,6 +364,85 @@ def test_tavily_quota_maps_upstream_errors(offline, status, kind, pause):
         client.quota()
     assert info.value.kind is kind
     assert info.value.pause_reason == pause
+
+
+# ---------- You.com 官方账单余额 ----------
+
+
+def you_quota_for(handler, keys=("YDC_API_KEY",)) -> YouQuota:
+    known = {name: "synthetic-you" for name in keys}
+    return YouQuota(
+        lambda name: known.get(name, ""),
+        client_factory=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
+        clock=lambda: NOW,
+    )
+
+
+def test_you_quota_reads_the_account_balance(offline):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(
+            method=request.method, url=str(request.url), auth=request.headers.get("Authorization")
+        )
+        return httpx.Response(
+            200,
+            json={"data": {"type": "account", "attributes": {"balance": 9910.0}}},
+        )
+
+    snapshot = you_quota_for(handler).quota()
+
+    # 账单余额走 api.you.com，与搜索的 ydc-index.io 不是同一主机；余额单位是美分。
+    assert (seen["method"], seen["url"]) == (
+        "GET",
+        "https://api.you.com/v1/billing/account_balance",
+    )
+    assert seen["auth"] == "Bearer synthetic-you"
+    assert snapshot == QuotaSnapshot("you", None, 9910, None, "", "upstream", NOW, unit="usd_cents")
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"data": {"attributes": {"balance": 12345.7}}}, 12345),
+        ({"data": {"attributes": {"balance": None}}}, None),
+        ({"data": {"attributes": {}}}, None),
+        ({"data": {}}, None),
+        ({}, None),
+    ],
+)
+def test_you_quota_reads_whatever_the_payload_offers(offline, payload, expected):
+    snapshot = you_quota_for(lambda _request: httpx.Response(200, json=payload)).quota()
+    assert (snapshot.limit, snapshot.remaining) == (None, expected)
+    assert (snapshot.provider, snapshot.source, snapshot.at) == ("you", "upstream", NOW)
+
+
+def test_you_quota_without_a_key_never_calls_upstream():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    with pytest.raises(ProviderError) as info:
+        you_quota_for(handler, keys=()).quota()
+    assert info.value.kind is ProviderErrorKind.AUTH
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("status", "kind"),
+    [
+        (401, ProviderErrorKind.AUTH),
+        (402, ProviderErrorKind.QUOTA),
+        (503, ProviderErrorKind.UNAVAILABLE),
+    ],
+)
+def test_you_quota_maps_upstream_errors(offline, status, kind):
+    client = you_quota_for(lambda _request: httpx.Response(status, json={}))
+    with pytest.raises(ProviderError) as info:
+        client.quota()
+    assert info.value.kind is kind
 
 
 # ---------- 本机实耗 ----------

@@ -78,6 +78,14 @@ def _build_external_provider(name: str, api_key: str, timeout: float) -> SearchP
         from .providers.you import YouSearchProvider
 
         return YouSearchProvider(api_key, timeout=timeout)
+    if name == "zhihu":
+        from .providers.zhihu import ZhihuSearchProvider
+
+        return ZhihuSearchProvider(api_key, timeout=timeout)
+    if name == "zhihu_global":
+        from .providers.zhihu import ZhihuGlobalSearchProvider
+
+        return ZhihuGlobalSearchProvider(api_key, timeout=timeout)
     raise ValueError(ErrorMessage.UNKNOWN_EXTERNAL_SEARCH_PROVIDER.format(name))
 
 
