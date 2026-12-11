@@ -202,6 +202,47 @@ describe('search settings section', () => {
     expect(rows(scope)).toEqual(DEFAULT_ROWS);
   });
 
+  it('merges providers that share one credential into a single card', async () => {
+    const shared = 'ZHIHU_ACCESS_SECRET';
+    const base = settings();
+    const zhihu: SearchProviderInfo = {
+      ...keyed('tavily'),
+      id: 'zhihu',
+      label: 'Zhihu',
+      key_env: shared,
+      key_required: true,
+      quota_supported: true,
+      quota: quotaOf('zhihu'),
+    };
+    const zhihuGlobal: SearchProviderInfo = {
+      ...keyed('tavily'),
+      id: 'zhihu_global',
+      label: 'Zhihu Global',
+      key_env: shared,
+      key_required: true,
+    };
+    vi.spyOn(api, 'searchSettings').mockResolvedValue({
+      ...base,
+      providers: [...base.providers, zhihu, zhihuGlobal],
+    });
+    vi.spyOn(api, 'refreshSearchQuota').mockResolvedValue({
+      supported: true,
+      quota: quotaOf('zhihu'),
+      provider: zhihu,
+    });
+
+    const { scope } = await openSection();
+    fireEvent.click(screen.getByTestId('search-tab-quota'));
+
+    const ids = within(scope)
+      .getAllByTestId(/^search-card-/)
+      .map((element) => element.getAttribute('data-testid'));
+    // 共一凭据的知乎两家只出一张卡：保留有官方额度的 zhihu 作代表，zhihu_global 不单列。
+    expect(ids).toContain('search-card-zhihu');
+    expect(ids).not.toContain('search-card-zhihu_global');
+    expect(card('zhihu').textContent).toContain('Zhihu');
+  });
+
   it('positions the routing tab underline once settings load and when Search becomes active', async () => {
     vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
     const offsetWidth = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
@@ -653,6 +694,47 @@ describe('search settings section', () => {
     expect(within(card('tavily')).queryByRole('button', { name: 'Refresh Tavily quota' })).toBeNull();
     expect(within(card('tavily')).getByRole('progressbar', { name: 'Remaining quota' }).getAttribute('aria-valuenow'))
       .toBe('250');
+  });
+
+  it('shows only the balance without a progress bar when the quota API returns no total', async () => {
+    const quota: SearchQuota = {
+      provider: 'you',
+      limit: null,
+      remaining: 9910,
+      reset_at: null,
+      window: '',
+      source: 'upstream',
+      at: 0,
+      unit: 'usd_cents',
+    };
+    const you = keyed('you', { quota_supported: true, quota });
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(withProviders(settings(), you));
+    vi.spyOn(api, 'refreshSearchQuota').mockResolvedValue({ supported: true, quota, provider: you });
+    await openQuota();
+
+    // 美元余额无总额：只显示美元余额，不显示「/ 总额」，也不画进度条。
+    expect(within(card('you')).getByTestId('search-quota-you').textContent).toContain('Remaining $99.10');
+    expect(within(card('you')).queryByRole('progressbar', { name: 'Remaining quota' })).toBeNull();
+  });
+
+  it('refreshes quotas when the Search section becomes active', async () => {
+    const refresh = vi.spyOn(api, 'refreshSearchQuota').mockResolvedValue({
+      supported: true,
+      quota: quotaOf('exa'),
+      provider: keyed('exa', { quota_supported: true, quota: quotaOf('exa') }),
+    });
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(
+      withProviders(settings(), keyed('exa', { quota_supported: true })),
+    );
+
+    // 未进入 Search 分区（active=false）时不预刷新。
+    const { rerender } = render(<SearchSection active={false} />);
+    await screen.findByTestId('search-route-open_websearch');
+    expect(refresh).not.toHaveBeenCalled();
+
+    // 进入 Search 分区（active 变 true）即触发一次额度刷新。
+    rerender(<SearchSection active />);
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith('exa'));
   });
 
   it('explains why open-websearch is search only over the MCP transport', async () => {

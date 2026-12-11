@@ -203,6 +203,8 @@ export interface SearchQuota {
   source: string;
   /** 快照时间，Unix 秒。 */
   at: number;
+  /** 数值单位：空串为计数（次）；usd_cents 为美分金额。 */
+  unit?: string;
 }
 
 export interface SearchUsage {
