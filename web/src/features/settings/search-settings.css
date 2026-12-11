@@ -75,10 +75,6 @@
   font-size: var(--text-md); font-weight: 600; line-height: var(--leading-tight);
   color: var(--text);
 }
-.search-card-env {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--muted); font: 12px/1.4 var(--font-mono);
-}
 .search-card-buttons { margin-left: auto; flex: none; }
 .search-card-buttons button {
   min-height: 32px; padding: var(--space-1) var(--space-4);

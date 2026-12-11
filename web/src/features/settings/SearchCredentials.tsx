@@ -290,7 +290,6 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                       : provider.key_required ? 'Key required' : 'Anonymous'}
                   </span>
                 </div>
-                <span className="search-card-env">{provider.key_env}</span>
               </div>
               <div className="provider-buttons search-card-buttons">
                 <button type="button" disabled={busy} aria-expanded={keyField}
@@ -355,7 +354,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                 }}
                 onSubmit={(event) => { event.preventDefault(); void apply(provider, mode); }}>
                 <label>
-                  {label} API key ({provider.key_env})
+                  {label} API key
                   <input autoFocus type="password" value={value} readOnly={busy} autoComplete="off" spellCheck={false}
                     onChange={(event) => setEntry({ key: editorKey, value: event.target.value })} />
                 </label>

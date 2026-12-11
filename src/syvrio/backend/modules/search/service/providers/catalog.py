@@ -38,7 +38,7 @@ PROVIDERS = {
     ),
 }
 # 云端供应商：有凭据条目，才纳入 Key 管理、额度展示与实耗统计。
-CLOUD_PROVIDERS = frozenset(name for name, spec in PROVIDERS.items() if spec.key_env)
+CLOUD_PROVIDERS = frozenset(name for name, spec in PROVIDERS.items() if spec.credential_name)
 
 
 def provider_selection_guidance(providers: Sequence[str]) -> str:

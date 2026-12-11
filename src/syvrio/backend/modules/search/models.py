@@ -98,7 +98,7 @@ class ProviderPause:
 class ProviderSpec:
     # 终端里展示的中文说明。
     label: str
-    key_env: str | None = None
+    credential_name: str | None = None
     optional_key: bool = False
     fetch: bool = True
     # local：本地 daemon；self_hosted：自托管服务；cloud：使用 Key 的云端服务。
@@ -272,7 +272,7 @@ class SearchProviderView:
     fetch: bool
     # 当前不能抓取的原因标识（unsupported / mcp_transport）；可抓取时为空串。
     fetch_reason: str
-    key_env: str
+    credential_name: str
     key_required: bool
     has_key: bool
     # key / anonymous / local；任何视图都不携带 Key 本身。

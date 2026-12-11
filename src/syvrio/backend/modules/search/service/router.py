@@ -170,8 +170,8 @@ def build_registry(
                 engines=config.engines,
                 fetch_timeout=config.fetch_timeout,
             )
-        elif (spec := PROVIDERS.get(name)) and spec.key_env:
-            key = read_key(spec.key_env)
+        elif (spec := PROVIDERS.get(name)) and spec.credential_name:
+            key = read_key(spec.credential_name)
             if spec.optional_key:
                 registry[name] = _build_optional_provider(name, key, config)
             elif key:

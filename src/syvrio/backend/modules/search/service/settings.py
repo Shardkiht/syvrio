@@ -54,11 +54,11 @@ LOCAL_AUTH = "local"
 PROBE_TTL = 60.0
 
 
-def shared_key_providers(key_env: str) -> set[str]:
+def shared_key_providers(credential_name: str) -> set[str]:
     """共用同一凭据条目的供应商（如知乎站内与全网）：增删 Key 要整组处理。"""
-    if not key_env:
+    if not credential_name:
         return set()
-    return {name for name, spec in PROVIDERS.items() if spec.key_env == key_env}
+    return {name for name, spec in PROVIDERS.items() if spec.credential_name == credential_name}
 
 
 def tidy_names(names: Sequence[str]) -> list[str]:
@@ -97,7 +97,7 @@ def key_check(name: str, has_key: Callable[[str], bool]) -> tuple[bool, str]:
     缺少必需 Key 时不能启用；可选 Key 缺失时可以启用，但提示将以匿名模式运行。
     """
     spec = PROVIDERS[name]
-    if not spec.key_env or has_key(spec.key_env):
+    if not spec.credential_name or has_key(spec.credential_name):
         return True, ""
     if not spec.optional_key:
         return False, f"{name} 未在凭据库中找到 API Key，无法启用。"
@@ -210,7 +210,7 @@ class SearchSettingsService:
     ) -> SearchProviderView:
         transport = self.config.search.transport
         fetch = supports_fetch(name, transport)
-        has_key = bool(spec.key_env) and bool(self.read_key(spec.key_env))
+        has_key = bool(spec.credential_name) and bool(self.read_key(spec.credential_name))
         missing = self._missing(name)
         return SearchProviderView(
             id=name,
@@ -219,10 +219,14 @@ class SearchSettingsService:
             search=True,
             fetch=fetch,
             fetch_reason="" if fetch else fetch_block_reason(name, transport),
-            key_env=spec.key_env or "",
-            key_required=bool(spec.key_env) and not spec.optional_key,
+            credential_name=spec.credential_name or "",
+            key_required=bool(spec.credential_name) and not spec.optional_key,
             has_key=has_key,
-            auth_mode=LOCAL_AUTH if not spec.key_env else KEY_AUTH if has_key else ANONYMOUS_AUTH,
+            auth_mode=LOCAL_AUTH
+            if not spec.credential_name
+            else KEY_AUTH
+            if has_key
+            else ANONYMOUS_AUTH,
             paused=pause is not None,
             pause_reason=pause.reason if pause else "",
             resume_at=pause.resume_at if pause else None,
@@ -305,7 +309,7 @@ class SearchSettingsService:
 
     def set_key(self, provider_id: str, api_key: str) -> SearchSettingsView:
         spec = PROVIDERS.get(provider_id)
-        if spec is None or not spec.key_env:
+        if spec is None or not spec.credential_name:
             raise SearchSettingsError("key_not_supported", provider=provider_id)
         key = api_key.strip()
         if (
@@ -316,11 +320,11 @@ class SearchSettingsService:
             raise SearchSettingsError(
                 "invalid_key", provider=provider_id, detail=str(MAX_KEY_LENGTH)
             )
-        if not self.save_key(spec.key_env, key):
+        if not self.save_key(spec.credential_name, key):
             raise SearchSettingsError("key_save_failed", provider=provider_id)
         # 共用同一凭据的供应商（如知乎站内与全网）一起清：换 Key 通常意味着
         # 额度或账号已恢复，清掉缓存的额度与因额度不足留下的暂停。
-        for name in shared_key_providers(spec.key_env):
+        for name in shared_key_providers(spec.credential_name):
             self.quotas.clear(name)
             if self.pauses.get(name):
                 self.pauses.resume(name)
@@ -328,11 +332,11 @@ class SearchSettingsService:
 
     def remove_key(self, provider_id: str) -> SettingsUpdate:
         spec = PROVIDERS.get(provider_id)
-        if spec is None or not spec.key_env:
+        if spec is None or not spec.credential_name:
             raise SearchSettingsError("key_not_supported", provider=provider_id)
-        if self.read_key(spec.key_env) and not self.delete_key(spec.key_env):
+        if self.read_key(spec.credential_name) and not self.delete_key(spec.credential_name):
             raise SearchSettingsError("key_delete_failed", provider=provider_id)
-        shared = shared_key_providers(spec.key_env)
+        shared = shared_key_providers(spec.credential_name)
         for name in shared:
             self.quotas.clear(name)
             if self.pauses.get(name):
