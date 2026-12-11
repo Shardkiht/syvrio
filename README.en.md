@@ -167,6 +167,30 @@ npx -y open-websearch@latest serve
 
 Search results contain only titles, snippets, and links; `fetch_web` opens one of those links and extracts the page text to confirm dates, details, or snippets. open-websearch fetching is available over the HTTP transport only; the MCP interface still exposes just `search`. The fetch entry point accepts only public http(s) URLs, rejects localhost, private, and link-local addresses, and re-validates the final URL after redirects; fake-IP proxy DNS answers in `198.18.0.0/15` and `2001:2::/48` are allowed by default for hostnames only; literal non-public IP URLs remain blocked. `FAKE_IP_CIDRS` overrides these defaults (an empty value disables compatibility). Automatically started daemons preserve the configured CIDR order. open-websearch 2.2 stops matching when it encounters a different address family. With no override, Syvrio passes only the IPv4 range on hosts without a route to the synthetic IPv6 range, and prefers IPv6 when that route exists. For a dual-stack proxy that returns only synthetic IPv4 addresses, set its IPv4 range explicitly. Restart an external daemon after changing its settings. Automatic startup prefers an installed `open-websearch` on PATH, falling back to `npx open-websearch@latest` when it is absent.
 
+### Zhihu search
+
+Zhihu exposes two independent search providers sharing the credential-store entry `ZHIHU_ACCESS_SECRET` (create an Access Secret in your Zhihu Open Platform profile):
+
+- `zhihu`: Zhihu-site search via `GET /api/v1/content/zhihu_search`, up to 10 results per request, without pagination.
+- `zhihu_global`: Zhihu whole-web search via `GET /api/v1/content/global_search`, up to 20 results per request; currently treated as one page without automatic pagination.
+
+Both support Search only, not Fetch. Requests automatically include a Bearer token and a second-level `X-Request-Timestamp`. The two searches share one credential and quota pool; the official `GET /api/v1/quota` call queries both pools at once and aggregates them into a single quota entry, surfaced under the `zhihu` provider. Business error codes 20001 (authentication), 30001 (rate limit) and 30002 (quota exhausted) map to failure, rate limiting and provider pause respectively.
+
+```toml
+[search]
+providers = ["open_websearch", "zhihu", "zhihu_global"]
+
+[search.usage_limits.zhihu]
+daily = 0
+monthly = 0
+
+[search.usage_limits.zhihu_global]
+daily = 0
+monthly = 0
+```
+
+Both are disabled by default; they register only after being added to `[search].providers` and configuring the key.
+
 ### AnySearch and Parallel MCP
 
 AnySearch and Parallel MCP both support Search and Fetch. Enable them independently in `[search].providers` or `[fetch].providers`. Both operations use the same optional API key:

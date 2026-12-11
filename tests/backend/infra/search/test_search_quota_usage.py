@@ -192,7 +192,7 @@ def test_refreshing_an_unsupported_provider_only_returns_the_cache():
 
 def test_only_providers_with_a_verified_official_endpoint_are_registered():
     sources = official_quota_sources(lambda _name: "")
-    assert [source.name for source in sources] == ["tavily"]
+    assert [source.name for source in sources] == ["tavily", "zhihu"]
 
 
 # ---------- JSON 客户端 ----------

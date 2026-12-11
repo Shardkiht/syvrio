@@ -252,6 +252,8 @@ def test_view_describes_every_provider_without_key_material(tmp_path):
         "tavily",
         "exa",
         "you",
+        "zhihu",
+        "zhihu_global",
     ]
     tavily = rows["tavily"]
     assert (tavily.label, tavily.kind, tavily.key_env, tavily.key_required) == (

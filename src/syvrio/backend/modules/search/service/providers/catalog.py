@@ -32,6 +32,10 @@ PROVIDERS = {
     "tavily": ProviderSpec("Tavily", "TAVILY_API_KEY", title="Tavily"),
     "exa": ProviderSpec("Exa", "EXA_API_KEY", title="Exa"),
     "you": ProviderSpec("You.com", "YDC_API_KEY", title="You.com"),
+    "zhihu": ProviderSpec("知乎站内搜索", "ZHIHU_ACCESS_SECRET", fetch=False, title="Zhihu"),
+    "zhihu_global": ProviderSpec(
+        "知乎全网搜索", "ZHIHU_ACCESS_SECRET", fetch=False, title="Zhihu Global"
+    ),
 }
 # 云端供应商：有凭据条目，才纳入 Key 管理、额度展示与实耗统计。
 CLOUD_PROVIDERS = frozenset(name for name, spec in PROVIDERS.items() if spec.key_env)
@@ -45,6 +49,8 @@ def provider_selection_guidance(providers: Sequence[str]) -> str:
         ("exa", "英文技术资料优先 exa"),
         ("tavily", "英文补查用 tavily"),
         ("parallel_mcp", "复杂资料用 parallel_mcp"),
+        ("zhihu", "知乎站内问答用 zhihu"),
+        ("zhihu_global", "知乎全网搜索用 zhihu_global"),
     )
     hints = "；".join(hint for name, hint in scenarios if name in enabled)
     return f"按目标信源选择：{hints}。" if hints else ""

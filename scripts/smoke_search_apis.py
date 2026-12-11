@@ -43,6 +43,8 @@ UNVERIFIED_FIELDS = {
     "anysearch": "匿名 zone/language 行为与免费调用限制",
     "parallel_mcp": "匿名速率和厂商额度",
     "searxng": "实例是否启用 JSON 输出与 publishedDate 字段形状",
+    "zhihu": "无（站内搜索不翻页，Count 最大 10）",
+    "zhihu_global": "全网搜索 HasMore 的后续分页参数（当前按单页返回）",
 }
 
 
