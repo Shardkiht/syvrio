@@ -196,3 +196,36 @@ def test_restart_only_collects_uncommitted_originals(tmp_path, committed):
     assert store.verify_attachments() == (int(committed), [])
     with transaction(store.paths, write=False) as db:
         assert not db.execute("SELECT 1 FROM file_cleanup").fetchone()
+
+
+def test_original_path_accepts_a_symlinked_root(tmp_path):
+    """root 本身经符号链接给出时不应被误判为重定向目标。"""
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"cannot create symlinks without privilege: {error}")
+
+    digest = "a" * 64
+    assert original_path(link / "attachments", digest) == (
+        link / "attachments" / "objects" / "aa" / digest
+    )
+
+
+def test_original_path_rejects_a_redirected_object(tmp_path):
+    """objects 下的原件被替换成符号链接时必须拒绝。"""
+    root = tmp_path / "attachments"
+    digest = "b" * 64
+    target = root / "objects" / digest[:2] / digest
+    target.parent.mkdir(parents=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_bytes(b"other")
+    try:
+        target.symlink_to(elsewhere)
+    except OSError as error:
+        pytest.skip(f"cannot create symlinks without privilege: {error}")
+
+    with pytest.raises(DocumentError, match="Redirected attachment object"):
+        original_path(root, digest)
