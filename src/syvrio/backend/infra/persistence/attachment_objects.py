@@ -20,7 +20,10 @@ def original_path(root: Path, digest: str):
     if not re.fullmatch("[a-f0-9]{64}", digest):
         raise DocumentError("Invalid attachment checksum.")
     path = root / "objects" / digest[:2] / digest
-    if path.resolve() != path:
+    # root 自身可能合法地是符号链接（macOS 的 /tmp、Windows 的短名等），
+    # 因此先解析 root 再逐段对照，只拒绝 objects 下被重定向的目标。
+    expected = root.resolve() / "objects" / digest[:2] / digest
+    if path.resolve() != expected:
         raise DocumentError("Redirected attachment object.")
     return path
 
