@@ -16,7 +16,7 @@ from syvrio.clients.web.gateway import _REQUEST_HEADERS, create_gateway
 
 pytestmark = pytest.mark.web
 
-BASE_URL = "http://127.0.0.1:8765"
+BASE_URL = "http://127.0.0.1:8746"
 # 超过 GZipMiddleware 默认的 500 字节下限，确保压缩确实被触发。
 _SCRIPT = "console.log('syvrio');\n" * 400
 

@@ -69,7 +69,7 @@ def config_options(root: Path) -> tuple:
     return (
         _stable_channel(config.get("channel", "stable")),
         config["service"],
-        config.get("port", 8765),
+        config.get("port", 8746),
         config.get("python"),
         config.get("uv"),
     )

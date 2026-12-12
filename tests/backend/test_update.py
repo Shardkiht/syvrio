@@ -373,13 +373,13 @@ def test_update_switches_or_restores_service(tmp_path, monkeypatch, healthy):
 
     if healthy:
         assert "0.6.0" in update.update(
-            tmp_path, "stable", "syvrio-web.service", 8765, on_progress=observe
+            tmp_path, "stable", "syvrio-web.service", 8746, on_progress=observe
         )
         assert link.resolve() == new
         assert events == [("stop", old), ("start", new)]
     else:
         with pytest.raises(ValueError, match="restored"):
-            update.update(tmp_path, "stable", "syvrio-web.service", 8765, on_progress=observe)
+            update.update(tmp_path, "stable", "syvrio-web.service", 8746, on_progress=observe)
         assert link.resolve() == old
         assert events == [("stop", old), ("start", new), ("stop", new), ("start", old)]
     expected = ["preflight", "check", "pre_restart", "stop", "switch", "start", "health"]
@@ -412,7 +412,7 @@ def test_update_forwards_python_and_uv_to_install(tmp_path, monkeypatch):
         tmp_path,
         "stable",
         "syvrio-web.service",
-        8765,
+        8746,
         "/usr/bin/python3.13",
         "/opt/uv/bin/uv",
     )
@@ -436,7 +436,7 @@ def test_update_stop_failure_leaves_old_service_running(tmp_path, monkeypatch):
     events = []
     patch_run_with_failing_stop(monkeypatch, old, events)
     with pytest.raises(update.UpdateError) as raised:
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     assert raised.value.stage == "stop"
     assert "unconfirmed" in str(raised.value)
     assert link.resolve() == old
@@ -468,7 +468,7 @@ def test_update_waits_for_settling_stop(tmp_path, monkeypatch):
         return ""
 
     monkeypatch.setattr(update, "_run", run)
-    assert "0.6.0" in update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+    assert "0.6.0" in update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     assert link.resolve() == new
     assert events == ["stop", ("start", new)]
 
@@ -486,7 +486,7 @@ def test_update_stop_deactivating_timeout_aborts(tmp_path, monkeypatch):
     events = []
     patch_run_with_failing_stop(monkeypatch, old, events)
     with pytest.raises(update.UpdateError) as raised:
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     assert raised.value.stage == "stop"
     assert "deactivating" in str(raised.value) and "unconfirmed" in str(raised.value)
     assert "is-active" in str(raised.value)  # 人工处理指引
@@ -507,7 +507,7 @@ def test_update_stop_unknown_state_aborts(tmp_path, monkeypatch):
     events = []
     patch_run_with_failing_stop(monkeypatch, old, events)
     with pytest.raises(update.UpdateError) as raised:
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     assert raised.value.stage == "stop"
     assert "'unknown'" in str(raised.value)
     assert link.resolve() == old
@@ -531,7 +531,7 @@ def test_update_stop_state_query_failure_aborts(tmp_path, monkeypatch):
     events = []
     patch_run_with_failing_stop(monkeypatch, old, events)
     with pytest.raises(update.UpdateError) as raised:
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     assert raised.value.stage == "stop"
     assert "could not confirm" in str(raised.value)
     assert link.resolve() == old
@@ -556,7 +556,7 @@ def test_update_rollback_failure_reports_both_errors(tmp_path, monkeypatch):
 
     monkeypatch.setattr(update, "_run", run)
     with pytest.raises(update.UpdateError) as raised:
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     assert raised.value.stage == "rollback"
     assert "manually" in str(raised.value)
     assert link.resolve() == old
@@ -579,7 +579,7 @@ def test_update_precheck_failure_discards_failed_install(tmp_path, monkeypatch):
 
     monkeypatch.setattr(update, "_run", run)
     with pytest.raises(ValueError, match="not healthy"):
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     # 预检失败：current 未动过，新环境安全清理；旧版本目录与链接保留。
     assert not new_env.exists() and old_env.exists()
     assert link.resolve() == old
@@ -606,7 +606,7 @@ def test_update_rollback_success_discards_failed_install(tmp_path, monkeypatch):
 
     monkeypatch.setattr(update, "_run", run)
     with pytest.raises(ValueError, match="restored"):
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     # 回滚成功：current 回到旧版，新环境安全清理；旧版本目录保留。
     assert not new_env.exists() and old_env.exists()
     assert link.resolve() == old
@@ -639,7 +639,7 @@ def test_update_install_failure_keeps_running_service(tmp_path, monkeypatch):
 
     monkeypatch.setattr(update, "_run", run)
     with pytest.raises(update.UpdateError) as raised:
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
     assert raised.value.stage == "venv"
     assert events == []
     assert link.resolve() == old
@@ -658,7 +658,7 @@ def test_healthy_tolerates_slow_startup():
         return httpx.Response(200, json={"status": "ok", "version": "0.5.4", "static_ready": True})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        assert update._healthy(client, "http://127.0.0.1:8765/api/health", "0.5.4", seconds=10)
+        assert update._healthy(client, "http://127.0.0.1:8746/api/health", "0.5.4", seconds=10)
     assert len(attempts) == 3
 
 
@@ -671,7 +671,7 @@ def test_healthy_fails_after_deadline(monkeypatch):
 
     monkeypatch.setattr(update.time, "sleep", lambda seconds: None)
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        assert not update._healthy(client, "http://127.0.0.1:8765/api/health", "0.5.4", seconds=1)
+        assert not update._healthy(client, "http://127.0.0.1:8746/api/health", "0.5.4", seconds=1)
     assert len(attempts) > 1
 
 
@@ -713,7 +713,7 @@ def test_update_switch_error_restores_old_without_second_switch(tmp_path, monkey
 
     monkeypatch.setattr(update, "_switch", switch)
     with pytest.raises(ValueError, match="restored"):
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
 
     assert switches == [new]
     assert link.resolve() == old
@@ -735,7 +735,7 @@ def test_update_switch_partial_change_and_failed_rollback(tmp_path, monkeypatch)
 
     monkeypatch.setattr(update, "_switch", switch)
     with pytest.raises(update.UpdateError, match="restoring") as raised:
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
 
     assert raised.value.stage == "rollback"
     assert switches == [new, old]
@@ -760,7 +760,7 @@ def test_update_switch_failure_with_unexpected_link_aborts(tmp_path, monkeypatch
 
     monkeypatch.setattr(update, "_switch", switch)
     with pytest.raises(update.UpdateError) as raised:
-        update.update(tmp_path, "stable", "syvrio-web.service", 8765)
+        update.update(tmp_path, "stable", "syvrio-web.service", 8746)
 
     assert raised.value.stage == "rollback"
     expected = "unexpected executable" if link_kind == "unknown" else "cannot resolve"

@@ -28,7 +28,7 @@ def test_normalize_domain_accepts_plain_hostnames():
         "",
         "   ",
         "http://syvrio.local",
-        "syvrio.local:8765",
+        "syvrio.local:8746",
         "syvrio.local/path",
         "*.local",
         "127.0.0.1",
@@ -80,13 +80,25 @@ def test_mapping_can_be_removed_without_touching_other_entries(tmp_path):
     assert remove_hosts_mapping("syvrio.local", path=hosts).changed is False
 
 
-@pytest.mark.parametrize(("port_args", "expected"), [([], 8746), (["--port", "8765"], 8765)])
-def test_web_map_only_prints_remote_url_without_starting_a_server(monkeypatch, port_args, expected):
+@pytest.mark.parametrize(
+    ("env_port", "port_args", "expected"),
+    [
+        (None, [], 8746),
+        ("8888", [], 8888),
+        ("8888", ["--port", "9000"], 9000),
+    ],
+)
+def test_web_map_only_prints_remote_url_without_starting_a_server(
+    monkeypatch, env_port, port_args, expected
+):
     from typer.testing import CliRunner
 
     from syvrio.clients.cli import app
 
-    monkeypatch.setenv("SYVRIO_WEB_PORT", "8746")
+    if env_port is None:
+        monkeypatch.delenv("SYVRIO_WEB_PORT", raising=False)
+    else:
+        monkeypatch.setenv("SYVRIO_WEB_PORT", env_port)
     result = CliRunner().invoke(
         app,
         [

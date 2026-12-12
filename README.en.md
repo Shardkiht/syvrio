@@ -42,13 +42,13 @@ uv run python scripts/build_web.py
 uv run syvrio web
 ```
 
-The default URL is `http://127.0.0.1:8765/`. Use `syvrio backend status` to inspect the backend for the current Vault, and `syvrio backend start` or `syvrio backend stop` to manage it. The web guide covers deployment, LAN access and authentication. [Web client guide](docs/web.md)
+The default URL is `http://127.0.0.1:8746/`. Use `syvrio backend status` to inspect the backend for the current Vault, and `syvrio backend start` or `syvrio backend stop` to manage it. The web guide covers deployment, LAN access and authentication. [Web client guide](docs/web.md)
 
 Syvrio maintains a single release line on `main`. Install and update the `syvrio` package from PyPI.
 
 With a PyPI installation and a configured ngrok v3 agent, run `syvrio web share --domain demo.ngrok-free.dev --github-id 12345`. Confirm to save the hostname and GitHub numeric user ID, then use `syvrio web share` on subsequent starts. The tunnel protects the loopback Web gateway with GitHub login. Ordinary `syvrio web` starts locally. [Deployment and updates](docs/web.md#ngrok)
 
-The development frontend runs at `http://127.0.0.1:7987/`. Start its gateway with `syvrio web --port 8746`. You can also set the gateway port with `SYVRIO_WEB_PORT`.
+The development frontend runs at `http://127.0.0.1:7987/`. Start its gateway with `syvrio web` (default port `8746`). You can also set the gateway port with `SYVRIO_WEB_PORT`.
 
 Enter `/update` in the Web app or TUI to check for stable releases on PyPI. In the Web app, you can also choose **Settings → About → Check for updates**. If a systemd user service manages the installation, choose Install and confirm the target version to start the upgrade. Connected clients briefly disconnect during the restart. See the [update guide](docs/web.md#pypi-自动更新).
 
