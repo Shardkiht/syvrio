@@ -201,14 +201,18 @@ def resident_backend(service):
         thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
         try:
-            deadline = time.monotonic() + 10
+            # CI 的 Windows runner 在高负载下拉起 loopback 服务可能超过 10 秒，
+            # 因此用更宽的等待上限，并把“线程已退出”和“等待超时”分开报错。
+            deadline = time.monotonic() + 60
             while not server.started and thread.is_alive() and time.monotonic() < deadline:
                 time.sleep(0.01)
-            assert server.started
+            if not server.started:
+                state = "the server thread exited" if not thread.is_alive() else "waiting timed out"
+                pytest.fail(f"the resident backend did not start: {state}")
             yield owner, Client()
         finally:
             server.should_exit = True
-            thread.join(15)
+            thread.join(60)
             assert not thread.is_alive()
 
 
