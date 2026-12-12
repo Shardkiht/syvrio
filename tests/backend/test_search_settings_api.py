@@ -37,7 +37,7 @@ from tests.support.search_settings import NOW, Probes, Source, guard_network, lo
 
 pytestmark = pytest.mark.web
 
-BASE_URL = "http://127.0.0.1:8765"
+BASE_URL = "http://127.0.0.1:8746"
 SETTINGS = "/api/search/settings"
 ROUTING = "/api/search/routing"
 PROVIDER_IDS = [

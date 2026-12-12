@@ -140,7 +140,7 @@ def test_changed_release_never_installs_a_different_version(tmp_path, monkeypatc
     monkeypatch.setattr(update, "check_release", lambda *args: ("1.1.0", {}))
     monkeypatch.setattr(update, "_install", lambda *args: pytest.fail("版本已变更，不能进入安装。"))
     with pytest.raises(update.UpdateError, match="available version changed"):
-        update.update(tmp_path, "stable", "demo.service", 8765, expected_version="1.0.0")
+        update.update(tmp_path, "stable", "demo.service", 8746, expected_version="1.0.0")
     assert current.samefile(old)
 
 
@@ -232,7 +232,7 @@ def test_worker_survives_service_handover_and_uses_confirmed_version(tmp_path, m
         str(paths.runtime_dir),
     ]
     monkeypatch.setattr(
-        update, "config_options", lambda root: ("stable", "demo.service", 8765, None, None)
+        update, "config_options", lambda root: ("stable", "demo.service", 8746, None, None)
     )
 
     def execute(root, *options, expected_version, prepare_restart, on_progress):
@@ -295,10 +295,10 @@ def test_handover_only_shuts_down_verified_idle_resident(
     with httpx.Client(transport=httpx.MockTransport(respond)) as client, ExitStack() as cleanup:
         if expected:
             with pytest.raises(update.UpdateError) as error:
-                update_worker.prepare_restart(client, 8765, cleanup, paths=paths)
+                update_worker.prepare_restart(client, 8746, cleanup, paths=paths)
             assert error.value.stage == expected and not stopped
         else:
-            finish = update_worker.prepare_restart(client, 8765, cleanup, paths=paths)
+            finish = update_worker.prepare_restart(client, 8746, cleanup, paths=paths)
             assert stopped == ["http://127.0.0.1:8760/api/resident/update_drain"]
             finish()
             assert stopped[-1] == "http://127.0.0.1:8760/api/resident/shutdown"
@@ -344,7 +344,7 @@ def test_gateway_without_instance_cannot_authorize_restart():
     transport = httpx.MockTransport(lambda request: httpx.Response(404))
     with httpx.Client(transport=transport) as client, ExitStack() as cleanup:
         with pytest.raises(update.UpdateError, match="resident instance"):
-            update_worker.prepare_restart(client, 8765, cleanup)
+            update_worker.prepare_restart(client, 8746, cleanup)
 
 
 def test_restored_update_explains_the_failed_health_check(tmp_path, monkeypatch):

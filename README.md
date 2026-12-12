@@ -42,13 +42,13 @@ uv run python scripts/build_web.py
 uv run syvrio web
 ```
 
-默认浏览地址为 `http://127.0.0.1:8765/`。`syvrio backend status` 查看当前 Vault 的后端状态；`syvrio backend start` 和 `syvrio backend stop` 控制其生命周期。部署、局域网访问和访问令牌见[网页客户端指南](docs/web.md)。
+默认浏览地址为 `http://127.0.0.1:8746/`。`syvrio backend status` 查看当前 Vault 的后端状态；`syvrio backend start` 和 `syvrio backend stop` 控制其生命周期。部署、局域网访问和访问令牌见[网页客户端指南](docs/web.md)。
 
 Syvrio 只维护 `main` 正式版，安装和更新共用 PyPI 的 `syvrio` 包。
 
 从 PyPI 安装后，已配置 ngrok v3 的机器可运行 `syvrio web share --domain demo.ngrok-free.dev --github-id 12345`。确认后保存域名和 GitHub 数字账号 ID，以后用 `syvrio web share` 复用。服务只将受 GitHub 登录保护的隧道接到本机 Web 网关。常规 `syvrio web` 仍为本地模式。[部署及更新](docs/web.md#ngrok)
 
-开发前端使用 `http://127.0.0.1:7987/`。运行 `syvrio web --port 8746` 启动配套网关，也可用环境变量 `SYVRIO_WEB_PORT` 设置网关端口。
+开发前端使用 `http://127.0.0.1:7987/`。运行 `syvrio web` 启动配套网关（默认 `8746`），也可用环境变量 `SYVRIO_WEB_PORT` 设置网关端口。
 
 在 Web 或 TUI 中输入 `/update` 即可检查 PyPI 正式版。也可以在 Web 的 **Settings → About** 点击 **Check for updates**。对于由用户级 systemd 管理的安装，检查到新版后，选择安装并在确认框核对目标版本，确认后才开始升级。服务重启时连接会短暂中断。部署步骤见[软件更新](docs/web.md#pypi-自动更新)。
 

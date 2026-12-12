@@ -26,7 +26,7 @@ Environment=PYTHONUTF8=1
 # 浏览器看到的 tailnet HTTPS 来源；多个用逗号分隔。
 Environment=SYVRIO_WEB_ALLOWED_HOSTS=REPLACE_TAILSCALE_HOST
 # 只跑一个进程：单个 Application/Runtime 独占 Vault。
-ExecStart=REPLACE_UV run syvrio web --host 127.0.0.1 --port 8765
+ExecStart=REPLACE_UV run syvrio web --host 127.0.0.1 --port 8746
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal

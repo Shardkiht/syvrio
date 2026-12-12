@@ -509,7 +509,7 @@ def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
     assert "Installing dependencies" in result.stderr and "\x1b[" not in result.stderr
     assert seen["uv"] == "/opt/uv/bin/uv"
     assert seen["python"] == "/usr/bin/python3.13"
-    assert seen["port"] == 8765
+    assert seen["port"] == 8746
     assert seen["channel"] == "stable"
 
 

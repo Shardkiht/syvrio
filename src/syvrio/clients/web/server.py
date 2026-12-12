@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from syvrio.backend.entries.local.contracts import WebShareConfig
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8765
+DEFAULT_PORT = 8746
 
 
 def create_app(

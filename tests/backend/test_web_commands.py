@@ -44,7 +44,7 @@ from tests.support.resident_api import create_app
 
 pytestmark = pytest.mark.web
 
-BASE_URL = "http://127.0.0.1:8765"
+BASE_URL = "http://127.0.0.1:8746"
 
 
 class FakeModel(LiteLLMChatModel):

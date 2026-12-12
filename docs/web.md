@@ -11,7 +11,7 @@ Web 网关直接提供页面和静态资源，通过 REST 和 SSE 转发 API 请
 
 ## 开发与运行
 
-PyPI wheel 已包含 Web 静态资源，安装并运行 `syvrio setup` 后，用 `syvrio web` 启动，浏览器打开 `http://127.0.0.1:8765/`。
+PyPI wheel 已包含 Web 静态资源，安装并运行 `syvrio setup` 后，用 `syvrio web` 启动，浏览器打开 `http://127.0.0.1:8746/`。
 
 从源码运行需要 Python 3.12+、uv、Node.js 和 Corepack。首次使用先运行 `uv run syvrio setup`。
 
@@ -21,7 +21,7 @@ uv run python scripts/build_web.py
 uv run syvrio web
 ```
 
-前后端联调时，可跳过静态构建。先在仓库根目录运行 `uv run syvrio web --port 8746`，再用另一个终端启动 Vite：
+前后端联调时，可跳过静态构建。先在仓库根目录运行 `uv run syvrio web`（默认监听 `8746`），再用另一个终端启动 Vite：
 
 ```bash
 cd web
@@ -308,7 +308,7 @@ sudo systemctl stop syvrio-web
 - 登录后启动：`wsl.exe -d <发行版> --exec systemctl is-system-running` 会拉起实例；Windows 任务计划程序可在登录时触发。
 - 无人值守（用户未登录）：使用可访问该 WSL 发行版的 Windows 账号配置开机任务，并从另一台机器验证启动后能持续访问。像 `wsl.exe -d <发行版> --exec /bin/true` 这样立即结束的命令只能触发启动，不能作为常驻保活。WSL 仍受 Windows 的电源与实例生命周期影响。
 - `wsl --shutdown`、`wsl --terminate <发行版>`、Windows 重启都会停止服务；Windows 睡眠/休眠期间 WSL 虚拟机会暂停或被回收，唤醒后需重新检查 `systemctl status syvrio-web`。
-- localhost 转发验证：WSL 内 `curl -fsS http://127.0.0.1:8765/api/health`；Windows PowerShell `curl.exe http://127.0.0.1:8765/api/health` 应返回同一结果。WSL2 默认开启 `localhostForwarding`，若不通再检查 `C:\Users\<用户>\.wslconfig`。
+- localhost 转发验证：WSL 内 `curl -fsS http://127.0.0.1:8746/api/health`；Windows PowerShell `curl.exe http://127.0.0.1:8746/api/health` 应返回同一结果。WSL2 默认开启 `localhostForwarding`，若不通再检查 `C:\Users\<用户>\.wslconfig`。
 
 ## ngrok
 
@@ -318,7 +318,7 @@ PyPI wheel 包含分享命令及网页资源。先在运行 Syvrio 的同一系�
 syvrio web share --domain demo.ngrok-free.dev --github-id 12345
 ```
 
-确认后在本地 `config.toml` 的 `[web_share]` 下保存 `domain` 和字符串 `github_user_id`。以后只需 `syvrio web share`。改绑账号时再次指定参数并确认。CLI 只向本次分享的 Web 网关加入该可信域名，不修改系统 hosts。端口沿用 `--port` 或 `SYVRIO_WEB_PORT`，默认 8765。启动前先停掉占用同一端口的旧 Web 服务及占用该网址的旧隧道。
+确认后在本地 `config.toml` 的 `[web_share]` 下保存 `domain` 和字符串 `github_user_id`。以后只需 `syvrio web share`。改绑账号时再次指定参数并确认。CLI 只向本次分享的 Web 网关加入该可信域名，不修改系统 hosts。端口沿用 `--port` 或 `SYVRIO_WEB_PORT`，默认 8746。启动前先停掉占用同一端口的旧 Web 服务及占用该网址的旧隧道。
 
 ngrok 校验 GitHub 账号的数字 ID，邮箱可以隐藏。手机和电脑使用同一个 HTTPS 地址。验收时用无痕窗口分别打开首页和 `/api/sessions`，两者都应先跳转至 GitHub。授权账号登录后应可打开会话，其他账号应收到 403。Ctrl+C 或停止 Web 服务会同时结束随它启动的 ngrok 子进程。
 
@@ -328,17 +328,17 @@ ngrok 校验 GitHub 账号的数字 ID，邮箱可以隐藏。手机和电脑使
 
 ### 拓扑：浏览器访问远程部署的实例
 
-常见部署是 Syvrio Web 跑在**远程主机**（另一台 Windows / WSL Debian / Linux 服务器）上，仍只监听 `127.0.0.1:8765`；本机浏览器通过 Tailscale 访问。因为服务没监听 Tailscale 网卡，**直接打开 `http://<Tailscale-IP>:8765/` 是连不上的**，必须由远程主机上的 Tailscale 把 loopback 端口代理出去：
+常见部署是 Syvrio Web 跑在**远程主机**（另一台 Windows / WSL Debian / Linux 服务器）上，仍只监听 `127.0.0.1:8746`；本机浏览器通过 Tailscale 访问。因为服务没监听 Tailscale 网卡，**直接打开 `http://<Tailscale-IP>:8746/` 是连不上的**，必须由远程主机上的 Tailscale 把 loopback 端口代理出去：
 
 ```text
-本机浏览器 ── WireGuard ──> 远程主机 tailscaled ── 127.0.0.1:8765 ──> Syvrio Web
+本机浏览器 ── WireGuard ──> 远程主机 tailscaled ── 127.0.0.1:8746 ──> Syvrio Web
           https://<远程机器名>.<tailnet>.ts.net/
 ```
 
 两条路径：
 
-- **推荐：Tailscale Serve**（远程主机执行 `serve --bg 8765`）。自动 HTTPS + MagicDNS 域名，服务保持只监听 loopback，本机不需要写 hosts。
-- **可选：直连 Tailscale IP**。把远程服务监听改为 Tailscale 接口地址（`syvrio web --host <Tailscale-IP>`），并在白名单放行该 IP / 自定义短名；流量仍在 WireGuard 隧道内，但没有 TLS 证书且监听面变大。此时可在本机执行 `syvrio web --domain syvrio.local --domain-ip <Tailscale-IP> --map-only` 写一条短名映射，浏览器打开 `http://syvrio.local:8765/`；**远程服务的 `SYVRIO_WEB_ALLOWED_HOSTS` 必须含 `syvrio.local`**，否则 Host 校验返回 403。走 Serve HTTPS 时不要用短名，证书只对 MagicDNS 名有效。
+- **推荐：Tailscale Serve**（远程主机执行 `serve --bg 8746`）。自动 HTTPS + MagicDNS 域名，服务保持只监听 loopback，本机不需要写 hosts。
+- **可选：直连 Tailscale IP**。把远程服务监听改为 Tailscale 接口地址（`syvrio web --host <Tailscale-IP>`），并在白名单放行该 IP / 自定义短名；流量仍在 WireGuard 隧道内，但没有 TLS 证书且监听面变大。此时可在本机执行 `syvrio web --domain syvrio.local --domain-ip <Tailscale-IP> --map-only` 写一条短名映射，浏览器打开 `http://syvrio.local:8746/`；**远程服务的 `SYVRIO_WEB_ALLOWED_HOSTS` 必须含 `syvrio.local`**，否则 Host 校验返回 403。走 Serve HTTPS 时不要用短名，证书只对 MagicDNS 名有效。
 
 CLI 语法按 Tailscale 1.104.5 的 `tailscale serve --help` 核对：`serve <target>` 的 target 是**本地端口**，默认以 HTTPS 443 暴露；`--bg` 后台持久，`--yes` 非交互。Windows 客户端的 `tailscale.exe` 通常不在 PATH，完整路径为 `C:\Program Files\Tailscale\tailscale.exe`。用 `tailscale status --json` 里的 `Self.DNSName` 取得远程主机的 MagicDNS 名（形如 `<机器名>.<tailnet>.ts.net`）。
 
@@ -348,7 +348,7 @@ CLI 语法按 Tailscale 1.104.5 的 `tailscale serve --help` 核对：`serve <ta
 
    ```powershell
    $env:SYVRIO_WEB_ALLOWED_HOSTS = "<机器名>.<tailnet>.ts.net"
-   uv run syvrio web --host 127.0.0.1 --port 8765
+   uv run syvrio web --host 127.0.0.1 --port 8746
    ```
 
    同时用了自定义短名时写成 `"syvrio.local,<机器名>.<tailnet>.ts.net"`。WSL / systemd 常驻部署把该变量写进 `docs/syvrio-web.service` 的 `Environment=`。
@@ -356,11 +356,11 @@ CLI 语法按 Tailscale 1.104.5 的 `tailscale serve --help` 核对：`serve <ta
 2. 管理员 PowerShell 开启 Serve（target 填服务实际监听的端口）：
 
    ```powershell
-   & "C:\Program Files\Tailscale\tailscale.exe" serve --bg 8765
+   & "C:\Program Files\Tailscale\tailscale.exe" serve --bg 8746
    & "C:\Program Files\Tailscale\tailscale.exe" serve status
    ```
 
-   旧写法 `serve --bg --https=443 127.0.0.1:8765` 在 1.104 仍可用，但推荐上面的简写。`--bg` 在设备重启或 `tailscale down/up` 后自动恢复；不带 `--bg` 时需手动重开。
+   旧写法 `serve --bg --https=443 127.0.0.1:8746` 在 1.104 仍可用，但推荐上面的简写。`--bg` 在设备重启或 `tailscale down/up` 后自动恢复；不带 `--bg` 时需手动重开。
 
 3. **本机浏览器**访问 `https://<机器名>.<tailnet>.ts.net/`，健康检查为 `/api/health`。两台设备需登录同一 tailnet 且 ACL 允许。
 
@@ -404,7 +404,7 @@ uv run python scripts/build_web.py --check  # 校验已暂存静态资源
 
 ```ini
 [Service]
-ExecStart=%h/.syvrio/update/current web --host 127.0.0.1 --port 8765 --no-hosts
+ExecStart=%h/.syvrio/update/current web --host 127.0.0.1 --port 8746 --no-hosts
 TimeoutStopSec=5min
 
 [Install]
@@ -417,7 +417,7 @@ WantedBy=default.target
 
 ```toml
 service = "syvrio-web.service"
-port = 8765
+port = 8746
 # 可选：显式指定本地解释器；默认用当前版本 venv 的基础解释器
 # python = "/usr/bin/python3.13"
 # 可选：显式指定 uv；默认取调用者 PATH 上的 uv，找不到就直接报错
@@ -455,7 +455,7 @@ ln -s ~/.syvrio/update/versions/<新版本>/bin/syvrio ~/.syvrio/update/.current
 mv -T ~/.syvrio/update/.current.next ~/.syvrio/update/current
 readlink -f ~/.syvrio/update/current     # 确认指向 <新版本>/bin/syvrio
 systemctl --user start syvrio-web.service
-curl -fsS http://127.0.0.1:8765/api/health   # 启动慢可等几秒重试；核对 version 与 static_ready
+curl -fsS http://127.0.0.1:8746/api/health   # 启动慢可等几秒重试；核对 version 与 static_ready
 
 # 4. 失败回滚：停 → 指回旧版本可执行文件 → 启动 → 健康检查
 systemctl --user stop syvrio-web.service

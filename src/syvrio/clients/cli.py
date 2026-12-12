@@ -655,7 +655,7 @@ def web(
     yes: bool = typer.Option(False, "--yes", help="share：确认开放指定域名，适用于服务启动"),
     host: str = typer.Option("127.0.0.1", "--host", help="监听地址；默认仅 loopback"),
     port: int = typer.Option(
-        8765, "--port", envvar="SYVRIO_WEB_PORT", min=1, max=65535, help="服务端口 / 远程访问端口"
+        8746, "--port", envvar="SYVRIO_WEB_PORT", min=1, max=65535, help="服务端口 / 远程访问端口"
     ),
     domain: str = typer.Option("", "--domain", help="本地域名；写入 hosts 映射并放行 Host/Origin"),
     domain_ip: str = typer.Option(

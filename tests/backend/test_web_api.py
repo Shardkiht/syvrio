@@ -39,7 +39,7 @@ from tests.support.storage import rows
 
 pytestmark = pytest.mark.web
 
-BASE_URL = "http://127.0.0.1:8765"
+BASE_URL = "http://127.0.0.1:8746"
 
 
 def test_session_page_only_checks_its_own_title_jobs(service, monkeypatch):
@@ -2257,10 +2257,10 @@ def test_host_and_origin_are_checked(client):
 
 def test_custom_local_domain_is_trusted_for_host_and_origin(backend):
     app = create_app(backend, autostart=False, allowed_hosts=["syvrio.local"])
-    probe = TestClient(app, base_url="http://syvrio.local:8765")
+    probe = TestClient(app, base_url="http://syvrio.local:8746")
     assert probe.get("/api/health").status_code == 200
     assert (
-        probe.post("/api/sessions", headers={"Origin": "http://syvrio.local:8765"}).status_code
+        probe.post("/api/sessions", headers={"Origin": "http://syvrio.local:8746"}).status_code
         == 201
     )
     assert (
