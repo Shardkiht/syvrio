@@ -97,9 +97,14 @@
   max-width: var(--content);
   margin: 0 auto var(--space-4);
 }
+.turn.assistant > .fold:last-child {
+  margin-bottom: 0;
+}
 
 .fold-summary,
 .fold-row {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
@@ -112,10 +117,7 @@
   font-size: var(--text-base);
   line-height: var(--leading-snug);
   text-align: left;
-}
-
-button.fold-summary {
-  transition: background .15s ease, color .15s ease, border-color .15s ease;
+  transition: background .2s ease, color .2s ease, border-color .2s ease;
 }
 
 button.fold-summary:hover {
@@ -124,8 +126,21 @@ button.fold-summary:hover {
   background: var(--panel-2);
 }
 
+.fold-running > .fold-summary,
+.fold-running > .fold-row {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+  color: var(--text);
+}
+
+.fold-running > button.fold-summary:hover {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+}
+
 .fold-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fold-meta { color: var(--muted); opacity: .8; white-space: nowrap; }
+.fold-running .fold-meta { color: var(--accent); opacity: .92; }
 .fold-hint { color: var(--accent); font-size: var(--text-sm); white-space: nowrap; }
 .fold-open .fold-hint { display: none; }
 
@@ -133,16 +148,83 @@ button.fold-summary:hover {
 .fold-open .fold-chevron { transform: rotate(90deg); }
 
 .fold-pulse {
+  position: relative;
+  flex: 0 0 auto;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  animation: fold-pulse 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 仅在流式回复新出现时播放入场动效，避免加载历史会话时批量闪烁。 */
+  .fold-live {
+    transform-origin: left center;
+    animation: fold-enter 240ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+
+  .fold-pulse {
+    animation: fold-pulse 1.5s ease-in-out infinite;
+  }
+
+  .fold-pulse::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 36%, transparent);
+    animation: fold-pulse-ring 1.5s cubic-bezier(0, 0, .2, 1) infinite;
+  }
+
+  .fold-running > .fold-summary::after,
+  .fold-running > .fold-row::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 20%,
+      color-mix(in srgb, var(--accent) 13%, transparent) 50%,
+      transparent 80%
+    );
+    transform: translateX(-120%);
+    animation: fold-shimmer 1.8s ease-in-out infinite;
+  }
+  .fold-body {
+    animation: fold-body-in 180ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+}
+
+@keyframes fold-body-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes fold-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @keyframes fold-pulse {
-  0%, 100% { opacity: .25; transform: scale(.8); }
+  0%, 100% { opacity: .55; transform: scale(.85); }
   50% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes fold-pulse-ring {
+  0% { opacity: .75; transform: scale(.6); }
+  75%, 100% { opacity: 0; transform: scale(1.9); }
+}
+
+@keyframes fold-shimmer {
+  0% { transform: translateX(-120%); }
+  65%, 100% { transform: translateX(120%); }
 }
 
 .fold-body {
@@ -174,6 +256,12 @@ button.fold-summary:hover {
 .tool-item-head { display: flex; align-items: baseline; gap: var(--space-3); }
 .tool-item-name { color: var(--text); font-family: var(--font-mono); font-size: var(--text-sm); }
 .tool-item-state { color: var(--muted); font-size: var(--text-sm); }
+.tool-item-state.tool-item-running {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--accent);
+}
 
 .tool-item-body {
   margin-top: var(--space-1);

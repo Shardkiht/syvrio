@@ -124,4 +124,17 @@ describe('thinking scroll', () => {
 
     expect(element.scrollTop).toBe(1200);
   });
+
+  it('marks live and running states for pill entry and pulse animations', () => {
+    const { rerender } = render(<Thinking segment={segment()} live onToggle={() => {}} />);
+    const pill = screen.getByTestId('thinking');
+    expect(pill.className).toContain('fold-live');
+    expect(pill.className).toContain('fold-running');
+    expect(pill.querySelector('.fold-pulse')).toBeTruthy();
+
+    rerender(<Thinking segment={segment({ done: true, seconds: 1.2 })} live={false} onToggle={() => {}} />);
+    expect(pill.className).not.toContain('fold-live');
+    expect(pill.className).not.toContain('fold-running');
+    expect(pill.querySelector('.fold-pulse')).toBeNull();
+  });
 });

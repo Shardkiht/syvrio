@@ -14,9 +14,11 @@ const FOLLOW_THRESHOLD = 24;
 export function Thinking({
   segment,
   onToggle,
+  live = false,
 }: {
   segment: ThinkingSegment;
   onToggle: () => void;
+  live?: boolean;
 }) {
   // 设有高度上限的折叠正文容器负责滚动，内部文本节点只显示内容。
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -57,13 +59,17 @@ export function Thinking({
       : 'Thought'
     : 'Thinking...';
 
+  const className = ['thinking', segment.expanded ? 'thinking-expanded' : '', live ? 'fold-live' : '']
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <Collapsible
       label={label}
-      meta={!segment.done ? <span className="fold-pulse" aria-hidden="true" /> : undefined}
+      running={!segment.done}
       expanded={segment.expanded}
       onToggle={onToggle}
-      className={`thinking${segment.expanded ? ' thinking-expanded' : ''}`}
+      className={className}
       testId="thinking"
       bodyTestId="thinking-body"
       bodyRef={bodyRef}
