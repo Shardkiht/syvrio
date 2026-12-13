@@ -479,13 +479,6 @@ a.message-file-link:hover {
   .info-line-retryable .assistant-retry {
     opacity: 1; pointer-events: auto;
   }
-  .bubble-editable {
-    cursor: pointer;
-    transition: background-color 140ms ease-out;
-  }
-  .bubble-editable:hover {
-    background: var(--panel-3);
-  }
 }
 @media (hover: none), (pointer: coarse) {
   /* 触屏端最新用户消息默认不常驻大按钮：轻点气泡直接编辑，长按弹出编辑与撤销；重试按钮常驻在 LLM 回复下方。 */

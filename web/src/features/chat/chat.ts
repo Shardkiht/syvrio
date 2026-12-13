@@ -36,7 +36,7 @@ export type ChatMessage =
       interrupted: boolean;
       at?: string;
     }
-  | { id: string; role: 'info'; content: string; at?: string; earlierCursor?: number; folded?: boolean; title?: string };
+  | { id: string; role: 'info'; content: string; at?: string; earlierCursor?: number; folded?: boolean; title?: string; retryable?: boolean };
 
 export function findLastUserMessage(messages: readonly ChatMessage[]) {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -396,7 +396,7 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
         at: item.at,
       });
     } else if (item.role === 'error') {
-      messages.push({ id: item.id, role: 'info', content: `Reply failed: ${item.content}`, at: item.at });
+      messages.push({ id: item.id, role: 'info', content: `Reply failed: ${item.content}`, retryable: true, at: item.at });
     } else if (item.role === 'tool') {
       messages.push({
         id: item.id || nextId('a'), role: 'assistant',
