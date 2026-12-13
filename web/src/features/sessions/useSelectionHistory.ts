@@ -94,8 +94,8 @@ export function useSelectionHistory(
     setPreview(active.current);
   }, []);
 
-  const reloadHistory = useCallback(async (id: string | null, reason: 'refresh' | 'stream-ended' = 'refresh') => {
-    if (!id || chat.current.sessionId !== id || (chat.current.busy && reason !== 'stream-ended')) return;
+  const reloadHistory = useCallback(async (id: string | null, reason: 'refresh' | 'stream-ended' = 'refresh'): Promise<boolean> => {
+    if (!id || chat.current.sessionId !== id || (chat.current.busy && reason !== 'stream-ended')) return false;
     const request = ++refreshSequence.current;
     const selection = version.current;
     try {
@@ -103,9 +103,12 @@ export function useSelectionHistory(
       if (request === refreshSequence.current && selection === version.current && chat.current.sessionId === id && data.session_id === id) {
         update(() => remember(data));
         onRefresh();
+        return true;
       }
+      return false;
     } catch {
       // 刷新失败后，当前显示的对话仍可使用。
+      return false;
     }
   }, [chat, onRefresh, remember, update, version]);
 

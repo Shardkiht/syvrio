@@ -8,7 +8,7 @@ type Options = {
   selectionHistory: MutableRefObject<Promise<void> | null>;
   syncQueue: MutableRefObject<() => Promise<void>>;
   update: (fn: (state: ChatState) => ChatState) => void;
-  reloadHistory: (id: string, reason: 'stream-ended') => Promise<void>;
+  reloadHistory: (id: string, reason: 'stream-ended') => Promise<boolean | void>;
   invalidateHistoryRefresh: () => void;
   refreshSessions: () => Promise<void>;
   setCompaction: Dispatch<SetStateAction<CompactionPhase | null>>;
@@ -44,17 +44,12 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
     let failedMessage: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending: StreamEvent[] = [];
-    const flush = (suppressFailedBanner = false) => {
+    const flush = () => {
       clearTimeout(timer);
       timer = undefined;
       const batch = pending;
       pending = [];
-      if (current() && batch.length) {
-        update(prev => {
-          const next = batch.reduce(reduceChat, prev);
-          return suppressFailedBanner && failedMessage ? { ...next, error: prev.error } : next;
-        });
-      }
+      if (current() && batch.length) update(prev => batch.reduce(reduceChat, prev));
     };
     const receive = (event: StreamEvent) => {
       if (!current() || event.seq <= seq) return;
@@ -77,7 +72,11 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         deliveries.current.set(receipt.submission_id, true);
       }
       pending.push(event);
-      if (event.type === 'message_saved') {
+      if (event.type === 'failed') {
+        // 失败事件交给 finally 里的 reloadHistory 原子替换；取消未触发的 16ms 定时 flush，避免提前清空占位并闪红条。
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (event.type === 'message_saved') {
         flush();
         void refreshSessions();
       } else if (timer === undefined) {
@@ -145,17 +144,31 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
     } finally {
       // 后端落库的 Reply failed 马上会由 reloadHistory 原子替换进来；
       // 若此时先 flush failed 事件，会把空的流式占位清成 0px 空节点并闪红条，导致页面先往下抽动再弹回。
+      // 但若 reloadHistory 失败（返回 false）或刷新后仍处于 busy，必须兜底 flush 以释放 busy 并展示错误。
       if (failedMessage && current()) {
         clearTimeout(timer);
         timer = undefined;
+        let reloaded: boolean;
         try {
-          await reloadHistory(receipt.session_id, 'stream-ended');
-          void refreshSessions();
-          if (current()) setOnline(true);
+          reloaded = (await reloadHistory(receipt.session_id, 'stream-ended')) !== false;
         } catch {
+          reloaded = false;
+        }
+        if (!current()) {
+          pending = [];
+        } else if (reloaded && !chat.current.busy) {
+          pending = [];
+          void refreshSessions();
+          setOnline(true);
+        } else {
           flush();
           if (current()) {
-            update(prev => ({ ...prev, error: failedMessage }));
+            update(prev => ({
+              ...prev,
+              busy: false,
+              turnId: null,
+              error: prev.error ?? failedMessage,
+            }));
           }
         }
       } else {
