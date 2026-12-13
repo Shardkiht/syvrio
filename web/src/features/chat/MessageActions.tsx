@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { attachmentUrl } from '../../api/client';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import type { EditedDraft, FailedEdit } from './editRecovery';
 import { EditIcon, RefreshIcon, UndoIcon } from '../../shared/Icons';
@@ -11,29 +12,16 @@ export type MessageActionHandler = (
 export type OpenEditor = (sessionId: string, messageId: string) => void;
 export type RetryTurnHandler = (sessionId: string, messageId: string) => Promise<boolean>;
 
-export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit, onRetry }: {
+export function RetryAction({ sessionId, messageId, undoing, onRetry }: {
   sessionId: string;
   messageId: string;
   undoing: boolean;
-  onAction: MessageActionHandler;
-  onEdit?: OpenEditor;
-  onRetry?: RetryTurnHandler;
+  onRetry: RetryTurnHandler;
 }) {
-  const [undoPending, setUndoPending] = useState(false);
   const [retryPending, setRetryPending] = useState(false);
-  const disabled = undoing || undoPending || retryPending;
-
-  async function undo() {
-    setUndoPending(true);
-    try {
-      await onAction(sessionId, messageId);
-    } finally {
-      setUndoPending(false);
-    }
-  }
+  const disabled = undoing || retryPending;
 
   async function retry() {
-    if (!onRetry) return;
     setRetryPending(true);
     try {
       await onRetry(sessionId, messageId);
@@ -43,27 +31,100 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
   }
 
   return <>
+    <button
+      type="button"
+      className="icon-button assistant-retry"
+      aria-label="Retry last turn"
+      title="Retry last turn"
+      disabled={disabled}
+      aria-busy={retryPending}
+      onClick={() => void retry()}
+    >
+      {retryPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <RefreshIcon size={16} />}
+    </button>
+    {retryPending && <div className="sr-only" role="status">Retrying last turn…</div>}
+  </>;
+}
+
+export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit, onAfterAction }: {
+  sessionId: string;
+  messageId: string;
+  undoing: boolean;
+  onAction: MessageActionHandler;
+  onEdit?: OpenEditor;
+  onAfterAction?: () => void;
+}) {
+  const [undoPending, setUndoPending] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const undoButtonRef = useRef<HTMLButtonElement>(null);
+  const disabled = undoing || undoPending;
+
+  useEffect(() => {
+    if (!confirmOpen) return;
+    cancelRef.current?.focus({ preventScroll: true });
+  }, [confirmOpen]);
+
+  function dismissConfirm(restoreFocus = false) {
+    setConfirmOpen(false);
+    if (restoreFocus) undoButtonRef.current?.focus({ preventScroll: true });
+  }
+
+  async function undo() {
+    setConfirmOpen(false);
+    onAfterAction?.();
+    setUndoPending(true);
+    try {
+      await onAction(sessionId, messageId);
+    } finally {
+      setUndoPending(false);
+    }
+  }
+
+  return <>
     <div className="message-actions" role="group" aria-label="Last message actions">
-      {onRetry && (
-        <button type="button" className="icon-button" aria-label="Retry last turn" title="Retry last turn"
-          disabled={disabled} aria-busy={retryPending} onClick={() => void retry()}>
-          {retryPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <RefreshIcon size={16} />}
-          <span className="message-action-label" aria-hidden="true">{retryPending ? 'Retrying…' : 'Retry'}</span>
-        </button>
-      )}
       <button type="button" className="icon-button" aria-label="Edit and resend last message"
-        title="Edit and resend last message" disabled={disabled} onClick={() => onEdit?.(sessionId, messageId)}>
+        title="Edit and resend last message" disabled={disabled} onClick={() => {
+          setConfirmOpen(false);
+          onAfterAction?.();
+          onEdit?.(sessionId, messageId);
+        }}>
         <EditIcon size={16} />
         <span className="message-action-label" aria-hidden="true">Edit</span>
       </button>
-      <button type="button" className="icon-button" aria-label="Undo last turn" title="Undo last turn"
-        disabled={disabled} aria-busy={undoPending} onClick={() => void undo()}>
-        {undoPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <UndoIcon size={16} />}
-        <span className="message-action-label" aria-hidden="true">{undoPending ? 'Undoing…' : 'Undo'}</span>
-      </button>
+      <span className="confirm-anchor">
+        <button
+          ref={undoButtonRef}
+          type="button"
+          className="icon-button"
+          aria-label="Undo last turn"
+          title="Undo last turn"
+          aria-expanded={confirmOpen}
+          aria-haspopup="dialog"
+          disabled={disabled}
+          aria-busy={undoPending}
+          onClick={() => setConfirmOpen(open => !open)}
+        >
+          {undoPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <UndoIcon size={16} />}
+          <span className="message-action-label" aria-hidden="true">{undoPending ? 'Undoing…' : 'Undo'}</span>
+        </button>
+        <ConfirmPopover
+          open={confirmOpen}
+          onDismiss={() => dismissConfirm(true)}
+          busy={disabled}
+          placement="top"
+          align="end"
+          ariaLabel="Confirm undo last turn"
+        >
+          <p>Undo the last turn and restore your message to the input?</p>
+          <div className="confirm-popover-actions">
+            <button ref={cancelRef} type="button" disabled={disabled} onClick={() => dismissConfirm(true)}>Cancel</button>
+            <button type="button" className="is-danger" disabled={disabled} onClick={() => void undo()}>Undo</button>
+          </div>
+        </ConfirmPopover>
+      </span>
     </div>
     {undoPending && <div className="sr-only" role="status">Undoing last turn…</div>}
-    {retryPending && <div className="sr-only" role="status">Retrying last turn…</div>}
   </>;
 }
 
@@ -184,7 +245,18 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
       {!composing && navigator.clipboard && <button type="button" onClick={() =>
         void navigator.clipboard.writeText(draft.text).then(() => setCopied(true)).catch(() => setCopied(false))
       }>{copied ? 'Copied' : 'Copy text'}</button>}
-      {mode !== 'stale' && <button type="button" disabled={busy || !text || text.startsWith('/')} onClick={onRetry}>{composing ? 'Resend' : 'Retry edit'}</button>}
+      {mode !== 'stale' && (
+        <button
+          type="button"
+          className="message-editor-primary"
+          disabled={busy || !text || text.startsWith('/')}
+          aria-busy={busy}
+          onClick={onRetry}
+        >
+          {busy && <span className="message-draft-spinner" aria-hidden="true" />}
+          {composing ? (busy ? 'Resending…' : 'Resend') : (busy ? 'Retrying…' : 'Retry edit')}
+        </button>
+      )}
     </div>
   </section>;
 }

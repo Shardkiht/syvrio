@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { RefreshIcon } from '../../shared/Icons';
 import { DraftAttachmentIcon, isPreviewableImageFile } from './AttachmentImage';
 import type { Delivery } from './useDeliveries';
@@ -8,7 +9,14 @@ export function OutgoingMessage({ item, retry, discard }: {
   discard: (id: string) => void;
 }) {
   const errorId = `delivery-error-${item.id}`;
-  return <div className="turn user outgoing" data-testid="user-message">
+  // 刷新后从 outbox 恢复的失败消息一开始就带 error，不播放新发送弹出动画。
+  const animateOnMount = useRef(!item.error).current;
+  return <div
+    className="turn user outgoing"
+    data-testid="user-message"
+    data-submission-id={item.id}
+    data-send-enter={animateOnMount ? 'true' : undefined}
+  >
     <div className="delivery-line">
       {item.error ? (
         <button type="button" className="delivery-retry" aria-label="Retry delivery" aria-describedby={errorId}
@@ -29,9 +37,14 @@ export function OutgoingMessage({ item, retry, discard }: {
         </li>;
       })}
     </ul>}
-    {item.error && <div className="delivery-error">
-      <span id={errorId} role="status">{item.error}</span>
-      <button type="button" onClick={() => discard(item.id)}>Dismiss</button>
-    </div>}
+    {item.error ? (
+      <div className="delivery-error">
+        <span id={errorId} role="status">{item.error}</span>
+        <button type="button" onClick={() => discard(item.id)}>Dismiss</button>
+      </div>
+    ) : (
+      /* 预留与正式 UserRow 底部 .message-meta 等高的占位，避免回执接管时气泡上下跳动。 */
+      <div className="message-meta message-meta-placeholder" aria-hidden="true" />
+    )}
   </div>;
 }

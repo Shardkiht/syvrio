@@ -686,7 +686,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   }, [discardFailedEdit, failedEdit, latestUser?.savedId, showFailedEdit, undoing]);
 
   const actOnLastMessage = useCallback(async (
-    sessionId: string, messageId: string, replacement?: EditedDraft,
+    sessionId: string, messageId: string, replacement?: EditedDraft, options?: { retry?: boolean },
   ) => {
     if (!replacement) {
       const result = await runCommand('/undo', false, undefined, { sessionId, messageId });
@@ -702,6 +702,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       ? draftHydration.current[sessionId] : undefined;
     const pending = 'Delivery could not be confirmed. Retry this edit to check its receipt.';
     let warning: string | undefined;
+    let submittedReceipt: TurnReceipt | undefined;
     try {
       if (pendingHydration) {
         const hydrated = await pendingHydration.promise;
@@ -743,9 +744,34 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       warning = persistEdit({
         sessionId, messageId, draft: { ...draft, receiptUnknown: true }, mode: 'retry', error: pending, warning,
       }).warning;
-      if (!navigation.current && chatRef.current.sessionId === sessionId) setSendRevision(value => value + 1);
-      await submitChat({ session_id: sessionId, message: draft.text }, files, messageId, editId);
+      if (!options?.retry && !navigation.current && chatRef.current.sessionId === sessionId) {
+        setSendRevision(value => value + 1);
+      }
+      submittedReceipt = await submitChat({ session_id: sessionId, message: draft.text }, files, messageId, editId);
       discardFailedEdit(sessionId, editId);
+      if (options?.retry && !submittedReceipt.history_only && chatRef.current.sessionId === sessionId) {
+        // 原地同步新回执的 savedId/submissionId 并把旧回复切为流式等待态，让 observe 直接复用同一组节点，消除重复追加与抽动。
+        const receipt = submittedReceipt;
+        update(prev => {
+          const user = findLastUserMessage(prev.messages);
+          const idx = user ? prev.messages.indexOf(user) : -1;
+          if (idx < 0 || !user) return prev;
+          const updatedUser = {
+            ...user,
+            savedId: receipt.message_id ?? user.savedId,
+            submissionId: receipt.submission_id ?? editId,
+          };
+          return {
+            ...prev,
+            busy: true,
+            messages: [
+              ...prev.messages.slice(0, idx),
+              updatedUser,
+              { id: `retry-${receipt.turn_id}`, role: 'assistant', segments: [], streaming: true, interrupted: false },
+            ],
+          };
+        });
+      }
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
       if (draft.files && !code) draft = { ...draft, receiptUnknown: true };
@@ -762,13 +788,20 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     } finally {
       finishEdit();
       if (chatRef.current.sessionId === sessionId) {
-        if (!stream.current) void reloadHistory(sessionId).then(() => syncQueue()).catch(() => undefined);
-        else void syncQueue().catch(() => undefined);
+        if (!stream.current) {
+          if (options?.retry && submittedReceipt && !submittedReceipt.history_only) {
+            void syncQueue(submittedReceipt).catch(() => undefined);
+          } else {
+            void reloadHistory(sessionId).then(() => syncQueue(submittedReceipt)).catch(() => undefined);
+          }
+        } else {
+          void syncQueue(submittedReceipt).catch(() => undefined);
+        }
       }
     }
     // 将失败的草稿保存在原消息行之外，因为其他客户端或本端已受理的请求可能已移除该行。
     return true;
-  }, [beginEdit, checkingSelection, discardFailedEdit, editing, navigation, reloadHistory, runCommand, showFailedEdit, stream, syncQueue]);
+  }, [beginEdit, checkingSelection, discardFailedEdit, editing, navigation, reloadHistory, runCommand, showFailedEdit, stream, syncQueue, update]);
 
   /** 手动重试最后一轮：复用原子替换接口重发最后一条用户消息（含附件），同时清理旧错误条。 */
   const retryLastTurn = useCallback(async (targetSessionId?: string, targetMessageId?: string) => {
@@ -788,7 +821,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         name: item.name,
         media_type: item.media_type,
       })),
-    });
+    }, { retry: true });
   }, [actOnLastMessage, update]);
 
   const showReceipt = useCallback(async (receipt: TurnReceipt) => {

@@ -800,7 +800,9 @@ describe('Web client interactions', () => {
     expect(within(input.closest('.composer') as HTMLElement).queryByRole('button', { name: /undo/i })).toBeNull();
     await waitFor(() => expect(screen.getByRole('region', { name: 'Send queue' }).textContent).toContain('queued question'));
     fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const undoConfirm = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' });
+    expect(document.activeElement).toBe(within(undoConfirm).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(undoConfirm).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(input.value).toBe('original question'));
     expect(screen.getByRole('region', { name: 'Send queue' }).textContent).toContain('paused');
     expect(sent).toEqual(['original question']);
@@ -2102,6 +2104,45 @@ describe('Session archive', () => {
     fireEvent.click(screen.getByTestId('composer-model-trigger'));
     expect(await screen.findByRole('menuitemradio', { name: 'deepseek/deepseek-pro' })).toBeTruthy();
     expect(modelFetches).toBe(1);
+  });
+
+  it('tracks visualViewport height and offsetTop when mobile software keyboard opens', async () => {
+    installFetch();
+    const listeners = new Map<string, Set<() => void>>();
+    const viewport = {
+      height: 844,
+      offsetTop: 0,
+      scale: 1,
+      addEventListener(type: string, fn: () => void) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        listeners.get(type)?.delete(fn);
+      },
+    };
+    const original = window.visualViewport;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    try {
+      const { unmount } = render(<App />);
+      await ready();
+      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('844px');
+      expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('0px');
+
+      // 模拟手机软键盘弹起导致视口缩小且向上顶出 offsetTop。
+      viewport.height = 510;
+      viewport.offsetTop = 212;
+      listeners.get('resize')?.forEach(fn => fn());
+      listeners.get('scroll')?.forEach(fn => fn());
+      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('510px');
+      expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('212px');
+
+      unmount();
+      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('');
+      expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('');
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: original });
+    }
   });
 });
 
