@@ -466,61 +466,116 @@ describe('message rail and locating', () => {
     expect(onRetry).toHaveBeenCalledWith('s', 'm2');
   });
 
-  it('renders the Retry action under a Reply failed info line when no assistant reply exists', () => {
+  it('renders the Retry action under a retryable Reply failed info line and ignores plain info notices', () => {
     const onAction = vi.fn().mockResolvedValue(true);
     const onRetry = vi.fn().mockResolvedValue(true);
     const failedThread: ChatMessage[] = [
       { id: 'u1', savedId: 'm1', role: 'user', content: 'hello' },
-      { id: 'err1', role: 'info', content: 'Reply failed: LLM call failed: RateLimitError' },
+      { id: 'err1', role: 'info', content: 'Reply failed: LLM call failed: RateLimitError', retryable: true },
     ];
-    render(<MessageList messages={failedThread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />);
+    const { rerender } = render(
+      <MessageList messages={failedThread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />,
+    );
     const retry = screen.getByRole('button', { name: 'Retry last turn' });
     expect(screen.getByText(/Reply failed/).closest('.info-line')?.contains(retry)).toBe(true);
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledWith('s', 'm1');
+
+    // 助手回复之后跟一条普通 info 提示（如命令输出）时，重试按钮仍归属助手回复，不能被 info 行抢走。
+    const withNotice: ChatMessage[] = [
+      ...thread,
+      { id: 'notice-1', role: 'info', content: 'Context compacted.' },
+    ];
+    rerender(<MessageList messages={withNotice} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />);
+    const nextRetry = screen.getByRole('button', { name: 'Retry last turn' });
+    const assistants = screen.getAllByTestId('assistant-message');
+    expect(assistants[1].contains(nextRetry)).toBe(true);
+    expect(screen.getByText('Context compacted.').contains(nextRetry)).toBe(false);
   });
 
-  it('requires confirmation before undoing the last turn and defaults focus to Cancel', () => {
-    const onAction = vi.fn().mockResolvedValue(true);
-    render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' });
-    const cancel = dialog.querySelector<HTMLButtonElement>('button:first-of-type')!;
-    expect(document.activeElement).toBe(cancel);
-    expect(onAction).not.toHaveBeenCalled();
+  it('requires confirmation before undoing, defaults focus to Cancel, and keeps mobile actions open while pending', async () => {
+    vi.useFakeTimers();
+    let resolveUndo!: (ok: boolean) => void;
+    const onAction = vi.fn(() => new Promise<boolean>(done => { resolveUndo = done; }));
+    try {
+      render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} />);
+      const users = screen.getAllByTestId('user-message');
+      const latestBubble = users[1].querySelector('.bubble')!;
 
-    fireEvent.click(cancel);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(onAction).not.toHaveBeenCalled();
+      // 长按打开触屏操作条，点 Undo 弹出二次确认且默认聚焦 Cancel。
+      fireEvent.pointerDown(latestBubble, { button: 0, pointerType: 'touch', clientX: 20, clientY: 20 });
+      act(() => { vi.advanceTimersByTime(460); });
+      fireEvent.pointerUp(latestBubble);
+      expect(users[1].className).toContain('is-actions-open');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
-    const confirmUndo = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' })
-      .querySelector<HTMLButtonElement>('button.is-danger')!;
-    fireEvent.click(confirmUndo);
-    expect(onAction).toHaveBeenCalledWith('s', 'm2');
+      fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' });
+      const cancel = dialog.querySelector<HTMLButtonElement>('button:first-of-type')!;
+      expect(document.activeElement).toBe(cancel);
+      expect(onAction).not.toHaveBeenCalled();
+
+      // Escape 关闭确认浮层时，不连带收起外层操作条。
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(users[1].className).toContain('is-actions-open');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
+      const confirmUndo = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' })
+        .querySelector<HTMLButtonElement>('button.is-danger')!;
+      fireEvent.click(confirmUndo);
+      expect(onAction).toHaveBeenCalledWith('s', 'm2');
+      // 慢响应期间保持操作条打开，确保移动端能看到 Undoing… 进行态。
+      expect(users[1].className).toContain('is-actions-open');
+      expect(screen.getByRole('button', { name: 'Undo last turn' }).getAttribute('aria-busy')).toBe('true');
+
+      await act(async () => {
+        resolveUndo(true);
+        await Promise.resolve();
+      });
+      expect(users[1].className).not.toContain('is-actions-open');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('opens inline edit on tapping the latest user bubble and reveals Edit/Undo on long press', () => {
+  it('opens inline edit on touch tap of the latest user bubble without hijacking desktop mouse clicks', () => {
     vi.useFakeTimers();
     const onAction = vi.fn().mockResolvedValue(true);
     const onEdit = vi.fn();
+    const pointerDown = (target: Element, init: { pointerType: string; clientX?: number; clientY?: number }) => {
+      const event = new MouseEvent('pointerdown', {
+        bubbles: true, button: 0, clientX: init.clientX ?? 0, clientY: init.clientY ?? 0,
+      });
+      Object.defineProperty(event, 'pointerType', { value: init.pointerType });
+      fireEvent(target, event);
+    };
     try {
       render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onEdit={onEdit} />);
       const users = screen.getAllByTestId('user-message');
       const earlierBubble = users[0].querySelector('.bubble')!;
       const latestBubble = users[1].querySelector('.bubble')!;
 
-      // 更早的历史用户气泡点击不进入编辑。
+      // 更早的历史用户气泡触屏点击不进入编辑。
+      pointerDown(earlierBubble, { pointerType: 'touch' });
+      fireEvent.pointerUp(earlierBubble);
       fireEvent.click(earlierBubble);
       expect(onEdit).not.toHaveBeenCalled();
 
-      // 轻点最新已发送气泡直接进入编辑。
+      // 桌面鼠标点击（包括双击选词首击）不抢占进入编辑，避免打断划词复制。
+      pointerDown(latestBubble, { pointerType: 'mouse' });
+      fireEvent.pointerUp(latestBubble);
+      fireEvent.click(latestBubble);
+      expect(onEdit).not.toHaveBeenCalled();
+
+      // 触屏轻点最新已发送气泡直接进入编辑。
+      pointerDown(latestBubble, { pointerType: 'touch' });
+      fireEvent.pointerUp(latestBubble);
       fireEvent.click(latestBubble);
       expect(onEdit).toHaveBeenCalledWith('s', 'm2');
       onEdit.mockClear();
 
       // 长按超过 450ms 打开操作条，松手点击不误触编辑，点外部后收起。
-      fireEvent.pointerDown(latestBubble, { button: 0, clientX: 20, clientY: 20 });
+      pointerDown(latestBubble, { pointerType: 'touch', clientX: 20, clientY: 20 });
       act(() => { vi.advanceTimersByTime(460); });
       fireEvent.pointerUp(latestBubble);
       fireEvent.click(latestBubble);
@@ -531,7 +586,7 @@ describe('message rail and locating', () => {
       expect(users[1].className).not.toContain('is-actions-open');
 
       // 长按期间大幅滑动取消触发。
-      fireEvent(latestBubble, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 20, clientY: 20 }));
+      pointerDown(latestBubble, { pointerType: 'touch', clientX: 20, clientY: 20 });
       fireEvent(latestBubble, new MouseEvent('pointermove', { bubbles: true, clientX: 20, clientY: 45 }));
       act(() => { vi.advanceTimersByTime(500); });
       fireEvent.pointerUp(latestBubble);
@@ -539,6 +594,37 @@ describe('message rail and locating', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('clears retained retry min-height when the reply target changes before streaming ends', () => {
+    const initial: ChatMessage[] = [
+      { id: 'u1', savedId: 'm1', role: 'user', content: 'hello' },
+      { id: 'a1', role: 'assistant', streaming: false, interrupted: false,
+        segments: [{ kind: 'text', id: 'c1', content: 'long reply' }] },
+    ];
+    const { rerender } = render(<MessageList messages={initial} sessionId="s" onToggle={() => {}} />);
+    const settled = screen.getByTestId('assistant-message');
+    Object.defineProperty(settled, 'offsetHeight', { configurable: true, value: 180 });
+    rerender(<MessageList messages={[...initial]} sessionId="s" onToggle={() => {}} />);
+
+    // 切换到重试等待态：新助手占位保留 180px 最小高度。
+    const retrying: ChatMessage[] = [
+      initial[0],
+      { id: 'retry-1', role: 'assistant', streaming: true, interrupted: false, segments: [] },
+    ];
+    rerender(<MessageList messages={retrying} sessionId="s" onToggle={() => {}} />);
+    const pendingEl = screen.getByTestId('assistant-message');
+    expect(pendingEl.style.minHeight).toBe('180px');
+
+    // 流式尚未结束时追加一条新用户消息（例如中途插话），原占位行必须清掉残留 minHeight。
+    rerender(
+      <MessageList
+        messages={[...retrying, { id: 'u2', savedId: 'm2', role: 'user', content: 'follow up' }]}
+        sessionId="s"
+        onToggle={() => {}}
+      />,
+    );
+    expect(pendingEl.style.minHeight).toBe('');
   });
 
   it('jumps to the clicked tick, marks it and keeps the reader there', () => {

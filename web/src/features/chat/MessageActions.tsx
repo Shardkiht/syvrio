@@ -72,12 +72,12 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
 
   async function undo() {
     setConfirmOpen(false);
-    onAfterAction?.();
     setUndoPending(true);
     try {
       await onAction(sessionId, messageId);
     } finally {
       setUndoPending(false);
+      onAfterAction?.();
     }
   }
 

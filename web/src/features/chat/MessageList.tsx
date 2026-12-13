@@ -167,6 +167,7 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   const pressTimer = useRef<number | null>(null);
   const pressOrigin = useRef<{ x: number; y: number } | null>(null);
   const longPressed = useRef(false);
+  const lastPointerType = useRef<string | null>(null);
 
   const clearPress = useCallback(() => {
     if (pressTimer.current !== null) {
@@ -185,11 +186,13 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   useEffect(() => {
     if (!actionsOpen) return;
     const onOutsidePointer = (event: PointerEvent) => {
+      if (undoing) return;
       if (rowRef.current && !rowRef.current.contains(event.target as Node)) {
         setActionsOpen(false);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (undoing || event.defaultPrevented) return;
       if (event.key === 'Escape') setActionsOpen(false);
     };
     document.addEventListener('pointerdown', onOutsidePointer, true);
@@ -198,10 +201,11 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
       document.removeEventListener('pointerdown', onOutsidePointer, true);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [actionsOpen]);
+  }, [actionsOpen, undoing]);
 
   const onBubblePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!hasActions || undoing || (typeof event.button === 'number' && event.button > 0)) return;
+    lastPointerType.current = event.pointerType || null;
     clearPress();
     longPressed.current = false;
     pressOrigin.current = { x: event.clientX, y: event.clientY };
@@ -223,15 +227,21 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   };
 
   const onBubbleClick = () => {
+    const pointerType = lastPointerType.current;
+    lastPointerType.current = null;
     if (longPressed.current) {
       longPressed.current = false;
       return;
     }
     if (actionsOpen) {
-      setActionsOpen(false);
+      if (!undoing) setActionsOpen(false);
       return;
     }
     if (!canTapEdit || !sessionId || !actionMessageId) return;
+    // 桌面端通过悬停按钮编辑，避免单击气泡打断鼠标双击选词；触屏/手写笔或粗指针设备支持轻点气泡直接编辑。
+    const isTouchTap = pointerType === 'touch' || pointerType === 'pen'
+      || (pointerType === null && Boolean(window.matchMedia?.('(hover: none), (pointer: coarse)').matches));
+    if (!isTouchTap) return;
     if (window.getSelection?.()?.toString()) return;
     onEdit?.(sessionId, actionMessageId);
   };
@@ -607,7 +617,7 @@ export function MessageList({
       const candidate = messages[i];
       if (
         candidate.role === 'assistant' ||
-        (candidate.role === 'info' && !candidate.folded && !candidate.earlierCursor)
+        (candidate.role === 'info' && Boolean(candidate.retryable))
       ) {
         latestReplyTarget = candidate;
         break;
@@ -651,22 +661,47 @@ export function MessageList({
   // 重试同一条用户消息时，在浏览器绘制前为新出现的 Responding 占位暂留旧回复高度，避免整页先往下塌再往上顶。
   const lastReplyMetric = useRef<{ sessionId: string | null; userId: string; height: number } | null>(null);
   const retryMinHeight = useRef<{ sessionId: string | null; userId: string; height: number } | null>(null);
+  const heldRetryEl = useRef<HTMLElement | null>(null);
   const contentReady = !loading || messages.length > 0;
 
   useLayoutEffect(() => {
+    const clearHeld = () => {
+      if (heldRetryEl.current) {
+        heldRetryEl.current.style.minHeight = '';
+        heldRetryEl.current = null;
+      }
+    };
     const list = ref.current;
     const content = contentRef.current;
-    if (!list || !content) return;
+    if (!list || !content) {
+      clearHeld();
+      return;
+    }
     const userId = latestUser?.id ?? null;
     if (!userId || !latestReplyTarget) {
+      clearHeld();
       lastReplyMetric.current = null;
       retryMinHeight.current = null;
       return;
     }
-    const targetEl = latestReplyTarget.role === 'assistant'
-      ? content.querySelector<HTMLElement>(`.turn.assistant[data-message-id="${latestReplyTarget.id}"]`)
-      : content.querySelector<HTMLElement>('.info-line-retryable');
-    if (!targetEl) return;
+    let targetEl: HTMLElement | null = null;
+    if (latestReplyTarget.role === 'assistant') {
+      for (const el of content.querySelectorAll<HTMLElement>('.turn.assistant[data-message-id]')) {
+        if (el.dataset.messageId === latestReplyTarget.id) {
+          targetEl = el;
+          break;
+        }
+      }
+    } else {
+      targetEl = content.querySelector<HTMLElement>('.info-line-retryable');
+    }
+    if (!targetEl) {
+      clearHeld();
+      return;
+    }
+    if (heldRetryEl.current && heldRetryEl.current !== targetEl) {
+      clearHeld();
+    }
 
     const isStreamingPending = latestReplyTarget.role === 'assistant' && latestReplyTarget.streaming;
     const isEmptyPending =
@@ -688,13 +723,20 @@ export function MessageList({
     const held = retryMinHeight.current;
     if (isStreamingPending && held && held.sessionId === sessionId && held.userId === userId) {
       targetEl.style.minHeight = `${held.height}px`;
+      heldRetryEl.current = targetEl;
     } else {
+      clearHeld();
       targetEl.style.minHeight = '';
       if (!isStreamingPending) {
         retryMinHeight.current = null;
         lastReplyMetric.current = { sessionId, userId, height: targetEl.offsetHeight };
       }
     }
+    return () => {
+      if (!latestReplyTarget || latestReplyTarget.role !== 'assistant' || !latestReplyTarget.streaming) {
+        clearHeld();
+      }
+    };
   }, [latestReplyTarget, latestUser?.id, messages, sessionId]);
 
   // 只对气泡本体播放轻柔弹出动效（不缩放含 .message-meta 的整行，避免交接时锚点偏移跳动）；
@@ -858,7 +900,7 @@ export function MessageList({
     setShowJump(!following.current && element.clientHeight > 0 && distance > element.clientHeight / 2);
   }, []);
 
-  const followLatest = useCallback((element: HTMLDivElement, sessionChanged = false) => {
+  const followLatest = useCallback((element: HTMLDivElement, sessionChanged = false, instant = false) => {
     if (sessionChanged) {
       if (returnFrame.current !== null) cancelAnimationFrame(returnFrame.current);
       returnFrame.current = null;
@@ -874,8 +916,8 @@ export function MessageList({
     if (!following.current || (!sessionChanged && element.scrollTop >= bottom)) return;
 
     const motion = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
-    // 切换会话、减弱动效或距离极小时直接贴底；流式回复/内容增长期间用 rAF 指数阻尼平滑上移，消除瞬移感。
-    if (sessionChanged || !motion?.matches || bottom - element.scrollTop <= 1) {
+    // 切换会话、视口缩放（如软键盘开合）、减弱动效或距离极小时直接贴底；流式内容增长期间用 rAF 指数阻尼平滑上移。
+    if (sessionChanged || instant || !motion?.matches || bottom - element.scrollTop <= 1) {
       stopFollowMotion();
       element.scrollTo({ top: element.scrollHeight, behavior: 'instant' });
       lastTop.current = element.scrollTop;
@@ -1143,9 +1185,12 @@ export function MessageList({
       thread?.style.setProperty('--message-scrollbar-width', `${element.offsetWidth - element.clientWidth}px`);
     };
     syncScrollbarWidth();
+    let lastClientHeight = element.clientHeight;
     const observer = new ResizeObserver(() => {
       syncScrollbarWidth();
-      followLatest(element);
+      const viewportResized = element.clientHeight !== lastClientHeight;
+      lastClientHeight = element.clientHeight;
+      followLatest(element, false, viewportResized);
       // 刻度条跟着列表尺寸重排，位置由它自己测量。
       railMeasure.current?.();
     });
