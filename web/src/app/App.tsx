@@ -258,42 +258,85 @@ export default function App() {
     return watchSystemTheme(() => applyTheme('auto', false));
   }, [theme]);
 
-  // 在 iOS Safari 等移动端浏览器中，软键盘弹起不仅会缩小可视视口，还会产生 offsetTop 把顶部会话栏顶出屏幕。
-  // 同时跟踪 visualViewport 的 resize 与 scroll，将高度与顶部偏移同步给 CSS，兼容 Android 的 resizes-content。
+  // Android Chrome/Edge 弹起软键盘时，键盘占位往往比隐藏底部工具栏早 1 帧（约 17ms），
+  // 会先出现一帧“键盘 + 工具栏同时占位”的过矮视口，随后立刻回弹，导致输入框先上跳一下再落下。
+  // 检测到视口骤然收缩（> 100px）时先暂锁旧高度等待工具栏回弹（最多 60ms），跳过中间过冲帧；
+  // 布局视口与可视视口一致时清空 --app-height 交给 100% 原生同步，仅 iOS WebKit 等脱节环境写入像素高度。
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
     const root = document.documentElement;
-    let lastWidth = Math.round(viewport.width);
-    let restingHeight = Math.round(viewport.height);
+    let lastHeight = Math.round(viewport.height);
+    let settling: { minHeight: number; timer: number } | null = null;
+    let kbMotions: Animation[] = [];
+    const clearKbMotions = () => {
+      for (const anim of kbMotions) anim.cancel();
+      kbMotions = [];
+    };
+    const commit = (height: number, offsetTop: number) => {
+      if (settling) {
+        window.clearTimeout(settling.timer);
+        settling = null;
+      }
+      const delta = height - lastHeight;
+      lastHeight = height;
+      if (Math.abs(window.innerHeight - height) <= 2 && offsetTop === 0) {
+        root.style.removeProperty('--app-height');
+      } else {
+        root.style.setProperty('--app-height', `${height}px`);
+      }
+      // 跳过过冲帧后的最终落位，为移动端会话页的输入框与消息区同步补一段轻量减速缓冲，缓解 1 帧硬切感。
+      if (
+        Math.abs(delta) > 100 &&
+        window.matchMedia?.('(max-width: 767px)').matches &&
+        window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches
+      ) {
+        clearKbMotions();
+        const shift = delta < 0 ? 28 : -24;
+        const targets = document.querySelectorAll<HTMLElement>(
+          '.main:not(.is-empty) .composer-lane, .main:not(.is-empty) .messages-content',
+        );
+        for (const el of targets) {
+          const anim = el.animate?.(
+            [{ transform: `translateY(${shift}px)` }, { transform: 'translateY(0)' }],
+            { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+          );
+          if (anim) kbMotions.push(anim);
+        }
+      }
+    };
     const apply = () => {
       // 双指缩放也会缩小可视视口，此时保留原布局，让用户能平移查看放大后的内容。
       if (viewport.scale !== 1) return;
-      const width = Math.round(viewport.width);
       const height = Math.round(viewport.height);
-      if (Math.abs(width - lastWidth) > 40) {
-        lastWidth = width;
-        restingHeight = height;
-      } else if (height > restingHeight) {
-        restingHeight = height;
+      const offsetTop = Math.max(0, Math.round(viewport.offsetTop));
+      if (settling) {
+        if (height > settling.minHeight + 8) {
+          commit(height, offsetTop);
+          return;
+        }
+        settling.minHeight = Math.min(settling.minHeight, height);
+        return;
       }
-      root.style.setProperty('--app-height', `${height}px`);
-      root.style.setProperty('--app-top', `${Math.max(0, Math.round(viewport.offsetTop))}px`);
-      if (restingHeight - height > 120) {
-        root.dataset.keyboardOpen = 'true';
-      } else {
-        delete root.dataset.keyboardOpen;
+      if (lastHeight - height > 100 && offsetTop === 0) {
+        root.style.setProperty('--app-height', `${lastHeight}px`);
+        const timer = window.setTimeout(() => {
+          commit(Math.round(viewport.height), Math.max(0, Math.round(viewport.offsetTop)));
+        }, 60);
+        settling = { minHeight: height, timer };
+        return;
       }
+      commit(height, offsetTop);
     };
     apply();
+    window.addEventListener('resize', apply);
     viewport.addEventListener('resize', apply);
-    viewport.addEventListener('scroll', apply);
     return () => {
+      if (settling) window.clearTimeout(settling.timer);
+      clearKbMotions();
+      window.removeEventListener('resize', apply);
       viewport.removeEventListener('resize', apply);
-      viewport.removeEventListener('scroll', apply);
       root.style.removeProperty('--app-height');
-      root.style.removeProperty('--app-top');
-      delete root.dataset.keyboardOpen;
     };
   }, []);
 

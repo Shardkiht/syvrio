@@ -112,12 +112,7 @@
 
 * { box-sizing: border-box; }
 
-html, body, #root {
-  height: 100%;
-  margin: 0;
-  overflow: hidden;
-  overscroll-behavior: none;
-}
+html, body, #root { height: 100%; margin: 0; overflow: hidden; overflow: clip; }
 
 /* iOS 横屏时保留原字号，全局禁用移动端点击/长按高亮蓝框。 */
 html {
@@ -142,13 +137,10 @@ textarea, input, select { touch-action: manipulation; }
 
 .app {
   --sidebar-motion: 220ms cubic-bezier(.22, .78, .22, 1);
-  position: fixed;
-  inset-inline: 0;
-  top: var(--app-top, 0px);
   display: flex;
-  height: 100dvh;
-  /* 根据 visualViewport 设置顶部偏移与高度，避免软键盘弹起时会话栏被顶出屏幕或输入框被遮挡。 */
-  height: var(--app-height, 100dvh);
+  /* Android resizes-content 下不写死像素 --app-height，由 100% 原生同步高度，避免首帧旧高度溢出触发浏览器滚屏；
+     iOS Safari 等布局视口不随键盘缩放的环境再写入 --app-height。 */
+  height: var(--app-height, 100%);
   overflow: hidden;
 }
 
