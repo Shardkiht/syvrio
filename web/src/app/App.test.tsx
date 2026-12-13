@@ -2106,11 +2106,12 @@ describe('Session archive', () => {
     expect(modelFetches).toBe(1);
   });
 
-  it('tracks visualViewport height and offsetTop when mobile software keyboard opens', async () => {
+  it('skips Android Chrome/Edge transient toolbar overshoot frame on keyboard open and falls back for iOS', async () => {
     installFetch();
     const listeners = new Map<string, Set<() => void>>();
     const viewport = {
-      height: 844,
+      width: 390,
+      height: 651,
       offsetTop: 0,
       scale: 1,
       addEventListener(type: string, fn: () => void) {
@@ -2122,26 +2123,41 @@ describe('Session archive', () => {
       },
     };
     const original = window.visualViewport;
+    const originalInnerHeight = window.innerHeight;
     Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 651 });
     try {
       const { unmount } = render(<App />);
       await ready();
-      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('844px');
-      expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('0px');
+      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('');
 
-      // 模拟手机软键盘弹起导致视口缩小且向上顶出 offsetTop。
+      // 模拟 Android Chrome/Edge 第 1 帧：键盘已占位但 52px 底部工具栏未隐藏（651 -> 334）。
+      // 应暂锁 651px，跳过 334px 过冲帧。
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 333 });
+      viewport.height = 334;
+      listeners.get('resize')?.forEach(fn => fn());
+      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('651px');
+
+      // 17ms 后第 2 帧：底部工具栏隐藏，视口回弹到最终 386px，立即释放 --app-height 走 100% 同步。
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 385 });
+      viewport.height = 386;
+      listeners.get('resize')?.forEach(fn => fn());
+      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('');
+
+      // 模拟 iOS Safari（布局视口不变而可视视口缩小，且无回弹）：60ms 兜底写入最终可视高度。
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+      viewport.height = 844;
+      listeners.get('resize')?.forEach(fn => fn());
       viewport.height = 510;
       viewport.offsetTop = 212;
       listeners.get('resize')?.forEach(fn => fn());
-      listeners.get('scroll')?.forEach(fn => fn());
       expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('510px');
-      expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('212px');
 
       unmount();
       expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('');
-      expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('');
     } finally {
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: original });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
     }
   });
 });
