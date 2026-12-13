@@ -7,6 +7,7 @@ import { useId, type ReactNode, type Ref } from 'react';
 export function Collapsible({
   label,
   meta,
+  running = false,
   expanded,
   onToggle,
   children,
@@ -17,6 +18,8 @@ export function Collapsible({
 }: {
   label: ReactNode;
   meta?: ReactNode;
+  /** 进行中状态（思考中、工具调用中）显示脉冲指示点与运行态动效。 */
+  running?: boolean;
   expanded: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -26,7 +29,9 @@ export function Collapsible({
   /** 返回设有高度上限的滚动区域，供调用方跟随流式内容。 */
   bodyRef?: Ref<HTMLDivElement>;
 }) {
-  const root = ['fold', expanded ? 'fold-open' : '', className ?? ''].filter(Boolean).join(' ');
+  const root = ['fold', expanded ? 'fold-open' : '', running ? 'fold-running' : '', className ?? '']
+    .filter(Boolean)
+    .join(' ');
   const bodyId = useId();
   return (
     <div className={root} data-testid={testId}>
@@ -37,6 +42,7 @@ export function Collapsible({
         aria-expanded={expanded}
         aria-controls={expanded ? bodyId : undefined}
       >
+        {running && <span className="fold-pulse" aria-hidden="true" />}
         <span className="fold-label">{label}</span>
         {meta != null && <span className="fold-meta">{meta}</span>}
         <span className="fold-hint">{expanded ? 'Collapse' : 'Expand'}</span>
