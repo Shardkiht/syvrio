@@ -351,7 +351,15 @@
 }
 
 .turn { max-width: var(--content); margin: 0 auto var(--space-9); }
-.turn.user { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+.turn.user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+.turn.user .bubble {
+  transform-origin: bottom right;
+}
 .message-attachments {
   display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: var(--space-3);
   max-width: 100%; margin: var(--space-0) 0; padding: 0; list-style: none;
@@ -418,7 +426,12 @@ a.message-file-link:hover {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  min-height: 32px;
   gap: 8px;
+}
+.message-meta-placeholder {
+  visibility: hidden;
+  pointer-events: none;
 }
 .message-time {
   display: inline-block;
@@ -429,10 +442,21 @@ a.message-file-link:hover {
   font-variant-numeric: tabular-nums;
   user-select: none;
 }
-.turn.assistant > .message-time {
-  display: block;
-  width: fit-content;
+.turn.assistant > .assistant-meta,
+.info-line-retryable > .assistant-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin-top: 6px;
+}
+.assistant-retry {
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+.assistant-retry:hover:enabled,
+.assistant-retry:focus-visible {
+  color: var(--text);
 }
 .message-action-label { display: none; font-size: var(--text-xs); font-weight: 500; }
 .message-draft-spinner {
@@ -444,13 +468,40 @@ a.message-file-link:hover {
 .message-actions .icon-button { width: 32px; height: 32px; }
 @media (hover: hover) and (pointer: fine) {
   .message-actions { opacity: 0; pointer-events: none; }
-  .turn.user:hover .message-actions, .turn.user:focus-within .message-actions {
+  .turn.user:hover .message-actions,
+  .turn.user:focus-within .message-actions,
+  .turn.user.is-actions-open .message-actions {
     opacity: 1; pointer-events: auto;
+  }
+  .assistant-retry { opacity: 0; pointer-events: none; }
+  .turn.assistant:hover .assistant-retry,
+  .turn.assistant:focus-within .assistant-retry,
+  .info-line-retryable .assistant-retry {
+    opacity: 1; pointer-events: auto;
+  }
+  .bubble-editable {
+    cursor: pointer;
+    transition: background-color 140ms ease-out;
+  }
+  .bubble-editable:hover {
+    background: var(--panel-3);
   }
 }
 @media (hover: none), (pointer: coarse) {
-  /* 触屏设备不依赖悬停：把最新消息操作做成稳定的轻点胶囊按钮。 */
-  .message-actions { gap: var(--space-2); margin-top: var(--space-1); }
+  /* 触屏端最新用户消息默认不常驻大按钮：轻点气泡直接编辑，长按弹出编辑与撤销；重试按钮常驻在 LLM 回复下方。 */
+  .message-meta { min-height: 20px; }
+  .bubble-editable {
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+  }
+  .turn.user .message-actions {
+    display: none;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+  }
+  .turn.user.is-actions-open .message-actions {
+    display: flex;
+  }
   .message-actions .icon-button {
     width: auto;
     min-height: 34px;
@@ -463,6 +514,21 @@ a.message-file-link:hover {
     touch-action: manipulation;
   }
   .message-action-label { display: inline; }
+  .assistant-retry {
+    width: 32px;
+    height: 32px;
+    touch-action: manipulation;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turn.user.is-actions-open .message-actions {
+    transform-origin: top right;
+    animation: message-actions-pop 160ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+}
+@keyframes message-actions-pop {
+  from { opacity: 0; transform: translateY(-4px) scale(.95); }
+  to { opacity: 1; transform: none; }
 }
 .message-editor {
   width: min(100%, 38rem);
@@ -541,7 +607,11 @@ a.message-file-link:hover {
 .attachment-chip-image .attachment-remove:focus-visible {
   background: var(--panel-3);
 }
-.bubble-editing { position: relative; }
+.bubble-editing {
+  position: relative;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: box-shadow 160ms ease-out, background-color 160ms ease-out;
+}
 .bubble-edit-measure { visibility: hidden; display: block; }
 .bubble-editing textarea {
   position: absolute; inset: 0; width: 100%; height: 100%; padding: inherit;
@@ -566,7 +636,44 @@ a.message-file-link:hover {
 }
 .message-editor-inline .message-editor-buttons { height: 32px; margin-top: 0; flex-wrap: nowrap; }
 .message-editor-inline .message-editor-buttons button { white-space: nowrap; line-height: var(--leading-none); }
-.message-editor-buttons button[type=submit] { background: var(--text); color: var(--panel); }
+.message-editor-buttons button[type=submit],
+.message-editor-buttons .message-editor-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: var(--text);
+  color: var(--panel);
+  border-color: transparent;
+}
+.message-editor-buttons .message-editor-primary:disabled { opacity: .55; }
+@media (prefers-reduced-motion: no-preference) {
+  .message-editor-inline .message-editor-buttons {
+    transform-origin: top right;
+    animation: editor-controls-in 180ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  .attachment-chip {
+    transform-origin: bottom left;
+    animation: chip-pop-in 180ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  .assistant-streaming .markdown {
+    animation: surface-fade-in 180ms ease-out both;
+  }
+  .error-banner {
+    animation: banner-slide-in 200ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+}
+@keyframes editor-controls-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes chip-pop-in {
+  from { opacity: 0; transform: translateY(4px) scale(.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes banner-slide-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
 
 .bubble {
   max-width: 82%;
@@ -584,6 +691,10 @@ a.message-file-link:hover {
   font-size: var(--text-base);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* 与 .turn.assistant 保持一致的下边距，使 Responding 药丸与 Reply failed 互相切换时零高度差。 */
+.info-line.info-line-retryable {
+  margin-bottom: var(--space-9);
 }
 
 .event-line {

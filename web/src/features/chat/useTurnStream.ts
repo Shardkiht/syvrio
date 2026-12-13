@@ -41,14 +41,20 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
     const current = () => !controller.signal.aborted && chat.current.sessionId === receipt.session_id;
     let seq = 0;
     let ended = false;
+    let failedMessage: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending: StreamEvent[] = [];
-    const flush = () => {
+    const flush = (suppressFailedBanner = false) => {
       clearTimeout(timer);
       timer = undefined;
       const batch = pending;
       pending = [];
-      if (current() && batch.length) update(prev => batch.reduce(reduceChat, prev));
+      if (current() && batch.length) {
+        update(prev => {
+          const next = batch.reduce(reduceChat, prev);
+          return suppressFailedBanner && failedMessage ? { ...next, error: prev.error } : next;
+        });
+      }
     };
     const receive = (event: StreamEvent) => {
       if (!current() || event.seq <= seq) return;
@@ -64,6 +70,9 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         setCompaction(value => value === 'running' ? 'failed' : value);
       }
       ended = terminal.has(event.type);
+      if (event.type === 'failed') {
+        failedMessage = event.message || 'Request failed';
+      }
       if (ended && receipt.submission_id && deliveries.current.has(receipt.submission_id)) {
         deliveries.current.set(receipt.submission_id, true);
       }
@@ -82,8 +91,22 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
       // 同一会话先前发出的历史刷新不能覆盖此回合，即使它在回合结束后才返回。
       invalidateHistoryRefresh();
       update(prev => {
-        const saved = receipt.message_id
-          ? prev.messages.findIndex(m => m.role === 'user' && m.savedId === receipt.message_id) : -1;
+        const saved = prev.messages.findIndex(
+          m => m.role === 'user' && (
+            (receipt.message_id && m.savedId === receipt.message_id) ||
+            (receipt.submission_id && m.submissionId === receipt.submission_id)
+          ),
+        );
+        const existingLive = saved >= 0 ? prev.messages[saved + 1] : undefined;
+        if (
+          saved >= 0 &&
+          existingLive?.role === 'assistant' &&
+          existingLive.streaming &&
+          existingLive.segments.length === 0 &&
+          prev.messages.length === saved + 2
+        ) {
+          return { ...prev, busy: true, turnId: null, sessionId: receipt.session_id, error: null };
+        }
         const baseline = saved < 0 ? prev : { ...prev, messages: prev.messages.slice(0, saved) };
         return startTurn(baseline, receipt.text, receipt.session_id, receipt.message_id ?? undefined, receipt.submission_id);
       });
@@ -120,11 +143,28 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         }
       }
     } finally {
-      flush();
-      if (current()) {
-        await reloadHistory(receipt.session_id, 'stream-ended');
-        void refreshSessions();
-        if (current()) setOnline(true);
+      // 后端落库的 Reply failed 马上会由 reloadHistory 原子替换进来；
+      // 若此时先 flush failed 事件，会把空的流式占位清成 0px 空节点并闪红条，导致页面先往下抽动再弹回。
+      if (failedMessage && current()) {
+        clearTimeout(timer);
+        timer = undefined;
+        try {
+          await reloadHistory(receipt.session_id, 'stream-ended');
+          void refreshSessions();
+          if (current()) setOnline(true);
+        } catch {
+          flush();
+          if (current()) {
+            update(prev => ({ ...prev, error: failedMessage }));
+          }
+        }
+      } else {
+        flush();
+        if (current()) {
+          await reloadHistory(receipt.session_id, 'stream-ended');
+          void refreshSessions();
+          if (current()) setOnline(true);
+        }
       }
       if (stream.current?.controller === controller) {
         stream.current = null;

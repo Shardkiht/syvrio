@@ -5,6 +5,7 @@ import { api } from '../../api/client';
 import { initialChatState, loadHistory, toggleSegment } from './chat';
 import type { ChatMessage } from './chat';
 import { MessageList } from './MessageList';
+import { OutgoingMessage } from './OutgoingMessage';
 
 vi.mock('react-markdown', async load => {
   const original = await load<typeof import('react-markdown')>();
@@ -150,8 +151,10 @@ describe('conversation entry motion', () => {
     const animate = recordEntrances();
     rerender(select(1, 'cached', messages, false, true));
     expect(animate).toHaveBeenCalledOnce();
-    expect(animate).toHaveBeenCalledWith([{ opacity: 0.82 }, { opacity: 1 }],
-      { duration: 130, easing: 'ease-out' });
+    expect(animate).toHaveBeenCalledWith(
+      [{ opacity: 0.25, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
     const entrance = animate.mock.results[0].value;
     rerender(select(1, 'cached', [...messages], false, true));
     expect(entrance.cancel).not.toHaveBeenCalled();
@@ -162,7 +165,10 @@ describe('conversation entry motion', () => {
     rerender(select(3, 'latest', [], true));
     expect(animate).toHaveBeenCalledTimes(1);
     rerender(select(3, 'latest', messages));
-    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenCalledTimes(2);
+    // 同一冷会话后续增量更新不再重复触发切页动画。
+    rerender(select(3, 'latest', [...messages]));
+    expect(animate).toHaveBeenCalledTimes(2);
   });
 
   it('skips the hint on fast reads and times it from the latest selection on slow reads', () => {
@@ -369,6 +375,50 @@ describe('message list scrolling', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('glides smoothly as streaming content grows and yields immediately to user wheel input', () => {
+    const { rerender } = render(<MessageList messages={messages} sessionId="s-glide" onToggle={() => {}} />);
+    const { list, scrollTo } = measureList();
+    list.scrollTop = 2000;
+    fireEvent.scroll(list);
+
+    const media = window.matchMedia('(prefers-reduced-motion: no-preference)');
+    const motion = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
+    let frame: FrameRequestCallback | null = null;
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frame = callback; return 7; });
+    const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { frame = null; });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    scrollTo.mockImplementation(options => { list.scrollTop = (options as ScrollToOptions).top!; });
+    try {
+      Object.defineProperty(list, 'scrollHeight', { value: 2600 });
+      rerender(<MessageList messages={[...messages]} sessionId="s-glide" onToggle={() => {}} />);
+      expect(frame).not.toBeNull();
+      // 第一帧按阻尼平滑推进，不会瞬间跳到 2200。
+      act(() => frame!(16));
+      expect(list.scrollTop).toBeGreaterThan(2000);
+      expect(list.scrollTop).toBeLessThan(2200);
+
+      // 用户滚动滚轮立即取消自动平滑追底。
+      fireEvent.wheel(list);
+      expect(caf).toHaveBeenCalledWith(7);
+      expect(frame).toBeNull();
+
+      // 切换到冷会话（先空列表 loading，再到达历史）应直接瞬时贴底，不触发平滑滚动。
+      scrollTo.mockClear();
+      raf.mockClear();
+      rerender(<MessageList messages={[]} sessionId="s-cold" loading onToggle={() => {}} />);
+      list.scrollTop = 0;
+      Object.defineProperty(list, 'scrollHeight', { value: 3000 });
+      rerender(<MessageList messages={messages} sessionId="s-cold" loading={false} onToggle={() => {}} />);
+      expect(raf).not.toHaveBeenCalled();
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'instant' });
+    } finally {
+      raf.mockRestore();
+      caf.mockRestore();
+      clock.mockRestore();
+      motion.mockRestore();
+    }
+  });
 });
 
 describe('message rail and locating', () => {
@@ -404,12 +454,91 @@ describe('message rail and locating', () => {
       tool_name: null, tool_ok: null, interrupted: false }],
   });
 
-  it('renders a Retry action on the last user message and invokes onRetry', () => {
+  it('renders the Retry action under the latest assistant reply and invokes onRetry', () => {
     const onAction = vi.fn().mockResolvedValue(true);
     const onRetry = vi.fn().mockResolvedValue(true);
     render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Retry last turn' }));
+    const retry = screen.getByRole('button', { name: 'Retry last turn' });
+    const assistants = screen.getAllByTestId('assistant-message');
+    expect(assistants[1].contains(retry)).toBe(true);
+    expect(screen.getAllByTestId('user-message')[1].contains(retry)).toBe(false);
+    fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledWith('s', 'm2');
+  });
+
+  it('renders the Retry action under a Reply failed info line when no assistant reply exists', () => {
+    const onAction = vi.fn().mockResolvedValue(true);
+    const onRetry = vi.fn().mockResolvedValue(true);
+    const failedThread: ChatMessage[] = [
+      { id: 'u1', savedId: 'm1', role: 'user', content: 'hello' },
+      { id: 'err1', role: 'info', content: 'Reply failed: LLM call failed: RateLimitError' },
+    ];
+    render(<MessageList messages={failedThread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />);
+    const retry = screen.getByRole('button', { name: 'Retry last turn' });
+    expect(screen.getByText(/Reply failed/).closest('.info-line')?.contains(retry)).toBe(true);
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledWith('s', 'm1');
+  });
+
+  it('requires confirmation before undoing the last turn and defaults focus to Cancel', () => {
+    const onAction = vi.fn().mockResolvedValue(true);
+    render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' });
+    const cancel = dialog.querySelector<HTMLButtonElement>('button:first-of-type')!;
+    expect(document.activeElement).toBe(cancel);
+    expect(onAction).not.toHaveBeenCalled();
+
+    fireEvent.click(cancel);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onAction).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
+    const confirmUndo = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' })
+      .querySelector<HTMLButtonElement>('button.is-danger')!;
+    fireEvent.click(confirmUndo);
+    expect(onAction).toHaveBeenCalledWith('s', 'm2');
+  });
+
+  it('opens inline edit on tapping the latest user bubble and reveals Edit/Undo on long press', () => {
+    vi.useFakeTimers();
+    const onAction = vi.fn().mockResolvedValue(true);
+    const onEdit = vi.fn();
+    try {
+      render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onEdit={onEdit} />);
+      const users = screen.getAllByTestId('user-message');
+      const earlierBubble = users[0].querySelector('.bubble')!;
+      const latestBubble = users[1].querySelector('.bubble')!;
+
+      // 更早的历史用户气泡点击不进入编辑。
+      fireEvent.click(earlierBubble);
+      expect(onEdit).not.toHaveBeenCalled();
+
+      // 轻点最新已发送气泡直接进入编辑。
+      fireEvent.click(latestBubble);
+      expect(onEdit).toHaveBeenCalledWith('s', 'm2');
+      onEdit.mockClear();
+
+      // 长按超过 450ms 打开操作条，松手点击不误触编辑，点外部后收起。
+      fireEvent.pointerDown(latestBubble, { button: 0, clientX: 20, clientY: 20 });
+      act(() => { vi.advanceTimersByTime(460); });
+      fireEvent.pointerUp(latestBubble);
+      fireEvent.click(latestBubble);
+      expect(users[1].className).toContain('is-actions-open');
+      expect(onEdit).not.toHaveBeenCalled();
+
+      fireEvent.pointerDown(users[0]);
+      expect(users[1].className).not.toContain('is-actions-open');
+
+      // 长按期间大幅滑动取消触发。
+      fireEvent(latestBubble, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 20, clientY: 20 }));
+      fireEvent(latestBubble, new MouseEvent('pointermove', { bubbles: true, clientX: 20, clientY: 45 }));
+      act(() => { vi.advanceTimersByTime(500); });
+      fireEvent.pointerUp(latestBubble);
+      expect(users[1].className).not.toContain('is-actions-open');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('jumps to the clicked tick, marks it and keeps the reader there', () => {
@@ -504,6 +633,212 @@ describe('message rail and locating', () => {
       expect(read).toHaveBeenCalledOnce();
     } finally {
       read.mockRestore();
+    }
+  });
+});
+
+describe('pill motion states', () => {
+  it('marks streaming thinking and tool pills as live and running, and clears running when done', () => {
+    const liveMessages: ChatMessage[] = [
+      {
+        id: 'a-live',
+        role: 'assistant',
+        streaming: true,
+        interrupted: false,
+        segments: [
+          { kind: 'thinking', id: 'th-1', phase: 1, text: 'pondering', done: false, collapsed: true, expanded: false, seconds: null },
+          { kind: 'tool', id: 'tl-1', name: 'recall', display: '', done: false, ok: null, expanded: false },
+        ],
+      },
+      {
+        id: 'a-group',
+        role: 'assistant',
+        streaming: true,
+        interrupted: false,
+        segments: [
+          { kind: 'tool', id: 'g-1', name: 'recall', display: 'hit 1', done: true, ok: true, expanded: true },
+          { kind: 'tool', id: 'g-2', name: 'search', display: '', done: false, ok: null, expanded: true },
+        ],
+      },
+    ];
+    const { rerender } = render(<MessageList sessionId="s" messages={liveMessages} onToggle={() => {}} />);
+
+    const thinking = screen.getByTestId('thinking');
+    expect(thinking.className).toContain('fold-live');
+    expect(thinking.className).toContain('fold-running');
+    expect(thinking.querySelector('.fold-pulse')).toBeTruthy();
+
+    const singleTool = screen.getByTestId('tool-event');
+    expect(singleTool.className).toContain('fold-live');
+    expect(singleTool.className).toContain('fold-running');
+    expect(singleTool.querySelector('.fold-pulse')).toBeTruthy();
+
+    const group = screen.getByTestId('tool-group');
+    expect(group.className).toContain('fold-live');
+    expect(group.className).toContain('fold-running');
+    expect(group.querySelector('.fold-summary .fold-pulse')).toBeTruthy();
+    expect(group.querySelector('.tool-item-running .fold-pulse')).toBeTruthy();
+
+    // 历史消息（非流式且已完成）不带 fold-live 和 fold-running，加载历史不触发入场和脉冲。
+    const settledMessages: ChatMessage[] = [
+      {
+        id: 'a-live',
+        role: 'assistant',
+        streaming: false,
+        interrupted: false,
+        segments: [
+          { kind: 'thinking', id: 'th-1', phase: 1, text: 'pondering', done: true, collapsed: true, expanded: false, seconds: 1.4 },
+          { kind: 'tool', id: 'tl-1', name: 'recall', display: '1 fact', done: true, ok: true, expanded: false },
+        ],
+      },
+    ];
+    rerender(<MessageList sessionId="s" messages={settledMessages} onToggle={() => {}} />);
+
+    const settledThinking = screen.getByTestId('thinking');
+    expect(settledThinking.className).not.toContain('fold-live');
+    expect(settledThinking.className).not.toContain('fold-running');
+    expect(settledThinking.querySelector('.fold-pulse')).toBeNull();
+
+    const settledTool = screen.getByTestId('tool-event');
+    expect(settledTool.className).not.toContain('fold-live');
+    expect(settledTool.className).not.toContain('fold-running');
+    expect(settledTool.querySelector('.fold-pulse')).toBeNull();
+  });
+
+  it('shows a pending pill while waiting for the first streaming segment and replaces it once content arrives', () => {
+    const waiting: ChatMessage[] = [
+      { id: 'u-1', role: 'user', content: 'hi' },
+      { id: 'a-wait', role: 'assistant', streaming: true, interrupted: false, segments: [] },
+    ];
+    const { rerender } = render(<MessageList sessionId="s" messages={waiting} onToggle={() => {}} />);
+
+    const pending = screen.getByTestId('reply-pending');
+    expect(pending.textContent).toContain('Responding…');
+    expect(pending.className).toContain('fold-live');
+    expect(pending.className).toContain('fold-running');
+    expect(pending.querySelector('.fold-pulse')).toBeTruthy();
+
+    rerender(
+      <MessageList
+        sessionId="s"
+        messages={[
+          { id: 'u-1', role: 'user', content: 'hi' },
+          {
+            id: 'a-wait',
+            role: 'assistant',
+            streaming: true,
+            interrupted: false,
+            segments: [{ kind: 'text', id: 'c-1', content: 'hello' }],
+          },
+        ]}
+        onToggle={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId('reply-pending')).toBeNull();
+    expect(screen.getByText('hello')).toBeTruthy();
+  });
+});
+
+describe('outgoing send pop motion', () => {
+  it('pops a newly sent message and seamlessly continues the remaining frames on fast receipt handoff', () => {
+    const media = window.matchMedia('(prefers-reduced-motion: no-preference)');
+    const motion = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
+    let now = 1000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const animations: { currentTime: number | null }[] = [];
+    const animate = vi.fn(() => {
+      const handle = { currentTime: 0 as number | null, cancel: vi.fn() };
+      animations.push(handle);
+      return handle;
+    });
+    const originalAnimate = HTMLElement.prototype.animate;
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
+    try {
+      const item = { id: 'sub-fast', sessionId: null, text: 'hello', attachments: [] };
+      const { rerender } = render(
+        <MessageList
+          sessionId={null}
+          messages={[]}
+          outgoing={[<OutgoingMessage key={item.id} item={item} retry={async () => {}} discard={() => {}} />]}
+          onToggle={() => {}}
+        />,
+      );
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(animations[0].currentTime).toBe(0);
+
+      // 40ms 后回执到达，新会话拿到 sessionId 并切换为正式 UserRow，按 40ms 进度无缝接续。
+      now = 1040;
+      rerender(
+        <MessageList
+          sessionId="s-new"
+          messages={[{ id: 'u-1', savedId: 'm-1', submissionId: 'sub-fast', role: 'user', content: 'hello' }]}
+          outgoing={[]}
+          onToggle={() => {}}
+        />,
+      );
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(animations[1].currentTime).toBe(40);
+
+      // 慢回执（超过 260ms）交接时不再重播动画。
+      now = 2000;
+      const slowItem = { id: 'sub-slow', sessionId: 's-new', text: 'later', attachments: [] };
+      rerender(
+        <MessageList
+          sessionId="s-new"
+          messages={[{ id: 'u-1', savedId: 'm-1', submissionId: 'sub-fast', role: 'user', content: 'hello' }]}
+          outgoing={[<OutgoingMessage key={slowItem.id} item={slowItem} retry={async () => {}} discard={() => {}} />]}
+          onToggle={() => {}}
+        />,
+      );
+      expect(animate).toHaveBeenCalledTimes(3);
+
+      now = 2400;
+      rerender(
+        <MessageList
+          sessionId="s-new"
+          messages={[
+            { id: 'u-1', savedId: 'm-1', submissionId: 'sub-fast', role: 'user', content: 'hello' },
+            { id: 'u-2', savedId: 'm-2', submissionId: 'sub-slow', role: 'user', content: 'later' },
+          ]}
+          outgoing={[]}
+          onToggle={() => {}}
+        />,
+      );
+      expect(animate).toHaveBeenCalledTimes(3);
+
+      // 刷新恢复的失败消息与历史用户消息不触发弹出动画。
+      const recovered = { id: 'sub-err', sessionId: 's-new', text: 'failed', attachments: [], error: 'Retry' };
+      rerender(
+        <MessageList
+          sessionId="s-new"
+          messages={[
+            { id: 'u-hist', savedId: 'm-0', submissionId: 'sub-hist', role: 'user', content: 'old' },
+          ]}
+          outgoing={[<OutgoingMessage key={recovered.id} item={recovered} retry={async () => {}} discard={() => {}} />]}
+          onToggle={() => {}}
+        />,
+      );
+      expect(animate).toHaveBeenCalledTimes(3);
+
+      // 编辑消息重发：sendRevision 递增后替换落位的新 UserRow 气泡也会平滑弹出，且作用在 .bubble 上。
+      now = 3000;
+      rerender(
+        <MessageList
+          sessionId="s-new"
+          sendRevision={1}
+          messages={[
+            { id: 'u-edited', savedId: 'm-edited', role: 'user', content: 'edited question' },
+          ]}
+          outgoing={[]}
+          onToggle={() => {}}
+        />,
+      );
+      expect(animate).toHaveBeenCalledTimes(4);
+      expect(animations[3].currentTime).toBe(0);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: originalAnimate });
+      clock.mockRestore();
+      motion.mockRestore();
     }
   });
 });

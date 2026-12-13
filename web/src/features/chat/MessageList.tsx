@@ -6,7 +6,13 @@ import { findLastUserMessage, type ChatMessage, type Segment } from './chat';
 import { Collapsible } from '../../shared/Collapsible';
 import { Markdown, MarkdownBody } from '../../shared/Markdown';
 import { splitStreamingText } from '../../shared/markdownBlocks';
-import { MessageActions, type MessageActionHandler, type OpenEditor, type RetryTurnHandler } from './MessageActions';
+import {
+  MessageActions,
+  RetryAction,
+  type MessageActionHandler,
+  type OpenEditor,
+  type RetryTurnHandler,
+} from './MessageActions';
 import { MessageRail } from './MessageRail';
 import { ArrowUpIcon } from '../../shared/Icons';
 import { literalPattern } from '../../shared/Highlight';
@@ -55,12 +61,25 @@ function ToolBody({ segment }: { segment: ToolSegment }) {
 }
 
 /** 单次工具调用显示为折叠行，展开后才显示结果。 */
-function ToolView({ segment, onToggle }: { segment: ToolSegment; onToggle: () => void }) {
+function ToolView({
+  segment,
+  onToggle,
+  live = false,
+}: {
+  segment: ToolSegment;
+  onToggle: () => void;
+  live?: boolean;
+}) {
   const state = toolState(segment);
+  const running = !segment.done;
   if (!segment.display) {
+    const cls = ['fold', 'fold-static', live ? 'fold-live' : '', running ? 'fold-running' : '']
+      .filter(Boolean)
+      .join(' ');
     return (
-      <div className="fold fold-static" data-testid="tool-event">
+      <div className={cls} data-testid="tool-event">
         <span className="fold-row">
+          {running && <span className="fold-pulse" aria-hidden="true" />}
           <span className="fold-label">{segment.name}</span>
           <span className="fold-meta">{state}</span>
         </span>
@@ -71,8 +90,10 @@ function ToolView({ segment, onToggle }: { segment: ToolSegment; onToggle: () =>
     <Collapsible
       label={segment.name}
       meta={state}
+      running={running}
       expanded={segment.expanded}
       onToggle={onToggle}
+      className={live ? 'fold-live' : undefined}
       testId="tool-event"
       bodyTestId="tool-body"
     >
@@ -85,12 +106,14 @@ function ToolView({ segment, onToggle }: { segment: ToolSegment; onToggle: () =>
 function ToolGroup({
   segments,
   onToggle,
+  live = false,
 }: {
   segments: ToolSegment[];
   onToggle: (segmentId: string) => void;
+  live?: boolean;
 }) {
   if (segments.length === 1) {
-    return <ToolView segment={segments[0]} onToggle={() => onToggle(segments[0].id)} />;
+    return <ToolView segment={segments[0]} onToggle={() => onToggle(segments[0].id)} live={live} />;
   }
   // 组的展开状态取自首个成员，切换时同步设置全部成员，避免重新载入后只有部分展开。
   const expanded = segments[0].expanded;
@@ -99,8 +122,10 @@ function ToolGroup({
     <Collapsible
       label={`${segments.length} tool calls`}
       meta={running ? 'Running' : 'Done'}
+      running={running}
       expanded={expanded}
       onToggle={() => segments.forEach((segment) => onToggle(segment.id))}
+      className={live ? 'fold-live' : undefined}
       testId="tool-group"
       bodyTestId="tool-group-body"
     >
@@ -108,7 +133,10 @@ function ToolGroup({
         <div className="tool-item" key={segment.id}>
           <div className="tool-item-head">
             <span className="tool-item-name">{segment.name}</span>
-            <span className="tool-item-state">{toolState(segment)}</span>
+            <span className={`tool-item-state${segment.done ? '' : ' tool-item-running'}`}>
+              {!segment.done && <span className="fold-pulse" aria-hidden="true" />}
+              {toolState(segment)}
+            </span>
           </div>
           {segment.display && <div className="tool-item-body"><ToolBody segment={segment} /></div>}
         </div>
@@ -117,7 +145,11 @@ function ToolGroup({
   );
 }
 
-const UserRow = memo(function UserRow({ message, sessionId, archived, editor, actionMessageId = null, undoing = false, onMessageAction, onEdit, onRetry }: {
+/** 长按用户消息弹出操作条的按住时长与允许抖动位移。 */
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_PX = 10;
+
+const UserRow = memo(function UserRow({ message, sessionId, archived, editor, actionMessageId = null, undoing = false, onMessageAction, onEdit }: {
   message: Extract<ChatMessage, { role: 'user' }>;
   sessionId: string | null;
   archived: boolean;
@@ -127,13 +159,111 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   undoing?: boolean;
   onMessageAction?: MessageActionHandler;
   onEdit?: OpenEditor;
-  onRetry?: RetryTurnHandler;
 }) {
   const hasActions = Boolean(actionMessageId && sessionId && onMessageAction);
+  const canTapEdit = Boolean(hasActions && onEdit && !undoing);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const pressTimer = useRef<number | null>(null);
+  const pressOrigin = useRef<{ x: number; y: number } | null>(null);
+  const longPressed = useRef(false);
+
+  const clearPress = useCallback(() => {
+    if (pressTimer.current !== null) {
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+    pressOrigin.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!hasActions || editor) setActionsOpen(false);
+  }, [hasActions, editor]);
+
+  useEffect(() => clearPress, [clearPress]);
+
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const onOutsidePointer = (event: PointerEvent) => {
+      if (rowRef.current && !rowRef.current.contains(event.target as Node)) {
+        setActionsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActionsOpen(false);
+    };
+    document.addEventListener('pointerdown', onOutsidePointer, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onOutsidePointer, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [actionsOpen]);
+
+  const onBubblePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!hasActions || undoing || (typeof event.button === 'number' && event.button > 0)) return;
+    clearPress();
+    longPressed.current = false;
+    pressOrigin.current = { x: event.clientX, y: event.clientY };
+    pressTimer.current = window.setTimeout(() => {
+      pressTimer.current = null;
+      pressOrigin.current = null;
+      longPressed.current = true;
+      setActionsOpen(true);
+      navigator.vibrate?.(10);
+    }, LONG_PRESS_MS);
+  };
+
+  const onBubblePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const origin = pressOrigin.current;
+    if (!origin) return;
+    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > LONG_PRESS_MOVE_PX) {
+      clearPress();
+    }
+  };
+
+  const onBubbleClick = () => {
+    if (longPressed.current) {
+      longPressed.current = false;
+      return;
+    }
+    if (actionsOpen) {
+      setActionsOpen(false);
+      return;
+    }
+    if (!canTapEdit || !sessionId || !actionMessageId) return;
+    if (window.getSelection?.()?.toString()) return;
+    onEdit?.(sessionId, actionMessageId);
+  };
+
+  const onBubbleContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (longPressed.current || actionsOpen) {
+      event.preventDefault();
+    }
+  };
+
   const showMeta = !editor && (hasActions || Boolean(formatMessageTime(message.at)));
   return (
-    <div className="turn user" data-testid="user-message" data-message-id={message.savedId ?? message.id}>
-      {editor ?? <div className="bubble">{message.content}</div>}
+    <div
+      ref={rowRef}
+      className={`turn user${actionsOpen ? ' is-actions-open' : ''}`}
+      data-testid="user-message"
+      data-message-id={message.savedId ?? message.id}
+      data-submission-id={message.submissionId}
+    >
+      {editor ?? (
+        <div
+          className={`bubble${canTapEdit ? ' bubble-editable' : ''}`}
+          onPointerDown={hasActions ? onBubblePointerDown : undefined}
+          onPointerMove={hasActions ? onBubblePointerMove : undefined}
+          onPointerUp={hasActions ? clearPress : undefined}
+          onPointerCancel={hasActions ? clearPress : undefined}
+          onClick={hasActions ? onBubbleClick : undefined}
+          onContextMenu={hasActions ? onBubbleContextMenu : undefined}
+        >
+          {message.content}
+        </div>
+      )}
       {!editor && sessionId && !!message.attachments?.length && (
         <ul className="message-attachments" aria-label="Message attachments">
           {message.attachments.map(file => {
@@ -159,7 +289,8 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
         <div className="message-meta">
           {hasActions && actionMessageId && sessionId && onMessageAction && (
             <MessageActions key={sessionId + '/' + actionMessageId} sessionId={sessionId}
-              messageId={actionMessageId} undoing={undoing} onAction={onMessageAction} onEdit={onEdit} onRetry={onRetry} />
+              messageId={actionMessageId} undoing={undoing} onAction={onMessageAction} onEdit={onEdit}
+              onAfterAction={() => setActionsOpen(false)} />
           )}
           <MessageTime at={message.at} />
         </div>
@@ -168,10 +299,41 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   );
 });
 
-/** 压缩后的历史保持折叠，命令输出仍用普通消息行展示。 */
-const InfoLine = memo(function InfoLine({ message }: { message: InfoMessage }) {
+/** 压缩后的历史保持折叠，命令输出与失败提示仍用普通消息行展示。 */
+const InfoLine = memo(function InfoLine({
+  message,
+  retrySessionId = null,
+  retryMessageId = null,
+  undoing = false,
+  onRetry,
+}: {
+  message: InfoMessage;
+  retrySessionId?: string | null;
+  retryMessageId?: string | null;
+  undoing?: boolean;
+  onRetry?: RetryTurnHandler;
+}) {
   const [open, setOpen] = useState(false);
-  if (!message.folded) return <div className="info-line">{message.content}</div>;
+  if (!message.folded) {
+    const showRetry = Boolean(retrySessionId && retryMessageId && onRetry);
+    if (!showRetry) return <div className="info-line">{message.content}</div>;
+    return (
+      <div className="info-line info-line-retryable">
+        <div>{message.content}</div>
+        <div className="assistant-meta">
+          {retrySessionId && retryMessageId && onRetry && (
+            <RetryAction
+              key={retrySessionId + '/' + retryMessageId}
+              sessionId={retrySessionId}
+              messageId={retryMessageId}
+              undoing={undoing}
+              onRetry={onRetry}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <Collapsible
       label={message.title || 'Summary'}
@@ -186,16 +348,56 @@ const InfoLine = memo(function InfoLine({ message }: { message: InfoMessage }) {
   );
 });
 
-const AssistantRow = memo(function AssistantRow({ message, onToggle }: {
+const AssistantRow = memo(function AssistantRow({
+  message,
+  onToggle,
+  retrySessionId = null,
+  retryMessageId = null,
+  undoing = false,
+  onRetry,
+}: {
   message: Extract<ChatMessage, { role: 'assistant' }>;
   onToggle: (id: string) => void;
+  retrySessionId?: string | null;
+  retryMessageId?: string | null;
+  undoing?: boolean;
+  onRetry?: RetryTurnHandler;
 }) {
+  const showPendingPill = message.streaming && message.segments.length === 0;
   const showTime = !message.streaming && (message.interrupted || message.segments.some(segment => segment.kind === 'text'));
+  const showRetry = !message.streaming && Boolean(retrySessionId && retryMessageId && onRetry);
+  const showMeta = showRetry || (showTime && Boolean(formatMessageTime(message.at)));
   return (
-    <div className="turn assistant" data-testid="assistant-message" data-message-id={message.id}>
-      {renderSegments(message.segments, onToggle)}
+    <div
+      className={`turn assistant${message.streaming ? ' assistant-streaming' : ''}`}
+      data-testid="assistant-message"
+      data-message-id={message.id}
+    >
+      {showPendingPill ? (
+        <div className="fold fold-static fold-live fold-running" data-testid="reply-pending" role="status">
+          <span className="fold-row">
+            <span className="fold-pulse" aria-hidden="true" />
+            <span className="fold-label">Responding…</span>
+          </span>
+        </div>
+      ) : (
+        renderSegments(message.segments, onToggle, Boolean(message.streaming))
+      )}
       {message.interrupted && <div className="stopped">Stopped</div>}
-      {showTime && <MessageTime at={message.at} />}
+      {showMeta && (
+        <div className="assistant-meta">
+          {showTime && <MessageTime at={message.at} />}
+          {showRetry && retrySessionId && retryMessageId && onRetry && (
+            <RetryAction
+              key={retrySessionId + '/' + retryMessageId}
+              sessionId={retrySessionId}
+              messageId={retryMessageId}
+              undoing={undoing}
+              onRetry={onRetry}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 });
@@ -212,8 +414,16 @@ const EarlierRows = memo(function EarlierRows({ cursor, sessionId, archived }: {
   </EarlierHistory>;
 });
 
-function SegmentView({ segment, onToggle }: { segment: Exclude<Segment, ToolSegment>; onToggle: () => void }) {
-  if (segment.kind === 'thinking') return <Thinking segment={segment} onToggle={onToggle} />;
+function SegmentView({
+  segment,
+  onToggle,
+  live = false,
+}: {
+  segment: Exclude<Segment, ToolSegment>;
+  onToggle: () => void;
+  live?: boolean;
+}) {
+  if (segment.kind === 'thinking') return <Thinking segment={segment} onToggle={onToggle} live={live} />;
   if (segment.kind === 'text') {
     // 长文本在已定稿块边界拆分：前缀 memo 命中不重解析，每批只重解析活跃尾部。
     // 两段平铺在同一个 .markdown 里，CSS 按后代选择器生效，边界间距与普通块一致。
@@ -231,12 +441,12 @@ function SegmentView({ segment, onToggle }: { segment: Exclude<Segment, ToolSegm
 }
 
 /** 将连续的工具片段合并为一个折叠组。 */
-function renderSegments(segments: Segment[], onToggle: (id: string) => void): ReactNode[] {
+function renderSegments(segments: Segment[], onToggle: (id: string) => void, live = false): ReactNode[] {
   const nodes: ReactNode[] = [];
   let group: ToolSegment[] = [];
   const flush = () => {
     if (!group.length) return;
-    nodes.push(<ToolGroup key={`group-${group[0].id}`} segments={group} onToggle={onToggle} />);
+    nodes.push(<ToolGroup key={`group-${group[0].id}`} segments={group} onToggle={onToggle} live={live} />);
     group = [];
   };
   for (const segment of segments) {
@@ -250,6 +460,7 @@ function renderSegments(segments: Segment[], onToggle: (id: string) => void): Re
         key={segment.id}
         segment={segment}
         onToggle={() => onToggle(segment.id)}
+        live={live}
       />,
     );
   }
@@ -272,6 +483,19 @@ const REVEAL_PAGE_TIMEOUT = 8000;
 const LOCATED_HIGHLIGHT = 1600;
 const SEARCH_HIGHLIGHT_MS = 3200;
 const SEARCH_HIGHLIGHT_NAME = 'search-locate';
+const SEND_POP_DURATION = 320;
+const SEND_POP_EASING = 'cubic-bezier(0.16, 1, 0.3, 1)';
+const SEND_POP_KEYFRAMES: Keyframe[] = [
+  { opacity: 0, transform: 'translateY(16px) scale(0.97)' },
+  { opacity: 1, transform: 'translateY(0) scale(1)' },
+];
+const SESSION_SWITCH_DURATION = 210;
+const SESSION_SWITCH_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const SESSION_SWITCH_KEYFRAMES: Keyframe[] = [
+  { opacity: 0.25, transform: 'translateY(6px)' },
+  { opacity: 1, transform: 'translateY(0)' },
+];
+const SEND_RESEND_WINDOW_MS = 6000;
 
 type HighlightRegistry = { set(name: string, value: unknown): void; delete(name: string): boolean };
 type HighlightCtor = new (...ranges: Range[]) => unknown;
@@ -376,14 +600,33 @@ export function MessageList({
   locate?: { sessionId: string; messageId: string; query?: string; nonce: number } | null;
 }) {
   const latestUser = findLastUserMessage(messages);
+  let latestReplyTarget: ChatMessage | null = null;
+  if (latestUser) {
+    const userIndex = messages.indexOf(latestUser);
+    for (let i = messages.length - 1; i > userIndex; i -= 1) {
+      const candidate = messages[i];
+      if (
+        candidate.role === 'assistant' ||
+        (candidate.role === 'info' && !candidate.folded && !candidate.earlierCursor)
+      ) {
+        latestReplyTarget = candidate;
+        break;
+      }
+    }
+  }
+  const latestRetryMessageId = !archived && !inlineEditor && latestUser?.savedId && sessionId && onRetry
+    ? latestUser.savedId : null;
   const ref = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const returnFrame = useRef<number | null>(null);
+  const followFrame = useRef<number | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const lastTop = useRef(0);
   const previousSession = useRef<string | null | undefined>(undefined);
+  // 切换会话后直到首批历史消息渲染到位都应瞬时贴底，避免冷加载历史时从顶部一路滑到底部。
+  const pendingInitialSnap = useRef(true);
   // 定位到某条消息后停在这里：内容继续增长也不把读者拉回底部，直到本人滚动或点回底部。
   const locateHold = useRef(false);
   const revealAbort = useRef<AbortController | null>(null);
@@ -394,32 +637,216 @@ export function MessageList({
   const searchHighlightTimer = useRef<number | null>(null);
   const revealing = useRef(false);
   const railMeasure = useRef<(() => void) | null>(null);
-  // 切换时只有立即呈现的缓存快照淡入，确认或刷新当前会话不重播。
+  // 切换时已缓存快照立现浮入，冷会话历史加载到位后同样柔和浮入；新建会话与流式输出保持稳定不重播。
   const lastShownSelection = useRef(selectionVersion ?? 0);
+  const pendingColdSelection = useRef<number | null>(null);
+  const activeEntrance = useRef<Animation | null>(null);
+  const seenSubmissions = useRef<Map<string, number>>(new Map());
+  const lastOutgoingPop = useRef<{ submissionId: string; text: string; startedAt: number } | null>(null);
+  const animatedNodes = useRef<WeakSet<Element>>(new WeakSet());
+  const knownUserKeys = useRef<Set<string>>(new Set());
+  const lastMotionSession = useRef<string | null>(sessionId);
+  const lastMotionSendRevision = useRef(sendRevision);
+  const lastSendAt = useRef(0);
+  // 重试同一条用户消息时，在浏览器绘制前为新出现的 Responding 占位暂留旧回复高度，避免整页先往下塌再往上顶。
+  const lastReplyMetric = useRef<{ sessionId: string | null; userId: string; height: number } | null>(null);
+  const retryMinHeight = useRef<{ sessionId: string | null; userId: string; height: number } | null>(null);
   const contentReady = !loading || messages.length > 0;
 
   useLayoutEffect(() => {
-    if (!cachedSelection || selectionVersion === undefined || selectionVersion <= lastShownSelection.current) return;
+    const list = ref.current;
+    const content = contentRef.current;
+    if (!list || !content) return;
+    const userId = latestUser?.id ?? null;
+    if (!userId || !latestReplyTarget) {
+      lastReplyMetric.current = null;
+      retryMinHeight.current = null;
+      return;
+    }
+    const targetEl = latestReplyTarget.role === 'assistant'
+      ? content.querySelector<HTMLElement>(`.turn.assistant[data-message-id="${latestReplyTarget.id}"]`)
+      : content.querySelector<HTMLElement>('.info-line-retryable');
+    if (!targetEl) return;
+
+    const isStreamingPending = latestReplyTarget.role === 'assistant' && latestReplyTarget.streaming;
+    const isEmptyPending =
+      latestReplyTarget.role === 'assistant' &&
+      latestReplyTarget.streaming &&
+      latestReplyTarget.segments.length === 0;
+    const prev = lastReplyMetric.current;
+    if (
+      isEmptyPending &&
+      prev &&
+      prev.sessionId === sessionId &&
+      prev.userId === userId &&
+      prev.height > targetEl.offsetHeight
+    ) {
+      const cap = list.clientHeight > 0 ? Math.round(list.clientHeight * 0.6) : prev.height;
+      retryMinHeight.current = { sessionId, userId, height: Math.min(prev.height, cap) };
+    }
+
+    const held = retryMinHeight.current;
+    if (isStreamingPending && held && held.sessionId === sessionId && held.userId === userId) {
+      targetEl.style.minHeight = `${held.height}px`;
+    } else {
+      targetEl.style.minHeight = '';
+      if (!isStreamingPending) {
+        retryMinHeight.current = null;
+        lastReplyMetric.current = { sessionId, userId, height: targetEl.offsetHeight };
+      }
+    }
+  }, [latestReplyTarget, latestUser?.id, messages, sessionId]);
+
+  // 只对气泡本体播放轻柔弹出动效（不缩放含 .message-meta 的整行，避免交接时锚点偏移跳动）；
+  // 本地快回执替换 OutgoingMessage 时按已流逝时间无缝接续，编辑重发/重试产生的新用户气泡同样平滑弹出。
+  useLayoutEffect(() => {
+    const switched = lastMotionSession.current !== null && lastMotionSession.current !== sessionId;
+    if (switched) {
+      seenSubmissions.current.clear();
+      lastOutgoingPop.current = null;
+      knownUserKeys.current.clear();
+      lastSendAt.current = 0;
+    }
+    lastMotionSession.current = sessionId;
+
+    const now = performance.now();
+    if (sendRevision !== lastMotionSendRevision.current) {
+      lastMotionSendRevision.current = sendRevision;
+      lastSendAt.current = now;
+    }
+
+    const content = contentRef.current;
+    const motion = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
+    const allowMotion = Boolean(content && motion?.matches);
+    const inSendWindow = lastSendAt.current > 0 && now - lastSendAt.current <= SEND_RESEND_WINDOW_MS;
+
+    const animateBubble = (row: HTMLElement, elapsed = 0) => {
+      const target = row.querySelector<HTMLElement>('.bubble') ?? row;
+      if (typeof target.animate !== 'function') return;
+      const animation = target.animate(SEND_POP_KEYFRAMES, {
+        duration: SEND_POP_DURATION,
+        easing: SEND_POP_EASING,
+        fill: 'backwards',
+      });
+      if (elapsed > 0) animation.currentTime = elapsed;
+    };
+
+    if (content) {
+      const nodes = content.querySelectorAll<HTMLElement>('.turn.user');
+      for (const node of nodes) {
+        const messageKey = node.dataset.messageId;
+        const submissionId = node.dataset.submissionId;
+        const alreadyAnimated = animatedNodes.current.has(node);
+        if (!alreadyAnimated) animatedNodes.current.add(node);
+
+        if (node.dataset.sendEnter === 'true') {
+          if (!alreadyAnimated && submissionId && allowMotion) {
+            seenSubmissions.current.set(submissionId, now);
+            lastOutgoingPop.current = {
+              submissionId,
+              text: node.querySelector('.bubble')?.textContent ?? '',
+              startedAt: now,
+            };
+            animateBubble(node);
+          }
+          continue;
+        }
+
+        if (messageKey) {
+          const isNewMessage = !knownUserKeys.current.has(messageKey);
+          knownUserKeys.current.add(messageKey);
+          if (alreadyAnimated || !allowMotion) continue;
+
+          if (submissionId && seenSubmissions.current.has(submissionId)) {
+            const startedAt = seenSubmissions.current.get(submissionId)!;
+            seenSubmissions.current.delete(submissionId);
+            if (lastOutgoingPop.current?.submissionId === submissionId) lastOutgoingPop.current = null;
+            const elapsed = Math.max(0, now - startedAt);
+            if (elapsed < SEND_POP_DURATION) animateBubble(node, elapsed);
+            continue;
+          }
+
+          // 后端历史同步回来的 UserRow 可能不带 submissionId：按同文本短窗口接续，避免重播一遍动画。
+          const recent = lastOutgoingPop.current;
+          const bubbleText = node.querySelector('.bubble')?.textContent ?? '';
+          if (isNewMessage && recent && recent.text === bubbleText && now - recent.startedAt <= SEND_RESEND_WINDOW_MS) {
+            seenSubmissions.current.delete(recent.submissionId);
+            lastOutgoingPop.current = null;
+            const elapsed = Math.max(0, now - recent.startedAt);
+            if (elapsed < SEND_POP_DURATION) animateBubble(node, elapsed);
+            continue;
+          }
+
+          if (isNewMessage && inSendWindow && !switched) {
+            animateBubble(node);
+          }
+        }
+      }
+    }
+  }, [messages, outgoing, sendRevision, sessionId]);
+
+  useLayoutEffect(() => {
+    if (selectionVersion === undefined) return;
+    const isNewSelection = selectionVersion > lastShownSelection.current;
+    if (isNewSelection) {
+      activeEntrance.current?.cancel();
+      activeEntrance.current = null;
+      if (sessionId === null) {
+        lastShownSelection.current = selectionVersion;
+        pendingColdSelection.current = null;
+        return;
+      }
+      if (loading && !cachedSelection) {
+        pendingColdSelection.current = selectionVersion;
+        return;
+      }
+    }
+
+    const readyCached = isNewSelection && cachedSelection && messages.length > 0;
+    const readyCold = pendingColdSelection.current === selectionVersion && !loading && messages.length > 0;
+    if (!readyCached && !readyCold) return;
+
     lastShownSelection.current = selectionVersion;
+    pendingColdSelection.current = null;
+
     const content = contentRef.current;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!content?.animate || !reducedMotion || reducedMotion.matches) return;
-    const entrance = content.animate([
-      { opacity: 0.82 },
-      { opacity: 1 },
-    ], { duration: 130, easing: 'ease-out' });
-    const stop = () => entrance.cancel();
+    const entrance = content.animate(SESSION_SWITCH_KEYFRAMES, {
+      duration: SESSION_SWITCH_DURATION,
+      easing: SESSION_SWITCH_EASING,
+    });
+    activeEntrance.current = entrance;
+    const stop = () => {
+      entrance.cancel();
+      if (activeEntrance.current === entrance) activeEntrance.current = null;
+    };
     reducedMotion.addEventListener?.('change', stop);
     return () => {
       reducedMotion.removeEventListener?.('change', stop);
-      stop();
+      if (activeEntrance.current === entrance) {
+        entrance.cancel();
+        activeEntrance.current = null;
+      }
     };
-  }, [cachedSelection, selectionVersion]);
+  }, [cachedSelection, loading, messages.length, selectionVersion, sessionId]);
+
+  const stopFollowMotion = useCallback(() => {
+    if (followFrame.current !== null) {
+      cancelAnimationFrame(followFrame.current);
+      followFrame.current = null;
+    }
+  }, []);
 
   const updateFollow = useCallback((element: HTMLDivElement) => {
     if (returnFrame.current !== null) return;
     const top = element.scrollTop;
     if (locateHold.current) {
+      lastTop.current = top;
+      return;
+    }
+    // 程序化平滑追底期间的向下滚动事件不应误判为用户脱离底部。
+    if (followFrame.current !== null && top >= lastTop.current - 1) {
       lastTop.current = top;
       return;
     }
@@ -435,6 +862,7 @@ export function MessageList({
     if (sessionChanged) {
       if (returnFrame.current !== null) cancelAnimationFrame(returnFrame.current);
       returnFrame.current = null;
+      stopFollowMotion();
       following.current = true;
       locateHold.current = false;
       setShowJump(false);
@@ -443,20 +871,54 @@ export function MessageList({
       updateFollow(element);
     }
     const bottom = element.scrollHeight - element.clientHeight;
-    if (following.current && (sessionChanged || element.scrollTop < bottom)) {
-      // 平滑滚动会发出中间事件，可能落后于流式内容的更新。
+    if (!following.current || (!sessionChanged && element.scrollTop >= bottom)) return;
+
+    const motion = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
+    // 切换会话、减弱动效或距离极小时直接贴底；流式回复/内容增长期间用 rAF 指数阻尼平滑上移，消除瞬移感。
+    if (sessionChanged || !motion?.matches || bottom - element.scrollTop <= 1) {
+      stopFollowMotion();
       element.scrollTo({ top: element.scrollHeight, behavior: 'instant' });
       lastTop.current = element.scrollTop;
+      return;
     }
-  }, [updateFollow]);
+    if (followFrame.current !== null) return;
+    let previousTime = performance.now();
+    const glide = (now: number) => {
+      if (!following.current || returnFrame.current !== null || locateHold.current) {
+        followFrame.current = null;
+        return;
+      }
+      const targetBottom = element.scrollHeight - element.clientHeight;
+      const remaining = targetBottom - element.scrollTop;
+      if (remaining <= 0.75 || !motion.matches) {
+        element.scrollTo({ top: element.scrollHeight, behavior: 'instant' });
+        lastTop.current = element.scrollTop;
+        followFrame.current = null;
+        return;
+      }
+      const dt = Math.max(0, Math.min(64, now - previousTime));
+      previousTime = now;
+      const factor = 1 - Math.exp(-dt / 95);
+      const step = Math.max(0.75, remaining * factor);
+      element.scrollTo({ top: Math.min(targetBottom, element.scrollTop + step), behavior: 'instant' });
+      lastTop.current = element.scrollTop;
+      followFrame.current = requestAnimationFrame(glide);
+    };
+    followFrame.current = requestAnimationFrame(glide);
+  }, [stopFollowMotion, updateFollow]);
 
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
     const sessionChanged = previousSession.current !== sessionId;
     previousSession.current = sessionId;
-    followLatest(element, sessionChanged);
-  }, [followLatest, messages, sessionId]);
+    if (sessionChanged) pendingInitialSnap.current = true;
+    const initialSnap = sessionChanged || (pendingInitialSnap.current && messages.length > 0);
+    if (messages.length > 0) pendingInitialSnap.current = false;
+    // 发送新消息的这一帧让位给 jumpToBottom 平滑上推，避免 instant 硬切导致整个会话界面抖一下。
+    if (!initialSnap && lastSend.current !== sendRevision) return;
+    followLatest(element, initialSnap);
+  }, [followLatest, messages, sendRevision, sessionId]);
 
   const jumpToBottom = useCallback((button?: HTMLButtonElement) => {
     const list = ref.current;
@@ -466,6 +928,7 @@ export function MessageList({
       list.focus({ preventScroll: true });
     }
     if (returnFrame.current !== null) cancelAnimationFrame(returnFrame.current);
+    stopFollowMotion();
     const distance = list.scrollHeight - list.clientHeight - list.scrollTop;
     const motion = window.matchMedia?.('(prefers-reduced-motion: no-preference)');
     if (distance <= 1 || !motion?.matches) {
@@ -489,15 +952,15 @@ export function MessageList({
         setAnnouncement('At latest message');
         return;
       }
-      // 按缓动进度移动剩余距离，每次都以最新底部为目标。
-      const eased = t * t * (3 - 2 * t);
+      // 按 ease-out 进度移动剩余距离：起步即响应、减速柔和，每次都以最新底部为目标。
+      const eased = t * (2 - t);
       const remaining = list.scrollHeight - list.clientHeight - list.scrollTop;
       list.scrollTo({ top: list.scrollTop + remaining * (eased - previous) / (1 - previous), behavior: 'instant' });
       previous = eased;
       returnFrame.current = requestAnimationFrame(advance);
     };
     returnFrame.current = requestAnimationFrame(advance);
-  }, [followLatest]);
+  }, [followLatest, stopFollowMotion]);
 
   const lastSend = useRef(sendRevision);
   useLayoutEffect(() => {
@@ -512,6 +975,7 @@ export function MessageList({
     const interrupt = () => {
       // 本人一旦动手（滚轮、按下、按键），定位后的停驻就让位给常规跟随判定。
       locateHold.current = false;
+      stopFollowMotion();
       if (returnFrame.current === null) return;
       cancelAnimationFrame(returnFrame.current);
       returnFrame.current = null;
@@ -524,11 +988,12 @@ export function MessageList({
     return () => {
       if (returnFrame.current !== null) cancelAnimationFrame(returnFrame.current);
       returnFrame.current = null;
+      stopFollowMotion();
       list.removeEventListener('wheel', interrupt);
       list.removeEventListener('pointerdown', interrupt);
       list.removeEventListener('keydown', interrupt);
     };
-  }, [followLatest, updateFollow]);
+  }, [followLatest, stopFollowMotion, updateFollow]);
 
   const clearSearchHighlight = useCallback(() => {
     if (searchHighlightTimer.current !== null) {
@@ -549,6 +1014,7 @@ export function MessageList({
       cancelAnimationFrame(returnFrame.current);
       returnFrame.current = null;
     }
+    stopFollowMotion();
     following.current = false;
     locateHold.current = true;
     const paddingTop = parseFloat(getComputedStyle(list).paddingTop) || 0;
@@ -598,7 +1064,7 @@ export function MessageList({
     }, LOCATED_HIGHLIGHT);
     setAnnouncement('Jumped to message');
     return true;
-  }, [clearSearchHighlight]);
+  }, [clearSearchHighlight, stopFollowMotion]);
 
   /** 目标不在已加载窗口时逐页点开更早的历史直到找到；每页都有超时，不会无限等待。 */
   const reveal = useCallback(async () => {
@@ -718,13 +1184,19 @@ export function MessageList({
               const actionMessageId = !editor && message === latestUser && sessionId && onMessageAction
                 ? message.savedId ?? null : null;
               return <UserRow key={message.id} message={message} sessionId={sessionId} archived={archived} editor={editor}
-                actionMessageId={actionMessageId} undoing={undoing} onMessageAction={onMessageAction} onEdit={onEdit} onRetry={onRetry} />;
+                actionMessageId={actionMessageId} undoing={undoing} onMessageAction={onMessageAction} onEdit={onEdit} />;
             }
-            if (message.role === 'assistant') return <AssistantRow key={message.id} message={message} onToggle={onToggle} />;
+            if (message.role === 'assistant') {
+              const retryId = message === latestReplyTarget ? latestRetryMessageId : null;
+              return <AssistantRow key={message.id} message={message} onToggle={onToggle}
+                retrySessionId={retryId ? sessionId : null} retryMessageId={retryId} undoing={undoing} onRetry={onRetry} />;
+            }
             if (message.earlierCursor && sessionId) {
               return <EarlierRows key={message.id} cursor={message.earlierCursor} sessionId={sessionId} archived={archived} />;
             }
-            return <InfoLine key={message.id} message={message} />;
+            const infoRetryId = message === latestReplyTarget ? latestRetryMessageId : null;
+            return <InfoLine key={message.id} message={message}
+              retrySessionId={infoRetryId ? sessionId : null} retryMessageId={infoRetryId} undoing={undoing} onRetry={onRetry} />;
           })}
           {outgoing}
         </div>
