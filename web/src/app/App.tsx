@@ -258,22 +258,42 @@ export default function App() {
     return watchSystemTheme(() => applyTheme('auto', false));
   }, [theme]);
 
-  // 在 iOS Safari 中，软键盘覆盖布局视口，仅用 vh 或 dvh 会挡住输入框。
-  // 跟踪可视视口并将可用高度传给 CSS，同时兼容 Android 的 resizes-content 行为。
+  // 在 iOS Safari 等移动端浏览器中，软键盘弹起不仅会缩小可视视口，还会产生 offsetTop 把顶部会话栏顶出屏幕。
+  // 同时跟踪 visualViewport 的 resize 与 scroll，将高度与顶部偏移同步给 CSS，兼容 Android 的 resizes-content。
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
     const root = document.documentElement;
+    let lastWidth = Math.round(viewport.width);
+    let restingHeight = Math.round(viewport.height);
     const apply = () => {
       // 双指缩放也会缩小可视视口，此时保留原布局，让用户能平移查看放大后的内容。
       if (viewport.scale !== 1) return;
-      root.style.setProperty('--app-height', `${Math.round(viewport.height)}px`);
+      const width = Math.round(viewport.width);
+      const height = Math.round(viewport.height);
+      if (Math.abs(width - lastWidth) > 40) {
+        lastWidth = width;
+        restingHeight = height;
+      } else if (height > restingHeight) {
+        restingHeight = height;
+      }
+      root.style.setProperty('--app-height', `${height}px`);
+      root.style.setProperty('--app-top', `${Math.max(0, Math.round(viewport.offsetTop))}px`);
+      if (restingHeight - height > 120) {
+        root.dataset.keyboardOpen = 'true';
+      } else {
+        delete root.dataset.keyboardOpen;
+      }
     };
     apply();
     viewport.addEventListener('resize', apply);
+    viewport.addEventListener('scroll', apply);
     return () => {
       viewport.removeEventListener('resize', apply);
+      viewport.removeEventListener('scroll', apply);
       root.style.removeProperty('--app-height');
+      root.style.removeProperty('--app-top');
+      delete root.dataset.keyboardOpen;
     };
   }, []);
 
@@ -530,7 +550,6 @@ export default function App() {
                 catalog={catalog}
                 focusSignal={focusSignal}
                 onInputMount={onComposerMount}
-                hero={home}
                 health={health}
                 onOpenMoreModels={openMoreModels}
                 onSettingsChanged={settingsChanged}

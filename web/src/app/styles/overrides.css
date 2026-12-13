@@ -127,7 +127,8 @@
   :root { --chat-image-width: 144px; }
   .sidebar {
     position: fixed;
-    inset: 0 auto 0 0;
+    top: var(--app-top, 0px);
+    left: 0;
     height: var(--app-height, 100dvh);
     width: min(62vw, 232px);
     z-index: 20;
@@ -168,7 +169,7 @@
   .composer { padding-bottom: max(var(--space-5), env(safe-area-inset-bottom)); }
   .composer-card { padding: var(--space-4) var(--space-5) var(--space-4); }
   /* 输入框使用 16 像素字号，防止 iOS Safari 聚焦时放大页面。 */
-  .composer textarea, .palette-input, .provider-form input, .settings-content input {
+  .composer textarea, .bubble-editing textarea, .message-editor textarea, .palette-input, .provider-form input, .settings-content input {
     font-size: var(--text-lg);
   }
   .composer textarea {
@@ -207,18 +208,40 @@
   .composer-think-chip { max-width: 112px; padding: 0 var(--space-4); }
   .composer-think-chip .composer-chip-chevron { display: none; }
   .composer-think-chip svg { width: 16px; height: 16px; }
-  .composer-chips { gap: var(--space-2); margin-top: var(--space-5); }
-  .composer-chips button { padding: var(--space-2) var(--space-5); font-size: var(--text-lg); }
   .composer-hint { display: none; }
   /* 折叠行保留足够的触控高度，用箭头提示可以展开。 */
   .fold-summary, .fold-row { min-height: 32px; padding: var(--space-2) var(--space-5); font-size: var(--text-base); }
   .fold-hint { display: none; }
   .fold-body { max-height: 46vh; max-height: 46dvh; }
   /* 手机首页只抬字标，输入框位置保持不变：整组仍垂直居中，字标用 transform 上移，不占布局空间。
-     空态的 .messages 必须允许向上溢出——它默认 overflow: hidden，字标被推出裁剪框后字形顶部会被切掉。 */
-  .main.is-empty .thread { padding-bottom: var(--space-9); }
+     同时为顶栏预留安全顶部内边距，避免矮屏下字标与 New chat 顶栏重叠。 */
+  .main.is-empty .thread {
+    padding-top: calc(var(--topbar-height) + max(var(--space-3), env(safe-area-inset-top)));
+    padding-bottom: var(--space-9);
+  }
   .main.is-empty .messages { overflow: visible; }
   .welcome { width: 160px; margin-bottom: var(--space-8); transform: translateY(-8dvh); }
+  /* 软键盘弹起时，首页改为贴底贴合键盘、取消字标负向位移，避免输入框悬空浮起或字标撞上 New chat 顶栏。 */
+  :root[data-keyboard-open="true"] .main.is-empty .thread {
+    justify-content: flex-end;
+    padding-bottom: 0;
+  }
+  :root[data-keyboard-open="true"] .main.is-empty .messages {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  :root[data-keyboard-open="true"] .welcome {
+    width: 132px;
+    margin-bottom: 0;
+    transform: none;
+  }
+  :root[data-keyboard-open="true"] .composer {
+    padding-bottom: var(--space-2);
+  }
   .topbar {
     gap: var(--space-1);
     padding: max(var(--space-3), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
@@ -329,6 +352,36 @@
   }
 }
 
+@media (max-width: 767px) and (max-height: 540px) {
+  /* 矮屏（例如 Android resizes-content 弹出软键盘或横屏）兜底：首页输入框贴底、字标不负向位移。 */
+  .main.is-empty .thread {
+    justify-content: flex-end;
+    padding-bottom: 0;
+  }
+  .main.is-empty .messages {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .welcome {
+    width: 132px;
+    margin-bottom: 0;
+    transform: none;
+  }
+  .composer {
+    padding-bottom: var(--space-2);
+  }
+}
+
+@media (max-width: 767px) and (max-height: 300px) {
+  .main.is-empty .welcome {
+    display: none;
+  }
+}
+
 @keyframes title-pill-pop {
   0% { scale: 1; }
   30% { scale: .88; }   /* 缩小 */
@@ -371,7 +424,7 @@
 /* 使用顶栏下方的可用空间，也适配软键盘仅缩小可视视口的情况。
     */
 @container (max-height: 320px) {
-  .main.is-empty .messages, .composer-chips, .composer-hint { display: none; }
+  .main.is-empty .messages, .composer-hint { display: none; }
   .composer { margin-top: auto; }
   .composer textarea {
     height: calc(1.5em + 16px);
