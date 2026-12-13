@@ -744,3 +744,29 @@ it('serializes rapid pin and unpin toggles without letting stale refreshes bounc
   expect(calls).toEqual(['pin:older', 'unpin:older']);
   expect(list).toHaveBeenCalledTimes(1);
 });
+
+it('releases busy and surfaces the stream error when history reload fails after a failed turn', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue({
+    status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
+    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+  });
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(client, 'submitChat').mockResolvedValue({
+    session_id: 's-fail', turn_id: 9, text: 'hello', message_id: 'm-1', submission_id: 'sub-1',
+  });
+  vi.spyOn(client, 'queueState').mockResolvedValue({
+    session_id: 's-fail', active: null, waiting: [], paused: false, revision: 1,
+  });
+  vi.spyOn(client, 'replayTurn').mockImplementation(async (_turnId, _afterSeq, onEvent) => {
+    onEvent({ type: 'start', seq: 1, session_id: 's-fail', turn_id: 9 });
+    onEvent({ type: 'failed', seq: 2, session_id: 's-fail', message: 'Rate limit exceeded' });
+  });
+  vi.spyOn(api, 'history').mockRejectedValue(new client.NetworkError('offline'));
+
+  const { result } = renderHook(() => useChat());
+  await act(async () => { await result.current.send('hello'); });
+
+  await waitFor(() => expect(result.current.chat.busy).toBe(false));
+  expect(result.current.chat.error).toBe('Rate limit exceeded');
+});

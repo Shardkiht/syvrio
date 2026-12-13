@@ -790,7 +790,17 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       if (chatRef.current.sessionId === sessionId) {
         if (!stream.current) {
           if (options?.retry && submittedReceipt && !submittedReceipt.history_only) {
-            void syncQueue(submittedReceipt).catch(() => undefined);
+            void syncQueue(submittedReceipt).then(() => {
+              // 极端并发下若队列同步未挂上流（例如被排进暂停队列），回退重载历史释放乐观 busy 占位。
+              if (!stream.current && chatRef.current.sessionId === sessionId && chatRef.current.busy) {
+                return reloadHistory(sessionId, 'stream-ended');
+              }
+              return undefined;
+            }).catch(() => {
+              if (!stream.current && chatRef.current.sessionId === sessionId && chatRef.current.busy) {
+                void reloadHistory(sessionId, 'stream-ended');
+              }
+            });
           } else {
             void reloadHistory(sessionId).then(() => syncQueue(submittedReceipt)).catch(() => undefined);
           }
