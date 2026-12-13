@@ -390,6 +390,7 @@ describe('Composer model and thinking controls', () => {
     );
     const disabledBtn = screen.getByTestId('composer-think-trigger') as HTMLButtonElement;
     expect(disabledBtn.disabled).toBe(true);
+    expect(disabledBtn.textContent).toBe('');
     expect(disabledBtn.title).toBe('This model exposes no reasoning options');
   });
 

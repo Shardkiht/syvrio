@@ -13,8 +13,6 @@ import { schedulePersist } from './drafts';
 import { DraftAttachmentIcon, isPreviewableImageFile } from './AttachmentImage';
 import { PlusIcon, SendStopIcon } from '../../shared/Icons';
 
-/** 首页输入框下的快捷命令，按显示顺序排列。 */
-const STARTER_COMMANDS = ['model', 'status', 'help', 'sessions'];
 export type ComposerDraft = { text: string; files: File[] };
 
 // 流式回复期间输入框不应随聊天状态重绘：App 传入的回调保持稳定后，
@@ -46,7 +44,6 @@ export const Composer = memo(function Composer({
   catalog = [],
   focusSignal = 0,
   onInputMount,
-  hero = false,
   health,
   onOpenMoreModels,
   onSettingsChanged,
@@ -77,8 +74,6 @@ export const Composer = memo(function Composer({
   catalog?: CommandInfo[];
   focusSignal?: number;
   onInputMount?: (input: HTMLTextAreaElement) => void;
-  /** 首页使用居中布局，较窄的输入框下方是一行快捷命令。 */
-  hero?: boolean;
   health?: HealthResponse | null;
   onOpenMoreModels?: () => void;
   onSettingsChanged?: () => void;
@@ -310,21 +305,6 @@ export const Composer = memo(function Composer({
     }
   };
 
-  const starters = hero
-    ? STARTER_COMMANDS.flatMap((name) => {
-        const found = catalog.find((item) => item.name === name);
-        return found ? [found] : [];
-      })
-    : [];
-
-  const fillCommand = (name: string) => {
-    setValue(`/${name}`);
-    setCommandHint('');
-    setDismissed(false);
-    setIndex(-1);
-    ref.current?.focus();
-  };
-
   const hasDraft = Boolean(value.trim() || files.length);
   const commandDraft = isCommandLine(value);
 
@@ -448,15 +428,6 @@ export const Composer = memo(function Composer({
           </div>
         </div>
       </div>
-      {starters.length > 0 && (
-        <div className="composer-chips">
-          {starters.map((item) => (
-            <button key={item.name} type="button" onClick={() => fillCommand(item.name)}>
-              /{item.name}
-            </button>
-          ))}
-        </div>
-      )}
       <div className="composer-hint">{waitingToSend ? 'Waiting to send…' : 'Enter to send or queue · Ctrl+Enter to insert'}</div>
     </div>
   );

@@ -65,7 +65,7 @@ export function ComposerControls({
   const currentEffort = optimisticEffort && optimisticEffort.key === activeKey
     ? optimisticEffort.value
     : (health.thinking_effort ?? '');
-  const effortLabel = hasThinking ? effortDisplayLabel(currentEffort) : 'Thinking';
+  const effortLabel = effortDisplayLabel(currentEffort);
 
   useEffect(() => {
     setOptimisticModel(null);
@@ -321,7 +321,7 @@ export function ComposerControls({
           aria-label={hasThinking ? `Reasoning effort: ${effortLabel}` : `Reasoning effort: ${NO_THINKING_HINT}`}
           aria-haspopup={hasThinking ? 'menu' : undefined}
           aria-expanded={hasThinking ? openMenu === 'thinking' : undefined}
-          aria-controls={openMenu === 'thinking' ? 'composer-think-menu' : undefined}
+          aria-controls={hasThinking ? (openMenu === 'thinking' ? 'composer-think-menu' : undefined) : undefined}
           aria-busy={saving === 'thinking'}
           disabled={!hasThinking || saving !== null}
           title={hasThinking ? undefined : NO_THINKING_HINT}
@@ -338,7 +338,7 @@ export function ComposerControls({
           }}
         >
           <SparkleIcon size={20} className="composer-chip-icon" />
-          <span className="composer-chip-label">{effortLabel}</span>
+          {hasThinking && <span className="composer-chip-label">{effortLabel}</span>}
           {hasThinking && <ChevronDownIcon size={14} className="composer-chip-chevron" />}
         </button>
 

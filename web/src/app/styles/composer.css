@@ -62,6 +62,16 @@
   background: var(--panel);
   box-shadow: var(--shadow-sm);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .queued-card {
+    transform-origin: bottom center;
+    animation: queued-card-enter 200ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+}
+@keyframes queued-card-enter {
+  from { opacity: 0; transform: translateY(8px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
 .queued-card.is-editing {
   align-items: flex-start;
   padding: var(--space-4) var(--space-5);
@@ -677,32 +687,6 @@
   color: var(--text);
   font-size: var(--text-base);
   font-weight: 500;
-}
-
-.composer-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-  max-width: var(--content);
-  margin: var(--space-5) auto 0;
-}
-
-.composer-chips button {
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--panel);
-  color: var(--muted);
-  font-size: var(--text-md);
-  line-height: var(--leading-tight);
-  transition: border-color .15s ease, color .15s ease, background .15s ease;
-}
-
-.composer-chips button:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-  background: var(--panel-2);
 }
 
 .composer-hint {
