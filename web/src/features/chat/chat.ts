@@ -30,6 +30,8 @@ export type ChatMessage =
   | { id: string; savedId?: string; submissionId?: string; role: 'user'; content: string; at?: string; attachments?: HistoryItem['attachments'] }
   | {
       id: string;
+      /** 同一回合多步助手记录合并展示时保留全部原消息 ID，供侧栏搜索定位跳转。 */
+      mergedIds?: string[];
       role: 'assistant';
       segments: Segment[];
       streaming: boolean;
@@ -352,48 +354,82 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
     if (item.role === 'user') {
       messages.push({ id: item.id || nextId('u'), savedId: item.id, role: 'user', content: item.content, at: item.at, attachments: item.attachments });
     } else if (item.role === 'assistant') {
-      // 工具结果在日志中单独记录，位于对应调用之后。将它们合并回调用，
-      // 确保每次调用只显示一个条目，避免在摘要之外重复显示结果行。
-      const results: (typeof history.items)[number][] = [];
-      let look = index + 1;
-      while (look < history.items.length && history.items[look].role === 'tool') {
-        results.push(history.items[look]);
-        look += 1;
+      // 同一回合内多步工具调用会落成多条连续 assistant(+tool) 记录。
+      // 合并为同一条助手消息，与流式生成时的单气泡展示一致，避免同回合出现多个时间戳。
+      const steps: Array<{ assistant: HistoryItem; tools: HistoryItem[] }> = [];
+      let cursor = index;
+      while (cursor < history.items.length && history.items[cursor].role === 'assistant') {
+        const assistant = history.items[cursor];
+        const results: HistoryItem[] = [];
+        let look = cursor + 1;
+        while (look < history.items.length && history.items[look].role === 'tool') {
+          results.push(history.items[look]);
+          look += 1;
+        }
+        steps.push({ assistant, tools: results });
+        cursor = look;
       }
-      index = look - 1;
+      index = cursor - 1;
+
       const segments: Segment[] = [];
-      if (item.reasoning?.text) {
-        segments.push({
-          kind: 'thinking',
-          id: nextId('t'),
-          phase: 0,
-          text: item.reasoning.text,
-          done: true,
-          collapsed: true,
-          expanded: false,
-          seconds: item.reasoning.seconds,
-        });
-      }
-      const remaining = [...results];
-      for (const call of item.tool_calls) {
-        let match = remaining.findIndex(row => row.tool_call_id && row.tool_call_id === call.id);
-        // 缺少调用 ID 的历史记录先按名称、再按记录顺序配对。
-        if (match < 0) match = remaining.findIndex(row => !row.tool_call_id && row.tool_name === call.name);
-        if (match < 0) match = remaining.findIndex(row => !row.tool_call_id);
-        const result = match >= 0 ? remaining.splice(match, 1)[0] : undefined;
-        segments.push(toolSegment(call.name, result));
-      }
-      for (const row of remaining) segments.push(toolSegment(row.tool_name || 'tool', row));
-      if (item.content) {
-        segments.push({ kind: 'text', id: nextId('c'), content: item.content });
-      }
+      const mergedIds: string[] = [];
+      let lastAt = '';
+      let interrupted = false;
+      steps.forEach((step, stepIndex) => {
+        const { assistant, tools: results } = step;
+        if (assistant.id) mergedIds.push(assistant.id);
+        if (assistant.at) lastAt = assistant.at;
+        interrupted = assistant.interrupted;
+
+        if (assistant.reasoning?.text) {
+          segments.push({
+            kind: 'thinking',
+            id: nextId('t'),
+            phase: stepIndex,
+            text: assistant.reasoning.text,
+            done: true,
+            collapsed: true,
+            expanded: false,
+            seconds: assistant.reasoning.seconds,
+          });
+        }
+        const remaining = [...results];
+        const toolSegments: Segment[] = [];
+        for (const call of assistant.tool_calls) {
+          let match = remaining.findIndex(row => row.tool_call_id && row.tool_call_id === call.id);
+          // 缺少调用 ID 的历史记录先按名称、再按记录顺序配对。
+          if (match < 0) match = remaining.findIndex(row => !row.tool_call_id && row.tool_name === call.name);
+          if (match < 0) match = remaining.findIndex(row => !row.tool_call_id);
+          const result = match >= 0 ? remaining.splice(match, 1)[0] : undefined;
+          toolSegments.push(toolSegment(call.name, result));
+        }
+        for (const row of remaining) toolSegments.push(toolSegment(row.tool_name || 'tool', row));
+
+        // 中间步若同时输出正文并调用工具，模型是先输出正文再执行工具，按实际时序排列；
+        // 单步或最后一步保持工具在前、正文在后的既有展示顺序。
+        const hasFollowUp = stepIndex < steps.length - 1;
+        if (hasFollowUp) {
+          if (assistant.content) {
+            segments.push({ kind: 'text', id: nextId('c'), content: assistant.content });
+          }
+          segments.push(...toolSegments);
+        } else {
+          segments.push(...toolSegments);
+          if (assistant.content) {
+            segments.push({ kind: 'text', id: nextId('c'), content: assistant.content });
+          }
+        }
+      });
+
+      const lastStep = steps[steps.length - 1].assistant;
       messages.push({
-        id: item.id || nextId('a'),
+        id: lastStep.id || item.id || nextId('a'),
+        ...(mergedIds.length > 1 ? { mergedIds } : {}),
         role: 'assistant',
         segments,
         streaming: false,
-        interrupted: item.interrupted,
-        at: item.at,
+        interrupted,
+        at: lastAt || lastStep.at || item.at,
       });
     } else if (item.role === 'error') {
       messages.push({ id: item.id, role: 'info', content: `Reply failed: ${item.content}`, retryable: true, at: item.at });

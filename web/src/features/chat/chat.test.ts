@@ -245,6 +245,37 @@ describe('chat reducer', () => {
     ]);
   });
 
+  it('merges consecutive assistant tool steps in one turn into a single reply with one timestamp', () => {
+    const state = loadHistory(initialChatState, {
+      session_id: 's-multi',
+      title: 'Multi-step',
+      has_earlier: false,
+      summary: null,
+      current: true,
+      items: [
+        { id: 'u1', role: 'user', content: 'question', at: '2026-12-14T08:09:03Z', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+        { id: 'a1', role: 'assistant', content: 'first part', at: '2026-12-14T08:09:11Z', reasoning: null,
+          tool_calls: [{ id: 'c1', name: 'correct' }], tool_name: null, tool_ok: null, interrupted: false },
+        { id: 't1', role: 'tool', content: 'updated', at: '2026-12-14T08:09:11Z', reasoning: null,
+          tool_calls: [], tool_call_id: 'c1', tool_name: 'correct', tool_ok: true, interrupted: false },
+        { id: 'a2', role: 'assistant', content: 'saved confirmation', at: '2026-12-14T08:09:12Z', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+      ],
+    });
+    expect(state.messages).toHaveLength(2);
+    const assistant = state.messages[1];
+    if (assistant.role !== 'assistant') throw new Error('expected one merged assistant reply');
+    expect(assistant.id).toBe('a2');
+    expect(assistant.mergedIds).toEqual(['a1', 'a2']);
+    expect(assistant.at).toBe('2026-12-14T08:09:12Z');
+    expect(assistant.segments).toMatchObject([
+      { kind: 'text', content: 'first part' },
+      { kind: 'tool', name: 'correct', display: 'updated', ok: true },
+      { kind: 'text', content: 'saved confirmation' },
+    ]);
+  });
+
   it('marks a compacted summary as folded so it stays collapsed', () => {
     const state = loadHistory(initialChatState, {
       session_id: 's-2',

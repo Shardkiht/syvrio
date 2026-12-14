@@ -382,6 +382,7 @@ const AssistantRow = memo(function AssistantRow({
       className={`turn assistant${message.streaming ? ' assistant-streaming' : ''}`}
       data-testid="assistant-message"
       data-message-id={message.id}
+      data-message-ids={message.mergedIds?.length ? message.mergedIds.join(' ') : undefined}
     >
       {showPendingPill ? (
         <div className="fold fold-static fold-live fold-running" data-testid="reply-pending" role="status">
@@ -1050,7 +1051,8 @@ export function MessageList({
     const list = ref.current;
     if (!list) return false;
     const row = Array.from(list.querySelectorAll<HTMLElement>('[data-message-id]'))
-      .find(node => node.dataset.messageId === messageId);
+      .find(node => node.dataset.messageId === messageId
+        || Boolean(node.dataset.messageIds?.split(' ').includes(messageId)));
     if (!row) return false;
     if (returnFrame.current !== null) {
       cancelAnimationFrame(returnFrame.current);
