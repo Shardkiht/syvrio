@@ -9,6 +9,8 @@
 | [product.md](product.md) | 产品定位、场景、当前能力及验收路线图 |
 | [architecture.md](architecture.md) | 统一后端、会话调度、SQLite、联网搜索与部署边界 |
 | [web.md](web.md) | Web 操作、API、源码与受管理部署、更新和恢复 |
+| [configuration.md](configuration.md) | 4 份配置文件分工、模型与凭据库管理、后台任务参数与 `SOUL.md` |
+| [search.md](search.md) | 联网搜索与网页抓取供应商、路由策略、配额暂停与冒烟验证 |
 | [storage.md](storage.md) | 数据格式、备份与恢复，以及 UTC 存储与时间字段清单 |
 | [testing.md](testing.md) | 测试分层、必跑门禁与本地快速执行指南 |
 | [开发约定](../AGENTS.md) | 代码、数据安全、测试、脱敏和提交规则 |

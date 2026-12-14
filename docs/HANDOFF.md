@@ -42,13 +42,13 @@ corepack pnpm dev
 
 Vite 开发网页的浏览器标签使用黄色 DEV 图标；正式构建保留 Syvrio 图标。本地只运行一套 SQLite 开发部署。浏览器固定访问 `http://127.0.0.1:7987/`，Vite 通过回环地址的 8746 端口将 API 请求转给同一部署的 Web 网关。开发与生产共用默认网关端口 `8746`，分别使用独立的 Vault、Runtime 和配置。上传原件按 SHA-256 在会话间共享，消息保存各自的文件名和引用，最后一个会话引用删除后释放原件。数据保存于 Vault 的 `attachments/`，该目录由 Vault 自己的 Git 设置忽略。备份或搬机时，复制整个 Vault 以保留上传原件。
 
-本地配置按入口、模型、聊天和记忆分组。所有客户端加载内置 TOML 后按字段应用本地覆盖。在线修改模型、上下文预算或 Web 分享设置统一经过 `backend.infra.config.update_config`，由它在写盘后更新运行配置及增量保存基线。模型重载由设置用例决定。配置格式、示例和缺失文件行为见 [README](../README.md#配置)。
+本地配置按入口、模型、聊天和记忆分组。所有客户端加载内置 TOML 后按字段应用本地覆盖。在线修改模型、上下文预算或 Web 分享设置统一经过 `backend.infra.config.update_config`，由它在写盘后更新运行配置及增量保存基线。模型重载由设置用例决定。配置格式、示例和缺失文件行为见 [配置与凭据指南](configuration.md)。
 
 共享入口 `syvrio web share` 随 wheel 分发，复用同一个本机 Web 网关。ngrok v3 使用 GitHub 登录后的账号数字 ID 校验，设置保存在入口 TOML 的 `[web_share]`，ngrok 自己管理令牌。普通 Web 启动不会创建隧道。
 
 ## 客户端行为
 
-Web 顶栏的 Read documents 统一打开主题目录、全部记忆、Profile 和 Inferences；`/profile` 与 `/inferences` 直达对应页面。Pending 保持右侧面板。
+Web 顶栏的 Read documents 统一打开主题目录、全部记忆、Profile、Inferences 与 Soul；`/profile` 与 `/inferences` 直达对应页面。Inbox 统一收纳待审事实（Facts）、推断（Inferences）与维护建议（Suggestions），并支持游标分页。
 
 Web 的主题浏览器按游标从 `/api/memories` 查询有效记忆。主题筛选与正文搜索分别在目录和条目视图中操作。手动新增和更正复用记忆服务；推断来源仅在展开时读取，以保存的证据提交号对照当前版本。
 

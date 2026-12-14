@@ -86,6 +86,7 @@ uv run python scripts/build_web.py --wheel dist/*.whl  # 校验实际 wheel 内�
 | POST | `/api/sessions/{id}/switch` | 切换或恢复会话。传 `include_history=true` 时同时返回 `history_version`。首次请求或 `known_version` 与当前版本不同时，`history` 含目标会话的正文；版本一致时为 `null` |
 | PUT | `/api/sessions/{id}/title` | 用 `title` 修改指定会话的名称，成功返回 204 |
 | GET | `/api/sessions/{id}/deletion-preview` | 读取随会话移除的待确认内容及本次清单版本 |
+| POST | `/api/sessions/{id}/pin`、`/api/sessions/{id}/unpin` | 置顶或取消置顶活动会话；归档时自动取消置顶 |
 | POST | `/api/sessions/{id}/archive`、`/api/sessions/{id}/restore` | 归档或还原。普通 `DELETE /api/sessions/{id}` 也执行归档 |
 | GET | `/api/sessions?archived=true`、`/api/sessions/{id}?archived=true` | 人工浏览归档列表和原始会话。列表可用 `limit`、`offset` 翻页，下载归档附件同样需要 `archived=true` |
 | DELETE | `/api/sessions/{id}?permanent=true&confirmed=true` | 仅可永久删除已归档会话，存在相关候选时提交已查看的 `pending_revision` |
@@ -108,7 +109,7 @@ uv run python scripts/build_web.py --wheel dist/*.whl  # 校验实际 wheel 内�
 | POST | `/api/chat/insert` | 提交 `turn_id`、`session_id` 和 `message`；回合加入补充消息后返回 204，时机不可用返回 409 |
 | POST | `/api/chat/cancel` | 按 `turn_id` 取消当前请求 |
 
-Web、TUI 与 CLI 共用 `SessionStore.list()`：在应用列表条数上限前，按最后一条有效消息的时间倒序。撤销后的消息不计入排序；改名、摘要和沉淀记录不会把旧会话顶到前面。没有有效消息时使用创建时间。
+Web、TUI 与 CLI 共用 `SessionStore.list()`：在应用列表条数上限前，先按置顶时间 `pinned_at` 倒序，再按最后一条有效消息的时间倒序。Web 侧栏在存在置顶会话时于顶部展示 `Pinned` 分组（无置顶时隐藏），未置顶会话默认隐藏图钉按钮、悬停显示，已置顶保持常显。撤销后的消息不计入排序；改名、摘要和沉淀记录不会把旧会话顶到前面。没有有效消息时使用创建时间。
 
 首轮完整问答结束后，后台模型会概括话题，生成与对话语言一致的短标题。点击顶栏的会话名可就地改名，输入时侧栏同步预览。按 Enter 或离开输入框保存，按 Esc 取消，留空恢复原标题。手动名称最多 80 个字符，会优先于后台生成的标题。
 
@@ -156,9 +157,9 @@ FastAPI 自动提供 `/openapi.json` 与 `/docs`。
 - **会话图片布局**。Markdown 正文图片与已发送图片附件共用 4:3 缩略图框，桌面上限 192 × 144 CSS 像素，视口宽度不超过 767 像素时为 144 × 108。容器更窄时继续等比缩小。缩略图完整显示原图并保留长宽比，小图保持原始尺寸，多张附件自动换行。点图先按视口缩放，选择 **Actual size** 可按原始尺寸滚动查看细节，**Fit to screen** 恢复全图。Esc、关闭按钮或点背景均可退出。带跳转链接的 Markdown 图片保留原链接目标。草稿图片采用 44 × 44 的方形缩略图，便于同时核对多张附件。
 - `/import` 与输入框附件按钮打开同一个本地多文件选择器。可选择文档和图片，取消不会改变草稿。图片选中后在草稿中显示缩略图，按发送后才交给当前会话。消息保存后即可在对话中点图放大。归档也可预览，点文件名可下载原件。命令不接受服务器路径。
 - `/git` 显示同步状态，`/git sync` 二次确认后执行同步。`/pending approve|reject|edit <id>` 和 `/inferences confirm|reject|correct <id>` 可从 Web 审查记录。
-- 顶栏 **Read documents** 和 `/topics` 打开同一个 **Documents** 文档窗口。目录可按标题或路径筛选，也可进入 **All memories**、**Profile**、**Inferences** 或 **Soul**。主题和全部记忆页可搜索和编辑记忆；**Soul** 页可直接编辑 Vault 根目录的 `SOUL.md`（显示 2000 token 上限提示，保存与恢复默认人设均需二次确认，保存后下一轮对话即生效）；画像、推断与 Soul 页均可返回目录，页面切换使用不改变窗口尺寸的短过渡，并尊重减少动态效果设置。Pending 仍是独立的右侧面板。移动端（≤ 767px）顶栏简化为左侧展开会话栏、居中会话标题与右上角新建会话按钮，原顶栏的 Documents、Pending 与 Settings 入口统一收纳到侧栏底部。
+- 顶栏 **Read documents** 和 `/topics` 打开同一个 **Documents** 文档窗口。目录可按标题或路径筛选，也可进入 **All memories**、**Profile**、**Inferences** 或 **Soul**。主题和全部记忆页可搜索和编辑记忆；**Soul** 页可直接编辑 Vault 根目录的 `SOUL.md`（显示 2000 token 上限提示，保存与恢复默认人设均需二次确认，保存后下一轮对话即生效）；画像、推断与 Soul 页均可返回目录，页面切换使用不改变窗口尺寸的短过渡，并尊重减少动态效果设置。**Inbox** 统一收纳待审事实（Facts）、推断（Inferences）与维护建议（Suggestions），支持游标分页与按正文/主题/ID 搜索。移动端（≤ 767px）顶栏简化为左侧展开会话栏、居中会话标题与右上角新建会话按钮，桌面顶栏的 Background tasks、Documents、Commands、Settings 与 Inbox 入口按相同顺序收纳到侧栏底部（下方保留 Archive）。
 - 编辑中的记忆若已被其他操作更改，面板会保留草稿并读取最新正文和修订号。对照后可修改草稿，再次确认保存。目标已失效时仍可复制草稿。
-- 顶栏右侧的 Pending 与 `/pending` 打开同一待审侧栏，可滚动并按正文、主题或 ID 搜索。选中后可查看问题和关联记忆、编辑多行正文、批准或拒绝。`/pending edit <id>` 直接打开完整原文，保留原文时需单独确认。表单通过 `pending_text` 提交，写入失败保留编辑内容。
+- 顶栏右侧的 **Inbox** 与 `/pending` 打开同一待审入口，可按标签切换 Facts / Inferences / Suggestions，支持滚动加载与搜索。选中后可查看问题和关联记忆、编辑多行正文、批准或拒绝。`/pending edit <id>` 直接打开完整原文，保留原文时需单独确认。表单通过 `pending_text` 提交，写入失败保留编辑内容。
 - `/profile` 展示最近生成的画像。`/dream` 和 `/dream run` 确认后提交后台回顾，`/dream status` 查看进度。关闭客户端后，定时任务继续由常驻后端调度。
 - 输入 `/undo` 或点击最近一条用户消息上的撤销按钮，会立即发出取消信号。已经开始的写工具先安全收尾，再撤销该回合的对话和有日志的本地文件写入。撤销成功后回填原文，暂停队列直到下一次主动发送。已有输入草稿时，等清空后再回填。受影响的文件后来被改动时，整次撤销会被拒绝。
 - 未识别的命令或子命令显示 `Invalid command.`。斜杠输入走命令路径，聊天接口会拒绝斜杠开头的消息（`422 command_required`）。
@@ -174,7 +175,7 @@ Web 空闲时每 10 秒检查队列状态，有排队或正在回复时每秒检
 
 ### 输入与补全
 
-新建聊天首页的欢迎区和输入框在主区域垂直居中，快捷命令在输入框下方。从首页打开已有会话或发出首条消息时，输入框从中间滑到底部；从会话点击新建聊天时反向滑回中间。系统启用减弱动态效果时直接切换位置。进入已有会话后，输入框固定在聊天区底部；切换空白、长短会话时预留相同的滚动条空间，只有侧栏开合会改变输入框的水平位置。
+新建聊天首页的欢迎区和输入框在主区域垂直居中。从首页打开已有会话或发出首条消息时，输入框从中间滑到底部；从会话点击新建聊天时反向滑回中间。系统启用减弱动态效果时直接切换位置。进入已有会话后，输入框固定在聊天区底部；切换空白、长短会话时预留相同的滚动条空间，只有侧栏开合会改变输入框的水平位置。
 
 使用鼠标等细指针的设备首次打开聊天页时，若焦点未在其他控件上，输入框自动获得焦点，页面不会因此滚动；每次新建或切换会话时，细指针设备也会自动将焦点移回输入框。手机等粗指针设备不自动聚焦，避免页面加载或切换会话时唤醒软键盘。打开或关闭其他弹窗不会抢占焦点。
 
@@ -194,11 +195,10 @@ Web 空闲时每 10 秒检查队列状态，有排队或正在回复时每秒检
 
 | 分区 | 数据来源 | 说明 |
 | --- | --- | --- |
-| Model | `GET /api/settings/models?q=…`、`/model <provider>/<model>` | 可按名称搜索所有已配置厂商的对话模型。未输入搜索词且未按类型筛选时，顶部 **Recent** 分区优先展示最近使用的最多 5 个模型（按当前使用 → 上次使用 → 上上次使用排序），与下方 **All models** 以分割线分隔。默认隐藏供应商明确标记的向量、重排、语音合成、转写等专用模型，不按名称猜测。能对话的多模态模型和用途不明的模型仍可搜索。搜索栏中的 Show all / Show chat 按钮切换目录范围；旁边的 Model type 下拉按厂商声明筛选，包括未知类型，搜索词会保留。选择非聊天类型时展开完整目录；切回聊天目录时清除不相容的类型。Model 和 Providers 的刷新按钮共用目录请求，在按钮旁显示进度、完成或不可用的厂商。点选模型后切换 |
+| Model | `GET /api/settings/models?q=…`、`/model <provider>/<model>`、`/think`、`/context` | 顶部集成 **Reasoning**（优先读取模型目录公布的档位，缺失时采用预设；`default` 表示使用供应商默认设置）与 **Context**（最小和默认值 50,000 tokens，可选 50K / 100K / 200K / 400K / 600K 或自定义值）。下方可按名称搜索所有已配置厂商的对话模型：未输入搜索词且未按类型筛选时，**Recent** 优先展示最近使用的最多 5 个模型，与 **All models** 以分割线分隔；默认隐藏供应商明确标记的向量、重排、语音合成、转写等专用模型，可用搜索栏内的筛选与刷新按钮切换完整目录、按模型类型筛选或重新拉取目录 |
 | Appearance | 浏览器 `localStorage` | 默认跟随系统 / 浏览器明暗主题，也可固定亮色或暗色；只保存在当前浏览器 |
-| Thinking | `/think` | 优先读取模型目录为当前模型公布的档位，缺少有效档位或查询失败时采用预设。`auto` 置顶，`default` 表示使用供应商默认设置 |
-| Context | `/context` | 最小和默认值为 50,000 tokens。可选 50K、100K、200K、400K、600K 或输入自定义值。旧配置低于下限时按 50K 读取。更大的值按原值保存，实际请求受当前模型容量限制。 |
-| Providers | `GET /api/settings/providers`、`POST /api/settings/providers/{provider}` | 在供应商卡片中管理 API Key 和 Base URL。配置凭据后，到 Model 搜索并选择模型 |
+| Providers | `GET /api/settings/providers`、`POST /api/settings/providers/{provider}` | 支持按名称、标识或端点搜索供应商，在对应卡片中管理 API Key 和 Base URL。配置凭据后，到 Model 搜索并选择模型 |
+| Search | `GET /api/settings/search`、`PUT /api/settings/search`、凭据与额度接口 | 含 **Routing**（启停搜索与抓取供应商、拖拽或按键调整优先级并保存）与 **Keys & quota**（管理云端搜索供应商 API Key、查看配额与当月用量） |
 | Shortcuts | `web/src/shared/shortcuts.ts` | 网页快捷键、浏览器保留键及替代组合键 |
 | About | `/api/health` | 版本、当前 provider/model、是否生成中、单客户端锁与静态资源状态 |
 
