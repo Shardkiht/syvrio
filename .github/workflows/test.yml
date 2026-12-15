@@ -64,11 +64,21 @@ jobs:
           /tmp/syvrio-wheel/bin/python -c "from pathlib import Path; import syvrio.clients.web as w; root = Path(w.__file__).parent / 'static'; assert (root / 'index.html').is_file(); assert list((root / 'assets').glob('*.js')); assert list((root / 'assets').glob('*.css'))"
 
   # Windows 与 Linux 的差异集中在路径、换行和文件权限上，需要在原生 Windows 上验一遍。
-  test-windows:
-    name: test (windows)
+  # 将打包/前端与后端全量用例拆成并行 job（后端自动均分为 3 路），避免单核串行耗时过长。
+  test-windows-package:
+    name: test (windows build & package)
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
+      - name: Disable Windows Defender real-time monitoring
+        shell: powershell
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $true
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP -ErrorAction SilentlyContinue
+          } catch {
+            Write-Host "Skipping Windows Defender optimization: $_"
+          }
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -86,30 +96,26 @@ jobs:
       - name: Check Python formatting
         run: uv run --frozen ruff format --check src tests scripts evals
       - name: Build and stage Web assets
-        run: uv run python scripts/build_web.py
+        run: uv run --frozen python scripts/build_web.py
       - name: Verify staged Web assets
-        run: uv run python scripts/build_web.py --check
+        run: uv run --frozen python scripts/build_web.py --check
       - name: Frontend lint
         working-directory: web
         run: corepack pnpm lint
       - name: Frontend tests
         working-directory: web
         run: corepack pnpm test
-      # Windows 特有失败（symlink 权限、换行、反斜杠）必须在这里暴露；
-      # 依赖 tzdata 的用例由 pyproject 中 platform_system == 'Windows' 的条件依赖覆盖。
-      - name: Backend tests
-        run: uv run pytest -q
       - run: uv build --clear
       - name: Verify wheel contains Web assets
         run: |
           $wheel = Get-ChildItem dist/*.whl | Select-Object -First 1
-          uv run python scripts/build_web.py --wheel $wheel.FullName
+          uv run --frozen python scripts/build_web.py --wheel $wheel.FullName
       - name: Verify distribution contents
         run: uv run --frozen python scripts/check_distributions.py
-      - run: uv run syvrio --help
-      - run: uv run syvrio --version
-      - run: uv run python -m syvrio --version
-      - run: uv run python -c "import syvrio; from syvrio.clients.cli import app"
+      - run: uv run --frozen syvrio --help
+      - run: uv run --frozen syvrio --version
+      - run: uv run --frozen python -m syvrio --version
+      - run: uv run --frozen python -c "import syvrio; from syvrio.clients.cli import app"
       - name: Test packaged wheel
         shell: pwsh
         run: |
@@ -121,3 +127,76 @@ jobs:
           & (Join-Path $root "Scripts\syvrio.exe") --version
           & (Join-Path $root "Scripts\python.exe") -m syvrio --version
           & (Join-Path $root "Scripts\python.exe") -c "from pathlib import Path; import syvrio.clients.web as w; root = Path(w.__file__).parent / 'static'; assert (root / 'index.html').is_file(); assert list((root / 'assets').glob('*.js')); assert list((root / 'assets').glob('*.css'))"
+
+  test-windows:
+    name: test (windows backend ${{ matrix.shard }}/3)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Disable Windows Defender real-time monitoring
+        shell: powershell
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $true
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP -ErrorAction SilentlyContinue
+          } catch {
+            Write-Host "Skipping Windows Defender optimization: $_"
+          }
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - run: uv lock --check
+      - run: uv sync --frozen
+      # Windows 特有失败（symlink 权限、换行、反斜杠）必须在这里暴露；
+      # 依赖 tzdata 的用例由 pyproject 中 platform_system == 'Windows' 的条件依赖覆盖。
+      # 按文件收集用例数贪心均分为 3 路，保证新增测试文件自动纳入且同文件内顺序不变。
+      - name: Backend tests (shard ${{ matrix.shard }}/3)
+        shell: pwsh
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: 3
+        run: |
+          $scriptPath = Join-Path $env:RUNNER_TEMP "run_pytest_shard.py"
+          Set-Content -Path $scriptPath -Encoding ascii -Value @'
+          import collections
+          import os
+          import subprocess
+          import sys
+
+          shard_index = int(os.environ["SHARD_INDEX"])
+          shard_total = int(os.environ["SHARD_TOTAL"])
+          collected = subprocess.check_output(
+              [sys.executable, "-m", "pytest", "--collect-only", "-q"],
+              text=True,
+          )
+          counts = collections.Counter()
+          for line in collected.splitlines():
+              if "::" in line:
+                  counts[line.split("::", 1)[0]] += 1
+          if not counts:
+              raise SystemExit("No tests collected")
+
+          buckets = [[0, []] for _ in range(shard_total)]
+          for path, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+              bucket = min(buckets, key=lambda b: (b[0], len(b[1])))
+              bucket[0] += count
+              bucket[1].append(path)
+
+          assert sum(len(b[1]) for b in buckets) == len(counts)
+          total_tests, files = buckets[shard_index - 1]
+          print(
+              f"Running shard {shard_index}/{shard_total}: "
+              f"{total_tests} tests across {len(files)} files",
+              flush=True,
+          )
+          raise SystemExit(
+              subprocess.call([sys.executable, "-m", "pytest", "-q", *files])
+          )
+          '@
+          uv run --frozen python $scriptPath
