@@ -54,14 +54,10 @@ class _FileLock:
         deadline = None if timeout is None or timeout < 0 else time.monotonic() + timeout
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
-        if os.name == "nt" and os.fstat(fd).st_size == 0:
-            # Windows 的字节范围锁需要锁定至少一个字节，空文件会产生竞争。
-            os.write(fd, b"\0")
         while True:
             try:
                 self._lock(fd)
-                self._fd = fd
-                return
+                break
             except OSError as exc:
                 if not self._busy(exc):
                     os.close(fd)
@@ -70,6 +66,15 @@ class _FileLock:
                     os.close(fd)
                     raise LockTimeout(f"锁被其他进程占用：{self.path.name}") from exc
                 time.sleep(POLL_INTERVAL)
+        try:
+            if os.name == "nt" and os.fstat(fd).st_size == 0:
+                # 持锁后再补齐首字节，避免并发方在锁已被占用时写字节 0 触发 PermissionError。
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.write(fd, b"\0")
+        except BaseException:
+            os.close(fd)
+            raise
+        self._fd = fd
 
     def release(self) -> None:
         fd, self._fd = self._fd, None
