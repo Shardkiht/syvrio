@@ -68,24 +68,47 @@ it('replays the context ball rebound on activation and respects reduced motion',
   }
 });
 
-it('uses the same primary button to send, stop, and send again', () => {
-  const props = { onSend: vi.fn(), onStop: vi.fn(), onInsert: vi.fn() };
+it('uses the same primary button to send, stop, queue drafts while busy, and send again', () => {
+  const props = { onSend: vi.fn(), onStop: vi.fn(), onInsert: vi.fn().mockResolvedValue(true) };
   const { rerender } = render(<Composer {...props} busy={false} />);
   const primary = screen.getByRole('button', { name: 'Send' });
   rerender(<Composer {...props} busy />);
   expect(screen.getByRole('button', { name: 'Stop' })).toBe(primary);
+  expect(primary.className).toBe('stop');
   expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Insert' })).toBeNull();
 
-  const input = screen.getByRole('textbox', { name: 'Message' });
-  fireEvent.change(input, { target: { value: 'Next question' } });
-  expect(screen.getByRole('button', { name: 'Insert' })).toBeTruthy();
+  // 空草稿时点击主按钮停止当前回复。
   fireEvent.click(primary);
   expect(props.onStop).toHaveBeenCalledOnce();
   expect(props.onSend).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Queue message' }));
+
+  // 输入文字后主按钮切回纸飞机发送态，点击默认排入队列，不再显示独立 Queue / Insert 按钮。
+  const input = screen.getByRole('textbox', { name: 'Message' });
+  fireEvent.change(input, { target: { value: 'Next question' } });
+  expect(screen.queryByRole('button', { name: 'Insert' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Queue message' })).toBe(primary);
+  expect(primary.className).toBe('send');
+  fireEvent.click(primary);
   expect(props.onSend).toHaveBeenCalledWith('Next question');
-  expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull();
+  expect(props.onStop).toHaveBeenCalledOnce();
+  // 发送入队清空草稿后，主按钮恢复为停止方块。
+  expect(screen.getByRole('button', { name: 'Stop' })).toBe(primary);
+  expect(primary.className).toBe('stop');
+
+  // 回复中输入命令时，主按钮同样切回发送态并执行命令，不渲染独立 Run 按钮。
+  fireEvent.change(input, { target: { value: '/help' } });
+  expect(screen.getByRole('button', { name: 'Run' })).toBe(primary);
+  expect(primary.className).toBe('send');
+  fireEvent.click(primary);
+  expect(props.onSend).toHaveBeenCalledWith('/help');
+  expect(screen.getByRole('button', { name: 'Stop' })).toBe(primary);
+
+  // Ctrl+Enter 快捷键在回复中仍可触发插队。
+  fireEvent.change(input, { target: { value: 'Urgent note' } });
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  expect(props.onInsert).toHaveBeenCalledWith('Urgent note');
+
   rerender(<Composer {...props} busy={false} />);
   expect(screen.getByRole('button', { name: 'Send' })).toBe(primary);
 });

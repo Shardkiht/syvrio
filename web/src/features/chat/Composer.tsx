@@ -307,6 +307,24 @@ export const Composer = memo(function Composer({
 
   const hasDraft = Boolean(value.trim() || files.length);
   const commandDraft = isCommandLine(value);
+  // 回复过程中输入框一旦有草稿，主按钮即变回纸飞机并默认排入队列；清空草稿后自动恢复为停止方块。
+  const showStop = busy && !hasDraft;
+  const primaryDisabled = showStop
+    ? (stopping || waitingToSend || checkingSelection)
+    : (waitingToSend
+      || checkingFiles
+      || !hasDraft
+      || (busy
+        ? (commandDraft
+          ? (checkingSelection && !canOpenDuringSelection(value))
+          : (checkingSelection || inserting === value.trim()))
+        : (checkingSelection && !canOpenDuringSelection(value) && (!onSendAfterSelection || commandDraft))));
+  const primaryLabel = showStop
+    ? (stopping ? 'Stopping' : 'Stop')
+    : (busy ? (commandDraft ? 'Run' : 'Queue message') : 'Send');
+  const primaryTitle = showStop
+    ? (stopping ? 'Stop request in flight' : 'Stop generating')
+    : (busy ? (commandDraft ? 'Run command' : 'Send after the current reply (Enter)') : 'Send');
 
   return (
     <div className="composer" onPaste={event => {
@@ -402,27 +420,12 @@ export const Composer = memo(function Composer({
               )}
             </div>
             <div className="composer-actions">
-              {busy && commandDraft && (
-                <button type="button" className="composer-secondary" disabled={checkingFiles || (checkingSelection && !canOpenDuringSelection(value))} onClick={submit}>Run</button>
-              )}
-              {busy && hasDraft && !commandDraft && (
-                <>
-                  {onInsert && !files.length && (
-                    <button type="button" className="composer-secondary" onClick={() => void insert()}
-                      title="Insert at the next safe boundary (Ctrl+Enter)"
-                      disabled={checkingFiles || checkingSelection || inserting !== null}>{inserting ? 'Waiting…' : 'Insert'}</button>
-                  )}
-                  <button type="button" className="composer-secondary" onClick={submit}
-                    disabled={checkingFiles || checkingSelection || inserting === value.trim()} aria-label="Queue message"
-                    title="Send after the current reply (Enter)">Queue</button>
-                </>
-              )}
               <ContextMeter reading={meterReading} usage={contextUsage} newChat={newChat} compaction={compaction} />
-              <button type="button" className={busy ? 'stop' : 'send'} onClick={busy ? onStop : submit}
-                disabled={stopping || waitingToSend || (!busy && checkingFiles) || (checkingSelection && !canOpenDuringSelection(value) && (!onSendAfterSelection || busy || commandDraft)) || (!busy && !hasDraft)}
-                aria-label={busy ? (stopping ? 'Stopping' : 'Stop') : 'Send'}
-                title={busy ? (stopping ? 'Stop request in flight' : 'Stop generating') : 'Send'}>
-                <SendStopIcon busy={busy} />
+              <button type="button" className={showStop ? 'stop' : 'send'} onClick={showStop ? onStop : submit}
+                disabled={primaryDisabled}
+                aria-label={primaryLabel}
+                title={primaryTitle}>
+                <SendStopIcon busy={showStop} />
               </button>
             </div>
           </div>

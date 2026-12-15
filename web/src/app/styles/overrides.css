@@ -190,7 +190,7 @@
   .composer :is(.send, .stop) { min-width: 32px; min-height: 32px; }
   .composer-chip {
     height: 30px;
-    max-width: min(124px, 34vw);
+    max-width: min(100%, 156px, 44vw);
     padding: 0 var(--space-4);
     border: 1px solid var(--border);
     background: var(--panel-2);
@@ -204,7 +204,7 @@
     color: var(--accent);
     box-shadow: none;
   }
-  .composer-think-chip { max-width: 112px; padding: 0 var(--space-4); }
+  .composer-think-chip { max-width: min(100%, 112px); padding: 0 var(--space-4); }
   .composer-think-chip .composer-chip-chevron { display: none; }
   .composer-think-chip svg { width: 16px; height: 16px; }
   .composer-hint { display: none; }
