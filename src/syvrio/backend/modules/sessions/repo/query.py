@@ -199,6 +199,14 @@ class SessionQuery:
                            ORDER BY seq LIMIT 1 OFFSET ?)"""
                 args.extend((session_id, min(covered, 2**63 - 1)))
             body = "e.reasoning" if include_reasoning else "NULL"
+            event_attachments: dict[str, list[dict]] = {}
+            for attachment in db.execute(
+                """SELECT a.message_id,a.id,a.name,a.media_type,a.sha256,a.size
+                FROM attachments a WHERE a.session_id=? ORDER BY a.rowid""",
+                (session_id,),
+            ):
+                meta = dict(attachment)
+                event_attachments.setdefault(meta.pop("message_id"), []).append(meta)
             rows = db.execute(
                 f"""
                 SELECT e.kind,e.message_id,e.role,e.at,e.payload,e.content,{body} AS body
@@ -207,7 +215,7 @@ class SessionQuery:
             """,
                 args,
             )
-            history = [self._record(row, {}) for row in rows]
+            history = [self._record(row, event_attachments) for row in rows]
             active = False
             if active_message_id:
                 last = db.execute(

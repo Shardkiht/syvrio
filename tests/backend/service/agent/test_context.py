@@ -785,3 +785,89 @@ def test_user_prompt_timestamps_reuse_persisted_at_and_keep_system_static(tmp_pa
     }
     assert multimodal[1] == {"type": "image_url", "image_url": {"url": "x"}}
     assert format_prompt_timestamp(first["at"]) in transcript(session.records_after_summary())
+
+
+def test_prepare_replays_historical_image_attachments_and_fails_when_missing(tmp_path):
+    import base64
+    from dataclasses import asdict
+    from io import BytesIO
+
+    import pytest
+    from PIL import Image
+
+    from syvrio.backend.infra.persistence.attachment_objects import original_path
+    from syvrio.backend.infra.persistence.attachments import AttachmentBatch
+    from syvrio.backend.infra.persistence.documents import DocumentError
+    from syvrio.backend.infra.persistence.paths import vault_paths
+
+    paths = vault_paths(tmp_path / "vault")
+    sessions = SessionStore(paths.vault_dir)
+    session = sessions.create()
+
+    buf = BytesIO()
+    Image.new("RGB", (2, 2), color="green").save(buf, "PNG")
+    raw = buf.getvalue()
+    batch = AttachmentBatch.stage(paths.attachments_dir, [("menu.png", BytesIO(raw))])
+    with batch.sending(paths):
+        first = sessions.append(
+            session,
+            {
+                "type": "message",
+                "id": new_message_id(),
+                "role": "user",
+                "content": "前街这个喜拉多是哪款",
+                "attachments": [asdict(item) for item in batch.files],
+            },
+        )
+    sessions.append(
+        session,
+        {"type": "assistant", "id": new_message_id(), "content": "这是口粮系列里的巴西喜拉多。"},
+    )
+    second = sessions.append(
+        session,
+        {"type": "message", "id": new_message_id(), "role": "user", "content": "图中那几款推荐啥"},
+    )
+
+    manager = ContextManager(
+        ChatConfig(context_window=8000, compact_threshold=0.8, reserve_output_tokens=200),
+        FakeSummarizer(),
+        sessions,
+        attachments_dir=paths.attachments_dir,
+    )
+    plan = manager.prepare(
+        session,
+        "system",
+        second["content"],
+        current_id=second["id"],
+        current_at=second["at"],
+    )
+    first_msg = plan.messages[1]
+    assert first_msg["role"] == "user"
+    assert isinstance(first_msg["content"], list)
+    expected_url = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+    assert any(
+        part.get("image_url", {}).get("url") == expected_url for part in first_msg["content"]
+    )
+    assert any(part.get("text") == "menu.png" for part in first_msg["content"])
+
+    # ContextMeter 估算应同步计入历史图片的 1024 token，与实际请求一致。
+    saved_usage = manager.estimate_saved_usage(session.id, "system", 0, active_message_id=None)
+    in_memory_usage = manager.estimate_usage(session, "system", 0)
+    assert saved_usage == in_memory_usage
+    assert saved_usage >= 1024
+
+    # 历史图片原件缺失时直接报错，不做静默降级。
+    stored_file = original_path(paths.attachments_dir, batch.files[0].sha256)
+    stored_file.unlink()
+    with pytest.raises(DocumentError):
+        manager.prepare(
+            session,
+            "system",
+            second["content"],
+            current_id=second["id"],
+            current_at=second["at"],
+        )
+
+    # 估算接口仅看元数据不读原件，原件缺失也不应导致会话页崩溃。
+    assert manager.estimate_saved_usage(session.id, "system", 0, active_message_id=None) >= 1024
+    assert first["id"] is not None

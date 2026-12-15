@@ -3103,3 +3103,82 @@ def test_pin_and_unpin_session_api(client, backend):
     assert client.post(f"/api/sessions/{first.id}/archive").status_code == 200
     assert client.post(f"/api/sessions/{first.id}/pin").status_code == 404
     assert client.post("/api/sessions/s-missing/pin").status_code == 404
+
+
+def test_followup_turn_receives_previous_turn_image_and_fails_on_non_vision_model(
+    client, backend, monkeypatch
+):
+    import base64
+    from io import BytesIO
+
+    from PIL import Image
+
+    from syvrio.backend.infra.config import LLMConfig
+    from syvrio.backend.infra.llm import LiteLLMChatModel
+
+    image = BytesIO()
+    Image.new("RGB", (2, 2), color="red").save(image, "PNG")
+    data = image.getvalue()
+    expected_url = "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+    seen_histories: list[list[dict]] = []
+
+    class RecordingModel(FakeModel):
+        def chat(self, messages, tools, **kwargs):
+            seen_histories.append(messages)
+            return AssistantTurn(content=f"reply {len(seen_histories)}")
+
+    backend._runtime.model = RecordingModel([])
+    first = client.post(
+        "/api/chat/attachments",
+        data={"message": "What is in this screenshot?"},
+        files=[("files", ("beans.png", data))],
+    )
+    first_events = [
+        json.loads(line[6:]) for line in first.text.splitlines() if line.startswith("data: ")
+    ]
+    assert first.status_code == 200 and first_events[-1]["type"] == "done"
+    sid = first_events[-1]["session_id"]
+
+    followup = client.post(
+        "/api/chat",
+        json={"message": "Recommend one from the image", "session_id": sid},
+    )
+    followup_events = [
+        json.loads(line[6:]) for line in followup.text.splitlines() if line.startswith("data: ")
+    ]
+    assert followup.status_code == 200 and followup_events[-1]["type"] == "done"
+    assert len(seen_histories) == 2
+
+    # 第二轮纯文本追问时，模型收到的历史里仍包含第一轮的原始图片。
+    second_turn_messages = seen_histories[1]
+    historical_user = next(
+        msg
+        for msg in second_turn_messages
+        if msg["role"] == "user" and isinstance(msg.get("content"), list)
+    )
+    assert any(
+        part.get("image_url", {}).get("url") == expected_url for part in historical_user["content"]
+    )
+    # 缓存的 last_plan 不保留图片字节。
+    assert all(
+        not isinstance(msg.get("content"), list) for msg in backend._runtime.last_plan.messages
+    )
+
+    # 切到不支持看图的模型时，直接返回失败，不做降级。
+    monkeypatch.setattr(
+        "syvrio.backend.infra.llm.catalog.model_metadata",
+        lambda _: {"supports_vision": False},
+    )
+    backend._runtime.model = LiteLLMChatModel(
+        LLMConfig(provider="custom", model="text-only", api_key_env="SYVRIO_WEB_TEST_KEY")
+    )
+    rejected = client.post(
+        "/api/chat",
+        json={"message": "Another question about the image", "session_id": sid},
+    )
+    rejected_events = [
+        json.loads(line[6:]) for line in rejected.text.splitlines() if line.startswith("data: ")
+    ]
+    assert rejected.status_code == 200
+    assert rejected_events[-1]["type"] == "failed"
+    assert "cannot read images" in rejected_events[-1]["message"].lower()

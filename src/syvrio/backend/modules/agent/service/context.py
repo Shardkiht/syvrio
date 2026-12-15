@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 from collections import OrderedDict
+from pathlib import Path
 from threading import Lock
 from typing import Callable
 
 from syvrio.backend.infra.persistence import new_message_id, transcript
+from syvrio.backend.infra.persistence.attachments import AttachmentBatch
 from syvrio.backend.modules.agent.models import CompactionPhase, ContextPlan
 from syvrio.backend.modules.sessions import Session, SessionGateway
 
@@ -71,12 +73,49 @@ def format_user_content(content: str | list[dict], at: str | None) -> str | list
     return content
 
 
-def record_to_message(record: dict) -> dict | None:
+def _image_attachments(record: dict) -> list[dict]:
+    attachments = record.get("attachments")
+    if not isinstance(attachments, list):
+        return []
+    return [
+        item
+        for item in attachments
+        if isinstance(item, dict) and str(item.get("media_type", "")).startswith("image/")
+    ]
+
+
+def _image_stub_content(text: str, images: list[dict]) -> list[dict]:
+    parts: list[dict] = [{"type": "text", "text": text}]
+    for item in images:
+        parts.extend(
+            [
+                {"type": "text", "text": str(item.get("name", ""))},
+                {"type": "image_url", "image_url": {"url": ""}},
+            ]
+        )
+    return parts
+
+
+def record_to_message(
+    record: dict,
+    *,
+    attachments_dir: Path | None = None,
+    session_id: str = "",
+    include_image_stubs: bool = False,
+) -> dict | None:
     record_type = record.get("type")
     if record_type == "message":
         role = record.get("role", "user")
-        content = record.get("content", "")
+        content: str | list[dict] = record.get("content", "")
         if role == "user":
+            images = _image_attachments(record)
+            if images and attachments_dir is not None:
+                batch = AttachmentBatch.restore(
+                    attachments_dir, session_id, str(record.get("id", "")), images
+                )
+                content = batch.model_content(str(content))
+            elif images and include_image_stubs:
+                content = _image_stub_content(str(content), images)
             content = format_user_content(content, record.get("at"))
         return {"role": role, "content": content}
     if record_type == "assistant":
@@ -110,7 +149,13 @@ def record_to_message(record: dict) -> dict | None:
     return None
 
 
-def records_to_messages(records: list[dict]) -> list[dict]:
+def records_to_messages(
+    records: list[dict],
+    *,
+    attachments_dir: Path | None = None,
+    session_id: str = "",
+    include_image_stubs: bool = False,
+) -> list[dict]:
     messages: list[dict] = []
     pending: dict[str, None] = {}
 
@@ -127,7 +172,12 @@ def records_to_messages(records: list[dict]) -> list[dict]:
             )
 
     for record in records:
-        message = record_to_message(record)
+        message = record_to_message(
+            record,
+            attachments_dir=attachments_dir,
+            session_id=session_id,
+            include_image_stubs=include_image_stubs,
+        )
         if message is None:
             continue
         if message["role"] == "tool":
@@ -153,9 +203,11 @@ class ContextManager:
         request_distillation: Callable[[str, str], None] | None = None,
         *,
         model_config: LLMConfig | None = None,
+        attachments_dir: Path | None = None,
     ):
         self.config = config
         self.model_config = model_config
+        self.attachments_dir = attachments_dir
         self.summarizer = summarizer
         self.sessions = sessions
         self.request_distillation = request_distillation
@@ -242,7 +294,9 @@ class ContextManager:
         messages = [{"role": "system", "content": system_prompt}]
         if summary:
             messages.append({"role": "system", "content": SUMMARY_TEMPLATE.format(summary)})
-        messages.extend(records_to_messages(history))
+        messages.extend(
+            records_to_messages(history, include_image_stubs=self.attachments_dir is not None)
+        )
         # 调度器可能刚开始新回合，也可能还在收尾。核对原话已落盘，且最后仍是工具调用或结果。
         continuing_tools = bool(
             active
@@ -300,7 +354,12 @@ class ContextManager:
         )
         base_tokens += estimate_messages_tokens(references)
         # 运行中的请求到达这里时，已超过会话阈值。
-        history_messages = records_to_messages(history) if active_plan is None else []
+        # 预算评估阶段仅使用图片元数据占位，避免对即将被压缩的历史图片做无效磁盘读取与编码。
+        history_messages = (
+            records_to_messages(history, include_image_stubs=self.attachments_dir is not None)
+            if active_plan is None
+            else []
+        )
         # 仅重放本轮思考的模型需要看到当前输入，才能判断哪些历史属于上一轮。
         history_tokens = (
             tool_tokens
@@ -336,6 +395,12 @@ class ContextManager:
             compacted_records = len(history)
             history_messages = []
             history_tokens = 0
+        elif active_plan is None and history and self.attachments_dir is not None:
+            # 历史未触发压缩时，将未压缩窗口内的历史图片原件还原为 image_url 随对话发给模型；
+            # 若原件缺失/损坏或当前模型不支持看图，直接失败不做降级。
+            history_messages = records_to_messages(
+                history, attachments_dir=self.attachments_dir, session_id=session.id
+            )
 
         summary = _context_block(
             "system",

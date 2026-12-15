@@ -295,6 +295,14 @@ def run_turn(
     )
     additional_inputs: list[dict] = []
 
+    def _strip_cached_images(content: str | list[dict]) -> str:
+        if isinstance(content, str):
+            return content
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "text":
+                return str(part.get("text", ""))
+        return ""
+
     def prepare_context(tool_tokens: int, active_plan: ContextPlan | None = None) -> ContextPlan:
         prepared = context.prepare(
             session,
@@ -310,10 +318,17 @@ def run_turn(
         )
         if prepared is not active_plan or attachments:
             runtime.last_plan = prepared
-            if attachments:
-                # 保留用户原文，避免缓存图片字节。
+            if any(isinstance(msg.get("content"), list) for msg in prepared.messages):
+                # 保留用户原文，避免缓存当前或历史图片字节。
                 cached = [
-                    {**msg, "content": user_text} if msg["content"] is current_input else msg
+                    {
+                        **msg,
+                        "content": user_text
+                        if msg["content"] is current_input
+                        else _strip_cached_images(msg["content"]),
+                    }
+                    if isinstance(msg.get("content"), list)
+                    else msg
                     for msg in prepared.messages
                 ]
                 runtime.last_plan = replace(prepared, messages=cached)

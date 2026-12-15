@@ -90,6 +90,7 @@ class AgentRuntime:
             sessions,
             request_distillation=self._request_distillation,
             model_config=model.config if isinstance(model, LiteLLMChatModel) else None,
+            attachments_dir=service.paths.attachments_dir,
         )
         self._selection: str | Session | None = None
         self._selection_lock = Lock()
