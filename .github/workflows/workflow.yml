@@ -24,6 +24,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
         with:
+          enable-cache: true
           python-version: "3.12"
 
       - name: Require a stable release version
@@ -57,7 +58,7 @@ jobs:
         run: corepack pnpm test
 
       - name: Test
-        run: uv run pytest -q
+        run: uv run --frozen pytest -q -n auto
 
       - name: Build
         run: uv build --clear
