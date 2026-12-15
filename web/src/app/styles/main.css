@@ -328,7 +328,7 @@
 .jump-to-bottom svg { transform: rotate(180deg); }
 
 .messages-content { display: flow-root; }
-.history-page-actions { display: flex; align-items: center; gap: 0.75rem; max-width: var(--content); margin: 0 auto 1rem; }
+.history-page-actions { display: flex; align-items: center; gap: 0.75rem; max-width: var(--message-width, var(--content)); margin: 0 auto 1rem; }
 .history-loading { margin-block: 1rem; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
   .history-loading { animation: surface-fade-in 120ms ease-out both; }
@@ -350,7 +350,7 @@
   height: auto;
 }
 
-.turn { max-width: var(--content); margin: 0 auto var(--space-9); }
+.turn { max-width: var(--message-width, var(--content)); margin: 0 auto var(--space-9); }
 .turn.user {
   display: flex;
   flex-direction: column;
@@ -678,7 +678,7 @@ a.message-file-link:hover {
 }
 
 .info-line {
-  max-width: var(--content);
+  max-width: var(--message-width, var(--content));
   margin: 0 auto var(--space-5);
   color: var(--muted);
   font-size: var(--text-base);

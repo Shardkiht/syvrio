@@ -446,8 +446,11 @@
   body { font-size: var(--text-lg); }
   .thread {
     --content: 810px;
+    /* 桌面端消息列对齐输入卡片顶部平直段（左右各内缩一个圆角半径）；手机端保留全宽。 */
+    --message-width: calc(var(--content) - var(--composer-radius) * 2);
     --chat-inset-start: 24px;
   }
+  .thread .messages-content { padding-inline: var(--composer-radius); }
   .topbar-actions .icon-button svg { width: 24px; height: 24px; stroke-width: 2; }
   /* 工具栏图标中较长的水平笔画居中对齐到半单位坐标。 */
   .topbar-actions .icon-button svg > * { transform: translate(.5px, .5px); }

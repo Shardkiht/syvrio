@@ -94,7 +94,7 @@
     */
 
 .fold {
-  max-width: var(--content);
+  max-width: var(--message-width, var(--content));
   margin: 0 auto var(--space-4);
 }
 .turn.assistant > .fold:last-child {
