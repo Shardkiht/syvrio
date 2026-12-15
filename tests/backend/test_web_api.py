@@ -2208,10 +2208,11 @@ def test_disconnect_keeps_turn_running_until_done_or_explicit_stop(backend, expl
         assert any(
             ("event: cancelled" if explicit_stop else "event: done") in frame for frame in replay
         )
+        return turn.session_id
 
-    asyncio.run(scenario())
+    # 无视图绑定的通道在回合结束触发 _retire() 时会清空 current_id，不能与后台线程竞态读取它。
+    session_id = asyncio.run(scenario())
     assert backend.active_turn_id() is None
-    session_id = backend._conversation.current_id
     assert session_id is not None
     history = backend.history(session_id)
     (reply,) = [item for item in history.items if item.role == "assistant"]

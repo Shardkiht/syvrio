@@ -2429,6 +2429,8 @@ async def test_session_picker_rename_current_updates_runtime(resident_backend):
             await pilot.pause()
             if isinstance(app.screen, SessionPickerScreen):
                 break
+        await app.workers.wait_for_complete()
+        await pilot.pause()
         assert owner._runtime.current.title() == "当前新标题"
 
 

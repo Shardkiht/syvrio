@@ -840,7 +840,7 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
 
                 for _ in range(50):
                     await pilot.pause(0.05)
-                    if isinstance(ui.screen, AttachmentScreen):
+                    if isinstance(ui.screen, AttachmentScreen) and list(ui.screen.query(TextArea)):
                         break
                 assert isinstance(ui.screen, AttachmentScreen)
                 files = [tmp_path / "local-one.txt", tmp_path / "local-two.txt"]
