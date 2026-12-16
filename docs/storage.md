@@ -6,7 +6,7 @@
 
 | 内容 | 位置 |
 | --- | --- |
-| 事实及来源 | `memories` 保存当前正文，`memory_versions` 以 `(memory_id, commit_id)` 保存各次提交的完整版本、来源和时间。`correct` 沿用 ID，`transition` 用 `supersedes` 关联新旧事实。Context 保存已知精度、地点和感受。 |
+| 事实及来源 | `memories` 保存当前正文，`memory_versions` 以 `(memory_id, commit_id)` 保存各次提交的完整版本、来源和时间。`topics` 保存主题路径（外层分类可选）、显示标题与收录说明（`description`，供模型归类参考）。`correct` 沿用 ID，`transition` 用 `supersedes` 关联新旧事实。Context 保存已知精度、地点和感受。 |
 | 待审与推断 | `candidates`、`candidate_related`、`inferences`、`inference_sources`。拒绝保留记录，审核推断独立于事实状态。 |
 | 会话 | `sessions` 保存会话信息，其中 `pinned_at` 以 UTC 时间戳记录置顶时刻（未置顶或归档后为空串）。`session_events` 一行保存一条消息的正文、可选思考、工具预览和原文长度。历史分页按需读列。稳定消息 ID 用于定位引用；事件顺序、会话历史版本和归档标志入库。 |
 | 业务记录 | `audit` 为每次事实变更保存一条操作记录及变更详情。撤销成功后追加一条指向原操作的审计。事实写入时将变更内容存入 `audit.memory_change`。普通操作的同名详情保留在 `details`。`undo_effects` 保存回合撤销依据，`receipts` 用于按提交 ID 确认送达并去重。已保存的用户消息与回执同事务提交，回复独立保存。 |
