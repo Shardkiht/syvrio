@@ -104,8 +104,25 @@ export interface ResultPanel {
 export interface TopicListItem {
   topic: string;
   title: string;
+  description?: string;
   entries?: number;
   updated?: string;
+}
+
+export function topicLabels(topic: string, title?: string) {
+  const path = topic;
+  const slash = path.lastIndexOf('/');
+  return {
+    path,
+    category: slash < 0 ? '' : path.slice(0, slash),
+    title: title?.trim() || path.slice(slash + 1),
+  };
+}
+
+export function sortTopicsByEntries(items: readonly TopicListItem[]): TopicListItem[] {
+  return [...items].sort(
+    (a, b) => (b.entries ?? 0) - (a.entries ?? 0) || a.topic.localeCompare(b.topic),
+  );
 }
 
 export interface TopicDocument {

@@ -291,4 +291,67 @@ describe('TopicBrowser', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Write failed.');
     expect(editor.value).toBe('Unsaved draft');
   });
+
+  it('edits topic title, empty category, description and merges topics after confirmation', async () => {
+    const richTopics = [
+      { topic: 'general/steam', title: 'Steam', description: '', entries: 1, updated: '2026-12-16' },
+      { topic: 'entertainment/games', title: 'Games', description: 'Console & PC', entries: 10, updated: '2026-12-16' },
+      { topic: 'health/body', title: 'Health', description: '', entries: 5, updated: '2026-12-16' },
+    ];
+    const updateTopic = vi.spyOn(api, 'updateTopic').mockReset().mockResolvedValue({
+      topic: 'games', title: '游戏与娱乐', description: '游戏偏好与进度', entries: 10, updated: '2026-12-16',
+    });
+    const mergeTopic = vi.spyOn(api, 'mergeTopic').mockReset().mockResolvedValue({
+      source: 'general/steam', target: 'entertainment/games', moved: 1,
+    });
+    const onClose = vi.fn();
+    const readTopics = vi.fn().mockResolvedValue(richTopics);
+
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={richTopics} readTopics={readTopics} onClose={onClose} />);
+    expect(screen.getByText('Console & PC')).toBeTruthy();
+
+    // 按 Escape 先关闭内联编辑器，不关闭整个 Documents 弹窗；且方向键不抢焦点。
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit topic' })[0]);
+    const desc = screen.getByLabelText<HTMLTextAreaElement>('Description');
+    desc.focus();
+    fireEvent.keyDown(desc, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(desc);
+    fireEvent.keyDown(desc, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Edit topic' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // 编辑第二个 topic (Games)：改标题、清空分类、改描述
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit topic' })[1]);
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: '游戏与娱乐' } });
+    fireEvent.change(screen.getByLabelText('Category (optional)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: '游戏偏好与进度' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updateTopic).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
+    expect(await screen.findByText('Topic updated.')).toBeTruthy();
+    expect(updateTopic).toHaveBeenCalledWith('entertainment/games', '游戏与娱乐', '游戏偏好与进度', '');
+
+    // 合并第一个 topic (Steam)：合并下拉默认按条数降序，首项应为条目最多的 Games (10)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit topic' })[0]);
+    const mergeTrigger = screen.getByRole('combobox', { name: 'Merge target' });
+    expect(mergeTrigger.textContent).toContain('entertainment / Games (10)');
+    fireEvent.click(screen.getByRole('button', { name: 'Merge topic' }));
+    expect(mergeTopic).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm merge' }));
+    expect(await screen.findByText('Merged 1 memory.')).toBeTruthy();
+    expect(mergeTopic).toHaveBeenCalledWith('general/steam', 'entertainment/games');
+  });
+
+  it('allows changing the topic when editing a memory', async () => {
+    vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
+    const edit = vi.spyOn(api, 'editMemory').mockReset().mockResolvedValue({ id: reading.entries[0].id });
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} initialTopic="library/reading" readTopics={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Topic' }));
+    fireEvent.click(screen.getByRole('button', { name: /Materials/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
+    expect(await screen.findByText('Memory saved.')).toBeTruthy();
+    expect(edit).toHaveBeenCalledWith(reading.entries[0].id, reading.entries[0].text, 1, 'crafts/materials');
+  });
 });

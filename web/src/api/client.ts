@@ -113,9 +113,29 @@ export const api = {
   addMemory: (topic: string, text: string, requestId: string) =>
     jsonRequest<{ id: string }>('/api/memories', { method: 'POST', headers: jsonHeaders,
       body: JSON.stringify({ topic, text, request_id: requestId, confirmed: true }) }),
-  editMemory: (id: string, text: string, expectedRevision: number) =>
-    jsonRequest<{ id: string }>(`/api/memories/${encodeURIComponent(id)}`, { method: 'PUT', headers: jsonHeaders,
-      body: JSON.stringify({ text, expected_revision: expectedRevision, confirmed: true }) }),
+  editMemory: (id: string, text: string, expectedRevision: number, topic?: string) =>
+    jsonRequest<{ id: string; revision?: number; topic?: string }>(`/api/memories/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        text,
+        expected_revision: expectedRevision,
+        ...(topic !== undefined ? { topic } : {}),
+        confirmed: true,
+      }),
+    }),
+  updateTopic: (topic: string, title: string, description: string, category: string) =>
+    jsonRequest<{ topic: string; title: string; description?: string; entries: number; updated: string }>('/api/topics', {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ topic, title, description, category, confirmed: true }),
+    }),
+  mergeTopic: (source: string, target: string) =>
+    jsonRequest<{ source: string; target: string; moved: number }>('/api/topics/merge', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ source, target, confirmed: true }),
+    }),
   soul: (signal: AbortSignal) =>
     jsonRequest<SoulDocument>('/api/soul', { signal, cache: 'no-store' }),
   saveSoul: (text: string) =>
