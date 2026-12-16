@@ -1,25 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../../api/client';
 import { usePanelRead } from './usePanelRead';
-import type { TopicListItem } from './commands';
+import { topicLabels, type TopicListItem } from './commands';
 import { MemoryEntries } from './MemoryEntries';
 import { SoulEditor } from './SoulEditor';
+import { TopicEditor } from './TopicEditor';
 import { CommandDialog, moveOption } from './CommandUI';
 import { DocumentResult, InferenceReview } from './documentTabs';
-import { ArrowUpIcon, FileIcon, SearchIcon } from '../../shared/Icons';
+import { ArrowUpIcon, EditIcon, FileIcon, SearchIcon } from '../../shared/Icons';
 import { Highlight, literalPattern } from '../../shared/Highlight';
 import { TabBar } from '../../shared/TabBar';
 import './topics.css';
-
-function topicLabels(topic: string, title?: string) {
-  const path = topic;
-  const slash = path.lastIndexOf('/');
-  return {
-    path,
-    category: slash < 0 ? '' : path.slice(0, slash),
-    title: title?.trim() || path.slice(slash + 1),
-  };
-}
 
 function memoryCount(n: number) {
   return n === 1 ? '1 memory' : `${n} memories`;
@@ -70,6 +61,8 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   );
   const [tab, setTab] = useState<DocumentTab>(initialView ?? 'topics');
   const [filter, setFilter] = useState('');
+  const [editingTopic, setEditingTopic] = useState<string | null>(null);
+  const [topicNotice, setTopicNotice] = useState('');
   const [inferencesCount, setInferencesCount] = useState<number | undefined>(undefined);
   const back = useRef<HTMLButtonElement>(null);
   const inferenceKeys = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
@@ -115,7 +108,30 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   function chooseTab(next: DocumentTab) {
     setTab(next);
     setSubview(null);
+    setEditingTopic(null);
+    setTopicNotice('');
     if (next === 'topics') setDirectoryOpened(true);
+  }
+
+  function refreshTopics() {
+    setDirty(true);
+    retry();
+  }
+
+  function handleTopicSaved(updated: TopicListItem, inDetail: boolean) {
+    setEditingTopic(null);
+    setTopicNotice('Topic updated.');
+    if (inDetail && subview && updated.topic !== subview.topic) {
+      setSubview({ kind: 'memories', topic: updated.topic });
+    }
+    refreshTopics();
+  }
+
+  function handleTopicMerged(target: string, moved: number, inDetail: boolean) {
+    setEditingTopic(null);
+    setTopicNotice(`Merged ${moved} memor${moved === 1 ? 'y' : 'ies'}.`);
+    if (inDetail) setSubview({ kind: 'memories', topic: target });
+    refreshTopics();
   }
 
   const pattern = literalPattern(filter);
@@ -126,7 +142,8 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   for (const row of topics ?? []) {
     if (totalEntries !== null && typeof row.entries === 'number') totalEntries += row.entries;
     const { category, path, title } = topicLabels(row.topic, row.title);
-    if (pattern && !pattern.test(title) && !pattern.test(path)) continue;
+    const desc = row.description ?? '';
+    if (pattern && !pattern.test(title) && !pattern.test(path) && !pattern.test(desc)) continue;
     const group = groups.get(category);
     if (group) group.push(row);
     else groups.set(category, [row]);
@@ -135,11 +152,16 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   const selected = subview?.kind === 'memories' ? subview.topic : null;
   const selectedRow = selected === null ? undefined
     : topics?.find((row) => row.topic === selected);
+  const editingRow = editingTopic !== null
+    ? topics?.find((row) => row.topic === editingTopic)
+    : undefined;
   const subviewCount = selected === null ? undefined
     : selected ? selectedRow?.entries : totalEntries ?? undefined;
   const closeButton = <button type="button" className="icon-button topics-close" aria-label="Close documents"
     title="Close documents" onClick={onClose}>×</button>;
-  const catalogVisible = tab === 'topics' && subview === null;
+  const editorVisible = tab === 'topics' && editingRow !== undefined;
+  const catalogVisible = tab === 'topics' && subview === null && !editorVisible;
+  const detailVisible = tab === 'topics' && subview !== null && !editorVisible;
   const documentTabs = DOCUMENT_TABS.map((item) => ({
     key: item.key,
     label: item.label,
@@ -149,7 +171,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   return (
     <CommandDialog title="Documents" className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
       onKeyDown={(event) => {
-        if (catalogVisible) {
+        if (catalogVisible && editingTopic === null) {
           moveOption(event, Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.topics-row') ?? []));
         } else if (tab === 'inferences' && !event.defaultPrevented) {
           // 页签内容收不到窗口上的按键：转发给内嵌的审核区。
@@ -169,8 +191,8 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       </header>
       <TabBar tabs={documentTabs} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel="Document views" />
       <div className="topics-view" hidden={!catalogVisible}>
-        <div className="topics-toolbar">
-          {topics && topics.length > 0 && (
+        {topics && topics.length > 0 && (
+          <div className="topics-toolbar">
             <label className="review-search topics-search">
               <SearchIcon size={16} />
               <input type="search" aria-label="Filter topics" placeholder="Filter topics" value={filter}
@@ -179,13 +201,28 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                   if (list.current) list.current.scrollTop = 0;
                 }} />
             </label>
-          )}
-          <button type="button" className="topics-all-btn" onClick={() => setSubview({ kind: 'memories', topic: '' })}>
-            <span>All memories</span>
-            {totalEntries !== null && <span className="topics-pill" aria-hidden="true">{totalEntries}</span>}
-          </button>
-        </div>
+          </div>
+        )}
         <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label="Topic list">
+          {topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
+          {topics && !pattern && (
+            <div className="topics-all-section">
+              <button
+                type="button"
+                className="topics-row topics-all-row"
+                onClick={() => {
+                  setEditingTopic(null);
+                  setTopicNotice('');
+                  setSubview({ kind: 'memories', topic: '' });
+                }}
+              >
+                <SearchIcon size={16} />
+                <span className="topics-row-title">All memories</span>
+                {totalEntries !== null && <span className="topics-count">{entryCount(totalEntries)}</span>}
+                <span className="topics-chevron" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           {loadError && onRetryTopics && <ReadError label={loadError} detail="" retry={onRetryTopics} />}
           {error !== null ? <ReadError label="Couldn’t load topics." detail={error} retry={retry} />
             : !topics ? loadError ? null : <p className="topics-notice" role="status">Loading topics…</p>
@@ -198,39 +235,111 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                 <ul>
                   {rows.map((row) => {
                     const { title, path } = topicLabels(row.topic, row.title);
-                    return <li key={row.topic}><button type="button" className="topics-row"
-                      onClick={(event) => {
-                        lastRow.current = event.currentTarget;
-                        scrollPosition.current = list.current?.scrollTop ?? 0;
-                        setSubview({ kind: 'memories', topic: row.topic });
-                      }}>
-                      <FileIcon size={16} />
-                      <span className="topics-row-title">
-                        <Highlight text={title} pattern={pattern} />
-                        {pattern && !pattern.test(title) && !pattern.test(category) &&
-                          <small className="topics-match-path"><Highlight text={path} pattern={pattern} /></small>}
-                      </span>
-                      {row.entries !== undefined && <span className="topics-count">{entryCount(row.entries)}</span>}
-                      <span className="topics-chevron" aria-hidden="true" />
-                    </button></li>;
+                    return (
+                      <li key={row.topic} className="topics-row-item">
+                        <button
+                          type="button"
+                          className="topics-row"
+                          onClick={(event) => {
+                            lastRow.current = event.currentTarget;
+                            scrollPosition.current = list.current?.scrollTop ?? 0;
+                            setEditingTopic(null);
+                            setTopicNotice('');
+                            setSubview({ kind: 'memories', topic: row.topic });
+                          }}
+                        >
+                          <FileIcon size={16} />
+                          <span className="topics-row-title">
+                            <Highlight text={title} pattern={pattern} />
+                            {row.description && (
+                              <small className="topics-row-desc">
+                                <Highlight text={row.description} pattern={pattern} />
+                              </small>
+                            )}
+                            {pattern && !pattern.test(title) && !pattern.test(category) && !(row.description && pattern.test(row.description)) && (
+                              <small className="topics-match-path"><Highlight text={path} pattern={pattern} /></small>
+                            )}
+                          </span>
+                          {row.entries !== undefined && <span className="topics-count">{entryCount(row.entries)}</span>}
+                          <span className="topics-chevron" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="topics-row-edit"
+                          aria-label="Edit topic"
+                          title={`Edit topic ${title}`}
+                          onClick={() => {
+                            scrollPosition.current = list.current?.scrollTop ?? 0;
+                            setTopicNotice('');
+                            setEditingTopic(row.topic);
+                          }}
+                        >
+                          <EditIcon size={15} />
+                        </button>
+                      </li>
+                    );
                   })}
                 </ul>
               </section>
             ))}
         </div>
       </div>
-      {tab === 'topics' && subview !== null && <div className="topics-view">
+      {tab === 'topics' && subview !== null && <div className="topics-view" hidden={!detailVisible}>
         <div className="topics-head topics-nav">
           <button type="button" className="topics-back" ref={back} aria-label="Back to documents"
-            onClick={() => { setDirectoryOpened(true); setSubview(null); }}><ArrowUpIcon size={16} />Documents</button>
+            onClick={() => { setDirectoryOpened(true); setEditingTopic(null); setTopicNotice(''); setSubview(null); }}><ArrowUpIcon size={16} />Documents</button>
         </div>
         <header className="topics-reader-head">
-          <div className="topics-reader-title">
-            <h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2>
-            {subviewCount !== undefined && <span className="topics-total-badge">{entryCount(subviewCount)}</span>}
+          <div className="topics-reader-bar">
+            <div className="topics-reader-title">
+              <h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2>
+              {subviewCount !== undefined && <span className="topics-total-badge">{entryCount(subviewCount)}</span>}
+            </div>
+            {subview.topic && selectedRow && (
+              <button
+                type="button"
+                className="topics-all-btn"
+                onClick={() => {
+                  setTopicNotice('');
+                  setEditingTopic(subview.topic);
+                }}
+              >
+                <EditIcon size={14} />
+                <span>Edit topic</span>
+              </button>
+            )}
+          </div>
+          {subview.topic && selectedRow?.description && (
+            <p className="topics-reader-desc">{selectedRow.description}</p>
+          )}
+          {topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
+        </header>
+        <MemoryEntries key={subview.topic} topic={subview.topic} topics={topics ?? undefined} onChanged={refreshTopics} />
+      </div>}
+      {editorVisible && editingRow && <div className="topics-view topics-editor-view">
+        <header className="topics-editor-head">
+          <button
+            type="button"
+            className="topics-back"
+            aria-label="Back from edit topic"
+            onClick={() => setEditingTopic(null)}
+          >
+            <ArrowUpIcon size={16} />
+            {subview ? 'Back' : 'Topics'}
+          </button>
+          <div className="topics-editor-heading">
+            <h2>{topicLabels(editingRow.topic, editingRow.title).title}</h2>
+            {editingRow.entries !== undefined && <span className="topics-total-badge">{entryCount(editingRow.entries)}</span>}
           </div>
         </header>
-        <MemoryEntries key={subview.topic} topic={subview.topic} onChanged={() => { setDirty(true); retry(); }} />
+        <TopicEditor
+          key={editingRow.topic}
+          item={editingRow}
+          allTopics={topics ?? [editingRow]}
+          onCancel={() => setEditingTopic(null)}
+          onSaved={(updated) => handleTopicSaved(updated, subview !== null)}
+          onMerged={(target, moved) => handleTopicMerged(target, moved, subview !== null)}
+        />
       </div>}
       {tab === 'soul' && <div className="topics-view">
         <header className="topics-reader-head"><h2>Soul</h2></header>
