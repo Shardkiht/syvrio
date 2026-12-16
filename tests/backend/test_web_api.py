@@ -3178,3 +3178,73 @@ def test_followup_turn_receives_previous_turn_image_and_fails_on_non_vision_mode
     assert rejected.status_code == 200
     assert rejected_events[-1]["type"] == "failed"
     assert "cannot read images" in rejected_events[-1]["message"].lower()
+
+
+def test_topic_update_merge_and_memory_topic_change_api(client, backend):
+    first = backend._service.note("喜欢塞尔达", topic="entertainment/games")
+    second = backend._service.note("买了手柄", topic="general/devices")
+
+    # 未确认拒绝
+    assert (
+        client.put(
+            "/api/topics",
+            json={
+                "topic": "entertainment/games",
+                "title": "游戏",
+                "description": "游戏偏好与设备",
+                "category": "",
+                "confirmed": False,
+            },
+        ).status_code
+        == 409
+    )
+
+    # 修改标题、描述并置空分类
+    updated = client.put(
+        "/api/topics",
+        json={
+            "topic": "entertainment/games",
+            "title": "游戏",
+            "description": "游戏偏好与进度",
+            "category": "",
+            "confirmed": True,
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["topic"] == "games"
+    assert updated.json()["title"] == "游戏"
+    assert updated.json()["description"] == "游戏偏好与进度"
+
+    # 单条记忆更换所属 topic
+    moved_entry = client.put(
+        f"/api/memories/{second.id}",
+        json={
+            "text": second.text,
+            "topic": "games",
+            "expected_revision": second.revision,
+            "confirmed": True,
+        },
+    )
+    assert moved_entry.status_code == 200
+    assert moved_entry.json()["topic"] == "games"
+
+    # 合并 topic：未确认 409，确认后合并成功
+    extra = backend._service.note("偶尔玩独立游戏", topic="general/indie")
+    assert (
+        client.post(
+            "/api/topics/merge",
+            json={"source": "general/indie", "target": "games", "confirmed": False},
+        ).status_code
+        == 409
+    )
+    merged = client.post(
+        "/api/topics/merge",
+        json={"source": "general/indie", "target": "games", "confirmed": True},
+    )
+    assert merged.status_code == 200
+    assert merged.json() == {"source": "general/indie", "target": "games", "moved": 1}
+    assert {e.id for e in backend._service.topic_entries("games")} == {
+        first.id,
+        second.id,
+        extra.id,
+    }

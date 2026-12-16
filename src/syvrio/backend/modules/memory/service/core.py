@@ -257,6 +257,11 @@ class MemoryService:
                     return self.store.save_revision(
                         entry_id, preview.draft, source=origin, keep_history=False
                     )
+                if preview.draft.text == target.text and preview.draft.context == target.context:
+                    # 跨会话仅调整单条归属主题：原地 UPDATE，保留原 ID 与原始对话出处。
+                    return self.store.save_revision(
+                        entry_id, preview.draft, source=origin, preserve_source=True
+                    )
                 # 跨会话修改由后端自动转为「新建替代条目 + 弃用原条目」，保留原条目来源与历史。
                 return self.apply(
                     preview.draft,
@@ -264,7 +269,14 @@ class MemoryService:
                     supersedes=entry_id,
                     **origin,
                 )[0]
-            return self.store.save_revision(entry_id, preview.draft, source=origin)
+            return self.store.save_revision(
+                entry_id,
+                preview.draft,
+                source=origin,
+                preserve_source=(
+                    preview.draft.text == target.text and preview.draft.context == target.context
+                ),
+            )
 
     def transition(
         self,
@@ -343,9 +355,19 @@ class MemoryService:
         if not text.strip():
             raise ValueError(ErrorMessage.THE_IMPORT_CONTENT_IS_EMPTY)
         if extractor is None:
-            extractor = ImportExtractor(
-                llm_config or self.config.llm, topics=[item.topic for item in self.store.topics()]
-            )
+            formatted_topics = [
+                (
+                    f"{item.topic}（标题：{item.title}；说明：{item.description}）"
+                    if item.description
+                    else (
+                        f"{item.topic}（标题：{item.title}）"
+                        if item.title and item.title != item.topic.rsplit("/", 1)[-1]
+                        else item.topic
+                    )
+                )
+                for item in self.store.topics()
+            ]
+            extractor = ImportExtractor(llm_config or self.config.llm, topics=formatted_topics)
         # 提取过程可能调用远程供应商，接受草稿前再次核验证据。
         for _ in range(3):
             version = self.evidence_version(include_pending=True)
@@ -630,8 +652,11 @@ class MemoryService:
 
     def read_topic(self, topic: str) -> dict:
         logical, matches = self.store.read_topic(topic)
+        meta = self.store.topic_metadata(logical)
         return {
             "topic": logical,
+            "title": meta["title"],
+            **({"description": meta["description"]} if meta["description"] else {}),
             "entries": [entry.as_recall().model_dump(exclude_none=True) for entry in matches],
         }
 
@@ -673,6 +698,35 @@ class MemoryService:
 
     def topics(self) -> list[dict]:
         return [topic.model_dump() for topic in self.store.topics()]
+
+    def topic_catalog(self) -> list[dict]:
+        """供模型归类参考的精简主题目录（含标题、收录说明与条目数）。"""
+        return [
+            {
+                "topic": item.topic,
+                "title": item.title,
+                **({"description": item.description} if item.description else {}),
+                "entries": item.entries,
+            }
+            for item in self.store.topics()
+        ]
+
+    def update_topic(
+        self,
+        topic: str,
+        *,
+        title: str,
+        description: str = "",
+        category: str | None = None,
+    ) -> dict:
+        with self.work.write():
+            return self.store.update_topic(
+                topic, title=title, description=description, category=category
+            ).model_dump()
+
+    def merge_topic(self, source: str, target: str) -> dict:
+        with self.work.write():
+            return self.store.merge_topic(source, target)
 
     def memory_referencing_session(self, session_id: str) -> str | None:
         return self.store.first_source_reference(session_id)

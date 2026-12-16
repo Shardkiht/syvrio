@@ -70,9 +70,9 @@ class MemoryEmotion(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_min_length=1)
 
-    event: str | None = None
-    recollection: str | None = None
-    unspecified: str | None = None
+    event: str | None = Field(default=None, description="当时感受原话")
+    recollection: str | None = Field(default=None, description="后来回想感受原话")
+    unspecified: str | None = Field(default=None, description="未指明时点的感受原话")
 
 
 class MemoryContext(BaseModel):
@@ -80,11 +80,11 @@ class MemoryContext(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    event_time: str | None = None
-    valid_from: str | None = None
-    valid_to: str | None = None
-    location: str | None = None
-    emotion: MemoryEmotion | None = None
+    event_time: str | None = Field(default=None, description="事件日期(YYYY/YYYY-MM/YYYY-MM-DD)")
+    valid_from: str | None = Field(default=None, description="生效起始日(YYYY/YYYY-MM/YYYY-MM-DD)")
+    valid_to: str | None = Field(default=None, description="生效结束日(YYYY/YYYY-MM/YYYY-MM-DD)")
+    location: str | None = Field(default=None, description="明确地点")
+    emotion: MemoryEmotion | None = Field(default=None, description="用户原话感受对象，非字符串")
 
     @property
     def emotion_texts(self) -> tuple[str, ...]:
@@ -144,8 +144,12 @@ class MemoryContextPatch(MemoryContext):
 
 class TimeRange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    start: str | None = None
-    end: str | None = None
+    start: str | None = Field(
+        default=None, description="闭区间起日(YYYY/YYYY-MM/YYYY-MM-DD)，起止至少填一"
+    )
+    end: str | None = Field(
+        default=None, description="闭区间止日(YYYY/YYYY-MM/YYYY-MM-DD)，起止至少填一"
+    )
 
     @model_validator(mode="after")
     def validate_bounds(self) -> TimeRange:
@@ -160,9 +164,12 @@ MemoryStatus = Literal["active", "deprecated"]
 
 class MemoryDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    text: str = Field(min_length=1)
-    topic: str = Field(min_length=1)
-    context: MemoryContext | None = None
+    text: str = Field(min_length=1, description="独立完整的单条事实短句")
+    topic: str = Field(
+        min_length=1,
+        description="优先复用已有 topic；新建用简短宽口径名",
+    )
+    context: MemoryContext | None = Field(default=None, description="可选时间/地点/情绪原话")
 
     @field_validator("topic")
     @classmethod
@@ -180,10 +187,16 @@ class MemoryCorrection(BaseModel):
     """未提交的字段保留原值，显式为空的上下文字段才清除。"""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    text: str | None = Field(default=None, min_length=1)
-    topic: str | None = Field(default=None, min_length=1)
-    context: MemoryContextPatch | None = None
-    expected_revision: int | None = Field(default=None, ge=1)
+    text: str | None = Field(default=None, min_length=1, description="更新后的完整正文；不改省略")
+    topic: str | None = Field(
+        default=None,
+        min_length=1,
+        description="调整归属主题时填已有 topic；不改省略",
+    )
+    context: MemoryContextPatch | None = Field(
+        default=None, description="局部改上下文；显式传 null 才清除"
+    )
+    expected_revision: int | None = Field(default=None, ge=1, description="可选乐观锁 revision")
 
     def apply_to(self, entry: Entry) -> MemoryDraft:
         changes = self.model_dump(exclude_unset=True, exclude={"expected_revision"})
@@ -369,6 +382,7 @@ class Entry(BaseModel):
 class TopicInfo(BaseModel):
     topic: str
     title: str
+    description: str = ""
     entries: int
     updated: str
 

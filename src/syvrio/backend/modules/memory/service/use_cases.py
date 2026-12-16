@@ -118,6 +118,21 @@ class MemoryUseCases:
     def topic_directory(self) -> list[dict]:
         return self.service.store.topic_directory()
 
+    def update_topic(
+        self,
+        topic: str,
+        *,
+        title: str,
+        description: str = "",
+        category: str | None = None,
+    ) -> dict:
+        return self.service.update_topic(
+            topic, title=title, description=description, category=category
+        )
+
+    def merge_topic(self, source: str, target: str) -> dict:
+        return self.service.merge_topic(source, target)
+
     def topic_entries(self, topic: str):
         return self.service.topic_entries(topic)
 
@@ -133,10 +148,17 @@ class MemoryUseCases:
             MemoryDraft(topic=topic, text=text), entry_id=f"mem-{request_id}"
         )
 
-    def edit_memory(self, entry_id: str, text: str, expected_revision: int):
-        return self.service.correct(
-            entry_id, MemoryCorrection(text=text, expected_revision=expected_revision)
-        )
+    def edit_memory(
+        self,
+        entry_id: str,
+        text: str,
+        expected_revision: int,
+        topic: str | None = None,
+    ):
+        patch = {"text": text, "expected_revision": expected_revision}
+        if topic is not None:
+            patch["topic"] = topic
+        return self.service.correct(entry_id, MemoryCorrection(**patch))
 
     def inference_sources(self, item_id: str) -> list[dict]:
         with self.service.work.read():

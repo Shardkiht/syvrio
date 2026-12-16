@@ -222,6 +222,7 @@ def test_recall_and_read_topic_return_structured_active_facts(tmp_path):
     result = service.read_topic("general/preferences")
     assert result == {
         "topic": "general/preferences",
+        "title": "preferences",
         "entries": [hit.model_dump(exclude_none=True)],
     }
     assert set(result["entries"][0]) == {"id", "status", "text", "topic", "revision"}
