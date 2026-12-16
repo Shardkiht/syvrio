@@ -156,6 +156,12 @@ CREATE TABLE profile (
     metadata TEXT NOT NULL DEFAULT '{}'
 );
 
+CREATE TABLE soul (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    body TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE undo_effects (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,

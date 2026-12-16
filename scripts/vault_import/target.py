@@ -202,12 +202,21 @@ def _transfer(records, paths, changes, store, cleanup):
             if not db.execute("SELECT 1 FROM profile").fetchone():
                 db.execute("INSERT INTO profile VALUES(1,?,?)", (body, encode(meta)))
         if records.soul and fresh("soul", "SOUL.md", records.soul):
-            soul = paths.vault_dir / "SOUL.md"
-            if not soul.exists():
-                size = records.snapshot.db.execute(
-                    "SELECT length(content) FROM objects WHERE digest=?", (records.soul,)
+            if not db.execute("SELECT 1 FROM soul WHERE singleton=1").fetchone():
+                raw = records.snapshot.db.execute(
+                    "SELECT content FROM objects WHERE digest=?", (records.soul,)
                 ).fetchone()[0]
-                publish_blob(records.soul, size, soul)
+                try:
+                    text = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    text = raw.decode("gbk", errors="replace")
+                normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+                if normalized.endswith("\n"):
+                    normalized = normalized[:-1]
+                db.execute(
+                    "INSERT INTO soul(singleton, body, updated_at) VALUES(1, ?, ?)",
+                    (normalized, utc_timestamp()),
+                )
         if added:
             db.execute(
                 "INSERT INTO audit(at,action,details) VALUES(?,?,?)",

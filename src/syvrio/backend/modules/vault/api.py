@@ -1,4 +1,4 @@
-"""Vault 模块的 HTTP 路由：根目录文档（SOUL.md）的读取与保存。"""
+"""Vault 模块的 HTTP 路由：人设（Soul）的读取与保存。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from syvrio.backend.shared.http_contracts import APIError
 from ...shared.errors import ErrorCode, ErrorMessage
 from ...shared.paths import SyvrioPaths
 from ...shared.tokens import estimate_tokens
-from .files import (
+from .repo.soul import (
     DEFAULT_PERSONA,
     SOUL_MAX_TOKENS,
     read_soul_document,
@@ -54,7 +54,7 @@ def register_vault_routes(app: FastAPI, *, paths: SyvrioPaths) -> None:
     def read_soul() -> SoulDocument:
         with soul_lock:
             try:
-                text, exists = read_soul_document(paths.vault_dir)
+                text, exists = read_soul_document(paths)
             except ValueError as exc:
                 raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc
         return _build_soul_document(text, exists)
@@ -67,7 +67,7 @@ def register_vault_routes(app: FastAPI, *, paths: SyvrioPaths) -> None:
             )
         with soul_lock:
             try:
-                saved = save_soul_document(paths.vault_dir, body.text)
+                saved = save_soul_document(paths, body.text)
             except ValueError as exc:
                 raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc
         return _build_soul_document(saved, True)

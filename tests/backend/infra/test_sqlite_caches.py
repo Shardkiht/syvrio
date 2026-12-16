@@ -83,7 +83,8 @@ def test_backups_restore_vault_without_runtime_caches(tmp_path):
         db.execute("INSERT INTO topics(name,title,updated_at) VALUES('demo','demo','2026-01-01')")
         db.execute("""INSERT INTO memories(id,topic,status,text,recorded_at,extensions)
             VALUES('one','demo','active','synthetic','2026-01-01','{}')""")
-        db.execute("INSERT INTO provider_pauses VALUES('demo','model',9999999999)")
+        db.execute("INSERT INTO soul VALUES(1,'custom persona','2026-01-01')")
+        db.execute("INSERT INTO file_cleanup VALUES('attachment','deadbeef')")
     with cache_transaction(paths, "vectors") as db:
         db.execute("INSERT INTO vectors VALUES('one','test','hash',1,X'01020304')")
     with cache_transaction(paths, "web-search") as db:
@@ -91,11 +92,15 @@ def test_backups_restore_vault_without_runtime_caches(tmp_path):
     backup = assemble(paths.vault_dir, tmp_path / "backup")
     assert {p.name for p in backup.iterdir()} == {"syvrio.sqlite3", "manifest.json"}
     with transaction(paths, write=False) as db:
-        assert db.execute("SELECT count(*) FROM provider_pauses").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM file_cleanup").fetchone()[0] == 1
     restored = assemble(backup, tmp_path / "restored", restore=True)
     recovered = SyvrioPaths(restored, tmp_path / "restored-runtime")
     with transaction(recovered, write=False) as db:
         assert db.execute("SELECT text FROM memories").fetchone()[0] == "synthetic"
+        assert (
+            db.execute("SELECT body FROM soul WHERE singleton=1").fetchone()[0] == "custom persona"
+        )
+        assert db.execute("SELECT count(*) FROM file_cleanup").fetchone()[0] == 0
         assert db.execute("SELECT count(*) FROM provider_pauses").fetchone()[0] == 0
         assert (
             db.execute(

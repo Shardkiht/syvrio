@@ -489,9 +489,12 @@ def test_soul_document_api_requires_confirmation_and_hot_reloads(client, backend
     assert saved["text"] == "你是克制的本地研究助手，回答尽量简明。"
     assert saved["tokens"] > 0
     assert saved["truncated"] is False
-    assert (backend._service.paths.vault_dir / "SOUL.md").read_text(encoding="utf-8") == (
-        "你是克制的本地研究助手，回答尽量简明。\n"
-    )
+    assert not (backend._service.paths.vault_dir / "SOUL.md").exists()
+    with transaction(backend._service.paths, write=False) as db:
+        assert (
+            db.execute("SELECT body FROM soul WHERE singleton=1").fetchone()["body"]
+            == "你是克制的本地研究助手，回答尽量简明。"
+        )
     assert "你是克制的本地研究助手" in backend._runtime._system_prompt()
 
     long_text = "测试人设 " * 1500

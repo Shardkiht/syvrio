@@ -91,7 +91,7 @@ def assemble(source: Path, destination: Path, *, restore: bool = False):
                 hashes[rel] = copy(rel)
                 if hashes[rel] != digest or (out / rel).stat().st_size != size:
                     raise ValueError("Attachment verification failed.")
-            if (source / "SOUL.md").exists():
+            if restore and "SOUL.md" in checksums:
                 hashes["SOUL.md"] = copy("SOUL.md")
             if restore:
                 if hashes != {k: v for k, v in checksums.items() if k != name}:

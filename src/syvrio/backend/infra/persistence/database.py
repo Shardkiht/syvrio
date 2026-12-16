@@ -103,6 +103,28 @@ def _ensure_session_pin_column(db: sqlite3.Connection) -> None:
         db.commit()
 
 
+def _ensure_soul_table(db: sqlite3.Connection) -> None:
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='soul'").fetchone():
+        return
+    in_tx = db.in_transaction
+    if not in_tx:
+        db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS soul (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                body TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT ''
+            )"""
+        )
+    except BaseException:
+        if not in_tx and db.in_transaction:
+            db.rollback()
+        raise
+    if not in_tx:
+        db.commit()
+
+
 def _initialize(db: sqlite3.Connection) -> None:
     owner, pages = db.execute(
         "SELECT application_id,page_count FROM pragma_application_id,pragma_page_count"
@@ -110,6 +132,7 @@ def _initialize(db: sqlite3.Connection) -> None:
     if owner == APPLICATION_ID:
         _check_layout(db)
         _ensure_session_pin_column(db)
+        _ensure_soul_table(db)
         return
     if owner or pages:
         raise DatabaseError("Choose an empty database or an existing Syvrio Vault.")
@@ -119,6 +142,7 @@ def _initialize(db: sqlite3.Connection) -> None:
     if owner == APPLICATION_ID:
         _check_layout(db)
         _ensure_session_pin_column(db)
+        _ensure_soul_table(db)
     elif owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
         raise DatabaseError("The configured database does not belong to Syvrio.")
     else:

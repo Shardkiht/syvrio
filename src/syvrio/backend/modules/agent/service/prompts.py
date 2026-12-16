@@ -43,7 +43,7 @@ def build_system_prompt(persona: str = "") -> str:
 
 
 def build_runtime_system_prompt(vault_dir: Path, *, search_enabled: bool) -> str:
-    """每轮读 vault/SOUL.md，人设改动下一轮即生效；保持系统段纯静态以命中前缀缓存。"""
+    """每轮读取主库中的人设，改动下一轮即生效；保持系统段纯静态以命中前缀缓存。"""
     prompt = build_system_prompt(load_persona(vault_dir))
     if search_enabled:
         prompt += "\n联网能力已启用：search 搜索公开信息，HTTP 传输下 fetch_web 可读取公开网页。用户提供网页时应尝试可用工具，不要声称没有联网能力。实际可调用能力以本轮工具定义为准。"

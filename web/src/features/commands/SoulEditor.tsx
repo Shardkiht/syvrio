@@ -42,8 +42,8 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
       setConfirm(null);
       setNotice(
         action === 'reset'
-          ? 'SOUL.md reset to default. Changes take effect on the next turn.'
-          : 'SOUL.md saved. Changes take effect on the next turn.',
+          ? 'Soul reset to default. Changes take effect on the next turn.'
+          : 'Soul saved. Changes take effect on the next turn.',
       );
     } catch (err) {
       setError(describeError(err));
@@ -54,7 +54,7 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
   }
 
   return (
-    <div className="topics-scroll topics-reader-body" role="region" aria-label="SOUL.md editor">
+    <div className="topics-scroll topics-reader-body" role="region" aria-label="Soul editor">
       <div className="memory-editor soul-editor">
         <div className="soul-meta">
           <span className={truncated ? 'soul-tokens soul-tokens-over' : 'soul-tokens'}>
@@ -71,9 +71,9 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
           <p className="soul-hint">Empty content falls back to the default persona.</p>
         )}
         <label>
-          <span>Persona instructions (SOUL.md)</span>
+          <span>Persona instructions (Soul)</span>
           <textarea
-            aria-label="SOUL.md content"
+            aria-label="Soul content"
             rows={12}
             value={draft}
             readOnly={confirm !== null || busy}
@@ -101,7 +101,7 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
               role="group"
               ariaLabel="Confirm reset"
             >
-              <p>Reset SOUL.md to the default persona? This will replace the saved file.</p>
+              <p>Reset Soul to the default persona? This will replace the saved persona.</p>
               <div className="confirm-popover-actions">
                 <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
                 <button type="button" className="is-danger" disabled={busy} onClick={() => void commit('reset')}>
@@ -140,8 +140,8 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
               >
                 <p>
                   {empty
-                    ? 'Save empty SOUL.md? Chat prompts will fall back to the default persona.'
-                    : 'Save changes to SOUL.md? Changes take effect on the next turn.'}
+                    ? 'Save empty Soul? Chat prompts will fall back to the default persona.'
+                    : 'Save changes to Soul? Changes take effect on the next turn.'}
                 </p>
                 <div className="confirm-popover-actions">
                   <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
@@ -164,7 +164,7 @@ export function SoulEditor() {
     return (
       <div className="topics-scroll topics-reader-body">
         <div className="topics-error">
-          <p role="alert">Couldn’t load SOUL.md. {error}</p>
+          <p role="alert">Couldn’t load Soul. {error}</p>
           <button type="button" onClick={retry}>Retry</button>
         </div>
       </div>
@@ -173,7 +173,7 @@ export function SoulEditor() {
   if (!value) {
     return (
       <div className="topics-scroll topics-reader-body">
-        <p className="topics-notice" role="status">Loading SOUL.md…</p>
+        <p className="topics-notice" role="status">Loading Soul…</p>
       </div>
     );
   }

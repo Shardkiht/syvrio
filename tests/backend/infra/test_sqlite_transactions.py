@@ -288,3 +288,14 @@ def test_ensure_session_pin_column_upgrades_legacy_database_and_rolls_back_on_er
         assert not broken.in_transaction
     finally:
         broken.close()
+
+
+def test_ensure_soul_table_upgrades_legacy_database(tmp_path):
+    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
+    with transaction(paths) as db:
+        db.execute("DROP TABLE soul")
+    with transaction(paths, write=False) as db:
+        assert (
+            db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='soul'").fetchone()
+            is not None
+        )
