@@ -56,8 +56,8 @@ CONFIG = """\
 vault = "{vault}"
 runtime = "{runtime}"
 
-[git]
-auto_sync = false  # 不同步
+[backup]
+enabled = false  # 不自动备份
 
 [search]
 # 联网搜索
@@ -254,7 +254,7 @@ def test_saving_routing_keeps_comments_and_publishes_the_new_routing(client, bac
         False,
     )
     text = backend.service.config_path.read_text(encoding="utf-8")
-    for kept in ("# 开发环境配置", "# 不同步", "# 联网搜索", "auto_sync = false"):
+    for kept in ("# 开发环境配置", "# 不自动备份", "# 联网搜索", "enabled = false"):
         assert kept in text
     reloaded = load_config(backend.service.config_path)
     assert (reloaded.search.enabled, reloaded.search.providers, reloaded.fetch.providers) == (

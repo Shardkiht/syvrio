@@ -29,7 +29,7 @@ def configuration(root: Path) -> Path:
     config = root / "settings.toml"
     config.write_text(
         f'vault="{(root / "vault").as_posix()}"\nruntime="{(root / "runtime").as_posix()}"\n'
-        "[search]\nenabled=false\nauto_start=false\n[git]\nauto_sync=false\n",
+        "[search]\nenabled=false\nauto_start=false\n[backup]\nenabled=false\n",
         encoding="utf-8",
     )
     (root / "models.toml").write_text(

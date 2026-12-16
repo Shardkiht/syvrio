@@ -124,7 +124,7 @@ async def test_four_clients_share_one_database(tmp_path, monkeypatch):
     }.items():
         monkeypatch.setenv(name, str(value))
     config.write_text(
-        f'vault = "{vault.as_posix()}"\nruntime = "{runtime.as_posix()}"\n[git]\nauto_sync=false\n[search]\nenabled=false\nauto_start=false\n'
+        f'vault = "{vault.as_posix()}"\nruntime = "{runtime.as_posix()}"\n[backup]\nenabled=false\n[search]\nenabled=false\nauto_start=false\n'
     )
     (tmp_path / "models.toml").write_text(
         f'[llm]\nprovider="custom"\nbase_url="http://127.0.0.1:{model.server_port}/v1"\nmodel="local-demo"\napi_key_env="LOCAL_TEST_TOKEN"\nnum_retries=0\ntimeout=4\n'

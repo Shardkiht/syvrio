@@ -49,8 +49,8 @@ timeout = 12
 [fetch]
 providers = ["open_websearch"]
 
-[git]
-auto_sync = false   # 不同步
+[backup]
+enabled = false   # 不自动备份
 """
 
 
@@ -86,13 +86,13 @@ def test_write_only_changes_the_routing_keys_and_keeps_every_comment(tmp_path):
         "# 行内注释",
         "# 免费",
         "# 备用来源",
-        "# 不同步",
+        "# 不自动备份",
     ):
         assert comment in text
     # 元素连同自己的行内注释整行保留，新元素按同一缩进追加。
     assert '  "open_websearch", # 免费' in text
     assert '  "exa",' in text and text.index('"exa"') < text.index('"open_websearch"')
-    assert text.endswith("[git]\nauto_sync = false   # 不同步\n")
+    assert text.endswith("[backup]\nenabled = false   # 不自动备份\n")
     assert not list(tmp_path.glob(".syvrio-config-transaction.json"))
 
 
@@ -102,9 +102,9 @@ def test_reset_removes_only_the_overrides(tmp_path):
     data = parsed(path)
     assert data["search"] == {"timeout": 12}
     assert data["fetch"] == {}
-    assert data["vault"] == "/data/vault" and data["git"] == {"auto_sync": False}
+    assert data["vault"] == "/data/vault" and data["backup"] == {"enabled": False}
     text = path.read_text(encoding="utf-8")
-    assert "# 本地配置：保留全部注释" in text and "# 总开关" in text and "# 不同步" in text
+    assert "# 本地配置：保留全部注释" in text and "# 总开关" in text and "# 不自动备份" in text
     # 多行值里独立的注释行留在原处；随元素移除的行内注释不保留。
     assert "# 备用来源" in text and "# 免费" not in text
     loaded = load_config(path)
@@ -114,7 +114,7 @@ def test_reset_removes_only_the_overrides(tmp_path):
 
 
 def test_missing_keys_and_tables_are_added_without_touching_other_lines(tmp_path):
-    path = entry(tmp_path, "# 只有开关\n[search]\nenabled = false\n\n[git]\nauto_sync = false")
+    path = entry(tmp_path, "# 只有开关\n[search]\nenabled = false\n\n[backup]\nenabled = false")
     write = SearchRouting(True, ["searxng"], ["exa"])
     update_search_routing(path, Config(vault=tmp_path / "vault"), write)
     assert path.read_text(encoding="utf-8") == (
@@ -123,11 +123,11 @@ def test_missing_keys_and_tables_are_added_without_touching_other_lines(tmp_path
         "enabled = true\n"
         'providers = ["searxng"]\n'
         "\n"
-        "[git]\n"
-        "auto_sync = false"
+        "[backup]\n"
+        "enabled = false"
         '\n\n[fetch]\nproviders = ["exa"]\n'
     )
-    assert parsed(path)["git"] == {"auto_sync": False}
+    assert parsed(path)["backup"] == {"enabled": False}
 
 
 def test_empty_entry_creates_both_tables(tmp_path):
@@ -156,7 +156,7 @@ def test_reset_with_only_root_dotted_keys_removes_them_without_error(tmp_path):
         "search.enabled = false  # 行内\n"
         'search.providers = ["exa"]\n'
         'fetch.providers = ["exa"]\n'
-        "\n[git]\nauto_sync = false\n"
+        "\n[backup]\nenabled = false\n"
     )
     path = entry(tmp_path, text)
     update_search_routing(path, Config(vault=tmp_path / "vault"), None)
@@ -164,7 +164,7 @@ def test_reset_with_only_root_dotted_keys_removes_them_without_error(tmp_path):
     assert "search.enabled" not in after and "search.providers" not in after
     assert "fetch.providers" not in after
     assert "# 保留注释" in after
-    assert parsed(path) == {"vault": "/data/vault", "git": {"auto_sync": False}}
+    assert parsed(path) == {"vault": "/data/vault", "backup": {"enabled": False}}
 
 
 def test_crlf_line_endings_and_untouched_values_are_preserved():
