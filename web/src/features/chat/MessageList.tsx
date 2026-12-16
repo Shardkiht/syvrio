@@ -20,6 +20,7 @@ import { SurfacePresence } from '../../shared/SurfacePresence';
 import { formatMessageTime } from '../../shared/time';
 import { EarlierHistory } from './EarlierHistory';
 import { Thinking } from './Thinking';
+import type { CompactionPhase } from '../../types';
 
 function MessageTime({ at }: { at?: string }) {
   const formatted = formatMessageTime(at);
@@ -361,6 +362,7 @@ const InfoLine = memo(function InfoLine({
 const AssistantRow = memo(function AssistantRow({
   message,
   onToggle,
+  compacting = false,
   retrySessionId = null,
   retryMessageId = null,
   undoing = false,
@@ -368,12 +370,14 @@ const AssistantRow = memo(function AssistantRow({
 }: {
   message: Extract<ChatMessage, { role: 'assistant' }>;
   onToggle: (id: string) => void;
+  compacting?: boolean;
   retrySessionId?: string | null;
   retryMessageId?: string | null;
   undoing?: boolean;
   onRetry?: RetryTurnHandler;
 }) {
   const showPendingPill = message.streaming && message.segments.length === 0;
+  const showCompactingPill = message.streaming && compacting && !showPendingPill;
   const showTime = !message.streaming && (message.interrupted || message.segments.some(segment => segment.kind === 'text'));
   const showRetry = !message.streaming && Boolean(retrySessionId && retryMessageId && onRetry);
   const showMeta = showRetry || (showTime && Boolean(formatMessageTime(message.at)));
@@ -388,11 +392,21 @@ const AssistantRow = memo(function AssistantRow({
         <div className="fold fold-static fold-live fold-running" data-testid="reply-pending" role="status">
           <span className="fold-row">
             <span className="fold-pulse" aria-hidden="true" />
-            <span className="fold-label">Responding…</span>
+            <span className="fold-label">{compacting ? 'Compacting context…' : 'Responding…'}</span>
           </span>
         </div>
       ) : (
-        renderSegments(message.segments, onToggle, Boolean(message.streaming))
+        <>
+          {renderSegments(message.segments, onToggle, Boolean(message.streaming))}
+          {showCompactingPill && (
+            <div className="fold fold-static fold-live fold-running" data-testid="reply-compacting" role="status">
+              <span className="fold-row">
+                <span className="fold-pulse" aria-hidden="true" />
+                <span className="fold-label">Compacting context…</span>
+              </span>
+            </div>
+          )}
+        </>
       )}
       {message.interrupted && <div className="stopped">Stopped</div>}
       {showMeta && (
@@ -590,6 +604,7 @@ export function MessageList({
   undoing = false,
   archived = false,
   loading = false,
+  compaction = null,
   outgoing,
   locate = null,
 }: {
@@ -606,6 +621,7 @@ export function MessageList({
   undoing?: boolean;
   archived?: boolean;
   loading?: boolean;
+  compaction?: CompactionPhase | null;
   outgoing?: ReactNode[];
   /** 外部请求定位到某条消息：搜索命中点击后带着后端消息 id 进来。 */
   locate?: { sessionId: string; messageId: string; query?: string; nonce: number } | null;
@@ -1236,6 +1252,7 @@ export function MessageList({
             if (message.role === 'assistant') {
               const retryId = message === latestReplyTarget ? latestRetryMessageId : null;
               return <AssistantRow key={message.id} message={message} onToggle={onToggle}
+                compacting={Boolean(message.streaming && compaction === 'running')}
                 retrySessionId={retryId ? sessionId : null} retryMessageId={retryId} undoing={undoing} onRetry={onRetry} />;
             }
             if (message.earlierCursor && sessionId) {

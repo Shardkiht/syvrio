@@ -558,6 +558,7 @@ export default function App() {
           <div className="thread" ref={thread}>
             <ErrorBoundary label="Messages">
               <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} cachedSelection={cachedSelection} onToggle={toggle} loading={loadingHistory}
+                compaction={preview ? null : compaction}
                 outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
                 undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={checkingSelection ? undefined : actOnLastMessage} onEdit={openMessageEditor}
                 onRetry={checkingSelection ? undefined : retryLastTurn}

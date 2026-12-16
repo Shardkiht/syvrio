@@ -823,6 +823,45 @@ describe('pill motion states', () => {
     expect(screen.queryByTestId('reply-pending')).toBeNull();
     expect(screen.getByText('hello')).toBeTruthy();
   });
+
+  it('shows Compacting context status in the live pill both before first token and mid-turn', () => {
+    const waiting: ChatMessage[] = [
+      { id: 'u-1', role: 'user', content: 'hi' },
+      { id: 'a-wait', role: 'assistant', streaming: true, interrupted: false, segments: [] },
+    ];
+    const { rerender } = render(
+      <MessageList sessionId="s" messages={waiting} compaction="running" onToggle={() => {}} />,
+    );
+
+    expect(screen.getByTestId('reply-pending').textContent).toContain('Compacting context…');
+
+    rerender(
+      <MessageList sessionId="s" messages={waiting} compaction="done" onToggle={() => {}} />,
+    );
+    expect(screen.getByTestId('reply-pending').textContent).toContain('Responding…');
+
+    // 工具调用中途触发压缩时，在已有片段下方显示压缩药丸，结束后消失。
+    const midTurn: ChatMessage[] = [
+      { id: 'u-1', role: 'user', content: 'hi' },
+      {
+        id: 'a-wait',
+        role: 'assistant',
+        streaming: true,
+        interrupted: false,
+        segments: [{ kind: 'tool', id: 'tool-1', name: 'recall', display: '1 fact', done: true, ok: true, expanded: false }],
+      },
+    ];
+    rerender(
+      <MessageList sessionId="s" messages={midTurn} compaction="running" onToggle={() => {}} />,
+    );
+    expect(screen.queryByTestId('reply-pending')).toBeNull();
+    expect(screen.getByTestId('reply-compacting').textContent).toContain('Compacting context…');
+
+    rerender(
+      <MessageList sessionId="s" messages={midTurn} compaction="done" onToggle={() => {}} />,
+    );
+    expect(screen.queryByTestId('reply-compacting')).toBeNull();
+  });
 });
 
 describe('outgoing send pop motion', () => {
