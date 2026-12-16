@@ -1,9 +1,8 @@
-"""Topic 治理：描述字段自动迁移、改名/改分类（含空分类）、合并、标题匹配与模型目录注入。"""
+"""Topic 治理：改名/改分类（含空分类）、合并、标题匹配与模型目录注入。"""
 
 from __future__ import annotations
 
 import json
-import sqlite3
 from threading import Event
 
 import pytest
@@ -11,28 +10,14 @@ import pytest
 from syvrio.backend.infra.config import Config
 from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
 from syvrio.backend.infra.persistence import evidence_versions
-from syvrio.backend.infra.persistence.database import database_path, transaction
+from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.agent import AgentRuntime
 from syvrio.backend.modules.memory import MemoryCorrection, MemoryDraft, MemoryService
 from syvrio.backend.modules.memory.background import distillation
 from syvrio.backend.modules.memory.prompts import DISTILL_PROMPT, IMPORT_PROMPT, SYSTEM_PROMPT
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.shared.paths import SyvrioPaths
 
 pytestmark = pytest.mark.memory
-
-
-def test_ensure_topic_description_column_upgrades_legacy_database(tmp_path):
-    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
-    with transaction(paths):
-        pass
-    with sqlite3.connect(database_path(paths), isolation_level=None) as db:
-        db.execute("ALTER TABLE topics DROP COLUMN description")
-    with transaction(paths, write=False) as db:
-        columns = {
-            row["name"] for row in db.execute("SELECT name FROM pragma_table_info('topics')")
-        }
-        assert "description" in columns
 
 
 def test_update_topic_title_description_and_category_including_empty(tmp_path):

@@ -164,13 +164,13 @@ def test_init_pins_default_vault_in_an_existing_configuration(tmp_path, monkeypa
     import tomllib
 
     config = tmp_path / "settings.toml"
-    config.write_text("[git]\nauto_sync = false\n", encoding="utf-8")
+    config.write_text("[backup]\nenabled = false\n", encoding="utf-8")
     vault = tmp_path / "selected"
     monkeypatch.setenv("SYVRIO_VAULT", str(vault))
     result = invoke(["init", "--config", str(config)])
     assert result.exit_code == 0, result.output
     saved = tomllib.loads(config.read_text(encoding="utf-8"))
-    assert saved["vault"] == vault.as_posix() and saved["git"]["auto_sync"] is False
+    assert saved["vault"] == vault.as_posix() and saved["backup"]["enabled"] is False
     monkeypatch.setenv("SYVRIO_VAULT", str(tmp_path / "unused"))
     assert invoke(["init", "--config", str(config)]).exit_code == 0
     assert not (tmp_path / "unused").exists()

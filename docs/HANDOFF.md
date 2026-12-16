@@ -18,11 +18,11 @@ Web 顶层窗口由 `useDialogNavigation` 管理，命令面板先展示，再�
 
 浏览会话时先绑定会话 ID，按游标读取历史，工具详情按记录 ID 读取。发送消息时再加载运行所需的完整会话。上下文用量只统计最近摘要和其后的有效消息，已提交的会话版本及模型计量条件相同时可复用结果。长对话分词在进程内共用至多四个工作线程。
 
-向量与网页搜索结果独立存放在 `Runtime/cache/vectors.sqlite3` 和 `Runtime/cache/web-search.sqlite3`。新数据库直接创建当前表和索引；既有 Vault 升级时由 `database.py` 自动幂等补齐 `soul` 与 `backup_state` 表，并在 `open_vault` 时无感导入旧版 `SOUL.md`（保留原文件）。主库存储搜索供应商暂停、Soul 人设与定时备份状态。完整目录备份包含主库与被引用的附件原件；定时 `.zip` 快照仅包含主库与校验清单（不含附件原件），写入 `Vault/backups/`。恢复时保留供应商暂停，并清空 `backup_state` 与清理队列。聊天记录追加、分页和沉淀进度只访问主库。思考和工具预览随消息行保存，分页按需读取正文。附件只保留消息引用表；上传占用按哈希在进程内计数。
+向量与网页搜索结果独立存放在 `Runtime/cache/vectors.sqlite3` 和 `Runtime/cache/web-search.sqlite3`。新数据库直接创建当前表和索引，主库存储搜索供应商暂停、Soul 人设与定时备份状态。完整目录备份包含主库与被引用的附件原件；定时 `.zip` 快照仅包含主库与校验清单（不含附件原件），写入 `Vault/backups/`。恢复时保留供应商暂停，并清空 `backup_state` 与清理队列。聊天记录追加、分页和沉淀进度只访问主库。思考和工具预览随消息行保存，分页按需读取正文。附件只保留消息引用表；上传占用按哈希在进程内计数。
 
 沉淀任务按下一条有效用户消息推进。Dream 固定的证据提交号在 `jobs.evidence_commit`，阶段、预算与游标在同一行的 `checkpoint`，重启时一起恢复。现有记忆的更正、上下文补全和状态变更统一经 `MemoryStore.save_revision` 写入；模型仍通过 `correct` 纠错、`deprecate` 弃用。事实变更与撤销共用 `audit`，撤销行通过 `reverts` 引用原操作。撤销通过证据版本存储检查未完成任务持有的读视图，使用与历史读取相同的可见性规则。
 
-日常客户端从部署配置发现同一个物理 Vault 的常驻后端。后端绑定 Runtime 并取得独占租约，接收请求前按持久化清理队列回收未被引用的附件并清理暂存目录。领域存储的写入通过 `backend/infra/persistence/database.py` 协调。`backend/modules/vault/backup.py` 与 `backend/modules/jobs/scheduler.py` 负责定期和手动 `.zip` 快照；`backend/infra/persistence/backup.py` 处理完整目录备份以及目录/`.zip` 还原。首次使用请配置空目录。[存储与恢复](storage.md)。旧 Vault 可通过离线脚本预演和导入，参数及备份布局见同一文档。
+日常客户端从部署配置发现同一个物理 Vault 的常驻后端。后端绑定 Runtime 并取得独占租约，接收请求前按持久化清理队列回收未被引用的附件并清理暂存目录。领域存储的写入通过 `backend/infra/persistence/database.py` 协调。`backend/modules/vault/backup.py` 与 `backend/modules/jobs/scheduler.py` 负责定期和手动 `.zip` 快照；`backend/infra/persistence/backup.py` 处理完整目录备份以及目录/`.zip` 还原。首次使用请配置空目录，详见[存储与恢复](storage.md)。
 
 永久删除归档会话时，同一事务核对事实来源、消费关联候选并排队清理原件。后端在提交后回收无引用文件，重启后重试未完成的清理。附件核验覆盖活动会话和归档会话。
 

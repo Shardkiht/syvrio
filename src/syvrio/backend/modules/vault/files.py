@@ -7,7 +7,6 @@ from collections.abc import Callable
 from ...shared.paths import SyvrioPaths
 from .repo.soul import (
     DEFAULT_PERSONA,
-    SOUL_FILENAME,
     SOUL_MAX_TOKENS,
     ensure_soul_initialized,
     load_persona,
@@ -17,7 +16,6 @@ from .repo.soul import (
 
 __all__ = [
     "DEFAULT_PERSONA",
-    "SOUL_FILENAME",
     "SOUL_MAX_TOKENS",
     "initialize_vault",
     "load_persona",

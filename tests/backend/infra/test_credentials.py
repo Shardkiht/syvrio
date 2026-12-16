@@ -164,24 +164,3 @@ def test_custom_names_stay_distinct_and_inside_directory(encrypted_store):
         assert path.parent == credentials._credential_path("OTHER").parent
         assert path.stem == expected
         assert read_api_key(name) == "synthetic-value"
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="user-scoped systemd credentials")
-@pytest.mark.parametrize("value", [b"synthetic-original", b""])
-def test_offline_migration_rebinds_and_preserves_tombstones(encrypted_store, value):
-    from syvrio.backend.infra.security.migrate_credential_names import migrate
-
-    name = "SYNTHETIC_MIGRATION"
-    target = credentials._credential_path(name)
-    target.parent.mkdir(parents=True, mode=0o700)
-    old = target.with_name(f"syvrio-{hashlib.sha256(name.encode()).hexdigest()}.cred")
-    credentials._write_encrypted(old, value)
-    credentials._write_encrypted(target, b"other-value")
-    with pytest.raises(credentials.CredentialStoreError, match="Both files"):
-        migrate(name)
-    assert old.is_file() and read_api_key(name) == "other-value"
-    target.unlink()
-    assert migrate(name)
-    assert target.is_file() and not old.exists()
-    assert read_api_key(name) == (value.decode() or "")
-    assert not migrate(name)
