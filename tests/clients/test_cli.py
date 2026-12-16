@@ -218,21 +218,14 @@ def test_escape_cancels_questionary_prompt():
         assert ask(question) is None
 
 
-def test_init_note_recall_commit(tmp_path):
-    from syvrio.backend.infra.config import load_config, write_config
-
+def test_init_note_recall_status(tmp_path):
     config = tmp_path / "syvrio.toml"
     vault = tmp_path / "vault"
 
     result = invoke(["init", "--vault", str(vault), "--config", str(config)])
     assert result.exit_code == 0, result.output
     assert config.exists()
-    assert (vault / "export" / ".git").is_dir()
-
-    # 即使每日同步已经到期，该变更也仍须归入手工提交。
-    settings = load_config(config)
-    settings.git.auto_sync = False
-    write_config(config, settings)
+    assert (vault / "syvrio.sqlite3").is_file()
 
     result = invoke(
         [
@@ -262,14 +255,6 @@ def test_init_note_recall_commit(tmp_path):
     result = invoke(["status", "--config", str(config)])
     assert result.exit_code == 0, result.output
     assert "条目 1" in result.output
-
-    result = invoke(["commit", "--config", str(config), "--no-push"])
-    assert result.exit_code == 0, result.output
-    assert "本次提交总结" in result.output
-
-    result = invoke(["history", "--config", str(config)])
-    assert result.exit_code == 0, result.output
-    assert "memory:" in result.output
 
 
 def test_explicit_notes_are_not_deduplicated_by_text(tmp_path):

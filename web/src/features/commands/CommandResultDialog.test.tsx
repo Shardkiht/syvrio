@@ -27,21 +27,6 @@ describe('command results', () => {
     expect(screen.queryByText('irrelevant field')).toBeNull();
   });
 
-  it('formats Git timestamps and preserves a legacy text-only response', () => {
-    const raw = '2026-04-02T08:00:00+00:00';
-    const read = (data: CommandResponse['data']) => resultPanelFor(response('git', {
-      intent: 'git_status', data, message: 'modified: 2',
-    }));
-    const props = { title: '', onRun: vi.fn(), onClose: vi.fn() };
-    const { rerender } = render(<CommandResultDialog {...props} panel={read({
-      status: { branch: 'sample-branch', modified: 2, last_commit_at: raw },
-    })} />);
-    expect(screen.getByText('Modified files').nextElementSibling?.textContent).toBe('2');
-    expect(screen.getByText('Last commit').nextElementSibling?.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-    rerender(<CommandResultDialog {...props} panel={read(null)} />);
-    expect(screen.getByText('modified: 2')).toBeTruthy();
-  });
-
   it('reads the full article while keeping document links and images inert', () => {
     const panel = resultPanelFor(response('profile', {
       message: '## Reading\n\n- First point\n- Second point\n\n[Reference](https://example.invalid/ref)\n\n![Image](https://example.invalid/image.png)',
@@ -57,26 +42,6 @@ describe('command results', () => {
     expect(screen.getByText('2 facts')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Run Dream' })).toBeTruthy();
     expect(run).not.toHaveBeenCalled();
-  });
-
-  it('retains the separate sync action, displays progress and permits retry after failure', async () => {
-    let reject!: (error: Error) => void;
-    const run = vi.fn().mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }))
-      .mockResolvedValueOnce(undefined);
-    const close = vi.fn();
-    const panel = resultPanelFor(response('git', { intent: 'git_status', data: { status: { initialized: false } } }));
-    render(<CommandResultDialog panel={panel} title="" onRun={run} onClose={close} />);
-    const dialog = screen.getByRole('dialog');
-    fireEvent.keyDown(dialog, { ctrlKey: true, key: 's' });
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Working…' }).disabled).toBe(true);
-    fireEvent.keyDown(dialog, { ctrlKey: true, key: 's' });
-    expect(run.mock.calls).toEqual([['/git sync']]);
-    await act(async () => reject(new Error('Connection lost.')));
-    expect(screen.getByRole('alert').textContent).toBe('Connection lost.');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Synchronize' })));
-    expect(run).toHaveBeenCalledTimes(2);
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(close).toHaveBeenCalledOnce();
   });
 
   it('keeps command errors literal even when the failed command normally opens an article', () => {

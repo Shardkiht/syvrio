@@ -38,8 +38,7 @@ def _is_storage(path: Path) -> bool:
         "retrieval/repo",
         "sessions/repo",
         "search/repo",
-        "vault/export.py",
-        "vault/sync.py",
+        "vault/repo",
     ):
         if path.is_relative_to(ROOT / "backend/modules" / prefix):
             return True
@@ -454,10 +453,7 @@ def test_frontends_request_business_data_through_backend():
             "backend.modules.retrieval.repo",
             "backend.modules.vault.models",
             "backend.modules.vault.files",
-            "backend.modules.vault.git",
-            "backend.modules.vault.sync",
-            "backend.modules.vault.export",
-            "backend.modules.vault.commit_summary",
+            "backend.modules.vault.repo",
             "backend.modules.updates.activity",
             "backend.modules.updates.contracts",
             "backend.modules.updates.installer",
@@ -597,17 +593,6 @@ def test_modules_do_not_import_entries():
     assert not (
         found := _violations((ROOT / "backend/modules").rglob("*.py"), ("syvrio.backend.entries",))
     ), found
-
-
-def test_memory_does_not_manage_vault_git():
-    forbidden = (
-        "syvrio.backend.modules.vault.git",
-        "syvrio.backend.modules.vault.sync",
-        "syvrio.backend.infra.system.gitops",
-    )
-    assert not (found := _violations((ROOT / "backend/modules/memory").rglob("*.py"), forbidden)), (
-        found
-    )
 
 
 def test_relative_import_detection_handles_levels(tmp_path):

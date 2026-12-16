@@ -139,13 +139,6 @@ class ChatConfig:
 
 
 @dataclass(slots=True)
-class GitConfig:
-    auto_sync: bool = DEFAULTS["git"]["auto_sync"]
-    sync_time: str = DEFAULTS["git"]["sync_time"]
-    retry_interval_minutes: int = DEFAULTS["git"]["retry_interval_minutes"]
-
-
-@dataclass(slots=True)
 class EmbeddingConfig:
     backend: str = DEFAULTS["retrieval"]["embedding"]["backend"]
     model: str = DEFAULTS["retrieval"]["embedding"]["model"]
@@ -245,11 +238,9 @@ class Config:
     vault: Path
     llm: LLMConfig = field(default_factory=LLMConfig)
     chat: ChatConfig = field(default_factory=ChatConfig)
-    git: GitConfig = field(default_factory=GitConfig)
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     fetch: FetchConfig = field(default_factory=FetchConfig)
-    auto_push: bool = DEFAULTS["auto_push"]
     runtime: str = DEFAULTS["runtime"]
     web_share: WebShareConfig = field(default_factory=WebShareConfig, kw_only=True)
     background: BackgroundConfig = field(default_factory=BackgroundConfig, kw_only=True)
@@ -388,7 +379,6 @@ def _validate_config(data: dict) -> None:
         "search.max_engines",
         "search.timeout_budget",
         "search.max_requests",
-        "git.retry_interval_minutes",
     ):
         _validate_range(data, name, positive=True)
     for name in (
@@ -407,19 +397,14 @@ def _validate_config(data: dict) -> None:
     _validate_range(data, "chat.compact_threshold", unit_interval=True)
     if data.get("dream", {}).get("default_budget", 0) > 20:
         raise ConfigError("dream.default_budget 必须在 0 到 20 之间。")
-    git_raw = data.get("git", {})
-    if isinstance(git_raw, dict) and "sync_time" in git_raw:
-        value = git_raw["sync_time"]
-        if not isinstance(value, str) or not _TIME_RE.match(value):
-            raise ConfigError("配置字段 git.sync_time 必须是 HH:MM（24 小时制）。")
 
 
 def _settings_data(config: Config) -> dict:
     data = {
         name: asdict(getattr(config, name))
-        for name in ("llm", "chat", "git", "search", "fetch", "retrieval", "web_share")
+        for name in ("llm", "chat", "search", "fetch", "retrieval", "web_share")
     }
-    data.update(vault=config.vault.as_posix(), runtime=config.runtime, auto_push=config.auto_push)
+    data.update(vault=config.vault.as_posix(), runtime=config.runtime)
     llm = data["llm"]
     llm["reasoning_effort"] = llm["reasoning_effort"] or ""
     if llm["temperature"] is None:
@@ -439,12 +424,14 @@ def _options(cls, data: dict) -> dict:
 
 
 def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
-    for key, value in overrides.items():
+    # 兼容旧部署残留的 Git 同步配置，升级后静默忽略，不因历史配置报错。
+    cleaned = {k: v for k, v in overrides.items() if k not in {"git", "auto_push"}}
+    for key, value in cleaned.items():
         try:
             _validate_config({key: value})
         except ConfigError as exc:
             raise ConfigError(f"{paths.paths[file_for(key)]} ({key}): {exc}") from exc
-    data = merge(defaults, overrides)
+    data = merge(defaults, cleaned)
     llm = _options(LLMConfig, data["llm"])
     if llm["provider"] == "qianwen":
         configured = overrides.get("llm", {})
@@ -467,17 +454,15 @@ def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
         search[key] = values or defaults["search"][key]
     config = Config(
         vault=Path(
-            overrides.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
+            cleaned.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
         ).expanduser(),
         runtime=data["runtime"],
-        auto_push=data["auto_push"],
         llm=LLMConfig(**llm),
         chat=ChatConfig(**_options(ChatConfig, chat)),
         background=BackgroundConfig(**_options(BackgroundConfig, data["background"])),
         distillation=DistillationConfig(**_options(DistillationConfig, data["distillation"])),
         maintenance=MaintenanceConfig(**_options(MaintenanceConfig, data["maintenance"])),
         dream=DreamConfig(**_options(DreamConfig, data["dream"])),
-        git=GitConfig(**_options(GitConfig, data["git"])),
         retrieval=RetrievalConfig(**retrieval),
         search=SearchConfig(**search),
         web_share=WebShareConfig(**_options(WebShareConfig, data["web_share"])),

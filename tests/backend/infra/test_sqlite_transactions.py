@@ -193,67 +193,6 @@ def test_backup_copies_archived_originals_and_rejects_tampering(service, tmp_pat
     assert not (tmp_path / "invalid").exists()
 
 
-def test_export_retries_complete_snapshot_without_private_state(service, tmp_path, monkeypatch):
-    import subprocess
-
-    from syvrio.backend.modules.vault.export import render
-    from syvrio.backend.modules.vault.files import initialize_vault
-    from syvrio.backend.modules.vault.sync import GitSyncService
-
-    git = GitSyncService(service.config, service.paths)
-    initialize_vault(git, service.initialize_files)
-    remote = tmp_path / "bare"
-    subprocess.run(["git", "init", "--bare", str(remote)], check=True)
-
-    def run(*args):
-        return subprocess.check_output(["git", "-C", str(git.repo.path), *args], text=True).strip()
-
-    run("remote", "add", "origin", str(remote))
-    run("push", "-u", "origin", "HEAD")
-    initial = run("rev-parse", "HEAD")
-    archived_marker = "private archived exchange"
-    private_reason = "private reasoning marker"
-    store = SessionStore(service.paths)
-    archived = store.create()
-    store.append(archived, {"type": "message", "role": "user", "content": archived_marker})
-    store.set_archived(archived.id, True)
-    visible = store.create()
-    store.append(
-        visible,
-        {"type": "assistant", "content": "public response", "reasoning": {"text": private_reason}},
-    )
-    old = service.note("superseded spelling")
-    corrected = service.correct(old.id, MemoryDraft(text="correct spelling", topic=old.topic))
-    assert corrected.id == old.id and service.store.find(old.id).status == "active"
-    rendered = render(service.paths)
-    assert rendered == render(service.paths)
-    public = "\n".join(rendered.values())
-    assert old.text in public and corrected.text in public
-    assert archived_marker not in public and private_reason not in public
-    write = Path.write_bytes
-
-    def fail(path, body):
-        if path.name == "inferences.jsonl":
-            raise OSError("injected export failure")
-        return write(path, body)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(Path, "write_bytes", fail)
-        assert git.sync("manual").status == "failed"
-    assert run("rev-parse", "HEAD") == initial and run("status", "--porcelain") == ""
-    assert service.store.find(corrected.id).text == corrected.text
-    assert git.sync("manual").pushed
-    assert (
-        run("rev-parse", "HEAD")
-        == subprocess.check_output(
-            ["git", "--git-dir", str(remote), "rev-parse", "HEAD"], text=True
-        ).strip()
-    )
-    assert not any(
-        name.endswith((".sqlite3", "-wal", "-shm")) for name in run("ls-files").splitlines()
-    )
-
-
 def test_preparation_follows_nested_savepoints(service):
     from syvrio.backend.infra.persistence.database import before_commit, on_commit
     from syvrio.backend.infra.persistence.evidence_versions import current, group_changes

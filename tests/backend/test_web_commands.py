@@ -222,8 +222,6 @@ def test_invalid_command_forms_are_rejected_before_confirmation_or_work(client, 
         "/dream typo",
         "/dream run 2",
         "/dream status extra",
-        "/git sync extra",
-        "/git typo",
         "/pending typo id",
         "/inferences typo id",
         "/new typo",
@@ -747,7 +745,6 @@ def test_busy_blocks_mutating_forms_of_otherwise_safe_names(backend):
         "/dream",
         "/dream run",
         "/model refresh",
-        "/git sync",
         "/pending approve x",
         "/inferences confirm x",
     ):
@@ -756,15 +753,12 @@ def test_busy_blocks_mutating_forms_of_otherwise_safe_names(backend):
     # 也不应是忙碌检查拒绝了请求。
     assert commands.execute("/dream status", busy=True).status != "busy"
     assert commands.execute("/pending", busy=True).status != "busy"
-    assert commands.execute("/git", busy=True).status != "busy"
     assert commands.execute("/undo", busy=True, confirmed=True).status != "busy"
 
 
 def test_is_mutating_distinguishes_command_forms():
     assert CommandDispatcher.is_mutating("dream", "run") is True
     assert CommandDispatcher.is_mutating("dream", "status") is False
-    assert CommandDispatcher.is_mutating("git", "sync") is True
-    assert CommandDispatcher.is_mutating("git", "") is False
     assert CommandDispatcher.is_mutating("pending", "approve x") is True
     assert CommandDispatcher.is_mutating("pending", "") is False
     assert CommandDispatcher.is_mutating("model", "refresh") is True

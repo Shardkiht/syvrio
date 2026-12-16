@@ -7,23 +7,13 @@ from typing import Any
 
 _EXPORTS = {
     "DEFAULT_PERSONA": ".files",
-    "GitSyncService": ".sync",
     "SOUL_MAX_TOKENS": ".files",
-    "STAGE_CHECK": ".sync",
-    "STAGE_COMMIT": ".sync",
-    "STAGE_PUSH": ".sync",
-    "SUMMARY_PROMPT": ".commit_summary",
-    "SyncResult": ".models",
-    "VaultGitRepo": ".git",
-    "fallback_summary": ".commit_summary",
     "initialize_vault": ".files",
     "load_persona": ".files",
     "open_vault": ".files",
     "read_soul_document": ".files",
     "register_vault_routes": ".api",
-    "render": ".export",
     "save_soul_document": ".files",
-    "summarize_diff": ".commit_summary",
 }
 __all__ = sorted(_EXPORTS)
 

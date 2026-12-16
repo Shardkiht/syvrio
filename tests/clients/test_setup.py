@@ -412,7 +412,7 @@ def test_load_config_rejects_wrong_types_and_ranges(tmp_path):
     cases = [
         ('[chat]\ncontext_window = "big"\n', "必须是整数"),
         ("[chat]\ncompact_threshold = 1.5\n", "必须在 0 到 1 之间"),
-        ('auto_push = "yes"\n', "必须是布尔值"),
+        ('[search]\nenabled = "yes"\n', "必须是布尔值"),
         ("[search]\nproviders = [1, 2]\n", "必须是字符串"),
         ("[search]\nmax_requests = 0\n", "必须大于 0"),
         ("[search]\nmax_requests = -2\n", "必须大于 0"),
@@ -428,6 +428,17 @@ def test_load_config_rejects_wrong_types_and_ranges(tmp_path):
         with pytest.raises(ConfigError, match=message):
             load_config(entry)
         group.write_text("", encoding="utf-8")
+
+
+def test_load_config_ignores_legacy_git_settings(tmp_path):
+    path = tmp_path / "config.toml"
+    vault = tmp_path / "vault"
+    path.write_text(
+        f'vault = "{vault.as_posix()}"\nauto_push = true\n\n[git]\nauto_sync = true\nsync_time = "04:30"\n',
+        encoding="utf-8",
+    )
+    loaded = load_config(path)
+    assert loaded.vault == vault
 
 
 def test_write_config_escapes_special_characters(tmp_path):

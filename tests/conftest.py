@@ -183,7 +183,6 @@ def resident_backend(service):
     from tests.support.resident_api import create_app
 
     service.config.search.auto_start = False
-    service.config.git.auto_sync = False
     service.initialize_files()
     owner = WebBackend(service=service)
     token = secrets.token_urlsafe(24)

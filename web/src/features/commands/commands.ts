@@ -218,28 +218,11 @@ function commandHeading(result: CommandResponse): string {
   return heading[result.status] ?? result.status;
 }
 
-function gitStatusMessage(result: CommandResponse): string {
-  const timestamps = result.data?.timestamps;
-  if (!timestamps || typeof timestamps !== 'object') return result.message;
-  return result.message.split('\n').map((line) => {
-    const key = line.split(': ', 1)[0];
-    const stamp: unknown = Object.hasOwn(timestamps, key)
-      ? (timestamps as Record<string, unknown>)[key]
-      : null;
-    return typeof stamp === 'string' ? key + ': ' + localTimestamp(stamp) : line;
-  }).join('\n');
-}
-
-const GROUP_FIELDS: Record<'status' | 'git_status', [string, [string, string][]][]> = {
+const GROUP_FIELDS: Record<'status', [string, [string, string][]][]> = {
   status: [
     ['Configuration', [['provider', 'Provider'], ['model', 'Model'], ['retrieval', 'Retrieval'],
       ['context_window', 'Context window']]],
     ['Conversation', [['session', 'Session'], ['generating', 'Generating'], ['pending_review', 'Pending review']]],
-  ],
-  git_status: [
-    ['Repository', [['initialized', 'Initialized'], ['branch', 'Branch'], ['remote', 'Remote']]],
-    ['Changes', [['modified', 'Modified files'], ['unpushed', 'Unpushed commits'], ['behind', 'Commits behind']]],
-    ['Activity', [['last_commit_at', 'Last commit'], ['last_push_at', 'Last push']]],
   ],
 };
 
@@ -260,7 +243,7 @@ function statusGroups(intent: keyof typeof GROUP_FIELDS, source: unknown) {
 }
 
 const RESULT_TITLES: Record<string, string> = {
-  status: 'Session status', git_status: 'Git status', git: 'Git synchronization',
+  status: 'Session status',
   summary: 'Session summary', profile: 'Memory profile', model: 'Model', think: 'Reasoning',
   context: 'Context window', compact: 'Context compaction', rename: 'Session title',
   new_session: 'New session', pending: 'Pending review', inferences: 'Inference review',
@@ -276,11 +259,6 @@ const RESULT_ACTIONS: Record<string, ResultAction[]> = {
     { label: 'Review pending', line: '/pending', field: 'Pending review' },
     { label: 'Refresh', line: '/status', refresh: true },
   ],
-  git_status: [
-    { label: 'Refresh', line: '/git', refresh: true },
-    { label: 'Synchronize', line: '/git sync', primary: true, saveShortcut: true },
-  ],
-  git: [{ label: 'Git status', line: '/git' }],
   summary: [{ label: 'Refresh summary', line: '/summary', refresh: true }],
   compact: [{ label: 'View summary', line: '/summary' }],
   profile: [
@@ -302,7 +280,6 @@ export function readPanelTitle(line: string): string | undefined {
   switch (line.trim().toLowerCase()) {
     case '/status': return RESULT_TITLES.status;
     case '/summary': return RESULT_TITLES.summary;
-    case '/git': return RESULT_TITLES.git_status;
     case '/profile': return RESULT_TITLES.profile;
     case '/dream status': return RESULT_TITLES.dream;
     case '/dream': return RESULT_TITLES.dream;
@@ -326,7 +303,7 @@ export function canOpenDuringSelection(line: string) {
 // 写入失败后可以打开只读视图，重新写入须由用户再次选择。
 const READ_VIEWS = new Set([
   '/status', '/setup', '/model', '/think', '/context', '/pending', '/inferences', '/sessions',
-  '/summary', '/git', '/dream status',
+  '/summary', '/dream status',
 ]);
 
 export function resultPanelFor(result: CommandResponse): ResultPanel {
@@ -334,7 +311,7 @@ export function resultPanelFor(result: CommandResponse): ResultPanel {
   const success = result.status === 'ok' || result.status === 'client';
   const panel: ResultPanel = {
     title: success && Object.hasOwn(RESULT_TITLES, result.intent) ? RESULT_TITLES[result.intent] : commandHeading(result),
-    message: result.intent === 'git_status' ? gitStatusMessage(result) : result.message,
+    message: result.message,
     feedback: success ? 'success' : result.status === 'error' ? 'error' : 'notice',
   };
   if (!success) {
@@ -345,7 +322,7 @@ export function resultPanelFor(result: CommandResponse): ResultPanel {
     return panel;
   }
   if (Object.hasOwn(RESULT_ACTIONS, result.intent)) panel.actions = RESULT_ACTIONS[result.intent];
-  if (result.intent === 'status' || result.intent === 'git_status') {
+  if (result.intent === 'status') {
     panel.groups = statusGroups(result.intent, result.data?.status);
   }
   if (result.intent === 'profile') {

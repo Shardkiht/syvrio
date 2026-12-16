@@ -97,7 +97,10 @@ def assemble(source: Path, destination: Path, *, restore: bool = False):
                 if hashes != {k: v for k, v in checksums.items() if k != name}:
                     raise ValueError("Backup file manifest differs from database references.")
                 with db:
-                    db.execute("DELETE FROM git_sync")
+                    if db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='git_sync'"
+                    ).fetchone():
+                        db.execute("DELETE FROM git_sync")
                     db.execute("DELETE FROM file_cleanup")
             db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         if not restore:

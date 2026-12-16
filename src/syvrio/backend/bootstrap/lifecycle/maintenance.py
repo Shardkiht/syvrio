@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from syvrio.backend.infra.persistence.paths import bind_runtime, runtime_path
-from syvrio.backend.modules.vault import GitSyncService
 from syvrio.backend.modules.vault import initialize_vault as provision_vault
 from syvrio.backend.shared.paths import SyvrioPaths
 
@@ -51,7 +50,7 @@ def initialize_owned_vault(
     paths = config.paths(config_path)
     prepare_vault_runtime(paths)
     memory = MemoryService(config, config_path=config_path)
-    return provision_vault(GitSyncService(config, paths), memory.initialize_files)
+    return provision_vault(paths, memory.initialize_files)
 
 
 def initialize_vault(

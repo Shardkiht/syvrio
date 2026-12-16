@@ -32,7 +32,6 @@ from syvrio.backend.modules.search import (
     run_tool_search,
 )
 from syvrio.backend.modules.sessions import SessionGateway
-from syvrio.backend.modules.vault import GitSyncService
 
 from ...infra.config import WebShareConfig, credential_revision, update_config
 from ...infra.system.hosts import normalize_domain
@@ -57,7 +56,6 @@ class ResidentOperations:
         read_profile: Callable[[], str],
         sessions: SessionGateway,
         reflection: DreamCommandHandler,
-        git: GitSyncService,
         settings_lock: RLock,
     ) -> None:
         self.service = memory.service
@@ -66,7 +64,6 @@ class ResidentOperations:
         self.read_profile = read_profile
         self.sessions = sessions
         self.reflection = reflection
-        self.git = git
         self.settings_lock = settings_lock
         self.search_router = None
         self._router_signature = None
@@ -97,9 +94,7 @@ class ResidentOperations:
                 service.approve(item_id).as_recall().model_dump(exclude_none=True)
             ),
             "reject": service.reject,
-            "history": self.git.history,
-            "commit": self.git.commit,
-            "status": lambda: {**service.status(), "dirty": self.git.is_dirty()},
+            "status": service.status,
             "inferences": service.list_inferences,
             "review_inference": service.review_inference,
             "profile": self.read_profile,

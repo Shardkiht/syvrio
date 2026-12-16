@@ -163,11 +163,6 @@ def _lock_path(vault: Path | SyvrioPaths, name: str) -> Path:
     return paths.lock_dir / name
 
 
-def git_operation_lock(vault: Path | SyvrioPaths) -> VaultLock:
-    """保护 Stage/Commit/Push 等 Git 操作之间的互斥。"""
-    return _shared(_lock_path(vault, "git.lock"))
-
-
 def client_instance_lock(vault: Path | SyvrioPaths) -> VaultLock:
     """单客户端标记，同一时间仅允许一个 TUI 或网页进程写入 Vault。
 

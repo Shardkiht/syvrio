@@ -14,7 +14,6 @@ from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
     FetchConfig,
-    GitConfig,
     LLMConfig,
     RetrievalConfig,
     SearchConfig,
@@ -111,7 +110,6 @@ def start(
         retrieval=RetrievalConfig(method="keyword"),
         search=search or local_search(),
         fetch=FetchConfig(providers=["open_websearch"] if fetch is None else fetch),
-        git=GitConfig(auto_sync=False),
     )
     service = MemoryService(config, config_path=path)
     service.initialize_files()

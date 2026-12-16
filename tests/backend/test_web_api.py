@@ -18,7 +18,6 @@ from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
-    GitConfig,
     LLMConfig,
     RetrievalConfig,
     SearchConfig,
@@ -217,7 +216,6 @@ def backend(tmp_path, monkeypatch):
         ),
         retrieval=RetrievalConfig(method="keyword"),
         search=SearchConfig(enabled=False, auto_start=False),
-        git=GitConfig(auto_sync=False),
     )
     service = MemoryService(config)
     service.initialize_files()

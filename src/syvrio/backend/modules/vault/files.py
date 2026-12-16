@@ -4,14 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from ...infra.persistence.files import atomic_write
 from ...shared.errors import ErrorMessage
-
-if TYPE_CHECKING:
-    from .sync import GitSyncService
-
+from ...shared.paths import SyvrioPaths
 
 # 新 Vault 的人设文件和聊天缺省人设使用同一份文本。
 DEFAULT_PERSONA = "你是用户的个人记忆助手，运行在本地终端，拥有跨会话的长期记忆。"
@@ -75,21 +71,14 @@ def save_soul_document(vault: Path, text: str) -> str:
     return normalized
 
 
-def initialize_vault(git: GitSyncService, initialize_memory: Callable[[], None]) -> dict:
-    """验证仓库归属后，在初始化提交的同一把锁内创建 Vault 文件。"""
-    paths = git.paths
-
-    def prepare_files() -> None:
-        initialize_memory()
-        soul = paths.vault_dir / SOUL_FILENAME
-        if not soul.exists():
-            soul.write_text(DEFAULT_PERSONA + "\n", encoding="utf-8")
-
-    return git.initialize(prepare_files)
+def initialize_vault(paths: SyvrioPaths, initialize_memory: Callable[[], None]) -> dict:
+    """初始化 Vault 主库与默认人设。"""
+    initialize_memory()
+    soul = paths.vault_dir / SOUL_FILENAME
+    if not soul.exists():
+        soul.write_text(DEFAULT_PERSONA + "\n", encoding="utf-8")
+    return {"vault": str(paths.vault_dir)}
 
 
-def open_vault(git: GitSyncService, initialize_memory: Callable[[], None]) -> None:
-    if (git.repo.path / ".git").exists():
-        git.ensure_ignore_rules()
-    else:
-        initialize_vault(git, initialize_memory)
+def open_vault(paths: SyvrioPaths, initialize_memory: Callable[[], None]) -> None:
+    initialize_vault(paths, initialize_memory)

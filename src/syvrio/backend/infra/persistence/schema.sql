@@ -203,11 +203,6 @@ CREATE TABLE provider_pauses (
     resume_at REAL
 );
 
-CREATE TABLE git_sync (
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    state TEXT NOT NULL
-);
-
 CREATE TRIGGER attachment_removed AFTER DELETE ON attachments BEGIN INSERT OR IGNORE INTO file_cleanup VALUES('attachment',old.sha256); END;
 
 CREATE TRIGGER reasoning_changed AFTER UPDATE OF reasoning ON session_events

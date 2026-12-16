@@ -3,20 +3,17 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from datetime import date
 
 import pytest
 from textual.widgets import Button, Input, Static
 
 from syvrio.backend.entries.local.contracts import SLASH_COMMANDS
 from syvrio.backend.infra.config import (
-    GitConfig,
     SearchConfig,
 )
 from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.infra.persistence import new_message_id
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.modules.vault.files import initialize_vault
 from syvrio.clients.tui.input import BarInput
 from syvrio.clients.tui.resident import ResidentChatApp
 from syvrio.clients.tui.widgets import ModelPickerScreen, SidebarToggle
@@ -1611,23 +1608,6 @@ async def test_session_picker_escape_and_arrow_navigation_with_rail(resident_bac
         assert app.query_one("#input", Input).has_focus
 
 
-def test_startup_commits_dirty_vault_without_crashed_sessions(service):
-    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
-
-    service.config.git.auto_sync = False
-    service.config.search.auto_start = False
-    owner = WebBackend(service=service)
-    initialize_vault(owner.git, service.initialize_files)
-    service.note("Uncommitted synthetic fact", topic="misc")
-    assert owner.git.is_dirty()
-    owner.startup()
-    try:
-        assert not owner.health().busy
-        assert not owner.git.is_dirty()
-    finally:
-        owner.shutdown()
-
-
 async def test_chat_scrollbar_is_thin(layout_app):
     from textual.containers import Vertical, VerticalScroll
 
@@ -1699,7 +1679,6 @@ def test_auto_start_warms_search_in_background(service, monkeypatch):
         return "running"
 
     service.config.search = SearchConfig(enabled=True, auto_start=True)
-    service.config.git.auto_sync = False
     monkeypatch.setattr("syvrio.backend.modules.search.service.daemon.ensure_daemon", warm)
     owner = WebBackend(service=service)
     owner.startup()
@@ -1725,7 +1704,6 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
             raise RuntimeError("unavailable")
         original_start(thread)
 
-    service.config.git.auto_sync = False
     monkeypatch.setattr(threading.Thread, "start", start)
     monkeypatch.setattr(
         "syvrio.backend.bootstrap.conversation.channel.record_event",
@@ -1748,7 +1726,6 @@ async def test_startup_catchup_advances_crashed_session_cursor(service, monkeypa
     from syvrio.backend.entries.http.channel import APIChannel as WebBackend
     from syvrio.backend.modules.memory.background import distillation as distillation
 
-    service.config.git.auto_sync = False
     service.config.search.auto_start = False
     service.initialize_files()
     sessions = SessionStore(service.paths)
@@ -2193,7 +2170,6 @@ async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
     from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.search.auto_start = False
-    service.config.git.auto_sync = False
     service.initialize_files()
     sessions = SessionStore(service.paths)
     crashed = sessions.create()
@@ -2655,31 +2631,6 @@ def test_wsl_native_cursor_without_windows_terminal_variables(
         monkeypatch.delenv(name, raising=False)
     widget = SimpleNamespace(app=SimpleNamespace(_driver=SimpleNamespace(is_headless=headless)))
     assert BarInput._uses_native_cursor.fget(widget) is expected
-
-
-async def test_startup_compensation_runs_missed_daily_sync(service):
-    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
-
-    service.config.git = GitConfig(auto_sync=True, sync_time="00:00")
-    service.config.search.auto_start = False
-    owner = WebBackend(service=service)
-    owner.startup()
-    try:
-        async with asyncio.timeout(8):
-            while True:
-                state = owner.git._read_state()
-                if (
-                    state.get("last_daily_blocked_date") == date.today().isoformat()
-                    and not owner.git.running
-                ):
-                    break
-                await asyncio.sleep(0.02)
-        assert state["last_sync_trigger"] == "scheduled"
-        assert state["last_daily_attempt_date"] == date.today().isoformat()
-        assert state.get("last_daily_success_date") != date.today().isoformat()
-        assert not owner.git.running
-    finally:
-        owner.shutdown()
 
 
 async def test_reflection_status_shows_pending_inference_batch(

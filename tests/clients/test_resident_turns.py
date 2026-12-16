@@ -11,7 +11,6 @@ from textual.widgets import Button, Input, Static
 
 from syvrio.clients.tui.input import BarInput
 from syvrio.clients.tui.resident import ResidentChatApp
-from syvrio.clients.tui.screens.git import GitConfirmScreen, GitScreen
 from syvrio.clients.tui.thinking import ThinkingPanel, ThinkingText
 
 pytestmark = pytest.mark.ui
@@ -223,31 +222,6 @@ async def test_dragging_scrollbar_freezes_stream_layout(layout_app):
         assert not chat.is_vertical_scrollbar_grabbed
 
 
-# ---------- Git 管理界面 ----------
-
-
-async def test_git_confirmation_responsive_layout(layout_app):
-    app = layout_app
-    status = {
-        "branch": "evolution[review]",
-        "upstream": "origin/feature-memory-evolution",
-        "modified": 3,
-        "unpushed": 2,
-    }
-    async with app.run_test(size=(120, 36)) as pilot:
-        app.push_screen(GitConfirmScreen(status, lambda value: None))
-        await pilot.pause()
-        assert "evolution[review]" in str(app.screen.query_one("#git-confirm").content)
-        for width, height in ((120, 36), (100, 30), (80, 24), (60, 20)):
-            await pilot.resize_terminal(width, height)
-            await pilot.pause()
-            card = app.screen.query_one("#git-card").region
-            assert card.width <= width and card.height <= height
-            assert app.screen.query_one("#git-confirm-actions").region.bottom <= card.bottom
-            assert app.screen.query_one(".pick-hint").region.bottom <= card.bottom
-            assert app.screen.query_one("#git-cancel", Button).has_focus
-
-
 async def test_automatic_follow_ignores_stale_scroll_animation_target(layout_app, monkeypatch):
     app = layout_app
     async with app.run_test(size=(80, 24)):
@@ -374,48 +348,6 @@ async def test_wheel_pauses_stream_layout_until_bottom(layout_app, monkeypatch):
         assert reply._pending_markdown is None
 
 
-async def test_git_requires_confirmation_and_completes_through_resident(resident_backend, tmp_path):
-    from tests.backend.infra.test_git_sync import add_remote, remote_log
-
-    owner, client = resident_backend
-    service = owner._service
-    remote = add_remote(service, tmp_path)
-    before = remote_log(remote)
-    service.note("合成的终端同步记录", topic="misc")
-    app = ResidentChatApp(client)
-    async with app.run_test(size=(100, 30)) as pilot:
-        field = app.query_one("#input", Input)
-        await pilot.press("ctrl+s")
-        assert field.has_focus and len(app.screen_stack) == 1
-        field.value = "/git"
-        await pilot.press("enter")
-        await wait_for_ui(
-            pilot,
-            lambda: isinstance(app.screen, GitScreen) and bool(app.screen.query("#git-content")),
-        )
-        assert "Initialized" in str(app.screen.query_one("#git-content", Static).content)
-        for cancel in ("enter", "escape"):
-            await pilot.press("ctrl+s")
-            assert isinstance(app.screen, GitConfirmScreen)
-            assert app.screen.query_one("#git-cancel", Button).has_focus
-            await pilot.press(cancel)
-            assert isinstance(app.screen, GitScreen)
-            assert remote_log(remote) == before
-        await pilot.press("ctrl+s")
-        await pilot.click("#git-synchronize")
-        await wait_for_ui(
-            pilot,
-            lambda: (
-                "Synchronization Completed"
-                in str(app.screen.query_one("#git-content", Static).content)
-            ),
-            timeout=45,
-        )
-        content = str(app.screen.query_one("#git-content", Static).content)
-        assert "Synchronization Completed" in content
-        assert len(remote_log(remote)) == len(before) + 1
-
-
 async def test_conversation_caps_wide_prose_and_wraps_cjk_after_resize(layout_app):
     from rich.cells import cell_len
     from textual.selection import SELECT_ALL
@@ -489,60 +421,6 @@ async def test_undo_preserves_edited_draft_until_the_field_is_empty(
             return
         field.value = ""
         await wait_for_ui(pilot, lambda: field.value == "Original message")
-
-
-async def test_git_sync_without_remote_shows_reason_and_preserves_commit(resident_backend):
-    owner, client = resident_backend
-    owner._service.note("没有配置远程仓库", topic="misc")
-    app = ResidentChatApp(client)
-    async with app.run_test() as pilot:
-        await app._command("/git")
-        await pilot.pause()
-        await pilot.press("ctrl+s")
-        await pilot.click("#git-synchronize")
-        content = app.screen.query_one("#git-content", Static)
-        await wait_for_ui(pilot, lambda: "Partially Completed" in str(content.content), timeout=45)
-        assert "Remote is not configured" in str(content.content)
-        assert "Local commit has been preserved" in str(content.content)
-        assert not owner.git.running
-
-
-async def test_closing_git_screen_does_not_cancel_sync(resident_backend, tmp_path, monkeypatch):
-    from threading import Event
-
-    from tests.backend.infra.test_git_sync import add_remote, remote_log
-
-    owner, client = resident_backend
-    service = owner._service
-    remote = add_remote(service, tmp_path)
-    before = remote_log(remote)
-    service.note("关闭界面后继续推送", topic="misc")
-    entered, release = Event(), Event()
-    original_push = owner.git.repo.push
-
-    def gated_push():
-        entered.set()
-        assert release.wait(30)
-        return original_push()
-
-    monkeypatch.setattr(owner.git.repo, "push", gated_push)
-    app = ResidentChatApp(client)
-    async with app.run_test() as pilot:
-        await app._command("/git")
-        await pilot.pause()
-        await pilot.press("ctrl+s")
-        await pilot.click("#git-synchronize")
-        try:
-            assert await asyncio.to_thread(entered.wait, 15)
-            assert "Git Synchronization" in str(
-                app.screen.query_one("#git-content", Static).content
-            )
-            await pilot.press("escape")
-            assert len(app.screen_stack) == 1
-        finally:
-            release.set()
-        await wait_for_ui(pilot, lambda: not app._git_sync_running, timeout=45)
-        assert len(remote_log(remote)) == len(before) + 1
 
 
 async def test_completing_stream_preserves_selected_reply(resident_backend):

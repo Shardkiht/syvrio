@@ -155,13 +155,11 @@ def test_foreground_backend_starts_without_the_web_package(headless_config):
             process.wait(timeout=10)
 
 
-def test_stopped_deployment_reads_git_and_backup_at_the_same_path(tmp_path, headless_config):
+def test_stopped_deployment_reads_backup_at_the_same_path(tmp_path, headless_config):
     from syvrio.backend.bootstrap.lifecycle.maintenance import initialize_configured_vault
-    from syvrio.backend.infra.config import load_config
     from syvrio.backend.infra.persistence.backup import assemble
     from syvrio.backend.modules.memory.repo.store import MemoryStore
     from syvrio.backend.modules.sessions.repo.store import SessionStore
-    from syvrio.backend.modules.vault.sync import GitSyncService
 
     initialize_configured_vault(headless_config, None)
     paths = client_paths(headless_config)
@@ -170,8 +168,6 @@ def test_stopped_deployment_reads_git_and_backup_at_the_same_path(tmp_path, head
     sessions = SessionStore(paths)
     session = sessions.create()
     sessions.rename(session, "Original conversation")
-    git = GitSyncService(load_config(headless_config), paths)
-    git.commit(push=False)
     backup = assemble(paths.vault_dir, tmp_path / "backup")
 
     def check_after_start(expected, previous, title):
@@ -194,8 +190,6 @@ def test_stopped_deployment_reads_git_and_backup_at_the_same_path(tmp_path, head
                 process.kill()
                 process.wait(timeout=10)
 
-    document = git.repo.path / "content" / "memories" / "general" / "checks.md"
-    document.write_text("saffron", encoding="utf-8")
     check_after_start("apricot", "saffron", "Original conversation")
     sessions.rename(session, "After backup")
     paths.vault_dir.rename(tmp_path / "previous")
