@@ -32,6 +32,7 @@ from syvrio.backend.modules.search import (
     run_tool_search,
 )
 from syvrio.backend.modules.sessions import SessionGateway
+from syvrio.backend.modules.vault import BackupService
 
 from ...infra.config import WebShareConfig, credential_revision, update_config
 from ...infra.system.hosts import normalize_domain
@@ -57,6 +58,7 @@ class ResidentOperations:
         sessions: SessionGateway,
         reflection: DreamCommandHandler,
         settings_lock: RLock,
+        backup: BackupService | None = None,
     ) -> None:
         self.service = memory.service
         self.memory = memory
@@ -64,6 +66,7 @@ class ResidentOperations:
         self.read_profile = read_profile
         self.sessions = sessions
         self.reflection = reflection
+        self.backup = backup or BackupService(memory.service.config, memory.service.paths)
         self.settings_lock = settings_lock
         self.search_router = None
         self._router_signature = None
@@ -101,6 +104,8 @@ class ResidentOperations:
             "sessions": self.sessions.list,
             "inference_review": self.memory.load_inference_review,
             "dream": lambda action="run": self.reflection.command(action),
+            "backup": lambda: asdict(self.backup.run("manual")),
+            "backup_status": self.backup.status,
             "search": self.search,
             "tool_search": self.tool_search,
         }

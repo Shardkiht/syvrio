@@ -9,6 +9,7 @@ SLASH_COMMANDS = [
     ("undo", "/undo", "Undo and edit last message"),
     ("summary", "/summary", "Show summary"),
     ("status", "/status", "Session status"),
+    ("backup", "/backup [run|status]", "Vault backup status and snapshot"),
     ("model", "/model [refresh]", "Models & providers"),
     ("think", "/think", "Reasoning effort"),
     ("context", "/context", "Context window"),
@@ -28,6 +29,10 @@ SLASH_COMMANDS = [
 
 SLASH_SUBCOMMANDS = {
     "model": (("refresh", "Refresh model list"),),
+    "backup": (
+        ("run", "Create a compressed database backup now"),
+        ("status", "Show backup schedule and snapshots"),
+    ),
     "dream": (
         ("run", "Update your profile and propose hypotheses for review"),
         ("status", "Show Dream status and available actions"),

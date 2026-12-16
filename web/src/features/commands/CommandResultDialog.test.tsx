@@ -27,6 +27,35 @@ describe('command results', () => {
     expect(screen.queryByText('irrelevant field')).toBeNull();
   });
 
+  it('formats backup status groups and exposes manual backup action', () => {
+    const raw = '2026-12-16T04:00:00+00:00';
+    const panel = resultPanelFor(response('backup', {
+      intent: 'backup_status',
+      message: 'enabled: True',
+      data: {
+        status: {
+          enabled: true,
+          schedule: 'Every 7 days at 04:00',
+          keep: 4,
+          backup_count: 2,
+          latest_file: 'syvrio-20261216-040000.zip',
+          last_backup_at: raw,
+          next_backup_at: '2026-12-23T04:00:00+00:00',
+          last_status: 'ok',
+        },
+      },
+    }));
+    const run = vi.fn();
+    render(<CommandResultDialog panel={panel} title="" onRun={run} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'Backup status' })).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['Schedule', 'Snapshots']);
+    expect(screen.getByText('Every 7 days at 04:00')).toBeTruthy();
+    expect(screen.getByText('syvrio-20261216-040000.zip')).toBeTruthy();
+    expect(screen.getByText('Last backup').nextElementSibling?.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Back up now' }));
+    expect(run).toHaveBeenCalledWith('/backup run');
+  });
+
   it('reads the full article while keeping document links and images inert', () => {
     const panel = resultPanelFor(response('profile', {
       message: '## Reading\n\n- First point\n- Second point\n\n[Reference](https://example.invalid/ref)\n\n![Image](https://example.invalid/image.png)',

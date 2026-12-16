@@ -162,6 +162,11 @@ CREATE TABLE soul (
     updated_at TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE backup_state (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    state TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(state))
+);
+
 CREATE TABLE undo_effects (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,

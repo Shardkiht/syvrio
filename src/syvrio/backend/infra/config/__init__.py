@@ -234,6 +234,14 @@ class DreamConfig:
 
 
 @dataclass(slots=True)
+class BackupConfig:
+    enabled: bool = DEFAULTS["backup"]["enabled"]
+    interval_days: int = DEFAULTS["backup"]["interval_days"]
+    time: str = DEFAULTS["backup"]["time"]
+    keep: int = DEFAULTS["backup"]["keep"]
+
+
+@dataclass(slots=True)
 class Config:
     vault: Path
     llm: LLMConfig = field(default_factory=LLMConfig)
@@ -243,6 +251,7 @@ class Config:
     fetch: FetchConfig = field(default_factory=FetchConfig)
     runtime: str = DEFAULTS["runtime"]
     web_share: WebShareConfig = field(default_factory=WebShareConfig, kw_only=True)
+    backup: BackupConfig = field(default_factory=BackupConfig, kw_only=True)
     background: BackgroundConfig = field(default_factory=BackgroundConfig, kw_only=True)
     distillation: DistillationConfig = field(default_factory=DistillationConfig, kw_only=True)
     maintenance: MaintenanceConfig = field(default_factory=MaintenanceConfig, kw_only=True)
@@ -379,6 +388,8 @@ def _validate_config(data: dict) -> None:
         "search.max_engines",
         "search.timeout_budget",
         "search.max_requests",
+        "backup.interval_days",
+        "backup.keep",
     ):
         _validate_range(data, name, positive=True)
     for name in (
@@ -397,12 +408,15 @@ def _validate_config(data: dict) -> None:
     _validate_range(data, "chat.compact_threshold", unit_interval=True)
     if data.get("dream", {}).get("default_budget", 0) > 20:
         raise ConfigError("dream.default_budget 必须在 0 到 20 之间。")
+    backup_time = data.get("backup", {}).get("time")
+    if backup_time is not None and not _TIME_RE.match(backup_time):
+        raise ConfigError("配置字段 backup.time 必须是 24 小时制 HH:MM（例如 04:00）。")
 
 
 def _settings_data(config: Config) -> dict:
     data = {
         name: asdict(getattr(config, name))
-        for name in ("llm", "chat", "search", "fetch", "retrieval", "web_share")
+        for name in ("llm", "chat", "search", "fetch", "retrieval", "web_share", "backup")
     }
     data.update(vault=config.vault.as_posix(), runtime=config.runtime)
     llm = data["llm"]
@@ -466,6 +480,7 @@ def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
         retrieval=RetrievalConfig(**retrieval),
         search=SearchConfig(**search),
         web_share=WebShareConfig(**_options(WebShareConfig, data["web_share"])),
+        backup=BackupConfig(**_options(BackupConfig, data["backup"])),
         fetch=FetchConfig(providers=[p for p in data["fetch"]["providers"] if p.strip()]),
     )
     config._baseline = _settings_data(config)

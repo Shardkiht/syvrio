@@ -218,11 +218,16 @@ function commandHeading(result: CommandResponse): string {
   return heading[result.status] ?? result.status;
 }
 
-const GROUP_FIELDS: Record<'status', [string, [string, string][]][]> = {
+const GROUP_FIELDS: Record<'status' | 'backup_status', [string, [string, string][]][]> = {
   status: [
     ['Configuration', [['provider', 'Provider'], ['model', 'Model'], ['retrieval', 'Retrieval'],
       ['context_window', 'Context window']]],
     ['Conversation', [['session', 'Session'], ['generating', 'Generating'], ['pending_review', 'Pending review']]],
+  ],
+  backup_status: [
+    ['Schedule', [['enabled', 'Enabled'], ['schedule', 'Schedule'], ['keep', 'Retention']]],
+    ['Snapshots', [['backup_count', 'Snapshots'], ['latest_file', 'Latest'], ['last_backup_at', 'Last backup'],
+      ['next_backup_at', 'Next backup'], ['last_status', 'Last status']]],
   ],
 };
 
@@ -243,7 +248,7 @@ function statusGroups(intent: keyof typeof GROUP_FIELDS, source: unknown) {
 }
 
 const RESULT_TITLES: Record<string, string> = {
-  status: 'Session status',
+  status: 'Session status', backup_status: 'Backup status', backup: 'Vault backup',
   summary: 'Session summary', profile: 'Memory profile', model: 'Model', think: 'Reasoning',
   context: 'Context window', compact: 'Context compaction', rename: 'Session title',
   new_session: 'New session', pending: 'Pending review', inferences: 'Inference review',
@@ -259,6 +264,11 @@ const RESULT_ACTIONS: Record<string, ResultAction[]> = {
     { label: 'Review pending', line: '/pending', field: 'Pending review' },
     { label: 'Refresh', line: '/status', refresh: true },
   ],
+  backup_status: [
+    { label: 'Refresh', line: '/backup', refresh: true },
+    { label: 'Back up now', line: '/backup run', primary: true },
+  ],
+  backup: [{ label: 'Backup status', line: '/backup' }],
   summary: [{ label: 'Refresh summary', line: '/summary', refresh: true }],
   compact: [{ label: 'View summary', line: '/summary' }],
   profile: [
@@ -279,6 +289,7 @@ const RESULT_ACTIONS: Record<string, ResultAction[]> = {
 export function readPanelTitle(line: string): string | undefined {
   switch (line.trim().toLowerCase()) {
     case '/status': return RESULT_TITLES.status;
+    case '/backup': return RESULT_TITLES.backup_status;
     case '/summary': return RESULT_TITLES.summary;
     case '/profile': return RESULT_TITLES.profile;
     case '/dream status': return RESULT_TITLES.dream;
@@ -302,7 +313,7 @@ export function canOpenDuringSelection(line: string) {
 
 // 写入失败后可以打开只读视图，重新写入须由用户再次选择。
 const READ_VIEWS = new Set([
-  '/status', '/setup', '/model', '/think', '/context', '/pending', '/inferences', '/sessions',
+  '/status', '/backup', '/setup', '/model', '/think', '/context', '/pending', '/inferences', '/sessions',
   '/summary', '/dream status',
 ]);
 
@@ -322,7 +333,7 @@ export function resultPanelFor(result: CommandResponse): ResultPanel {
     return panel;
   }
   if (Object.hasOwn(RESULT_ACTIONS, result.intent)) panel.actions = RESULT_ACTIONS[result.intent];
-  if (result.intent === 'status') {
+  if (result.intent === 'status' || result.intent === 'backup_status') {
     panel.groups = statusGroups(result.intent, result.data?.status);
   }
   if (result.intent === 'profile') {

@@ -69,14 +69,45 @@ def _service(config: Path | None) -> ResidentClient:
 
 
 @app.command()
-def backup(destination: Path, config: Path | None = CONFIG_OPTION):
-    """Copy a complete offline database and its external originals into a new directory."""
-    typer.echo(maintenance.backup_database(config, destination))
+def backup(
+    destination: Annotated[
+        Path | None,
+        typer.Argument(help="可选目标目录；省略时在 vault/backups/ 生成在线 .zip 快照"),
+    ] = None,
+    status_only: bool = typer.Option(False, "--status", help="查看定时备份计划与快照状态"),
+    config: Path | None = CONFIG_OPTION,
+):
+    """生成在线 .zip 快照、查看备份状态，或将完整离线副本复制到新目录。"""
+    if status_only and destination is not None:
+        raise typer.BadParameter("不能同时指定目标目录与 --status。")
+    if destination is not None:
+        typer.echo(maintenance.backup_database(config, destination))
+        return
+    client = _service(config)
+    if status_only:
+        info = client.call("backup_status")
+        console.print(
+            f"定时备份：{'开启' if info['enabled'] else '关闭'} · {info['schedule']} · 保留 {info['keep']} 份"
+        )
+        console.print(f"已有快照 {info['backup_count']} 份 · 最新：{info['latest_file'] or '无'}")
+        if info.get("last_backup_at"):
+            console.print(f"上次成功：{info['last_backup_at']}")
+        if info.get("next_backup_at"):
+            console.print(f"下次计划：{info['next_backup_at']}")
+        if info.get("last_error"):
+            console.print(f"[#b8b8b8]最近错误：{info['last_error']}[/]")
+        return
+    result = client.call("backup")
+    if result["status"] != "ok":
+        fail(result.get("error") or "备份失败。")
+    size_kb = max(1, round(result["size"] / 1024))
+    extra = f"（已清理 {result['pruned']} 份旧快照）" if result.get("pruned") else ""
+    console.print(f"快照已保存：{result['filename']}（{size_kb} KB）{extra}")
 
 
 @app.command()
 def restore(source: Path, destination: Path):
-    """Verify a complete backup and restore into a new Vault directory."""
+    """核验目录备份或 .zip 快照并还原到新的 Vault 目录。"""
     typer.echo(maintenance.restore_database(source, destination))
 
 

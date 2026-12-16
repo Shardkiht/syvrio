@@ -453,6 +453,7 @@ def test_frontends_request_business_data_through_backend():
             "backend.modules.retrieval.repo",
             "backend.modules.vault.models",
             "backend.modules.vault.files",
+            "backend.modules.vault.backup",
             "backend.modules.vault.repo",
             "backend.modules.updates.activity",
             "backend.modules.updates.contracts",

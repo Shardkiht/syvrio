@@ -42,6 +42,8 @@ def is_command_form(name: str, argument: str) -> bool:
         return argument.lower() in MODEL_REFRESH or bool(provider and model)
     if name == "dream":
         return argument.lower() in {"run", "status"}
+    if name == "backup":
+        return argument.lower() in {"run", "status"}
     if name in REVIEW_ACTIONS:
         parts = argument.split(maxsplit=2)
         action = parts[0].lower()
@@ -110,6 +112,7 @@ class CommandDispatcher:
             "inferences",
             "profile",
             "dream",
+            "backup",
             "undo",
             "sessions",
             "exit",
@@ -121,6 +124,7 @@ class CommandDispatcher:
     # 涉及写入等副作用时，后端必须核验确认标记。浏览器中的确认弹窗只负责交互。
     WRITE_ACTIONS = {
         **REVIEW_ACTIONS,
+        "backup": frozenset({"run"}),
     }
 
     @classmethod
@@ -404,6 +408,63 @@ class CommandDispatcher:
 
         if name == "dream":
             return application.reflection.command(argument)
+
+        if name == "backup":
+            head = argument.strip().lower()
+            if head == "run":
+                result = application.backup.run("manual")
+                if result.status == "failed":
+                    return CommandResult(
+                        "error",
+                        name,
+                        "backup",
+                        (result.error or "Backup failed.")[:MAX_TEXT],
+                    )
+                if result.status == "skipped":
+                    return CommandResult(
+                        "busy",
+                        name,
+                        "backup",
+                        (result.error or "A backup is already running.")[:MAX_TEXT],
+                    )
+                size_kb = max(1, round(result.size / 1024))
+                detail = f"Backup saved: {result.filename} ({size_kb} KB)"
+                if result.pruned:
+                    detail += f" · Pruned {result.pruned} old snapshot(s)."
+                return CommandResult(
+                    "ok",
+                    name,
+                    "backup",
+                    detail,
+                    data={
+                        "kind": "backup",
+                        "status": result.status,
+                        "filename": result.filename,
+                        "size": result.size,
+                        "pruned": result.pruned,
+                        "created_at": result.created_at,
+                    },
+                )
+            state = application.backup.status()
+            keys = (
+                "enabled",
+                "schedule",
+                "keep",
+                "backup_count",
+                "latest_file",
+                "last_backup_at",
+                "next_backup_at",
+                "last_status",
+                "last_error",
+            )
+            rows = [f"{key}: {state[key]}" for key in keys if state.get(key) is not None]
+            return CommandResult(
+                "ok",
+                name,
+                "backup_status",
+                "\n".join(rows) + "\n\nUse /backup run to create a snapshot now.",
+                data={"status": {key: state[key] for key in keys if key in state}},
+            )
 
         if name == "model":
             return self._model(argument)

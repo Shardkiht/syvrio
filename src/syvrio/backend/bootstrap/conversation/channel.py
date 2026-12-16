@@ -11,10 +11,11 @@ from syvrio.backend.bootstrap.commands.commands import CommandDispatcher
 from syvrio.backend.bootstrap.conversation.channels import ConversationDirectory
 from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
 from syvrio.backend.modules.agent import AgentRuntime
+from syvrio.backend.modules.jobs import BackupScheduler
 from syvrio.backend.modules.memory import BackgroundMemory, MemoryService, get_service
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.updates import ResidentActivity
-from syvrio.backend.modules.vault import open_vault
+from syvrio.backend.modules.vault import BackupService, open_vault
 
 from ...infra.llm import LiteLLMChatModel
 from ...infra.observability.diagnostics import record_event
@@ -36,6 +37,9 @@ class ResidentChannel:
     ) -> None:
         self._parent = parent
         self._service = parent._service if parent else service or get_service(config_path)
+        self.backup = (
+            parent.backup if parent else BackupService(self._service.config, self._service.paths)
+        )
         self._sessions = parent._sessions if parent else SessionStore(self._service.paths)
         settings_lock = parent.scheduling.settings_lock if parent else threading.RLock()
         with settings_lock:
@@ -59,6 +63,7 @@ class ResidentChannel:
             self._runtime,
             self._service,
             self._background,
+            backup=self.backup,
             registry=parent.scheduling.registry if parent else None,
             settings_lock=settings_lock,
         )
@@ -70,6 +75,9 @@ class ResidentChannel:
             self._background.live_session = self.directory.live_session
         else:
             self.directory = parent.directory
+        self._backup_scheduler = (
+            parent._backup_scheduler if parent else BackupScheduler(self.backup, self.activity.work)
+        )
         self._commands = CommandDispatcher(self._app_service)
         self._client_lock = BackendLease(self._service.paths)
         self._started = False
@@ -87,6 +95,7 @@ class ResidentChannel:
             read_profile=self._service.profile.read_text,
             sessions=self._sessions,
             reflection=self._app_service.reflection,
+            backup=self.backup,
             settings_lock=self.scheduling.settings_lock,
         ), self._service
 
@@ -108,9 +117,12 @@ class ResidentChannel:
             self._wal_connection = keep_wal_open(self._service.paths)
             self._sessions.recover_deletions()
             open_vault(self._service.paths, self._service.initialize_files)
+            self.backup.ensure_schedule_initialized()
             self._background.start()
+            self._backup_scheduler.start()
             self._started = True
         except BaseException:
+            self._backup_scheduler.stop()
             self._background.stop()
             if self._wal_connection is not None:
                 self._wal_connection.close()
@@ -159,6 +171,7 @@ class ResidentChannel:
                 record_event("web.shutdown_distill_failed", exc)
             finally:
                 if self._started:
+                    self._backup_scheduler.stop()
                     self._background.stop()
                     if self._search_warmup is not None and self._search_warmup.is_alive():
                         self._search_warmup.join()

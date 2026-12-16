@@ -6,6 +6,8 @@ from importlib import import_module
 from typing import Any
 
 _EXPORTS = {
+    "BackupResult": ".models",
+    "BackupService": ".backup",
     "DEFAULT_PERSONA": ".files",
     "SOUL_MAX_TOKENS": ".files",
     "initialize_vault": ".files",

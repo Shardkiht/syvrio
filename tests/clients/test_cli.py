@@ -256,6 +256,21 @@ def test_init_note_recall_status(tmp_path):
     assert result.exit_code == 0, result.output
     assert "条目 1" in result.output
 
+    result = invoke(["backup", "--status", "--config", str(config)])
+    assert result.exit_code == 0, result.output
+    assert "定时备份" in result.output
+
+    result = invoke(["backup", "--config", str(config)])
+    assert result.exit_code == 0, result.output
+    assert "快照已保存" in result.output
+    snapshots = list((vault / "backups").glob("syvrio-*.zip"))
+    assert len(snapshots) == 1
+
+    restored = tmp_path / "restored-from-zip"
+    result = invoke(["restore", str(snapshots[0]), str(restored)])
+    assert result.exit_code == 0, result.output
+    assert (restored / "syvrio.sqlite3").is_file()
+
 
 def test_explicit_notes_are_not_deduplicated_by_text(tmp_path):
     config = tmp_path / "syvrio.toml"

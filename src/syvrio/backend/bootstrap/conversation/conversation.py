@@ -50,6 +50,7 @@ SAFE_COMMANDS = frozenset(
         "/topics",
         "/summary",
         "/pending",
+        "/backup",
         "/think",
         "/context",
         "/setup",
