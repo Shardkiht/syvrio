@@ -167,7 +167,11 @@ def test_topic_directory_returns_metadata_and_opens_each_exact_path(client, back
         parsed.clear()
         assert detail["status"] == "ok"
         expected = fact.as_recall().model_dump(exclude_none=True)
-        assert detail["data"] == {"topic": expected["topic"], "entries": [expected]}
+        assert detail["data"] == {
+            "topic": expected["topic"],
+            "title": row["title"],
+            "entries": [expected],
+        }
 
 
 def test_dream_exposes_only_run_and_status_and_manual_run_advances_retry(client, backend):
