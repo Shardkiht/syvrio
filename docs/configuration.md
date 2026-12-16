@@ -6,7 +6,7 @@
 
 | 同目录文件 | 设置范围 |
 | --- | --- |
-| `config.toml` | Vault、Runtime、Git、联网搜索、网页抓取与 `[web_share]` |
+| `config.toml` | Vault、Runtime、定时备份 `[backup]`、联网搜索、网页抓取与 `[web_share]` |
 | `models.toml` | 供应商、端点、模型及请求参数；API Key 由凭据库提供 |
 | `chat.toml` | 上下文窗口、压缩阈值、输出预留和工具预算 |
 | `memory.toml` | 检索与 embedding、自动召回、会话沉淀、记忆维护和 Dream |
@@ -44,6 +44,6 @@ python -m syvrio.backend.infra.security.migrate_credential_names EXA_API_KEY
   - 所有后台调用共享 `[background].min_request_interval`（默认 `1.5` 秒）最小请求间隔；
   - Dream（`dream_auto_interval_hours`）与 Maintenance（`interval_hours`）常规周期默认均为一周（`168.0` 小时）；同周期内中断会自动续跑（Dream 默认 `resume_interval_hours = 1.0` 小时，Maintenance 指数退避封顶 1 小时），到达下一周期仍未完成则放弃旧快照、按最新数据重开一轮。
   - Dream 运行中切换模型从下一批生效；失败后换模型再执行 `/dream run` 会沿用本轮固定证据版本继续。
-- **`SOUL.md` 与 Git 导出**：Vault 根目录的 `SOUL.md` 可保存自定义助手人设，可在 Web **Documents → Soul** 直接编辑。已有远端的 Vault 可用 `/git` 查看同步状态与提交摘要（差异超窗时按文件节选并保留靠后小文件）；附件与数据库不进入 Git，完整备份见[存储与恢复](storage.md)。
+- **Soul 人设与定时备份**：助手人设保存在主库 `soul` 表中，可在 Web **Documents → Soul** 直接编辑（从早期版本升级时若存在 `Vault/SOUL.md`，首次启动会自动导入主库并保留原文件）。`config.toml` 的 `[backup]` 控制定时主库 `.zip` 快照（`enabled = true`、`interval_days = 7`、`time = "04:00"`、`keep = 4`，不含附件原件），可用 `/backup`、`/backup run` 或 `syvrio backup` 手动查看与触发；旧配置中残留的 `[git]` 与 `auto_push` 会在升级后静默忽略。备份与还原详见[存储与恢复](storage.md)。
 
 [文档索引](README.md) · [项目首页](../README.md) · [联网搜索](search.md) · [存储与恢复](storage.md)

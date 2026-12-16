@@ -222,8 +222,8 @@ def test_invalid_command_forms_are_rejected_before_confirmation_or_work(client, 
         "/dream typo",
         "/dream run 2",
         "/dream status extra",
-        "/git sync extra",
-        "/git typo",
+        "/backup run extra",
+        "/backup typo",
         "/pending typo id",
         "/inferences typo id",
         "/new typo",
@@ -746,8 +746,8 @@ def test_busy_blocks_mutating_forms_of_otherwise_safe_names(backend):
     for line in (
         "/dream",
         "/dream run",
+        "/backup run",
         "/model refresh",
-        "/git sync",
         "/pending approve x",
         "/inferences confirm x",
     ):
@@ -755,16 +755,18 @@ def test_busy_blocks_mutating_forms_of_otherwise_safe_names(backend):
     # 同名命令的只读用法在生成期间仍可使用。即使分发出错，
     # 也不应是忙碌检查拒绝了请求。
     assert commands.execute("/dream status", busy=True).status != "busy"
+    assert commands.execute("/backup", busy=True).status != "busy"
+    assert commands.execute("/backup status", busy=True).status != "busy"
     assert commands.execute("/pending", busy=True).status != "busy"
-    assert commands.execute("/git", busy=True).status != "busy"
     assert commands.execute("/undo", busy=True, confirmed=True).status != "busy"
 
 
 def test_is_mutating_distinguishes_command_forms():
     assert CommandDispatcher.is_mutating("dream", "run") is True
     assert CommandDispatcher.is_mutating("dream", "status") is False
-    assert CommandDispatcher.is_mutating("git", "sync") is True
-    assert CommandDispatcher.is_mutating("git", "") is False
+    assert CommandDispatcher.is_mutating("backup", "run") is True
+    assert CommandDispatcher.is_mutating("backup", "status") is False
+    assert CommandDispatcher.is_mutating("backup", "") is False
     assert CommandDispatcher.is_mutating("pending", "approve x") is True
     assert CommandDispatcher.is_mutating("pending", "") is False
     assert CommandDispatcher.is_mutating("model", "refresh") is True
@@ -840,3 +842,26 @@ def test_new_session_command_only_opens_the_empty_view(client, backend):
     assert body["refresh_history"] is True
     assert len(backend._sessions.list()) == before
     assert not any(item["current"] for item in client.get("/api/sessions").json()["items"])
+
+
+def test_backup_command_reports_status_and_creates_snapshot_after_confirmation(client, backend):
+    status = run(client, "/backup").json()
+    assert status["status"] == "ok"
+    assert status["intent"] == "backup_status"
+    assert status["data"]["status"]["backup_count"] == 0
+    # 网页响应不得回显本机绝对路径。
+    assert str(backend._service.paths.vault_dir) not in status["message"]
+
+    unconfirmed = run(client, "/backup run").json()
+    assert unconfirmed["status"] == "confirm_required"
+
+    created = run(client, "/backup run", confirmed=True).json()
+    assert created["status"] == "ok"
+    assert created["intent"] == "backup"
+    filename = created["data"]["filename"]
+    assert filename.startswith("syvrio-") and filename.endswith(".zip")
+    assert (backend._service.paths.vault_dir / "backups" / filename).is_file()
+
+    after = run(client, "/backup status").json()
+    assert after["data"]["status"]["backup_count"] == 1
+    assert after["data"]["status"]["latest_file"] == filename

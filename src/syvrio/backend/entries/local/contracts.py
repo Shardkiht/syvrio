@@ -12,7 +12,6 @@ from syvrio.backend.modules.memory import (
     RecallEntry,
 )
 from syvrio.backend.modules.updates import ProgressCallback, UpdateProgress
-from syvrio.backend.modules.vault import SyncResult
 from syvrio.backend.shared.command_catalog import (
     SLASH_COMMANDS,
     SLASH_SUBCOMMANDS,
@@ -42,5 +41,4 @@ __all__ = [
     "MemoryDraft",
     "PendingItem",
     "RecallEntry",
-    "SyncResult",
 ]

@@ -69,14 +69,45 @@ def _service(config: Path | None) -> ResidentClient:
 
 
 @app.command()
-def backup(destination: Path, config: Path | None = CONFIG_OPTION):
-    """Copy a complete offline database and its external originals into a new directory."""
-    typer.echo(maintenance.backup_database(config, destination))
+def backup(
+    destination: Annotated[
+        Path | None,
+        typer.Argument(help="可选目标目录；省略时在 vault/backups/ 生成在线 .zip 快照"),
+    ] = None,
+    status_only: bool = typer.Option(False, "--status", help="查看定时备份计划与快照状态"),
+    config: Path | None = CONFIG_OPTION,
+):
+    """生成在线 .zip 快照、查看备份状态，或将完整离线副本复制到新目录。"""
+    if status_only and destination is not None:
+        raise typer.BadParameter(ErrorMessage.BACKUP_DESTINATION_CONFLICTS_WITH_STATUS)
+    if destination is not None:
+        typer.echo(maintenance.backup_database(config, destination))
+        return
+    client = _service(config)
+    if status_only:
+        info = client.call("backup_status")
+        console.print(
+            f"定时备份：{'开启' if info['enabled'] else '关闭'} · {info['schedule']} · 保留 {info['keep']} 份"
+        )
+        console.print(f"已有快照 {info['backup_count']} 份 · 最新：{info['latest_file'] or '无'}")
+        if info.get("last_backup_at"):
+            console.print(f"上次成功：{info['last_backup_at']}")
+        if info.get("next_backup_at"):
+            console.print(f"下次计划：{info['next_backup_at']}")
+        if info.get("last_error"):
+            console.print(f"[#b8b8b8]最近错误：{info['last_error']}[/]")
+        return
+    result = client.call("backup")
+    if result["status"] != "ok":
+        fail(result.get("error") or "备份失败。")
+    size_kb = max(1, round(result["size"] / 1024))
+    extra = f"（已清理 {result['pruned']} 份旧快照）" if result.get("pruned") else ""
+    console.print(f"快照已保存：{result['filename']}（{size_kb} KB）{extra}")
 
 
 @app.command()
 def restore(source: Path, destination: Path):
-    """Verify a complete backup and restore into a new Vault directory."""
+    """核验目录备份或 .zip 快照并还原到新的 Vault 目录。"""
     typer.echo(maintenance.restore_database(source, destination))
 
 
@@ -138,15 +169,13 @@ def init(
     config: Path | None = CONFIG_OPTION,
     force: bool = typer.Option(False, "--force", help="目标目录非空且不是记忆库时仍然继续"),
 ) -> None:
-    """初始化记忆库与 Git 仓库。"""
+    """初始化记忆库。"""
     try:
         result = maintenance.initialize_configured_vault(config, vault, force=force)
     except maintenance.MaintenanceError as exc:
         fail(str(exc), exc=exc)
     console.print(f"记忆库已就绪：{result['vault']}")
     console.print(f"配置文件：{result['config_path']}")
-    if result["commit"]:
-        console.print(f"初始提交：{result['commit']}")
 
 
 @app.command()
@@ -531,64 +560,13 @@ def list_topics(
 
 
 @app.command()
-def history(
-    limit: int = typer.Option(10, "--limit", "-n"),
-    config: Path | None = CONFIG_OPTION,
-) -> None:
-    """查看提交历史。"""
-    commits = _service(config).history(limit)
-    if not commits:
-        console.print("[dim]暂无提交。[/dim]")
-        return
-    table = styled_table("提交历史")
-    table.add_column("提交")
-    table.add_column("时间")
-    table.add_column("摘要", overflow="fold")
-    for commit in commits:
-        table.add_row(commit["hash"], commit["date"], commit["subject"])
-    console.print(table)
-
-
-@app.command()
-def commit(
-    push: bool | None = typer.Option(
-        None, "--push/--no-push", help="是否推送到 remote；默认读取 auto_push"
-    ),
-    config: Path | None = CONFIG_OPTION,
-) -> None:
-    """生成总结并提交变更，供本人审阅。"""
-    service = _service(config)
-    try:
-        result = service.commit(push=push)
-    except ValueError as exc:
-        fail(str(exc), exc=exc)
-        return
-    if not result["committed"]:
-        console.print(f"[dim]{result['summary']}[/dim]")
-        if result.get("pushed"):
-            console.print("[bold]已推送[/]")
-        elif result.get("push_error"):
-            console.print(f"[#b8b8b8]推送未成功：{result['push_error']}[/]")
-        return
-    console.print("[bold]本次提交总结[/bold]")
-    console.print(result["summary"])
-    console.print(f"提交：{result['hash']}")
-    if result["pushed"]:
-        console.print("[bold]已推送[/]")
-    elif result.get("push_error"):
-        console.print(f"[#b8b8b8]本地提交已完成，推送未成功：{result['push_error']}[/]")
-
-
-@app.command()
 def status(
     config: Path | None = CONFIG_OPTION,
 ) -> None:
     """查看记忆库状态。"""
     info = _service(config).status()
     console.print(f"记忆库：{info['vault']}")
-    console.print(
-        f"主题 {info['topics']} · 条目 {info['entries']} · 待确认 {info['pending']} · 未提交 {info['dirty']}"
-    )
+    console.print(f"主题 {info['topics']} · 条目 {info['entries']} · 待确认 {info['pending']}")
     console.print(f"检索 {info['retrieval']}")
 
 

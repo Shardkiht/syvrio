@@ -13,7 +13,7 @@ from syvrio.backend.modules.search import (
     quota_snapshots,
     warm_search_daemon,
 )
-from syvrio.backend.modules.vault import GitSyncService
+from syvrio.backend.modules.vault import BackupService
 
 from ...infra.llm.settings import SettingsManager
 from ..conversation.conversation import ConversationUseCases
@@ -27,7 +27,7 @@ class ApplicationService:
         service: MemoryService,
         background=None,
         *,
-        git: GitSyncService,
+        backup: BackupService | None = None,
         registry: TurnRegistry | None = None,
         settings_lock: RLock | None = None,
     ) -> None:
@@ -50,7 +50,7 @@ class ApplicationService:
             service.config, service.paths, config_path=service.config_path, quotas=quotas
         )
         self.reflection = DreamCommandHandler(background)
-        self.git = git
+        self.backup = backup or BackupService(service.config, service.paths)
         self.config = service.config
 
     # ---------- 生命周期 ----------

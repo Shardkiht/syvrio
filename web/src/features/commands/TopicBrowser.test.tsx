@@ -210,7 +210,7 @@ describe('TopicBrowser', () => {
     expect(readTopics).not.toHaveBeenCalled();
   });
 
-  it('edits and resets SOUL.md inside Documents with two-step confirmation and token limit notice', async () => {
+  it('edits and resets Soul inside Documents with two-step confirmation and token limit notice', async () => {
     const defaultText = '你是用户的个人记忆助手。';
     const initial = {
       text: '你是研究助手。',
@@ -228,7 +228,7 @@ describe('TopicBrowser', () => {
     render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Soul' }));
     expect(readSoul).toHaveBeenCalledOnce();
-    const editor = await screen.findByLabelText<HTMLTextAreaElement>('SOUL.md content');
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('Soul content');
     expect(editor.value).toBe('你是研究助手。');
     expect(screen.getByText('7 / 2000 tokens')).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
@@ -249,7 +249,7 @@ describe('TopicBrowser', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
-    expect(await screen.findByText(/SOUL\.md saved/)).toBeTruthy();
+    expect(await screen.findByText(/Soul saved/)).toBeTruthy();
     expect(saveSoul).toHaveBeenNthCalledWith(1, '你是克制的架构评审助手。');
     expect(screen.getByText('12 / 2000 tokens')).toBeTruthy();
 
@@ -257,7 +257,7 @@ describe('TopicBrowser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
     expect(saveSoul).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm reset' }));
-    expect(await screen.findByText(/SOUL\.md reset to default/)).toBeTruthy();
+    expect(await screen.findByText(/Soul reset to default/)).toBeTruthy();
     expect(saveSoul).toHaveBeenNthCalledWith(2, defaultText);
     expect(editor.value).toBe(defaultText);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reset to default' }).disabled).toBe(true);
@@ -281,7 +281,7 @@ describe('TopicBrowser', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Soul' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Disk unavailable.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    const editor = await screen.findByLabelText<HTMLTextAreaElement>('SOUL.md content');
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('Soul content');
     expect(readSoul).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/Empty content falls back/)).toBeTruthy();
 

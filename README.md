@@ -46,10 +46,10 @@ uv run syvrio web
 
 ## 核心能力
 
-- **跨会话记忆与审阅**：正式记忆按主题存入本地 SQLite，保留来源会话、版本历史与原始日期精度；支持 `memorize`、`recall`、`correct`、`transition`、`deprecate`。Web 顶栏 **Documents** 浏览主题、全部记忆、画像、推断与 `SOUL.md` 人设，**Inbox** 统一审阅待审事实（Facts）、推断（Inferences）与维护建议（Suggestions），后台任务支持沉淀、Dream 画像更新与重复/矛盾维护扫描。
+- **跨会话记忆与审阅**：正式记忆按主题存入本地 SQLite，保留来源会话、版本历史与原始日期精度；支持 `memorize`、`recall`、`correct`、`transition`、`deprecate`。Web 顶栏 **Documents** 浏览主题、全部记忆、画像、推断与 Soul 人设，**Inbox** 统一审阅待审事实（Facts）、推断（Inferences）与维护建议（Suggestions），后台任务支持沉淀、Dream 画像更新与重复/矛盾维护扫描。
 - **多端并发与可控会话**：不同会话可并行生成，同一会话按队列顺序执行；支持侧栏搜索、置顶常用会话、归档与二次确认永久删除、上下文水球监控与自动压缩、`/undo` 回滚最近回合及原地编辑重发。
 - **附件与联网搜索**：每条消息最多 8 个文件（单个 20 MiB、合计 40 MiB），支持文档解析（可选 extra `documents`）与图片预览。联网搜索默认接入本地 `open-websearch`，也支持知乎站内/全网、AnySearch、Parallel MCP、SearXNG 自托管及 Tavily / Exa / You.com，详见 [联网搜索与抓取](docs/search.md)。
-- **本地优先与安全存储**：业务主库位于 `Vault/syvrio.sqlite3`，附件原件按 SHA-256 去重保存，可重建缓存位于 `Runtime/cache/`；API Key 统一存放在系统凭据库（无 keyring 的 Linux/WSL 使用 `systemd-creds` 加密）。支持 `Vault/export/` 只读 Git 导出与 `syvrio backup` / `syvrio restore` 完整备份还原，详见 [存储与恢复](docs/storage.md)。
+- **本地优先与安全存储**：业务主库位于 `Vault/syvrio.sqlite3`（含记忆、会话、画像、推断与 Soul 人设），附件原件按 SHA-256 去重保存，可重建缓存位于 `Runtime/cache/`；API Key 统一存放在系统凭据库（无 keyring 的 Linux/WSL 使用 `systemd-creds` 加密）。支持 `Vault/backups/` 定时 `.zip` 主库快照与 `syvrio backup` / `syvrio restore` 备份还原，详见 [存储与恢复](docs/storage.md)。
 
 ## 配置与常用命令
 
@@ -57,7 +57,7 @@ uv run syvrio web
 
 | 文件 | 覆盖范围 |
 | --- | --- |
-| `config.toml` | Vault、Runtime、Git、联网搜索、网页抓取与 `[web_share]` |
+| `config.toml` | Vault、Runtime、定时备份 `[backup]`、联网搜索、网页抓取与 `[web_share]` |
 | `models.toml` | 模型供应商、端点、默认模型及请求参数 |
 | `chat.toml` | 上下文窗口、压缩阈值、输出预留与工具预算 |
 | `memory.toml` | 检索与 embedding、自动召回、沉淀、维护与 Dream |
@@ -71,11 +71,11 @@ syvrio import ./notes          # 预览整理结果，加 --apply 写入
 syvrio pending                 # 查看待审项
 syvrio maintenance status      # 记忆维护状态（run 触发扫描）
 syvrio dream status            # Dream 画像与推断状态
-syvrio backup DEST             # 完整备份（syvrio restore DEST NEW_VAULT 还原）
+syvrio backup                  # 在线生成主库 .zip 快照（加 DEST 可做含附件离线完整备份）
 syvrio update                  # 检查并升级 PyPI 正式版
 ```
 
-常用会话内斜杠命令：`/new`、`/sessions`、`/rename`、`/model`、`/think`、`/context`、`/compact`、`/undo`、`/import`、`/topics`、`/pending`、`/inferences`、`/profile`、`/dream`、`/git`、`/update`、`/help`。
+常用会话内斜杠命令：`/new`、`/sessions`、`/rename`、`/model`、`/think`、`/context`、`/compact`、`/undo`、`/import`、`/topics`、`/pending`、`/inferences`、`/profile`、`/dream`、`/backup`、`/update`、`/help`。
 
 ### MCP 接入
 
@@ -96,9 +96,9 @@ MCP 提供检索、主题阅读、记忆写入/修正/弃用、待审处理与�
 | 文档 | 内容 |
 | --- | --- |
 | [Web 客户端指南](docs/web.md) | Web 交互、REST/SSE API、快捷键、Tailscale / ngrok 部署与自动更新 |
-| [配置与凭据指南](docs/configuration.md) | 4 份配置文件分工、供应商与凭据库管理、后台任务参数与 `SOUL.md` |
+| [配置与凭据指南](docs/configuration.md) | 4 份配置文件分工、供应商与凭据库管理、后台任务、定时备份与 Soul 人设 |
 | [联网搜索与抓取](docs/search.md) | open-websearch、知乎、AnySearch、Parallel MCP、SearXNG、路由策略与额度暂停 |
-| [存储与恢复](docs/storage.md) | SQLite 表布局、记忆维护、Git 阅读视图、完整备份还原与历史 Vault 导入 |
+| [存储与恢复](docs/storage.md) | SQLite 表布局、记忆维护、定时 `.zip` 快照、完整备份还原与历史 Vault 导入 |
 | [统一后端架构](docs/architecture.md) | 模块化单体分层、依赖边界、会话调度与资源生命周期 |
 | [测试规范与快速执行](docs/testing.md) | 测试分层、必跑门禁与本地提速执行指南 |
 | [离线评测指南](evals/README.md) | 本地记忆检索与联网搜索聚合质量评测 |

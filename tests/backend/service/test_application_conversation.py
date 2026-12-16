@@ -22,7 +22,6 @@ from syvrio.backend.modules.agent.service.context import ContextManager
 from syvrio.backend.modules.agent.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.modules.vault.sync import GitSyncService
 
 pytestmark = pytest.mark.agent
 
@@ -107,8 +106,7 @@ def test_turn_streams_in_order_and_binds_session(tmp_path):
 def test_application_owns_admitted_turns_across_views(tmp_path, monkeypatch, fail_queued_start):
     runtime, _ = build(tmp_path, [])
     runtime.model = GatedModel([AssistantTurn(content="answer") for _ in range(3)])
-    git = GitSyncService(runtime.service.config, runtime.service.paths)
-    owner = ApplicationService(runtime, runtime.service, git=git)
+    owner = ApplicationService(runtime, runtime.service)
     scheduling = owner.conversation.scheduling
 
     def new_channel():
@@ -117,7 +115,6 @@ def test_application_owns_admitted_turns_across_views(tmp_path, monkeypatch, fai
         return ApplicationService(
             sibling,
             runtime.service,
-            git=git,
             registry=scheduling.registry,
             settings_lock=scheduling.settings_lock,
         )

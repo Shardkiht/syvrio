@@ -4,7 +4,7 @@
 
 `main` 使用 SQLite 持久化。功能与修复从 `main` 建立短期分支，经 PR 和 CI 合入。
 
-验证读写边界可运行 `tests/backend/service/test_read_views.py`、`tests/backend/infra/test_chat_search.py` 和 `tests/backend/infra/test_export.py`。依赖测试还会检查模型循环、命令和 HTTP 视图是否直接依赖数据库。回执位于 `backend/modules/sessions/repo/receipts.py`，用户消息和送达确认在同一事务提交，回复独立写入。撤销持久化位于 `backend/modules/memory/repo/undo_store.py`。
+验证读写边界可运行 `tests/backend/service/test_read_views.py`、`tests/backend/infra/test_chat_search.py` 和 `tests/backend/infra/test_scheduled_backup.py`。依赖测试还会检查模型循环、命令和 HTTP 视图是否直接依赖数据库。回执位于 `backend/modules/sessions/repo/receipts.py`，用户消息和送达确认在同一事务提交，回复独立写入。撤销持久化位于 `backend/modules/memory/repo/undo_store.py`。
 
 业务读写统一经后端。查会话、召回记忆、查看候选和更改设置时，先看 `backend/entries/http/`（路由与 DTO）与 `backend/modules/`（各业务切片）；离线初始化、诊断启动和附件核验在 `backend/bootstrap/`。会话存储契约与实现在 `backend/modules/sessions/repo/`，SQLite 连接与事务在 `backend/infra/persistence/`，检索在 `backend/modules/retrieval/`，模型适配在 `backend/infra/llm/`，搜索在 `backend/modules/search/`，后台记忆任务在 `backend/modules/memory/background/`。依赖边界测试在 `tests/backend/service/test_application_architecture.py`。Web 组件与对应的交互测试同放在 `web/src/features/` 下。
 
@@ -18,11 +18,11 @@ Web 顶层窗口由 `useDialogNavigation` 管理，命令面板先展示，再�
 
 浏览会话时先绑定会话 ID，按游标读取历史，工具详情按记录 ID 读取。发送消息时再加载运行所需的完整会话。上下文用量只统计最近摘要和其后的有效消息，已提交的会话版本及模型计量条件相同时可复用结果。长对话分词在进程内共用至多四个工作线程。
 
-向量与网页搜索结果独立存放在 `Runtime/cache/vectors.sqlite3` 和 `Runtime/cache/web-search.sqlite3`。新数据库直接创建当前表和索引。开发库结构变更时，停服后单独调整数据并验证。主库存储搜索供应商暂停和本机 Git 同步状态。完整备份包含主库、被引用的附件原件和可选的 SOUL.md。恢复时保留供应商暂停，并清空本机 Git 状态。聊天记录追加、分页和沉淀进度只访问主库。思考和工具预览随消息行保存，分页按需读取正文。附件只保留消息引用表；上传占用按哈希在进程内计数。
+向量与网页搜索结果独立存放在 `Runtime/cache/vectors.sqlite3` 和 `Runtime/cache/web-search.sqlite3`。新数据库直接创建当前表和索引；既有 Vault 升级时由 `database.py` 自动幂等补齐 `soul` 与 `backup_state` 表，并在 `open_vault` 时无感导入旧版 `SOUL.md`（保留原文件）。主库存储搜索供应商暂停、Soul 人设与定时备份状态。完整目录备份包含主库与被引用的附件原件；定时 `.zip` 快照仅包含主库与校验清单（不含附件原件），写入 `Vault/backups/`。恢复时保留供应商暂停，并清空 `backup_state` 与清理队列。聊天记录追加、分页和沉淀进度只访问主库。思考和工具预览随消息行保存，分页按需读取正文。附件只保留消息引用表；上传占用按哈希在进程内计数。
 
-沉淀任务按下一条有效用户消息推进。Dream 固定的证据提交号在 `jobs.evidence_commit`，阶段、预算与游标在同一行的 `checkpoint`，重启时一起恢复。现有记忆的更正、上下文补全和状态变更统一经 `MemoryStore.save_revision` 写入；模型仍通过 `correct` 纠错、`deprecate` 弃用。事实变更与撤销共用 `audit`，撤销行通过 `reverts` 引用原操作。审计存储根据显式变更字段和撤销引用提供有效变更与公开审计，Git 负责渲染文件。撤销通过证据版本存储检查未完成任务持有的读视图，使用与历史读取相同的可见性规则。
+沉淀任务按下一条有效用户消息推进。Dream 固定的证据提交号在 `jobs.evidence_commit`，阶段、预算与游标在同一行的 `checkpoint`，重启时一起恢复。现有记忆的更正、上下文补全和状态变更统一经 `MemoryStore.save_revision` 写入；模型仍通过 `correct` 纠错、`deprecate` 弃用。事实变更与撤销共用 `audit`，撤销行通过 `reverts` 引用原操作。撤销通过证据版本存储检查未完成任务持有的读视图，使用与历史读取相同的可见性规则。
 
-日常客户端从部署配置发现同一个物理 Vault 的常驻后端。后端绑定 Runtime 并取得独占租约，接收请求前按持久化清理队列回收未被引用的附件并清理暂存目录。领域存储的写入通过 `backend/infra/persistence/database.py` 协调。`backend/modules/vault/export.py` 从只读事务渲染 Git 视图；`backend/infra/persistence/backup.py` 处理完整备份与恢复。首次使用请配置空目录。[存储与恢复](storage.md)。旧 Vault 可通过离线脚本预演和导入，参数及备份布局见同一文档。
+日常客户端从部署配置发现同一个物理 Vault 的常驻后端。后端绑定 Runtime 并取得独占租约，接收请求前按持久化清理队列回收未被引用的附件并清理暂存目录。领域存储的写入通过 `backend/infra/persistence/database.py` 协调。`backend/modules/vault/backup.py` 与 `backend/modules/jobs/scheduler.py` 负责定期和手动 `.zip` 快照；`backend/infra/persistence/backup.py` 处理完整目录备份以及目录/`.zip` 还原。首次使用请配置空目录。[存储与恢复](storage.md)。旧 Vault 可通过离线脚本预演和导入，参数及备份布局见同一文档。
 
 永久删除归档会话时，同一事务核对事实来源、消费关联候选并排队清理原件。后端在提交后回收无引用文件，重启后重试未完成的清理。附件核验覆盖活动会话和归档会话。
 
@@ -40,7 +40,7 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
 
-Vite 开发网页的浏览器标签使用黄色 DEV 图标；正式构建保留 Syvrio 图标。本地只运行一套 SQLite 开发部署。浏览器固定访问 `http://127.0.0.1:7987/`，Vite 通过回环地址的 8746 端口将 API 请求转给同一部署的 Web 网关。开发与生产共用默认网关端口 `8746`，分别使用独立的 Vault、Runtime 和配置。上传原件按 SHA-256 在会话间共享，消息保存各自的文件名和引用，最后一个会话引用删除后释放原件。数据保存于 Vault 的 `attachments/`，该目录由 Vault 自己的 Git 设置忽略。备份或搬机时，复制整个 Vault 以保留上传原件。
+Vite 开发网页的浏览器标签使用黄色 DEV 图标；正式构建保留 Syvrio 图标。本地只运行一套 SQLite 开发部署。浏览器固定访问 `http://127.0.0.1:7987/`，Vite 通过回环地址的 8746 端口将 API 请求转给同一部署的 Web 网关。开发与生产共用默认网关端口 `8746`，分别使用独立的 Vault、Runtime 和配置。上传原件按 SHA-256 在会话间共享，消息保存各自的文件名和引用，最后一个会话引用删除后释放原件。数据保存于 Vault 的 `attachments/`；定时 `.zip` 快照不打包附件，完整搬机时使用 `syvrio backup <目录>` 或直接复制整个 Vault 以保留上传原件。
 
 本地配置按入口、模型、聊天和记忆分组。所有客户端加载内置 TOML 后按字段应用本地覆盖。在线修改模型、上下文预算或 Web 分享设置统一经过 `backend.infra.config.update_config`，由它在写盘后更新运行配置及增量保存基线。模型重载由设置用例决定。配置格式、示例和缺失文件行为见 [配置与凭据指南](configuration.md)。
 
@@ -70,12 +70,10 @@ Dream 状态包含暂停原因、当前能否手动运行及操作提示。状�
 - Web 和 TUI 的 `/import` 打开本机的多文件选择器。Web 的圆形加号共用同一个选择器，文档和图片先加入草稿，发送后再由模型结合用户要求阅读或提炼记忆。聊天命令由共享命令目录提供。独立的 `syvrio import` 可以在终端批量整理已有资料。Web 模型面板一次加载可见目录，未输入搜索词或类型筛选时在顶部 **Recent** 分区优先展示最近使用的最多 5 个模型（按当前使用 → 上次使用 → 上上次使用排序，由 `models.toml` 的 `recent_models` 与 `SettingsManager.model_choices()` 的 `recent` 标记驱动），与下方 **All models** 以分割线分隔；输入关键词直接筛选，右侧按钮重新拉取。供应商密钥或地址保存成功后使目录失效，已取消请求的响应不能覆盖新目录。设置与主题浏览弹窗共用 680 × 656 像素外框，屏幕空间不足时缩小。切换页签时外框和顶部导航保持原位，长内容在页签内滚动。窄屏导航分为两行。
 - 设置向导和聊天通过 `llm.client.reasoning_values` 获取档位与顺序。向导用本次输入的凭据读取同一份模型目录，优先采用厂商声明，缺失时使用协议预设。auto 优先列出。会话记录的思考附件可在 Runtime 中保存，单个附件损坏不会阻止会话正文加载。
 - 模型结束时只返回思考内容、没有最终正文，客户端会显示失败原因，已收到的思考仍可在会话里查看。中间回合只返回工具调用时，继续执行工具并等待最终回答。
-- 回复失败时，会话保存本回合已经收到的内容和脱敏错误，刷新后可查看。刷新恰逢回合结束会从磁盘读取历史。会话默认归档。只读视图可立即释放；目标会话的写入、队列和后台任务会阻止归档。会话归档由 `sessions.archived` 标记，拒绝的候选由 `candidates.state` 保存。检索、Git 导出和后台调度排除归档内容。
+- 回复失败时，会话保存本回合已经收到的内容和脱敏错误，刷新后可查看。刷新恰逢回合结束会从磁盘读取历史。会话默认归档。只读视图可立即释放；目标会话的写入、队列和后台任务会阻止归档。会话归档由 `sessions.archived` 标记，拒绝的候选由 `candidates.state` 保存。检索和后台调度排除归档内容。
 - 终端编辑待审记忆或推断后通过常驻后端保存。编辑推断后选中新建的已确认记录，保留原记录及其来源。`/profile` 展示完整的已发布画像，重新生成使用 `/dream`。
 
 搜索适配器保留厂商实际返回的全部摘要。路由不做自定义相关性评分或内容重排：单 provider 保持适配器顺序，多 provider 按优先级逐轮交错，URL 规范化后稳定去重再截断；普通搜索按去重后的数量决定停止或回退，compare 仍争取两家非空返回。指定引擎时由路由选择支持该引擎操作的服务，多引擎结果只记录可确定的来源。抓取结果通过 `content_kind` 和 `truncated` 区分正文、摘录与截断。排查全文抓取时应同时检查后备服务是否被尝试。
-
-Vault 的手动提交从 Git 层读取完整的活动文件差异。`backend/modules/vault/commit_summary.py` 按当前模型窗口保留文件统计、分配各文件的节选空间。自动 Git 同步使用本地提交说明。
 
 ## 记忆写入与审核
 
@@ -105,7 +103,7 @@ Web 和 TUI 的 `/update` 共用常驻后端的版本检查、安装确认和任
 
 更新阶段和下载字节数由 `backend/modules/updates/installer.py` 在实际操作处上报。CLI 将阶段写入标准错误。Web 和 TUI 发起的更新由独立任务把最新进度原子写入 `job.json`，两端通过 `/api/update/status` 读取。任务完成或失败后，状态文件保存最终结果。Web 以当前页面构建时的包版本与后端运行版本判断是否需要刷新。打开 About 时，只在本次面板跟进的更新完成后显示成功消息。
 
-后台任务的目标约定见 [项目规范](../AGENTS.md#后台任务的不可变读视图)。Dream 整轮共用启动时的输入，结果和游标原子提交。已确认推断保留其地位与原始来源版本。验收 Git 同步时，在取完视图后修改业务数据，核对本次提交的差异、说明和内容都属于原视图，新写入在下一轮可见。
+后台任务的目标约定见 [项目规范](../AGENTS.md#后台任务的不可变读视图)。Dream 整轮共用启动时的输入，结果和游标原子提交。已确认推断保留其地位与原始来源版本。定时备份通过 SQLite backup API 在线热备一致快照并校验完整性和外键，写入临时文件后再原子替换到 `Vault/backups/`。
 
 ## 回归入口
 

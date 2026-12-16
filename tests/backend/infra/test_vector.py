@@ -15,7 +15,6 @@ from syvrio.backend.modules.memory.service import core as service_module
 from syvrio.backend.modules.retrieval.models import SearchHit
 from syvrio.backend.modules.retrieval.repo import HybridRetriever, KeywordRetriever, VectorRetriever
 from syvrio.backend.modules.vault.files import initialize_vault
-from syvrio.backend.modules.vault.sync import GitSyncService
 
 pytestmark = pytest.mark.retrieval
 
@@ -800,38 +799,17 @@ def test_api_endpoint_change_rebuilds_persisted_vectors_for_same_model(
     assert served == [(endpoint_b, ("pear",))]
 
 
-def test_vector_cache_is_outside_vault_git_worktree(tmp_path):
+def test_vector_cache_is_outside_vault_dir(tmp_path):
     from syvrio.backend.modules.memory.service.core import MemoryService
 
     config = Config(vault=tmp_path / "vault", retrieval=RetrievalConfig(method="keyword"))
     service = MemoryService(config)
-    git = GitSyncService(config, service.paths)
-    initialize_vault(git, service.initialize_files)
+    initialize_vault(service.paths, service.initialize_files)
     service.note("喜欢清淡、像茶的风味")
-    git.commit(push=False)
     retriever = persisted_vector(service.store, FakeEmbedder(GROUPS))
     retriever.sync()
-    assert vector_rows(service.paths) and not git.is_dirty()
-    assert not git.repo.has_changes()
+    assert vector_rows(service.paths)
     assert not (config.vault / ".syvrio").exists()
-
-
-def test_init_vault_preserves_user_gitignore_without_final_newline(tmp_path):
-    from syvrio.backend.modules.memory.service.core import MemoryService
-
-    config = Config(vault=tmp_path / "vault", retrieval=RetrievalConfig(method="keyword"))
-    service = MemoryService(config)
-    service.store.ensure()
-    gitignore = config.vault / "export" / ".gitignore"
-    gitignore.parent.mkdir()
-    gitignore.write_bytes(b"*.log")
-
-    git = GitSyncService(config, service.paths)
-    initialize_vault(git, service.initialize_files)
-
-    assert gitignore.read_bytes() == b"*.log\n/attachments/\n/archived/\n"
-    initialize_vault(git, service.initialize_files)
-    assert gitignore.read_bytes() == b"*.log\n/attachments/\n/archived/\n"
 
 
 def test_duplicate_id_cannot_enter_second_topic(tmp_path):

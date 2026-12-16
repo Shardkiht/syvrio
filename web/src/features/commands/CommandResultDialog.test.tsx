@@ -27,19 +27,33 @@ describe('command results', () => {
     expect(screen.queryByText('irrelevant field')).toBeNull();
   });
 
-  it('formats Git timestamps and preserves a legacy text-only response', () => {
-    const raw = '2026-04-02T08:00:00+00:00';
-    const read = (data: CommandResponse['data']) => resultPanelFor(response('git', {
-      intent: 'git_status', data, message: 'modified: 2',
+  it('formats backup status groups and exposes manual backup action', () => {
+    const raw = '2026-12-16T04:00:00+00:00';
+    const panel = resultPanelFor(response('backup', {
+      intent: 'backup_status',
+      message: 'enabled: True',
+      data: {
+        status: {
+          enabled: true,
+          schedule: 'Every 7 days at 04:00',
+          keep: 4,
+          backup_count: 2,
+          latest_file: 'syvrio-20261216-040000.zip',
+          last_backup_at: raw,
+          next_backup_at: '2026-12-23T04:00:00+00:00',
+          last_status: 'ok',
+        },
+      },
     }));
-    const props = { title: '', onRun: vi.fn(), onClose: vi.fn() };
-    const { rerender } = render(<CommandResultDialog {...props} panel={read({
-      status: { branch: 'sample-branch', modified: 2, last_commit_at: raw },
-    })} />);
-    expect(screen.getByText('Modified files').nextElementSibling?.textContent).toBe('2');
-    expect(screen.getByText('Last commit').nextElementSibling?.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-    rerender(<CommandResultDialog {...props} panel={read(null)} />);
-    expect(screen.getByText('modified: 2')).toBeTruthy();
+    const run = vi.fn();
+    render(<CommandResultDialog panel={panel} title="" onRun={run} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'Backup status' })).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['Schedule', 'Snapshots']);
+    expect(screen.getByText('Every 7 days at 04:00')).toBeTruthy();
+    expect(screen.getByText('syvrio-20261216-040000.zip')).toBeTruthy();
+    expect(screen.getByText('Last backup').nextElementSibling?.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Back up now' }));
+    expect(run).toHaveBeenCalledWith('/backup run');
   });
 
   it('reads the full article while keeping document links and images inert', () => {
@@ -57,26 +71,6 @@ describe('command results', () => {
     expect(screen.getByText('2 facts')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Run Dream' })).toBeTruthy();
     expect(run).not.toHaveBeenCalled();
-  });
-
-  it('retains the separate sync action, displays progress and permits retry after failure', async () => {
-    let reject!: (error: Error) => void;
-    const run = vi.fn().mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }))
-      .mockResolvedValueOnce(undefined);
-    const close = vi.fn();
-    const panel = resultPanelFor(response('git', { intent: 'git_status', data: { status: { initialized: false } } }));
-    render(<CommandResultDialog panel={panel} title="" onRun={run} onClose={close} />);
-    const dialog = screen.getByRole('dialog');
-    fireEvent.keyDown(dialog, { ctrlKey: true, key: 's' });
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Working…' }).disabled).toBe(true);
-    fireEvent.keyDown(dialog, { ctrlKey: true, key: 's' });
-    expect(run.mock.calls).toEqual([['/git sync']]);
-    await act(async () => reject(new Error('Connection lost.')));
-    expect(screen.getByRole('alert').textContent).toBe('Connection lost.');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Synchronize' })));
-    expect(run).toHaveBeenCalledTimes(2);
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(close).toHaveBeenCalledOnce();
   });
 
   it('keeps command errors literal even when the failed command normally opens an article', () => {

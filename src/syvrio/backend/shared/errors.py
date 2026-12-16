@@ -29,6 +29,9 @@ class ErrorMessage:
     ARCHIVE_THIS_CONVERSATION_BEFORE_PERMANENTLY_DELETING_IT = (
         "Archive this conversation before permanently deleting it."
     )
+    BACKUP_DESTINATION_CONFLICTS_WITH_STATUS = (
+        "Cannot specify both a destination directory and --status."
+    )
     ATTACHMENT_NOT_FOUND_IN_THIS_MESSAGE = "Attachment not found in this message."
     ATTACHMENT_REQUEST_EXCEEDS_THE_BATCH_LIMIT = "Attachment request exceeds the batch limit."
     AT_MOST_PROVIDERS = "at most {} providers"
@@ -68,7 +71,7 @@ class ErrorMessage:
     CONFIRM_A_SPECIFIC_STABLE_RELEASE = "Confirm a specific stable release."
     CONFIRM_BEFORE_ADDING_A_MEMORY = "Confirm before adding a memory."
     CONFIRM_BEFORE_CHANGING_A_MEMORY = "Confirm before changing a memory."
-    CONFIRM_BEFORE_SAVING_SOUL = "Confirm before saving SOUL.md."
+    CONFIRM_BEFORE_SAVING_SOUL = "Confirm before saving Soul."
     CONFIRM_DELETION_OF_THE_SAVED_API_KEY = "Confirm deletion of the saved API key."
     CONNECTION_TO_THE_RESIDENT_WAS_INTERRUPTED = "Connection to the resident was interrupted."
     CONTEXT_FIELD_ALREADY_HAS_A_VALUE = "Context field {} already has a value."
@@ -279,7 +282,7 @@ class ErrorMessage:
         "Source does not identify a unique user message."
     )
     SOUL_FILE_CANNOT_BE_A_SYMLINK = "SOUL.md cannot be a symbolic link."
-    SOUL_TEXT_CONTAINS_NULL_BYTES = "SOUL.md cannot contain NUL bytes."
+    SOUL_TEXT_CONTAINS_NULL_BYTES = "Soul text cannot contain NUL bytes."
     STOPPED_BY_USER = "Stopped by user"
     STRICT_STRATEGY_REQUIRES_AT_LEAST_ONE_PROVIDER = (
         "strict strategy requires at least one provider"

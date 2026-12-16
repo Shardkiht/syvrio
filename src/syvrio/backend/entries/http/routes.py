@@ -25,7 +25,6 @@ from syvrio.backend.shared.command_catalog import parse_command
 
 from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.errors import ConversationError
-from ...infra.system.gitops import GitError
 from ...shared.errors import ErrorCode, ErrorMessage, UnknownOperationError
 from ...shared.http_contracts import APIError, view_key
 from .channel import APIChannel
@@ -165,8 +164,8 @@ def create_api(
                     else ErrorMessage.UNKNOWN_OPERATION
                 )
                 raise APIError(ErrorCode.NOT_FOUND, detail, 404) from exc
-            except (TypeError, ValueError, GitError) as exc:
-                # 参数 ValueError 与 GitError 的 message 可读，TypeError 等技术异常不透出原文。
+            except (TypeError, ValueError) as exc:
+                # 参数 ValueError 的 message 可读，TypeError 等技术异常不透出原文。
                 message = (
                     "Invalid operation parameters." if isinstance(exc, TypeError) else str(exc)
                 )

@@ -154,17 +154,6 @@ APP_CSS = """
     .profile-status.stale { color: #d1a05a; }
     #profile-meta { height: auto; color: #858585; }
     #profile-hint { height: auto; color: $warm; margin-top: 1; }
-    GitScreen, GitConfirmScreen { align: center middle; background: #0d0d0d 75%; }
-    #git-card { width: 72; max-width: 92%; height: auto; max-height: 85%; background: $panel; border: round #484848; padding: 1 2; }
-    #git-body { height: auto; max-height: 55vh; min-height: 8; padding: 0 1; background: $bg; }
-    #git-content { height: auto; width: 1fr; color: #d5d5d5; }
-    #git-action { height: 1; color: $accent; margin-top: 1; }
-    #git-confirm { height: auto; color: #d5d5d5; }
-    GitConfirmScreen #git-card { width: 68; height: auto; max-height: 85%; }
-    #git-confirm-body { height: auto; max-height: 35vh; min-height: 3; }
-    #git-confirm-actions { height: 1; margin-top: 1; }
-    #git-confirm-actions Button { height: 1; min-width: 0; border: none; background: #242424; color: #d4d4d4; margin-right: 1; padding: 0 2; }
-    #git-confirm-actions Button:hover, #git-confirm-actions Button:focus { background: #303030; color: $accent; }
     #pick-card { width: 64; height: auto; max-height: 70%; background: $panel; border: round #484848; padding: 1 2; }
     SessionPickerScreen #pick-card { max-width: 92%; max-height: 85%; }
     #picker-input, #pick-search, #pick-input { width: 1fr; background: #171717; color: #dedede; border: round #414141; }

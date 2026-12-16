@@ -46,10 +46,10 @@ uv run syvrio web
 
 ## Key capabilities
 
-- **Cross-session memory & review**: Formal facts live in local SQLite with source links, revision history and preserved date precision (`memorize`, `recall`, `correct`, `transition`, `deprecate`). In Web, **Documents** browses topics, all memories, profiles, inferences and `SOUL.md`, while **Inbox** unifies pending Facts, Inferences and Maintenance suggestions with background distillation, Dream and duplicate/conflict scans.
+- **Cross-session memory & review**: Formal facts live in local SQLite with source links, revision history and preserved date precision (`memorize`, `recall`, `correct`, `transition`, `deprecate`). In Web, **Documents** browses topics, all memories, profiles, inferences and Soul persona, while **Inbox** unifies pending Facts, Inferences and Maintenance suggestions with background distillation, Dream and duplicate/conflict scans.
 - **Concurrent sessions & control**: Different sessions stream in parallel while messages in the same session queue in order. Supports sidebar search, pinning frequent chats, archiving with confirmed permanent delete, context usage meter and auto-compaction, `/undo` rollback and in-place edit/resend.
 - **Attachments & web search**: Attach up to 8 local files per message (20 MiB each, 40 MiB total), with document parsing (optional `documents` extra) and image preview. Web search defaults to local `open-websearch` and also supports Zhihu, AnySearch, Parallel MCP, self-hosted SearXNG, Tavily, Exa and You.com — see [Web search & fetch](docs/search.md).
-- **Local-first storage & backup**: Primary state lives in `Vault/syvrio.sqlite3`, uploaded files deduplicate by SHA-256, and rebuildable caches live under `Runtime/cache/`. API keys are stored in the OS credential store (or `systemd-creds` on Linux/WSL without a keyring). Supports read-only Git exports under `Vault/export/` and full `syvrio backup` / `syvrio restore` — see [Storage & recovery](docs/storage.md).
+- **Local-first storage & backup**: Primary state lives in `Vault/syvrio.sqlite3` (memories, sessions, profile, inferences and Soul persona), uploaded files deduplicate by SHA-256, and rebuildable caches live under `Runtime/cache/`. API keys are stored in the OS credential store (or `systemd-creds` on Linux/WSL without a keyring). Supports scheduled nightly `.zip` snapshots under `Vault/backups/` and `syvrio backup` / `syvrio restore` — see [Storage & recovery](docs/storage.md).
 
 ## Configuration & common commands
 
@@ -57,7 +57,7 @@ The default config entry is `~/.syvrio/config.toml` (override via `--config` or 
 
 | File | Scope |
 | --- | --- |
-| `config.toml` | Vault, Runtime, Git, web search, fetch and `[web_share]` |
+| `config.toml` | Vault, Runtime, scheduled `[backup]`, web search, fetch and `[web_share]` |
 | `models.toml` | Model providers, endpoints, active model and request options |
 | `chat.toml` | Context window, compaction threshold, output reserve and tool budgets |
 | `memory.toml` | Retrieval & embeddings, auto-recall, distillation, maintenance and Dream |
@@ -71,11 +71,11 @@ syvrio import ./notes          # Preview extracted entries; add --apply to save
 syvrio pending                 # Inspect pending review items
 syvrio maintenance status      # Memory maintenance status (run to scan)
 syvrio dream status            # Dream profile & inference status
-syvrio backup DEST             # Full backup (syvrio restore DEST NEW_VAULT)
+syvrio backup                  # Create an online .zip DB snapshot (pass DEST for full offline copy)
 syvrio update                  # Check and install PyPI releases
 ```
 
-Common in-chat slash commands: `/new`, `/sessions`, `/rename`, `/model`, `/think`, `/context`, `/compact`, `/undo`, `/import`, `/topics`, `/pending`, `/inferences`, `/profile`, `/dream`, `/git`, `/update`, `/help`.
+Common in-chat slash commands: `/new`, `/sessions`, `/rename`, `/model`, `/think`, `/context`, `/compact`, `/undo`, `/import`, `/topics`, `/pending`, `/inferences`, `/profile`, `/dream`, `/backup`, `/update`, `/help`.
 
 ### MCP integration
 
@@ -96,9 +96,9 @@ MCP exposes recall, topic reading, memory mutations, review actions and web sear
 | Guide | Topics |
 | --- | --- |
 | [Web client guide](docs/web.md) | Web UX, REST/SSE API, shortcuts, Tailscale/ngrok deployment & updates |
-| [Configuration & credentials](docs/configuration.md) | 4-file TOML layout, providers & keyring/systemd-creds, background limits & `SOUL.md` |
+| [Configuration & credentials](docs/configuration.md) | 4-file TOML layout, providers & keyring/systemd-creds, background limits, scheduled backups & Soul |
 | [Web search & fetch](docs/search.md) | open-websearch, Zhihu, AnySearch, Parallel MCP, SearXNG, routing & quota pauses |
-| [Storage & recovery](docs/storage.md) | SQLite layout, memory maintenance, Git export, backup/restore & legacy import |
+| [Storage & recovery](docs/storage.md) | SQLite layout, memory maintenance, scheduled `.zip` snapshots, backup/restore & legacy import |
 | [Backend architecture](docs/architecture.md) | Modular monolith layers, dependency boundaries, scheduling & lifecycles |
 | [Testing & fast local runs](docs/testing.md) | Test tiers, required gates & fast local iteration tips |
 | [Offline evaluations](evals/README.md) | Local memory retrieval & web search aggregation benchmarks |

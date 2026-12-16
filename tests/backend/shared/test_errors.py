@@ -16,7 +16,6 @@ from syvrio.backend.infra.llm.client import ChatModelError
 from syvrio.backend.infra.observability.diagnostics import record_once
 from syvrio.backend.infra.persistence.database import DatabaseError
 from syvrio.backend.infra.persistence.documents import DocumentError
-from syvrio.backend.infra.system.gitops import GitError
 from syvrio.backend.modules.memory.service.extractor import ExtractorError
 from syvrio.backend.modules.search.models import ProviderError
 from syvrio.backend.modules.updates.installer import UpdateError
@@ -30,7 +29,6 @@ CASES = [
     (ChatModelError, RuntimeError),
     (DocumentError, ValueError),
     (ExtractorError, RuntimeError),
-    (GitError, RuntimeError),
     (DatabaseError, ValueError),
     (UpdateError, ValueError),
     (ProviderError, Exception),

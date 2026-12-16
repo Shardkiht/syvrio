@@ -17,7 +17,6 @@ from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.memory.service.extractor import StaticExtractor
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.vault.files import initialize_vault
-from syvrio.backend.modules.vault.sync import GitSyncService
 from tests.support.storage import rejected, rows
 
 pytestmark = pytest.mark.memory
@@ -148,15 +147,12 @@ def test_queue_question_and_payload_cannot_store_credentials(tmp_path):
     assert not svc.pending() and not svc.store.entries()
 
 
-def test_init_creates_vault_git_and_readme(tmp_path):
+def test_init_creates_vault_database(tmp_path):
     service = make_service(tmp_path)
-    git = GitSyncService(service.config, service.paths)
-    initialize_vault(git, service.initialize_files)
+    initialize_vault(service.paths, service.initialize_files)
     vault = tmp_path / "vault"
     assert (vault / "syvrio.sqlite3").is_file()
-    assert (vault / "export" / ".git").is_dir()
-    assert b"/attachments/" in (vault / "export" / ".gitignore").read_bytes().splitlines()
-    assert git.history(limit=5)[0]["subject"] == "memory: 初始化记忆库"
+    assert not (vault / "export").exists()
 
 
 def test_undo_rejection_restores_original_candidate(tmp_path):
@@ -171,30 +167,6 @@ def test_undo_rejection_restores_original_candidate(tmp_path):
     assert rejected(service.queue) == [candidate]
     journal.restore()
     assert service.pending() == [candidate] and not rejected(service.queue)
-
-
-def test_reopening_vault_preserves_user_ignore_rules_and_excludes_uploads(tmp_path):
-    service = make_service(tmp_path)
-    git = GitSyncService(service.config, service.paths)
-    initialize_vault(git, service.initialize_files)
-    vault = service.config.vault
-    path = git.repo.path / ".gitignore"
-    prior = b"# private rules\r\n*.local\r\n!/attachments/"
-    path.write_bytes(prior)
-    upload = vault / "attachments" / "sample.txt"
-    upload.parent.mkdir()
-    upload.write_bytes(b"private document")
-    (vault / "sample.txt").write_bytes(b"ordinary vault file")
-    MemoryService(service.config)
-    assert path.read_bytes() == prior
-    git.ensure_ignore_rules()
-    expected = prior + b"\r\n/attachments/\r\n/archived/\r\n"
-    assert path.read_bytes() == expected
-    git.repo.stage_all()
-    staged = git.repo.staged_paths()
-    assert "sample.txt" not in staged and "attachments/sample.txt" not in staged
-    git.ensure_ignore_rules()
-    assert path.read_bytes() == expected
 
 
 @pytest.mark.parametrize("override", [None, "我喜欢深烘咖啡"])
@@ -240,39 +212,6 @@ def test_invalid_approval_keeps_original_and_all_files(tmp_path, value):
     assert not svc.current_facts() and not rows(svc.paths, "audit")
 
 
-def test_commit_generates_fallback_summary_and_history(tmp_path):
-    service = make_service(tmp_path)
-    git = GitSyncService(service.config, service.paths)
-    initialize_vault(git, service.initialize_files)
-    service.note("使用 手冲滤纸", topic="devices")
-
-    result = git.commit(push=False)
-
-    assert result["committed"]
-    assert result["summary"].startswith("memory:")
-    assert result["hash"]
-    assert git.history(1)[0]["hash"] == result["hash"]
-
-    again = git.commit(push=False)
-    assert not again["committed"]
-
-
-def test_push_without_remote_reports_error_but_keeps_commit(tmp_path):
-    # 回归：push 失败不再抛异常掩盖已完成的本地提交。
-    service = make_service(tmp_path)
-    git = GitSyncService(service.config, service.paths)
-    initialize_vault(git, service.initialize_files)
-    service.note("一条记录", topic="misc")
-    git.commit(push=False)
-    service.note("另一条记录", topic="misc")
-
-    result = git.commit(push=True)
-
-    assert result["committed"] and result["hash"]
-    assert result["pushed"] is False
-    assert "remote" in result["push_error"]
-
-
 def test_recall_and_read_topic_return_structured_active_facts(tmp_path):
     service = make_service(tmp_path)
     wanted = service.note("喜欢清淡风味", topic="preferences")
@@ -315,21 +254,6 @@ def test_recall_decodes_matched_context_once(tmp_path, filtered):
     assert service.current_field("口味").context.location == "展馆"
 
 
-def test_commit_push_failure_does_not_hide_commit(tmp_path):
-    # auto_push 但无 remote：本地提交必须成功返回 hash，push 失败只记录在 push_error。
-    config = Config(vault=tmp_path / "vault", llm=LLMConfig(), auto_push=True)
-    service = MemoryService(config)
-    git = GitSyncService(service.config, service.paths)
-    initialize_vault(git, service.initialize_files)
-    service.note("一条记录", topic="misc")
-
-    result = git.commit()
-
-    assert result["committed"] and result["hash"]
-    assert result["pushed"] is False
-    assert "remote" in result["push_error"]
-
-
 def test_load_persona_falls_back_to_gbk(tmp_path):
     # 记事本 ANSI（GBK）保存的 SOUL.md 不应炸掉整轮对话。
     from syvrio.backend.modules.vault.files import load_persona
@@ -349,20 +273,6 @@ def test_load_persona_missing_or_empty(tmp_path):
     assert load_persona(vault) == ""
     (vault / "SOUL.md").write_text("   \n", encoding="utf-8")
     assert load_persona(vault) == ""
-
-
-def test_commit_pending_changes_auto_commits_without_llm(tmp_path):
-    # 启动检查：有未提交变更时自动提交（不 push、不调 LLM），无变更时返回 None。
-    service = make_service(tmp_path)
-    git = GitSyncService(service.config, service.paths)
-    initialize_vault(git, service.initialize_files)
-    assert git.commit_pending_changes() is None  # 干净库
-
-    service.note("启动前未提交的一条", topic="misc")
-    commit = git.commit_pending_changes()
-    assert commit
-    assert not git.repo.has_changes()
-    assert any("自动提交" in item["subject"] for item in git.history(3))
 
 
 @pytest.mark.parametrize(

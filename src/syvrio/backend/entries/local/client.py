@@ -195,11 +195,5 @@ class ResidentClient:
     def topics(self):
         return self.call("topics")
 
-    def history(self, limit):
-        return self.call("history", limit=limit)
-
-    def commit(self, push=None):
-        return self.call("commit", push=push)
-
     def status(self):
         return self.call("status")

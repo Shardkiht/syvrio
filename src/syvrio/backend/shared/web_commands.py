@@ -47,8 +47,10 @@ WEB_CAPABILITIES: dict[str, WebCapability] = {
     ),
     "summary": WebCapability(SERVER, "summary"),
     "status": WebCapability(SERVER, "status"),
-    "git": WebCapability(
-        SERVER, "git_status", note="Status by default; /git sync runs a sync after confirmation."
+    "backup": WebCapability(
+        SERVER,
+        "backup_status",
+        note="Status by default; /backup run creates a compressed snapshot after confirmation.",
     ),
     "model": WebCapability(SERVER, "model", shortcut="Alt+M"),
     "think": WebCapability(SERVER, "think"),

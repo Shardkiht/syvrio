@@ -1,15 +1,15 @@
 vault = "~/.syvrio/vault"
 runtime = "~/.syvrio/runtime"
-auto_push = false
 
 [web_share]
 domain = ""
 github_user_id = ""
 
-[git]
-auto_sync = true
-sync_time = "03:00"
-retry_interval_minutes = 30
+[backup]
+enabled = true
+interval_days = 7
+time = "04:00"
+keep = 4
 
 [search]
 enabled = true

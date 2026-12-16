@@ -1,0 +1,161 @@
+"""主库在线热备、.zip 快照打包、滚动清理与调度状态持久化。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import zipfile
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ..... import __version__
+from ....infra.observability.diagnostics import record_event
+from ....infra.persistence.backup import DATABASE_FILENAME, MANIFEST_FILENAME
+from ....infra.persistence.database import (
+    database_path,
+    encode,
+    require_current_schema,
+    transaction,
+)
+from ....shared.paths import SyvrioPaths
+from ....shared.time import serialize_timestamp
+
+SNAPSHOT_NAME_RE = re.compile(r"^syvrio-\d{8}-\d{6}(?:-\d+)?\.zip$")
+
+
+def backups_dir(paths: SyvrioPaths) -> Path:
+    return paths.vault_dir / "backups"
+
+
+def list_snapshots(paths: SyvrioPaths) -> list[Path]:
+    """按文件名（时间戳）降序返回 vault/backups 下的合法快照文件。"""
+    directory = backups_dir(paths)
+    if directory.is_symlink() or not directory.is_dir():
+        return []
+    files = [
+        item
+        for item in directory.iterdir()
+        if item.is_file() and not item.is_symlink() and SNAPSHOT_NAME_RE.match(item.name)
+    ]
+    files.sort(key=lambda item: item.name, reverse=True)
+    return files
+
+
+def read_backup_state(paths: SyvrioPaths) -> dict:
+    if not database_path(paths).is_file():
+        return {}
+    try:
+        with transaction(paths, write=False) as db:
+            row = db.execute("SELECT state FROM backup_state WHERE singleton=1").fetchone()
+        if not row:
+            return {}
+        data = json.loads(row["state"])
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        record_event("degraded.backup_state", exc)
+        return {}
+
+
+def write_backup_state(paths: SyvrioPaths, state: dict) -> None:
+    try:
+        with transaction(paths) as db:
+            db.execute(
+                """INSERT INTO backup_state(singleton, state) VALUES(1, ?)
+                   ON CONFLICT(singleton) DO UPDATE SET state=excluded.state""",
+                (encode(state),),
+            )
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        record_event("degraded.backup_state", exc)
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _hot_copy_database(source: Path, target: Path) -> None:
+    if not source.is_file() or source.is_symlink() or source.resolve() != source:
+        raise ValueError("Missing or redirected Vault database.")
+    if any(
+        source.with_name(source.name + suffix).is_symlink()
+        for suffix in ("-wal", "-shm", "-journal")
+    ):
+        raise ValueError("Redirected database journal.")
+    uri = source.as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as live, closing(sqlite3.connect(target)) as db:
+        live.backup(db)
+        require_current_schema(db)
+        if (
+            db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
+            or db.execute("PRAGMA foreign_key_check").fetchone()
+        ):
+            raise ValueError("Database integrity check failed.")
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def _unique_target(directory: Path, local_now: datetime) -> Path:
+    stem = f"syvrio-{local_now.strftime('%Y%m%d-%H%M%S')}"
+    candidate = directory / f"{stem}.zip"
+    counter = 1
+    while candidate.exists():
+        candidate = directory / f"{stem}-{counter}.zip"
+        counter += 1
+    return candidate
+
+
+def create_snapshot_zip(
+    paths: SyvrioPaths, *, keep: int, local_now: datetime, utc_now: datetime
+) -> tuple[str, int, int]:
+    """在线热备主库并原子写入 vault/backups/syvrio-YYYYMMDD-HHMMSS.zip，同时按 keep 滚动清理。"""
+    source_db = database_path(paths)
+    directory = backups_dir(paths)
+    if directory.is_symlink():
+        raise ValueError("Backup directory cannot be a symbolic link.")
+    directory.mkdir(parents=True, exist_ok=True)
+    if directory.resolve() != directory.absolute():
+        raise ValueError("Backup directory cannot be redirected.")
+
+    created_at = serialize_timestamp(utc_now)
+    with TemporaryDirectory(dir=directory, prefix=".syvrio-backup-") as temp:
+        staging = Path(temp)
+        copied_db = staging / DATABASE_FILENAME
+        _hot_copy_database(source_db, copied_db)
+        digest = _sha256(copied_db)
+        db_size = copied_db.stat().st_size
+        manifest = encode(
+            {
+                "version": 1,
+                "kind": "snapshot",
+                "created_at": created_at,
+                "app_version": __version__,
+                "files": {DATABASE_FILENAME: digest},
+                "size": db_size,
+            }
+        )
+        temp_zip = staging / "snapshot.zip"
+        with zipfile.ZipFile(
+            temp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
+        ) as zf:
+            zf.write(copied_db, arcname=DATABASE_FILENAME)
+            zf.writestr(MANIFEST_FILENAME, manifest.encode("utf-8"))
+        with zipfile.ZipFile(temp_zip, "r") as zf:
+            if zf.testzip() is not None:
+                raise ValueError("Backup archive CRC verification failed.")
+        target = _unique_target(directory, local_now)
+        os.replace(temp_zip, target)
+        zip_size = target.stat().st_size
+
+    pruned = 0
+    snapshots = list_snapshots(paths)
+    for stale in snapshots[max(1, keep) :]:
+        try:
+            stale.unlink(missing_ok=True)
+            pruned += 1
+        except OSError:
+            pass
+    return target.name, zip_size, pruned

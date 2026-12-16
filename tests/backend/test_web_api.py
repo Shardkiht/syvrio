@@ -18,7 +18,6 @@ from syvrio.backend.entries.http.channel import APIChannel as WebBackend
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
-    GitConfig,
     LLMConfig,
     RetrievalConfig,
     SearchConfig,
@@ -217,7 +216,6 @@ def backend(tmp_path, monkeypatch):
         ),
         retrieval=RetrievalConfig(method="keyword"),
         search=SearchConfig(enabled=False, auto_start=False),
-        git=GitConfig(auto_sync=False),
     )
     service = MemoryService(config)
     service.initialize_files()
@@ -491,9 +489,12 @@ def test_soul_document_api_requires_confirmation_and_hot_reloads(client, backend
     assert saved["text"] == "你是克制的本地研究助手，回答尽量简明。"
     assert saved["tokens"] > 0
     assert saved["truncated"] is False
-    assert (backend._service.paths.vault_dir / "SOUL.md").read_text(encoding="utf-8") == (
-        "你是克制的本地研究助手，回答尽量简明。\n"
-    )
+    assert not (backend._service.paths.vault_dir / "SOUL.md").exists()
+    with transaction(backend._service.paths, write=False) as db:
+        assert (
+            db.execute("SELECT body FROM soul WHERE singleton=1").fetchone()["body"]
+            == "你是克制的本地研究助手，回答尽量简明。"
+        )
     assert "你是克制的本地研究助手" in backend._runtime._system_prompt()
 
     long_text = "测试人设 " * 1500
@@ -699,11 +700,6 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     assert client.post(f"/api/sessions/{sid}/restore").status_code == 200
     assert client.get(url).content == data
     paths = backend._service.paths
-    backend.git.is_dirty()
-    backend.git.repo.stage_all()
-    staged = backend.git.repo.staged_paths()
-    assert any(item.startswith("content/sessions/") for item in staged)
-    assert not any(item.startswith("attachments/") for item in staged)
     live.write_bytes(b"x" * len(data))
     assert client.get(url + "?preview=true").status_code == 404
     live.unlink()

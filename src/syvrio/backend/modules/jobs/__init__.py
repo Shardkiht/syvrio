@@ -5,8 +5,8 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any
 
-_EXPORTS = {
-    "GitScheduler": ".scheduler",
+_EXPORTS: dict[str, str] = {
+    "BackupScheduler": ".scheduler",
 }
 __all__ = sorted(_EXPORTS)
 

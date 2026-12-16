@@ -42,8 +42,8 @@ def is_command_form(name: str, argument: str) -> bool:
         return argument.lower() in MODEL_REFRESH or bool(provider and model)
     if name == "dream":
         return argument.lower() in {"run", "status"}
-    if name == "git":
-        return argument.lower() in {"sync", "status"}
+    if name == "backup":
+        return argument.lower() in {"run", "status"}
     if name in REVIEW_ACTIONS:
         parts = argument.split(maxsplit=2)
         action = parts[0].lower()
@@ -112,7 +112,7 @@ class CommandDispatcher:
             "inferences",
             "profile",
             "dream",
-            "git",
+            "backup",
             "undo",
             "sessions",
             "exit",
@@ -124,7 +124,7 @@ class CommandDispatcher:
     # 涉及写入等副作用时，后端必须核验确认标记。浏览器中的确认弹窗只负责交互。
     WRITE_ACTIONS = {
         **REVIEW_ACTIONS,
-        "git": frozenset({"sync"}),
+        "backup": frozenset({"run"}),
     }
 
     @classmethod
@@ -409,55 +409,61 @@ class CommandDispatcher:
         if name == "dream":
             return application.reflection.command(argument)
 
-        if name == "git":
+        if name == "backup":
             head = argument.strip().lower()
-            if head == "sync":
-                result = application.git.sync("manual")
+            if head == "run":
+                result = application.backup.run("manual")
                 if result.status == "failed":
                     return CommandResult(
                         "error",
                         name,
-                        "git",
-                        (result.error or "Git synchronization failed.")[:MAX_TEXT],
+                        "backup",
+                        (result.error or "Backup failed.")[:MAX_TEXT],
                     )
-                message = (result.error or "Git sync finished.")[:MAX_TEXT]
+                if result.status == "skipped":
+                    return CommandResult(
+                        "busy",
+                        name,
+                        "backup",
+                        (result.error or "A backup is already running.")[:MAX_TEXT],
+                    )
+                size_kb = max(1, round(result.size / 1024))
+                detail = f"Backup saved: {result.filename} ({size_kb} KB)"
+                if result.pruned:
+                    detail += f" · Pruned {result.pruned} old snapshot(s)."
                 return CommandResult(
                     "ok",
                     name,
-                    "git",
-                    message,
+                    "backup",
+                    detail,
                     data={
-                        "kind": "git",
+                        "kind": "backup",
                         "status": result.status,
-                        "committed": result.committed,
-                        "pushed": result.pushed,
-                        "push_skipped": result.push_skipped,
-                        "commit_hash": result.commit_hash,
+                        "filename": result.filename,
+                        "size": result.size,
+                        "pruned": result.pruned,
+                        "created_at": result.created_at,
                     },
                 )
-            # 只返回明确允许的字段，避免回显本机路径或提交内容。
-            state = application.git.status()
+            state = application.backup.status()
             keys = (
-                "initialized",
-                "branch",
-                "remote",
-                "modified",
-                "unpushed",
-                "behind",
-                "last_commit_at",
-                "last_push_at",
+                "enabled",
+                "schedule",
+                "keep",
+                "backup_count",
+                "latest_file",
+                "last_backup_at",
+                "next_backup_at",
+                "last_status",
+                "last_error",
             )
             rows = [f"{key}: {state[key]}" for key in keys if state.get(key) is not None]
-            timestamps = {key: state[key] for key in keys if key.endswith("_at") and state.get(key)}
             return CommandResult(
                 "ok",
                 name,
-                "git_status",
-                "\n".join(rows) + "\n\nUse /git sync to synchronise.",
-                data={
-                    "timestamps": timestamps,
-                    "status": {key: state[key] for key in keys if key in state},
-                },
+                "backup_status",
+                "\n".join(rows) + "\n\nUse /backup run to create a snapshot now.",
+                data={"status": {key: state[key] for key in keys if key in state}},
             )
 
         if name == "model":

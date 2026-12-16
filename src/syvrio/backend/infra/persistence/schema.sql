@@ -156,6 +156,17 @@ CREATE TABLE profile (
     metadata TEXT NOT NULL DEFAULT '{}'
 );
 
+CREATE TABLE soul (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    body TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE backup_state (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    state TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(state))
+);
+
 CREATE TABLE undo_effects (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
@@ -201,11 +212,6 @@ CREATE TABLE provider_pauses (
     provider TEXT PRIMARY KEY,
     reason TEXT NOT NULL,
     resume_at REAL
-);
-
-CREATE TABLE git_sync (
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    state TEXT NOT NULL
 );
 
 CREATE TRIGGER attachment_removed AFTER DELETE ON attachments BEGIN INSERT OR IGNORE INTO file_cleanup VALUES('attachment',old.sha256); END;

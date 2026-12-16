@@ -11,7 +11,6 @@ from textual.widgets import Input
 from syvrio.backend.modules.memory import Inference, PendingItem
 from syvrio.backend.shared.command_catalog import SLASH_COMMANDS, parse_command
 
-from .screens.git import GitScreen
 from .screens.inferences import InferenceScreen
 from .screens.pending import PendingScreen
 from .screens.update import UpdateScreen
@@ -160,9 +159,6 @@ class ResidentCommands:
                 ),
                 lambda _: self.query_one("#input", Input).focus(),
             )
-        elif intent == "git_status":
-            self._git_screen = GitScreen(values.get("status"))
-            self.push_screen(self._git_screen)
         elif intent == "model" and values.get("options"):
             options = [
                 (item["label"], (item["provider"], item["model"]), item["current"])
@@ -229,41 +225,6 @@ class ResidentCommands:
         if len(self.screen_stack) == 1:
             field.focus()
         return True
-
-    def start_git_sync(self, screen):
-        if getattr(self, "_git_sync_running", False):
-            return
-        self._git_sync_running = True
-        screen.set_syncing()
-        self._run_request(self._git_sync(screen))
-
-    async def _git_sync(self, screen):
-        from syvrio.backend.modules.vault import SyncResult
-
-        try:
-            result = await self._request(
-                "POST",
-                "/api/commands",
-                json={"line": "/git sync", "session_id": self.sid, "confirmed": True},
-            )
-            if result["status"] != "ok":
-                raise ValueError(result["message"])
-            status = await self._request(
-                "POST", "/api/commands", json={"line": "/git", "session_id": self.sid}
-            )
-            if screen.is_mounted:
-                screen.show_result(
-                    SyncResult(
-                        snapshot=status["data"]["status"],
-                        error=result["message"] if result["data"]["status"] == "partial" else None,
-                        **{k: v for k, v in result["data"].items() if k != "kind"},
-                    )
-                )
-        except Exception as exc:
-            if screen.is_mounted:
-                screen.show_error(str(exc))
-        finally:
-            self._git_sync_running = False
 
     def _confirm(self, title, action):
         self.push_screen(

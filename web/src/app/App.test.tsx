@@ -1438,21 +1438,6 @@ describe('Slash commands and shortcuts', () => {
     expect(calls.some((entry) => entry === 'POST /api/chat')).toBe(false);
   });
 
-  it('opens the Git sync confirmation from its dialog with Ctrl+S', async () => {
-    const spy = spyCommands((body) => body.line === '/git'
-      ? commandResult({ command: 'git', intent: 'git_status', message: 'modified: 1' })
-      : commandResult({ command: 'git', intent: 'git_status', status: 'confirm_required', message: 'Confirm sync' }));
-    installFetch(spy.overrides);
-    render(<App />);
-    await ready();
-    send('/git');
-    const dialog = await screen.findByRole('dialog', { name: 'Git status' });
-    fireEvent.keyDown(dialog, { key: 's', ctrlKey: true });
-    expect(await screen.findByRole('alertdialog', { name: 'Confirm' })).toBeTruthy();
-    expect(spy.lines).toEqual(['/git', '/git sync']);
-    expect(spy.confirmed).toEqual([false, false]);
-  });
-
   it('completes by prefix, Tab and Enter without ever calling /api/chat', async () => {
     const spy = spyCommands((body) =>
       commandResult({ command: 'model', intent: 'model', message: `ran ${body.line}` }));
