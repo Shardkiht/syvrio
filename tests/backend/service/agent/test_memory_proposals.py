@@ -62,7 +62,7 @@ def test_memorize_review_allows_switching_directly_to_correct_for_recalled_fact(
     merged = call(
         tools,
         "correct",
-        entry_id=old.id,
+        memory_id=old.id,
         text="合成观测站早饭吃面包配咖啡",
         expected_revision=old.revision,
     )
@@ -132,7 +132,7 @@ def test_same_session_correct_updates_in_place_without_draft_history_and_skips_e
     updated = call(
         tools,
         "correct",
-        entry_id=created.id,
+        memory_id=created.id,
         text="早饭吃面包配黑咖啡",
         expected_revision=created.revision,
     )
@@ -148,7 +148,7 @@ def test_same_session_correct_updates_in_place_without_draft_history_and_skips_e
     # 若期间被外部手动改过，版本不再匹配，则自动退回 review_required 保护并发写入。
     service.correct(created.id, MemoryDraft(topic="food", text="人工改过的版本"))
     guard.begin_model_request()
-    stale = call(tools, "correct", entry_id=created.id, text="模型基于旧版本的修订")
+    stale = call(tools, "correct", memory_id=created.id, text="模型基于旧版本的修订")
     assert stale["status"] == "review_required"
 
 
@@ -172,10 +172,10 @@ def test_cross_session_correct_creates_superseding_entry_and_deprecates_original
     guard.begin_model_request()
     tools = build_tools(service, second, config=service.config, evidence=guard)
 
-    review = call(tools, "correct", entry_id=old.id, text="早饭喝黑咖啡")
+    review = call(tools, "correct", memory_id=old.id, text="早饭喝黑咖啡")
     assert review["status"] == "review_required"
     guard.begin_model_request()
-    replaced = call(tools, "correct", entry_id=old.id, text="早饭喝黑咖啡")
+    replaced = call(tools, "correct", memory_id=old.id, text="早饭喝黑咖啡")
 
     new_mem = replaced["memory"]
     assert new_mem["id"] != old.id

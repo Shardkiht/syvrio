@@ -146,7 +146,7 @@ def register_memory_tools(
             if name == "correct"
             else request.model_dump(exclude_none=True)
         )
-        target = payload.get("entry_id")
+        target = payload.get("memory_id")
         session = get_session()
         message_id = session.last_user_message_id()
         if not message_id:
@@ -154,7 +154,7 @@ def register_memory_tools(
         source = {"session_id": session.id, "message_id": message_id}
         draft = None
         if name == "correct":
-            patch = {k: v for k, v in payload.items() if k != "entry_id"}
+            patch = {k: v for k, v in payload.items() if k != "memory_id"}
             updates = patch.get("context") or {}
             if isinstance(updates.get("emotion"), dict):
                 sources = emotion_sources(session, message_id)

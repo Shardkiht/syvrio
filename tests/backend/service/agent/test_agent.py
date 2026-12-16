@@ -332,8 +332,8 @@ def test_turn_undo_restores_vault_files_after_resume(tmp_path, monkeypatch):
     )
     actions = [
         ("memorize", {"text": "合成新增偏好", "topic": "preferences"}),
-        ("correct", {"entry_id": old.id, "text": "合成活动是绘画", "topic": "activities"}),
-        ("deprecate", {"entry_id": obsolete.id}),
+        ("correct", {"memory_id": old.id, "text": "合成活动是绘画", "topic": "activities"}),
+        ("deprecate", {"memory_id": obsolete.id}),
         (
             "create_pending",
             {"text": "合成进口资料归属待核", "topic": "other", "question": "是谁的？"},
@@ -1813,7 +1813,7 @@ def test_chat_correct_rejects_stale_revision_before_evidence_review(service):
     result = tools.execute(
         "correct",
         {
-            "entry_id": old.id,
+            "memory_id": old.id,
             "text": "过期提案",
             "expected_revision": old.revision,
         },
