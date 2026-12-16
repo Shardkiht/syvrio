@@ -65,6 +65,16 @@ class MemoryStore:
                 raise KeyError(topic)
             return logical, self.entries(logical)
 
+    def topic_metadata(self, topic: str) -> dict[str, str]:
+        with transaction(self.paths, write=False) as db:
+            row = db.execute(
+                "SELECT title, description FROM topics WHERE archived=0 AND name=?",
+                (topic,),
+            ).fetchone()
+            if row is None:
+                raise KeyError(topic)
+            return {"title": row["title"], "description": row["description"]}
+
     def first_source_reference(self, session_id: str) -> str | None:
         with transaction(self.paths, write=False) as db:
             row = db.execute(
@@ -89,8 +99,23 @@ class MemoryStore:
         if not all(safe_component(part) for part in parts):
             raise ValueError("Invalid memory topic.")
         if len(parts) == 1:
-            leaf = slugify(parts[0])
+            raw = parts[0].strip()
+            leaf = slugify(raw)
             with transaction(self.paths, write=False) as db:
+                exact = db.execute(
+                    "SELECT name FROM topics WHERE archived=0 AND name=?", (leaf,)
+                ).fetchone()
+                if exact is not None:
+                    return exact[0]
+                by_title = [
+                    r[0]
+                    for r in db.execute(
+                        "SELECT name FROM topics WHERE archived=0 AND lower(title)=lower(?)",
+                        (raw,),
+                    )
+                ]
+                if len(by_title) == 1:
+                    return by_title[0]
                 names = [
                     r[0]
                     for r in db.execute(
@@ -312,6 +337,7 @@ class MemoryStore:
         source: dict[str, str] | None = None,
         supersedes: str | None = None,
         keep_history: bool = True,
+        preserve_source: bool = False,
     ) -> Entry:
         """在同一事务保存新版本、当前事实、审计和撤销依据。"""
         with transaction(self.paths) as db:
@@ -361,7 +387,10 @@ class MemoryStore:
                     return old
                 status, action, detail = old.status, "correct", "corrected"
                 origin = source or {}
-                sid, mid = origin.get("session_id"), origin.get("message_id")
+                if preserve_source:
+                    sid, mid = row["session_id"], row["message_id"]
+                else:
+                    sid, mid = origin.get("session_id"), origin.get("message_id")
 
             evidence_versions.group_changes(db)
             now = serialize_timestamp(utc_now())
@@ -517,10 +546,137 @@ class MemoryStore:
     def topics(self) -> list[TopicInfo]:
         with transaction(self.paths, write=False) as db:
             return [
-                TopicInfo(topic=r[0], title=r[1], updated=local_timestamp(r[2])[:10], entries=r[3])
-                for r in db.execute("""SELECT t.name,t.title,t.updated_at,count(m.id) FROM topics t
-                LEFT JOIN memories m ON m.topic=t.name AND m.status='active' WHERE t.archived=0 GROUP BY t.name ORDER BY t.name""")
+                TopicInfo(
+                    topic=r[0],
+                    title=r[1],
+                    description=r[2],
+                    updated=local_timestamp(r[3])[:10],
+                    entries=r[4],
+                )
+                for r in db.execute("""SELECT t.name,t.title,t.description,t.updated_at,count(m.id)
+                FROM topics t LEFT JOIN memories m ON m.topic=t.name AND m.status='active'
+                WHERE t.archived=0 GROUP BY t.name ORDER BY t.name""")
             ]
+
+    def _resolve_active_topic(self, db, topic: str) -> str:
+        raw = topic.strip()
+        if not raw:
+            raise KeyError(topic)
+        row = db.execute("SELECT name FROM topics WHERE archived=0 AND name=?", (raw,)).fetchone()
+        if row is not None:
+            return row[0]
+        logical = self.topic_name(raw)
+        row = db.execute(
+            "SELECT name FROM topics WHERE archived=0 AND name=?", (logical,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(topic)
+        return row[0]
+
+    def _move_topic_candidates(self, db, old_name: str, new_name: str) -> None:
+        leaf = old_name.rsplit("/", 1)[-1]
+        other_same_leaf = db.execute(
+            "SELECT 1 FROM topics WHERE archived=0 AND name<>? AND (name=? OR substr(name,-length(?))=?) LIMIT 1",
+            (old_name, leaf, "/" + leaf, "/" + leaf),
+        ).fetchone()
+        for row in db.execute("SELECT id, topic FROM candidates").fetchall():
+            stored = row["topic"]
+            if stored == old_name or (
+                "/" not in stored and slugify(stored) == leaf and other_same_leaf is None
+            ):
+                db.execute("UPDATE candidates SET topic=? WHERE id=?", (new_name, row["id"]))
+
+    def update_topic(
+        self,
+        topic: str,
+        *,
+        title: str,
+        description: str = "",
+        category: str | None = None,
+    ) -> TopicInfo:
+        """修改主题标题、描述，以及可选的外层分类（允许置空以取消分类前缀）。"""
+        clean_title = title.strip()
+        if not clean_title:
+            raise ValueError("Topic title cannot be empty.")
+        clean_desc = description.strip()
+        with transaction(self.paths) as db:
+            old_name = self._resolve_active_topic(db, topic)
+            leaf = old_name.rsplit("/", 1)[-1]
+            if category is None:
+                new_name = old_name
+            else:
+                raw_cat = category.strip().strip("/")
+                if not raw_cat:
+                    new_name = leaf
+                else:
+                    parts = raw_cat.split("/")
+                    if not all(safe_component(part) for part in parts):
+                        raise ValueError("Invalid memory topic.")
+                    new_name = "/".join(map(slugify, parts)) + "/" + leaf
+            now = serialize_timestamp(utc_now())
+            if new_name == old_name:
+                db.execute(
+                    "UPDATE topics SET title=?, description=?, updated_at=? WHERE name=?",
+                    (clean_title, clean_desc, now, old_name),
+                )
+                db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
+            else:
+                if db.execute("SELECT 1 FROM topics WHERE name=?", (new_name,)).fetchone():
+                    raise ValueError("A topic with that path already exists.")
+                evidence_versions.group_changes(db)
+                db.execute(
+                    "INSERT INTO topics(name,title,description,updated_at) VALUES(?,?,?,?)",
+                    (new_name, clean_title, clean_desc, now),
+                )
+                new_rev = self.revision() + 1
+                db.execute(
+                    "UPDATE memories SET topic=?, revision=? WHERE topic=?",
+                    (new_name, new_rev, old_name),
+                )
+                self._move_topic_candidates(db, old_name, new_name)
+                db.execute("DELETE FROM topics WHERE name=?", (old_name,))
+                db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
+                audit.append_audit(
+                    db, "topic_rename", {"from": old_name, "to": new_name, "title": clean_title}
+                )
+            row = db.execute(
+                """SELECT t.name,t.title,t.description,t.updated_at,count(m.id)
+                FROM topics t LEFT JOIN memories m ON m.topic=t.name AND m.status='active'
+                WHERE t.name=? GROUP BY t.name""",
+                (new_name,),
+            ).fetchone()
+            return TopicInfo(
+                topic=row[0],
+                title=row[1],
+                description=row[2],
+                updated=local_timestamp(row[3])[:10],
+                entries=row[4],
+            )
+
+    def merge_topic(self, source_topic: str, target_topic: str) -> dict:
+        """将源主题的全部记忆与待审候选合并到目标主题，并移除源主题行。"""
+        with transaction(self.paths) as db:
+            source = self._resolve_active_topic(db, source_topic)
+            target = self._resolve_active_topic(db, target_topic)
+            if source == target:
+                raise ValueError("Source and target topics must differ.")
+            evidence_versions.group_changes(db)
+            now = serialize_timestamp(utc_now())
+            moved = db.execute(
+                "SELECT count(*) FROM memories WHERE topic=? AND status='active'", (source,)
+            ).fetchone()[0]
+            new_rev = self.revision() + 1
+            db.execute(
+                "UPDATE memories SET topic=?, revision=? WHERE topic=?", (target, new_rev, source)
+            )
+            self._move_topic_candidates(db, source, target)
+            db.execute("UPDATE topics SET updated_at=? WHERE name=?", (now, target))
+            db.execute("DELETE FROM topics WHERE name=?", (source,))
+            db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
+            audit.append_audit(
+                db, "topic_merge", {"source": source, "target": target, "moved": moved}
+            )
+            return {"source": source, "target": target, "moved": moved}
 
     def topic_directory(self):
         return [r.model_dump() for r in self.topics()]

@@ -36,6 +36,7 @@ CREATE INDEX events_by_session ON session_events(session_id,seq);
 CREATE TABLE topics (
     name TEXT PRIMARY KEY,
     title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL,
     archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))
 );

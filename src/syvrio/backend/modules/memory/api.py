@@ -32,6 +32,21 @@ class AddMemoryRequest(ManualMemoryRequest):
 
 class EditMemoryRequest(ManualMemoryRequest):
     expected_revision: int = Field(ge=1)
+    topic: str | None = Field(default=None, min_length=1)
+
+
+class UpdateTopicRequest(BaseModel):
+    topic: str = Field(min_length=1)
+    title: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    category: str | None = Field(default=None, max_length=120)
+    confirmed: StrictBool
+
+
+class MergeTopicRequest(BaseModel):
+    source: str = Field(min_length=1)
+    target: str = Field(min_length=1)
+    confirmed: StrictBool
 
 
 class ResolveReviewRequest(BaseModel):
@@ -181,7 +196,9 @@ def register_memory_routes(
                 ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_CHANGING_A_MEMORY, 409
             )
         try:
-            entry = memory.edit_memory(entry_id, body.text, body.expected_revision)
+            entry = memory.edit_memory(
+                entry_id, body.text, body.expected_revision, topic=body.topic
+            )
         except MemoryRevisionConflict as exc:
             raise APIError(ErrorCode.MEMORY_CHANGED, str(exc), 409) from exc
         except MemoryTargetError as exc:
@@ -192,7 +209,38 @@ def register_memory_routes(
             ) from exc
         except ValueError as exc:
             raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
-        return {"id": entry.id, "revision": entry.revision}
+        return {"id": entry.id, "revision": entry.revision, "topic": entry.topic}
+
+    @app.put("/api/topics", tags=["web"])
+    def update_topic(body: UpdateTopicRequest):
+        if not body.confirmed:
+            raise APIError(
+                ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_CHANGING_A_TOPIC, 409
+            )
+        try:
+            return memory.update_topic(
+                body.topic,
+                title=body.title,
+                description=body.description,
+                category=body.category,
+            )
+        except KeyError as exc:
+            raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.TOPIC_NOT_FOUND, 404) from exc
+        except ValueError as exc:
+            raise APIError(ErrorCode.INVALID_TOPIC, str(exc), 422) from exc
+
+    @app.post("/api/topics/merge", tags=["web"])
+    def merge_topic(body: MergeTopicRequest):
+        if not body.confirmed:
+            raise APIError(
+                ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_MERGING_TOPICS, 409
+            )
+        try:
+            return memory.merge_topic(body.source, body.target)
+        except KeyError as exc:
+            raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.TOPIC_NOT_FOUND, 404) from exc
+        except ValueError as exc:
+            raise APIError(ErrorCode.INVALID_TOPIC, str(exc), 422) from exc
 
     @app.get("/api/background/status", tags=["web"])
     def background_status():

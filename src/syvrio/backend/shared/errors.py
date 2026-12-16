@@ -29,6 +29,9 @@ class ErrorMessage:
     ARCHIVE_THIS_CONVERSATION_BEFORE_PERMANENTLY_DELETING_IT = (
         "Archive this conversation before permanently deleting it."
     )
+    TOPIC_NOT_FOUND = "Topic not found."
+    TOPIC_PATH_ALREADY_EXISTS = "A topic with that path already exists."
+    TOPIC_TITLE_CANNOT_BE_EMPTY = "Topic title cannot be empty."
     BACKUP_DESTINATION_CONFLICTS_WITH_STATUS = (
         "Cannot specify both a destination directory and --status."
     )
@@ -71,6 +74,8 @@ class ErrorMessage:
     CONFIRM_A_SPECIFIC_STABLE_RELEASE = "Confirm a specific stable release."
     CONFIRM_BEFORE_ADDING_A_MEMORY = "Confirm before adding a memory."
     CONFIRM_BEFORE_CHANGING_A_MEMORY = "Confirm before changing a memory."
+    CONFIRM_BEFORE_CHANGING_A_TOPIC = "Confirm before changing a topic."
+    CONFIRM_BEFORE_MERGING_TOPICS = "Confirm before merging topics."
     CONFIRM_BEFORE_SAVING_SOUL = "Confirm before saving Soul."
     CONFIRM_DELETION_OF_THE_SAVED_API_KEY = "Confirm deletion of the saved API key."
     CONNECTION_TO_THE_RESIDENT_WAS_INTERRUPTED = "Connection to the resident was interrupted."
@@ -283,6 +288,7 @@ class ErrorMessage:
     )
     SOUL_FILE_CANNOT_BE_A_SYMLINK = "SOUL.md cannot be a symbolic link."
     SOUL_TEXT_CONTAINS_NULL_BYTES = "Soul text cannot contain NUL bytes."
+    SOURCE_AND_TARGET_TOPICS_MUST_DIFFER = "Source and target topics must differ."
     STOPPED_BY_USER = "Stopped by user"
     STRICT_STRATEGY_REQUIRES_AT_LEAST_ONE_PROVIDER = (
         "strict strategy requires at least one provider"

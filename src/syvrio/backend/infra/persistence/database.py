@@ -148,6 +148,25 @@ def _ensure_backup_state_table(db: sqlite3.Connection) -> None:
         db.commit()
 
 
+def _ensure_topic_description_column(db: sqlite3.Connection) -> None:
+    if db.execute("SELECT 1 FROM pragma_table_info('topics') WHERE name='description'").fetchone():
+        return
+    in_tx = db.in_transaction
+    if not in_tx:
+        db.execute("BEGIN IMMEDIATE")
+    try:
+        if not db.execute(
+            "SELECT 1 FROM pragma_table_info('topics') WHERE name='description'"
+        ).fetchone():
+            db.execute("ALTER TABLE topics ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+    except BaseException:
+        if not in_tx and db.in_transaction:
+            db.rollback()
+        raise
+    if not in_tx:
+        db.commit()
+
+
 def _initialize(db: sqlite3.Connection) -> None:
     owner, pages = db.execute(
         "SELECT application_id,page_count FROM pragma_application_id,pragma_page_count"
@@ -157,6 +176,7 @@ def _initialize(db: sqlite3.Connection) -> None:
         _ensure_session_pin_column(db)
         _ensure_soul_table(db)
         _ensure_backup_state_table(db)
+        _ensure_topic_description_column(db)
         return
     if owner or pages:
         raise DatabaseError("Choose an empty database or an existing Syvrio Vault.")
@@ -168,6 +188,7 @@ def _initialize(db: sqlite3.Connection) -> None:
         _ensure_session_pin_column(db)
         _ensure_soul_table(db)
         _ensure_backup_state_table(db)
+        _ensure_topic_description_column(db)
     elif owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
         raise DatabaseError("The configured database does not belong to Syvrio.")
     else:
