@@ -255,24 +255,13 @@ def test_recall_decodes_matched_context_once(tmp_path, filtered):
     assert service.current_field("口味").context.location == "展馆"
 
 
-def test_load_persona_falls_back_to_gbk(tmp_path):
-    # 记事本 ANSI（GBK）保存的 SOUL.md 不应炸掉整轮对话。
-    from syvrio.backend.modules.vault.files import load_persona
-
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    (vault / "SOUL.md").write_bytes("你是阿澈，语气简洁。".encode("gbk"))
-
-    assert "阿澈" in load_persona(vault)
-
-
 def test_load_persona_missing_or_empty(tmp_path):
-    from syvrio.backend.modules.vault.files import load_persona
+    from syvrio.backend.modules.vault.files import load_persona, save_soul_document
 
     vault = tmp_path / "vault"
     vault.mkdir()
     assert load_persona(vault) == ""
-    (vault / "SOUL.md").write_text("   \n", encoding="utf-8")
+    save_soul_document(vault, "   \n")
     assert load_persona(vault) == ""
 
 

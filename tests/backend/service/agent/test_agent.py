@@ -951,11 +951,12 @@ def test_system_prompt_default_without_soul(tmp_path):
     assert "可用工具：" in content
 
 
-def test_soul_md_replaces_persona_keeps_mechanism(tmp_path):
-    (tmp_path / "vault").mkdir()
-    (tmp_path / "vault" / "SOUL.md").write_text("你是阿澈，语气简洁带冷幽默。", encoding="utf-8")
+def test_soul_replaces_persona_keeps_mechanism(tmp_path):
+    from syvrio.backend.modules.vault import save_soul_document
+
     model = FakeChatModel([AssistantTurn(content="收到")])
-    runtime, _ = build_runtime(tmp_path, model)
+    runtime, service = build_runtime(tmp_path, model)
+    save_soul_document(service.paths, "你是阿澈，语气简洁带冷幽默。")
 
     runtime.ask("你好")
 
@@ -1004,25 +1005,6 @@ def test_init_vault_seeds_default_soul_in_database(tmp_path):
     assert exists is True
     assert "个人记忆助手" in text
     assert not (service.config.vault / "SOUL.md").exists()
-
-
-def test_open_vault_migrates_legacy_soul_file_without_deleting_it(tmp_path):
-    from syvrio.backend.modules.vault import open_vault, read_soul_document
-
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    legacy = vault / "SOUL.md"
-    legacy.write_text("你是旧版迁移来的人设。\n", encoding="utf-8")
-    _, service = build_runtime(tmp_path, FakeChatModel([]))
-
-    open_vault(service.paths, service.initialize_files)
-
-    text, exists = read_soul_document(service.paths)
-    assert exists is True
-    assert text == "你是旧版迁移来的人设。"
-    # 原文件保留在磁盘，便于回滚；后续修改只写主库，不覆盖原文件。
-    assert legacy.is_file()
-    assert legacy.read_text(encoding="utf-8") == "你是旧版迁移来的人设。\n"
 
 
 def _resident_for_test(runtime, service, monkeypatch, call=None):

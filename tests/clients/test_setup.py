@@ -430,17 +430,6 @@ def test_load_config_rejects_wrong_types_and_ranges(tmp_path):
         group.write_text("", encoding="utf-8")
 
 
-def test_load_config_ignores_legacy_git_settings(tmp_path):
-    path = tmp_path / "config.toml"
-    vault = tmp_path / "vault"
-    path.write_text(
-        f'vault = "{vault.as_posix()}"\nauto_push = true\n\n[git]\nauto_sync = true\nsync_time = "04:30"\n',
-        encoding="utf-8",
-    )
-    loaded = load_config(path)
-    assert loaded.vault == vault
-
-
 def test_write_config_escapes_special_characters(tmp_path):
     path = tmp_path / "syvrio.toml"
     vault = tmp_path / 'vault "quoted" \\ path\x7f'

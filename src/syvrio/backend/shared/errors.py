@@ -286,7 +286,6 @@ class ErrorMessage:
     SOURCE_DOES_NOT_IDENTIFY_A_UNIQUE_USER_MESSAGE = (
         "Source does not identify a unique user message."
     )
-    SOUL_FILE_CANNOT_BE_A_SYMLINK = "SOUL.md cannot be a symbolic link."
     SOUL_TEXT_CONTAINS_NULL_BYTES = "Soul text cannot contain NUL bytes."
     SOURCE_AND_TARGET_TOPICS_MUST_DIFFER = "Source and target topics must differ."
     STOPPED_BY_USER = "Stopped by user"

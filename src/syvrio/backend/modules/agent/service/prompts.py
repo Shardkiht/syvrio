@@ -6,7 +6,7 @@ from syvrio.backend.modules.vault import DEFAULT_PERSONA, SOUL_MAX_TOKENS, load_
 
 from ....shared.tokens import truncate_to_tokens
 
-# 机制段不可被人设覆盖：SOUL.md 只替换人设段，工具说明与记忆纪律永远拼在末尾。
+# 机制段不可被人设覆盖：Soul 只替换人设段，工具说明与记忆纪律永远拼在末尾。
 MECHANISM_PROMPT = """可用工具：\n回答涉及用户既往经历、偏好或计划的问题时，用 recall 获取相关事实；需要整个主题时用 read_topic，需要查看已有主题列表及收录说明时用 list_topics，需要核对原话时用 read_memory_source。
 用户要找其他会话里说过的话时，用 search_chats 搜索关键词，区分用户原话和助手回复。
 规则：\n将用户明确陈述且值得长期保留的事实主动写入记忆；若用户随后在同一会话中补充细节或修正前面记过的内容，直接调用 correct 完善对应条目，不要拆成多条碎片。

@@ -70,11 +70,6 @@ def verify_distributions(directory: Path, version: str) -> None:
         expected = {source + name for name in installed_files} | {
             f"{stem}/{name}" for name in web_sources
         }
-        migration_files = [
-            ROOT / "scripts/import_legacy_vault.py",
-            *(ROOT / "scripts/vault_import").glob("*.py"),
-        ]
-        expected.update(f"{stem}/{path.relative_to(ROOT).as_posix()}" for path in migration_files)
         if missing := expected.difference(names):
             raise ValueError(f"Source distribution is missing project files: {sorted(missing)}")
         if source + "syvrio/__init__.py" not in names or any(

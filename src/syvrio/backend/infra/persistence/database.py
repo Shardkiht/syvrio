@@ -59,12 +59,14 @@ def database_path(paths: SyvrioPaths) -> Path:
 def _check_layout(db: sqlite3.Connection) -> None:
     # 只编译查询来核对当前读写需要的结构，不扫描聊天记录。
     try:
-        db.execute("""SELECT e.distilled, e.reasoning, e.tool_preview, e.tool_length, s.ready,
+        db.execute("""SELECT sess.pinned_at, t.description, soul.body, bs.state,
+                        e.distilled, e.reasoning, e.tool_preview, e.tool_length, s.ready,
                         a.size, u.reason, u.resume_at,
                         v.reserved, m.commit_id, i.commit_id, tv.commit_id, l.memory_version,
                         log.reverts, log.memory_change, j.checkpoint, j.evidence_commit,
                         ms.first_revision, ms.second_revision, ms.kind, ms.state
-                   FROM session_events e, search_signatures s, attachments a,
+                   FROM sessions sess, topics t, soul, backup_state bs,
+                        session_events e, search_signatures s, attachments a,
                         provider_pauses u, revisions v, memory_versions m,
                         inference_versions i, topic_versions tv, inference_sources l,
                         audit log, jobs j, maintenance_suggestions ms LIMIT 0""")
@@ -80,103 +82,12 @@ def require_current_schema(db: sqlite3.Connection) -> None:
     _check_layout(db)
 
 
-def _ensure_session_pin_column(db: sqlite3.Connection) -> None:
-    if db.execute("SELECT 1 FROM pragma_table_info('sessions') WHERE name='pinned_at'").fetchone():
-        return
-    in_tx = db.in_transaction
-    if not in_tx:
-        db.execute("BEGIN IMMEDIATE")
-    try:
-        if not db.execute(
-            "SELECT 1 FROM pragma_table_info('sessions') WHERE name='pinned_at'"
-        ).fetchone():
-            db.execute("ALTER TABLE sessions ADD COLUMN pinned_at TEXT NOT NULL DEFAULT ''")
-            db.execute("DROP INDEX IF EXISTS session_listing")
-            db.execute(
-                "CREATE INDEX session_listing ON sessions(archived,pinned_at DESC,last_message_at DESC,id ASC)"
-            )
-    except BaseException:
-        if not in_tx and db.in_transaction:
-            db.rollback()
-        raise
-    if not in_tx:
-        db.commit()
-
-
-def _ensure_soul_table(db: sqlite3.Connection) -> None:
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='soul'").fetchone():
-        return
-    in_tx = db.in_transaction
-    if not in_tx:
-        db.execute("BEGIN IMMEDIATE")
-    try:
-        db.execute(
-            """CREATE TABLE IF NOT EXISTS soul (
-                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-                body TEXT NOT NULL,
-                updated_at TEXT NOT NULL DEFAULT ''
-            )"""
-        )
-    except BaseException:
-        if not in_tx and db.in_transaction:
-            db.rollback()
-        raise
-    if not in_tx:
-        db.commit()
-
-
-def _ensure_backup_state_table(db: sqlite3.Connection) -> None:
-    if db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='backup_state'"
-    ).fetchone():
-        return
-    in_tx = db.in_transaction
-    if not in_tx:
-        db.execute("BEGIN IMMEDIATE")
-    try:
-        db.execute(
-            """CREATE TABLE IF NOT EXISTS backup_state (
-                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-                state TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(state))
-            )"""
-        )
-    except BaseException:
-        if not in_tx and db.in_transaction:
-            db.rollback()
-        raise
-    if not in_tx:
-        db.commit()
-
-
-def _ensure_topic_description_column(db: sqlite3.Connection) -> None:
-    if db.execute("SELECT 1 FROM pragma_table_info('topics') WHERE name='description'").fetchone():
-        return
-    in_tx = db.in_transaction
-    if not in_tx:
-        db.execute("BEGIN IMMEDIATE")
-    try:
-        if not db.execute(
-            "SELECT 1 FROM pragma_table_info('topics') WHERE name='description'"
-        ).fetchone():
-            db.execute("ALTER TABLE topics ADD COLUMN description TEXT NOT NULL DEFAULT ''")
-    except BaseException:
-        if not in_tx and db.in_transaction:
-            db.rollback()
-        raise
-    if not in_tx:
-        db.commit()
-
-
 def _initialize(db: sqlite3.Connection) -> None:
     owner, pages = db.execute(
         "SELECT application_id,page_count FROM pragma_application_id,pragma_page_count"
     ).fetchone()
     if owner == APPLICATION_ID:
         _check_layout(db)
-        _ensure_session_pin_column(db)
-        _ensure_soul_table(db)
-        _ensure_backup_state_table(db)
-        _ensure_topic_description_column(db)
         return
     if owner or pages:
         raise DatabaseError("Choose an empty database or an existing Syvrio Vault.")
@@ -185,10 +96,6 @@ def _initialize(db: sqlite3.Connection) -> None:
     owner = db.execute("PRAGMA application_id").fetchone()[0]
     if owner == APPLICATION_ID:
         _check_layout(db)
-        _ensure_session_pin_column(db)
-        _ensure_soul_table(db)
-        _ensure_backup_state_table(db)
-        _ensure_topic_description_column(db)
     elif owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
         raise DatabaseError("The configured database does not belong to Syvrio.")
     else:

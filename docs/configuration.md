@@ -22,18 +22,11 @@
 - **商汤 SenseNova**：使用独立的 `SENSENOVA_API_KEY`，默认 OpenAI 兼容地址为 `https://token.sensenova.cn/v1`，复用统一 OpenAI 兼容客户端。
 - 思考档位（`/think`）优先读取模型目录为当前模型公布的档位，缺失时使用协议预设。
 
-## 凭据管理与迁移
+## 凭据管理
 
 - 在 Web 的 **Settings → Providers**（模型）、**Settings → Search → Keys & quota**（搜索）或终端 `syvrio setup` 中保存与删除 API Key。**Remove API key** 删除凭据后可在同一卡片重新添加；若当前模型正在使用该凭据，需先切换到其他模型。
 - 模型配置中的 `api_key_env` 与搜索模块中的 `credential_name` 均指**凭据库条目名**（不读环境变量）。此前仅通过环境变量提供的 Key，需在对应入口保存一次。
-- 密钥默认保存在系统钥匙串（Keyring）。在没有可用钥匙串的 Linux 或 WSL 上，Syvrio 调用 `systemd-creds --user` 加密保存，密文默认位于用户数据目录下的 `syvrio/credentials/`（也可用 `SYVRIO_CREDENTIALS_DIR` 指定绝对路径）。换机器或系统账号后需要重新添加密钥。
-- 每个条目单独保存为可读文件名（如 `EXA_API_KEY.cred`），密文与条目名绑定。若从早期哈希文件名升级，先停止凭据写入、备份凭据目录，再在原账号下运行：
-
-```sh
-python -m syvrio.backend.infra.security.migrate_credential_names EXA_API_KEY
-```
-
-工具支持传入多个条目名，逐项验证新密文后移除旧文件，可重复运行；系统钥匙串条目无需迁移。
+- 密钥默认保存在系统钥匙串（Keyring）。在没有可用钥匙串的 Linux 或 WSL 上，Syvrio 调用 `systemd-creds --user` 加密保存，密文默认位于用户数据目录下的 `syvrio/credentials/`（也可用 `SYVRIO_CREDENTIALS_DIR` 指定绝对路径），每个条目单独保存为可读文件名（如 `EXA_API_KEY.cred`）并与条目名绑定。换机器或系统账号后需要重新添加密钥。
 
 ## 检索、后台任务与人设
 
@@ -44,6 +37,6 @@ python -m syvrio.backend.infra.security.migrate_credential_names EXA_API_KEY
   - 所有后台调用共享 `[background].min_request_interval`（默认 `1.5` 秒）最小请求间隔；
   - Dream（`dream_auto_interval_hours`）与 Maintenance（`interval_hours`）常规周期默认均为一周（`168.0` 小时）；同周期内中断会自动续跑（Dream 默认 `resume_interval_hours = 1.0` 小时，Maintenance 指数退避封顶 1 小时），到达下一周期仍未完成则放弃旧快照、按最新数据重开一轮。
   - Dream 运行中切换模型从下一批生效；失败后换模型再执行 `/dream run` 会沿用本轮固定证据版本继续。
-- **Soul 人设与定时备份**：助手人设保存在主库 `soul` 表中，可在 Web **Documents → Soul** 直接编辑（从早期版本升级时若存在 `Vault/SOUL.md`，首次启动会自动导入主库并保留原文件）。`config.toml` 的 `[backup]` 控制定时主库 `.zip` 快照（`enabled = true`、`interval_days = 7`、`time = "04:00"`、`keep = 4`，不含附件原件），可用 `/backup`、`/backup run` 或 `syvrio backup` 手动查看与触发；旧配置中残留的 `[git]` 与 `auto_push` 会在升级后静默忽略。备份与还原详见[存储与恢复](storage.md)。
+- **Soul 人设与定时备份**：助手人设保存在主库 `soul` 表中，可在 Web **Documents → Soul** 直接编辑。`config.toml` 的 `[backup]` 控制定时主库 `.zip` 快照（`enabled = true`、`interval_days = 7`、`time = "04:00"`、`keep = 4`，不含附件原件），可用 `/backup`、`/backup run` 或 `syvrio backup` 手动查看与触发。备份与还原详见[存储与恢复](storage.md)。
 
 [文档索引](README.md) · [项目首页](../README.md) · [联网搜索](search.md) · [存储与恢复](storage.md)

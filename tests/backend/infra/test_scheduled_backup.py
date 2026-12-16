@@ -52,19 +52,6 @@ def test_backup_config_defaults_and_validation(tmp_path):
             load_config(path)
 
 
-def test_ensure_backup_state_table_upgrades_legacy_database(tmp_path):
-    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
-    with transaction(paths) as db:
-        db.execute("DROP TABLE backup_state")
-    with transaction(paths, write=False) as db:
-        assert (
-            db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='backup_state'"
-            ).fetchone()
-            is not None
-        )
-
-
 def test_snapshot_zip_contains_db_and_soul_excludes_attachments_and_restores(tmp_path):
     config = Config(vault=tmp_path / "vault", backup=BackupConfig(keep=4))
     service = MemoryService(config)

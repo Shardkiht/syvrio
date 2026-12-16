@@ -438,14 +438,12 @@ def _options(cls, data: dict) -> dict:
 
 
 def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
-    # 兼容旧部署残留的 Git 同步配置，升级后静默忽略，不因历史配置报错。
-    cleaned = {k: v for k, v in overrides.items() if k not in {"git", "auto_push"}}
-    for key, value in cleaned.items():
+    for key, value in overrides.items():
         try:
             _validate_config({key: value})
         except ConfigError as exc:
             raise ConfigError(f"{paths.paths[file_for(key)]} ({key}): {exc}") from exc
-    data = merge(defaults, cleaned)
+    data = merge(defaults, overrides)
     llm = _options(LLMConfig, data["llm"])
     if llm["provider"] == "qianwen":
         configured = overrides.get("llm", {})
@@ -468,7 +466,7 @@ def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
         search[key] = values or defaults["search"][key]
     config = Config(
         vault=Path(
-            cleaned.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
+            overrides.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
         ).expanduser(),
         runtime=data["runtime"],
         llm=LLMConfig(**llm),
