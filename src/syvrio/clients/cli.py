@@ -79,7 +79,7 @@ def backup(
 ):
     """生成在线 .zip 快照、查看备份状态，或将完整离线副本复制到新目录。"""
     if status_only and destination is not None:
-        raise typer.BadParameter("不能同时指定目标目录与 --status。")
+        raise typer.BadParameter(ErrorMessage.BACKUP_DESTINATION_CONFLICTS_WITH_STATUS)
     if destination is not None:
         typer.echo(maintenance.backup_database(config, destination))
         return

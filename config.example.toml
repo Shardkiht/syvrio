@@ -6,8 +6,13 @@
 #
 # vault = "~/my-syvrio-vault"
 # runtime = "~/my-syvrio-runtime"
-# [git]
-# auto_sync = false
+#
+# 定时快照备份（在线热备主库到 vault/backups/syvrio-*.zip，不含附件原件）
+# [backup]
+# enabled = true
+# interval_days = 7
+# time = "04:00"
+# keep = 4
 #
 # 可选的 ngrok 分享配置，使用 GitHub 身份验证，仅用于 syvrio web share。
 # [web_share]

@@ -700,11 +700,6 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     assert client.post(f"/api/sessions/{sid}/restore").status_code == 200
     assert client.get(url).content == data
     paths = backend._service.paths
-    backend.git.is_dirty()
-    backend.git.repo.stage_all()
-    staged = backend.git.repo.staged_paths()
-    assert any(item.startswith("content/sessions/") for item in staged)
-    assert not any(item.startswith("attachments/") for item in staged)
     live.write_bytes(b"x" * len(data))
     assert client.get(url + "?preview=true").status_code == 404
     live.unlink()

@@ -29,6 +29,9 @@ class ErrorMessage:
     ARCHIVE_THIS_CONVERSATION_BEFORE_PERMANENTLY_DELETING_IT = (
         "Archive this conversation before permanently deleting it."
     )
+    BACKUP_DESTINATION_CONFLICTS_WITH_STATUS = (
+        "Cannot specify both a destination directory and --status."
+    )
     ATTACHMENT_NOT_FOUND_IN_THIS_MESSAGE = "Attachment not found in this message."
     ATTACHMENT_REQUEST_EXCEEDS_THE_BATCH_LIMIT = "Attachment request exceeds the batch limit."
     AT_MOST_PROVIDERS = "at most {} providers"
