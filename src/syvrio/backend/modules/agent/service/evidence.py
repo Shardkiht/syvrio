@@ -170,9 +170,9 @@ class RecallContext:
             **result,
             "status": "review_required",
             "instruction": (
-                "Review the recalled facts and pending items. If already covered or incomplete, "
+                "Review the recalled facts, pending items, and existing_topics. If already covered or incomplete, "
                 "stop without writing; if supplementing an existing fact, call correct with its ID; "
-                "otherwise call the write tool again to commit."
+                "otherwise reuse a matching topic from existing_topics when applicable and call the write tool again to commit."
             ),
         }
 
@@ -211,5 +211,6 @@ class RecallContext:
                 }
                 if include_pending:
                     result["pending"] = [pending_view(item) for item in service.pending()]
+                    result["existing_topics"] = service.topic_catalog()
                 return version, result
         raise ProposalError("The facts changed during recall. Request fresh evidence.")

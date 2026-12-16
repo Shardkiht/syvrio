@@ -87,37 +87,39 @@ class Arguments(BaseModel):
 
 
 class Topic(Arguments):
-    topic: str = Field(min_length=1)
+    topic: str = Field(min_length=1, description="主题标识或唯一标题（来自 list_topics/recall）")
 
 
 class Source(Arguments):
-    memory_id: str = Field(min_length=1)
+    memory_id: str = Field(min_length=1, description="目标事实 ID（recall/read_topic 返回的 id）")
     commit_id: int | None = Field(
         default=None, ge=1, description="需要核对历史来源时提供该版本的提交号。"
     )
 
 
 class ChatSearch(Arguments):
-    query: str = Field(min_length=1, max_length=160)
-    limit: int = Field(default=10, ge=1, le=50)
+    query: str = Field(min_length=1, max_length=160, description="关键词或连续原文片段")
+    limit: int = Field(default=10, ge=1, le=50, description="最多返回条数")
 
 
 class Target(Arguments):
-    entry_id: str = Field(min_length=1)
+    entry_id: str = Field(min_length=1, description="目标事实 ID")
 
 
 class Correction(MemoryCorrection):
-    entry_id: str = Field(min_length=1)
+    entry_id: str = Field(min_length=1, description="要修改的事实 ID")
 
 
 class Transition(MemoryDraft):
-    entry_id: str = Field(min_length=1)
-    previous_valid_to: str | None = None
+    entry_id: str = Field(min_length=1, description="发生变化的旧事实 ID")
+    previous_valid_to: str | None = Field(
+        default=None, description="旧事实结束日(YYYY/YYYY-MM/YYYY-MM-DD)"
+    )
 
 
 class Pending(MemoryDraft):
-    question: str = Field(min_length=1)
-    related_ids: list[str] = Field(default_factory=list)
+    question: str = Field(min_length=1, description="待用户确认的歧义问题")
+    related_ids: list[str] = Field(default_factory=list, description="相关已有事实 ID 列表")
 
 
 @dataclass(slots=True)

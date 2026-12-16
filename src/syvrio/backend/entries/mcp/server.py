@@ -13,7 +13,7 @@ def build_server(client: ResidentClient | None = None) -> FastMCP:
     mcp = FastMCP(
         "syvrio",
         instructions=(
-            "个人记忆库。确定的用户事实可调用 memorize，并提供结构化主题与可选上下文。"
+            "个人记忆库。确定的用户事实可调用 memorize，写入前先对照 list_topics 返回的主题名称与收录说明优先复用已有主题。"
             "回答用户问题前，如果涉及用户个人信息、偏好、经历、计划，先调用 recall 检索。"
             "仅用户明确要求完整主题，或 recall 不足以回答且需要完整主题上下文时调用 read_topic。"
             "需要最新公开信息时调用 search。"
@@ -56,7 +56,7 @@ def build_server(client: ResidentClient | None = None) -> FastMCP:
 
     @mcp.tool
     def read_topic(topic: str) -> dict:
-        """读取主题的结构化条目及其状态。仅用户明确要求完整主题，或 recall 不足以回答且需要完整主题上下文时使用；topic 只接受主题名或标题，不接受路径。"""
+        """读取单个主题下的全部有效事实及其标题与收录说明。仅用户明确要求完整主题，或 recall 不足以回答且需要完整主题上下文时使用；topic 传 list_topics 返回的 topic 标识或唯一标题。"""
         try:
             return svc.read_topic(topic)
         except KeyError as exc:
@@ -137,12 +137,12 @@ def build_server(client: ResidentClient | None = None) -> FastMCP:
 
     @mcp.tool
     def list_topics() -> list[dict]:
-        """列出记忆主题及条目数。"""
+        """列出所有记忆主题的 topic 标识、标题、收录说明与条目数（不含记忆正文），便于写入前选择归属主题。"""
         return svc.topics()
 
     @mcp.tool
     def status() -> dict:
-        """查看记忆库状态：主题数、条目数、待确认数、未提交变更。"""
+        """查看记忆库状态：主题数、条目数、待确认数。"""
         return svc.status()
 
     if capabilities["search"]:

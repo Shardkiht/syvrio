@@ -102,11 +102,14 @@ def process(
     )
     budget = _RequestBudget.for_task(settings, Result)
 
+    existing_topics = service.topic_catalog()
+
     def source_payload(part):
         return {
             "source_text": part,
             "recorded_at": source["at"],
             **source_calendar(source, part),
+            "existing_topics": existing_topics,
             "recalled": [],
             "already_saved": [],
             "earlier": [],

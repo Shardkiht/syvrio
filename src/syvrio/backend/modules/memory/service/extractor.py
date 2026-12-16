@@ -185,7 +185,8 @@ class ImportExtractor:
     def extract(self, text: str, context: str = "") -> ExtractionResult:
         api_key = _extraction_key(self.config)
         topic_hint = (
-            f"\n\nvault 已有主题（新条目优先归入这里的既有主题，确属新领域才新建）：\n{'、'.join(self.topics)}"
+            "\n\nvault 已有主题（新条目优先归入这里的既有主题，对照标题与说明归类，确属新领域才新建）：\n"
+            + "\n".join(f"- {topic}" for topic in self.topics)
             if self.topics
             else ""
         )

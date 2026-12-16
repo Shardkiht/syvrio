@@ -38,9 +38,11 @@ from .registry import ToolRegistry
 class _Recall(Arguments):
     query: str = Field(min_length=1, description="保留自然问句和相关同义词，例如姓名、名字。")
     limit: int = Field(default=DEFAULTS["retrieval"]["default_limit"], ge=1)
-    time_range: TimeRange | None = None
-    location: str | None = None
-    emotion: str | None = None
+    time_range: TimeRange | None = Field(
+        default=None, description="闭区间日期过滤，start/end 至少填一"
+    )
+    location: str | None = Field(default=None, description="地点关键词")
+    emotion: str | None = Field(default=None, description="情绪关键词（纯字符串，非对象）")
 
 
 def _schema(model: type[BaseModel]) -> dict:
@@ -78,6 +80,8 @@ def register_memory_tools(
                 display = f'Recalled "{request.query}": {len(payload["results"])} hits'
             elif name == "read_topic":
                 display = f'Read topic "{payload["topic"]}": {len(payload["entries"])} entries'
+            elif name == "list_topics":
+                display = f"Listed {len(payload['topics'])} topics"
             return ToolOutcome(True, json.dumps(payload, ensure_ascii=False), display, data=payload)
 
         schema = _schema(model)
@@ -111,7 +115,18 @@ def register_memory_tools(
             r.query, r.limit, exclude_session=get_session().id
         ),
     )
-    register("read_topic", "按主题读取全部有效事实。", Topic, lambda r: service.read_topic(r.topic))
+    register(
+        "read_topic",
+        "读取单个主题下的全部有效事实（含主题标题与收录说明）；只查主题目录不读条目请用 list_topics。",
+        Topic,
+        lambda r: service.read_topic(r.topic),
+    )
+    register(
+        "list_topics",
+        "列出所有已有记忆主题的目录（topic 标识、标题、收录说明与条目数，不含记忆正文），用于查目录或在写入前选择归属主题。",
+        Arguments,
+        lambda _: {"topics": service.topic_catalog()},
+    )
     register(
         "read_memory_source",
         "按事实 ID 查阅一条原始用户消息，作为只读证据。",
@@ -216,18 +231,25 @@ def register_memory_tools(
         (
             "correct",
             Correction,
-            "修改或补充已有事实的内容与上下文（含更正错误及补全同一事件的后续细节），仅传要更新的字段。",
+            "修改或补充已有事实的内容、上下文或归属主题（含更正错误、补全同一事件的后续细节或调整单条记忆的 topic），仅传要更新的字段。"
+            "跨会话修改时首次调用返回相关记忆供核验，再次调用落盘。",
         ),
         (
             "transition",
             Transition,
-            "记录事实随时间发生的真实状态变化，保留旧事实作为历史。仅在明确知道旧结束时间或新开始时间时填写对应字段。",
+            "记录事实随时间发生的真实状态变化，保留旧事实作为历史。仅在明确知道旧结束时间或新开始时间时填写 previous_valid_to 或 context.valid_from。"
+            "首次调用返回相关记忆供核验，再次调用落盘。",
         ),
-        ("deprecate", Target, "软弃用不再适用的目标记忆，保留其原文和来源。"),
+        (
+            "deprecate",
+            Target,
+            "软弃用不再适用的目标记忆，保留其原文和来源。首次调用返回相关记忆供核验，再次调用落盘。",
+        ),
         (
             "create_pending",
             Pending,
-            "关键歧义暂未厘清且值得留待用户稍后审核时创建待审候选。question 写明待确认问题，related_ids 仅引用已有事实 ID。",
+            "关键歧义暂未厘清且值得留待用户稍后审核时创建待审候选。question 写明待确认问题，related_ids 仅引用已有事实 ID。"
+            "首次调用返回相关记忆与已有主题供核验，再次调用落盘。",
         ),
     ]
     for name, model, description in mutations:
