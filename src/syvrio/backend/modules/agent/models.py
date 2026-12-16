@@ -103,15 +103,19 @@ class ChatSearch(Arguments):
 
 
 class Target(Arguments):
-    entry_id: str = Field(min_length=1, description="目标事实 ID")
+    memory_id: str = Field(min_length=1, description="目标事实 ID（recall/read_topic 返回的 id）")
 
 
 class Correction(MemoryCorrection):
-    entry_id: str = Field(min_length=1, description="要修改的事实 ID")
+    memory_id: str = Field(
+        min_length=1, description="要修改的事实 ID（recall/read_topic 返回的 id）"
+    )
 
 
 class Transition(MemoryDraft):
-    entry_id: str = Field(min_length=1, description="发生变化的旧事实 ID")
+    memory_id: str = Field(
+        min_length=1, description="发生变化的旧事实 ID（recall/read_topic 返回的 id）"
+    )
     previous_valid_to: str | None = Field(
         default=None, description="旧事实结束日(YYYY/YYYY-MM/YYYY-MM-DD)"
     )

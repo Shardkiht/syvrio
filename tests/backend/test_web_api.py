@@ -1199,7 +1199,7 @@ def test_undo_during_tool_write_reverts_the_completed_write_and_stops_the_next(
                     ToolCall(
                         "write-2",
                         "correct",
-                        {"entry_id": "not-run", "text": "must not execute", "topic": "other"},
+                        {"memory_id": "not-run", "text": "must not execute", "topic": "other"},
                     ),
                 ],
             ),
