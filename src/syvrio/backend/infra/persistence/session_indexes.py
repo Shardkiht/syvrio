@@ -83,7 +83,7 @@ def install(db: sqlite3.Connection) -> None:
     db.execute("CREATE INDEX chat_search_order ON sessions(archived,started_at DESC,id DESC)")
     # 默认全位匹配可在同一事务中立即搜索刚追加或修改的正文。所有触发器仅使用标准 SQL，
     # 直接操作数据库的工具同样可写，且不依赖可选分词器或连接专属函数。
-    db.execute("""CREATE TABLE search_signatures (
+    db.execute("""CREATE TABLE IF NOT EXISTS search_signatures (
         started_at TEXT NOT NULL, session_id TEXT NOT NULL, event_id INTEGER NOT NULL,
         c0 INTEGER NOT NULL DEFAULT -1, c1 INTEGER NOT NULL DEFAULT -1,
         p0 INTEGER NOT NULL DEFAULT -1, p1 INTEGER NOT NULL DEFAULT -1,

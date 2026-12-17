@@ -17,7 +17,7 @@ _CACHE_SCHEMAS = {
         int.from_bytes(b"SYVC", "big"),
         "cache",
         (
-            """CREATE TABLE vectors(
+            """CREATE TABLE IF NOT EXISTS vectors(
             memory_id TEXT NOT NULL, model TEXT NOT NULL, input_digest TEXT NOT NULL,
             dimensions INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(memory_id,model))""",
         ),
@@ -26,7 +26,7 @@ _CACHE_SCHEMAS = {
         int.from_bytes(b"SYSC", "big"),
         "cache",
         (
-            """CREATE TABLE search_cache(
+            """CREATE TABLE IF NOT EXISTS search_cache(
             cache_key TEXT PRIMARY KEY, expires REAL NOT NULL, result TEXT NOT NULL)""",
         ),
     ),
@@ -34,7 +34,7 @@ _CACHE_SCHEMAS = {
         int.from_bytes(b"SYKC", "big"),
         "cache",
         (
-            """CREATE TABLE keyword_tokens(
+            """CREATE TABLE IF NOT EXISTS keyword_tokens(
             memory_id TEXT PRIMARY KEY, tokenizer_version TEXT NOT NULL,
             text_digest TEXT NOT NULL, tokens TEXT NOT NULL)""",
         ),

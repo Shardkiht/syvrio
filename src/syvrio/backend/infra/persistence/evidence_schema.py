@@ -4,7 +4,7 @@ import sqlite3
 
 
 def install(db: sqlite3.Connection) -> None:
-    db.execute("""CREATE TABLE memory_versions(
+    db.execute("""CREATE TABLE IF NOT EXISTS memory_versions(
         memory_id TEXT NOT NULL, commit_id INTEGER NOT NULL, topic TEXT NOT NULL,
         text TEXT NOT NULL, status TEXT NOT NULL, recorded_at TEXT NOT NULL,
         context TEXT, supersedes TEXT, session_id TEXT, message_id TEXT,
@@ -14,10 +14,10 @@ def install(db: sqlite3.Connection) -> None:
         FOREIGN KEY(session_id,message_id) REFERENCES session_events(session_id,message_id)
             DEFERRABLE INITIALLY DEFERRED) WITHOUT ROWID""")
     db.execute("CREATE INDEX version_origin ON memory_versions(session_id,message_id)")
-    db.execute("""CREATE TABLE topic_versions(
+    db.execute("""CREATE TABLE IF NOT EXISTS topic_versions(
         name TEXT NOT NULL, commit_id INTEGER NOT NULL, archived INTEGER NOT NULL,
         PRIMARY KEY(name,commit_id)) WITHOUT ROWID""")
-    db.execute("""CREATE TABLE inference_versions(
+    db.execute("""CREATE TABLE IF NOT EXISTS inference_versions(
         inference_id TEXT NOT NULL, commit_id INTEGER NOT NULL, text TEXT NOT NULL,
         kind TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
         PRIMARY KEY(inference_id,commit_id)) WITHOUT ROWID""")
