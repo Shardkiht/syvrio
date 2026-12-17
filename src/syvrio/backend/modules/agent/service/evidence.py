@@ -170,9 +170,9 @@ class RecallContext:
             **result,
             "status": "review_required",
             "instruction": (
-                "Review the recalled facts, pending items, and existing_topics. If already covered or incomplete, "
-                "stop without writing; if supplementing an existing fact, call correct with its ID; "
-                "otherwise reuse a matching topic from existing_topics when applicable and call the write tool again to commit."
+                "请审阅召回的事实、待审项和 existing_topics。若内容已覆盖或信息不完整，停止写入；"
+                "若是在补充已有事实，携带其 ID 调用 correct；"
+                "否则在适用时复用 existing_topics 中匹配的主题，并再次调用原写入工具提交。"
             ),
         }
 

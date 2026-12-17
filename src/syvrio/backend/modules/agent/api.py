@@ -30,6 +30,10 @@ class ChatRequest(BaseModel):
     submission_id: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
 
 
+class AttachmentChatRequest(ChatRequest):
+    message: str = Field(max_length=100_000)
+
+
 class InsertRequest(ChatRequest):
     turn_id: int
 
@@ -120,8 +124,8 @@ def register_agent_routes(
                 or not re.fullmatch(r"[a-f0-9]{32}", submission_id)
             ):
                 raise APIError(ErrorCode.INVALID_REQUEST, ErrorMessage.INVALID_SUBMISSION_ID, 422)
-            body = ChatRequest(
-                message=message.strip() or "Analyze the attached files.",
+            body = AttachmentChatRequest(
+                message=message.strip(),
                 session_id=session_id,
                 submission_id=submission_id,
             )

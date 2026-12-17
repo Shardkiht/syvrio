@@ -240,7 +240,7 @@ class AttachmentBatch:
     def model_content(self, text: str) -> str | list[dict]:
         docs = self.documents()
         if docs:
-            text += "\n\nAttached documents (use read_file to inspect):\n" + "\n".join(docs)
+            text += "\n\n附件文档（使用 read_file 查看）：\n" + "\n".join(docs)
         parts = [{"type": "text", "text": text}]
         for item in self.files:
             if item.media_type.startswith("image/"):

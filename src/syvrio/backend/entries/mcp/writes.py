@@ -69,6 +69,6 @@ class MCPWrites:
                     self._challenges.popitem(last=False)
             result["review_token"] = token
             result["instruction"] = (
-                "Review these facts, then repeat the same operation with this review_token if appropriate."
+                "请审阅这些事实；如确认操作合适，携带此 review_token 再次调用同一操作。"
             )
         return result

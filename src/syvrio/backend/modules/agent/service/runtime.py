@@ -245,7 +245,7 @@ class AgentRuntime:
         self.session——切换会话不影响进行中的请求；否则使用当前会话。
         """
         text = redact_secrets(text.strip())
-        if not text:
+        if not text and not (attachments and attachments.files):
             raise ValueError(ErrorMessage.MESSAGE_CANNOT_BE_EMPTY)
         settings = turn_settings or self.turn_settings()
         with self.service.work.write():

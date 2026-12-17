@@ -514,7 +514,7 @@ def test_tool_replay_drops_orphans_and_duplicates_and_closes_each_batch():
     results = [message for message in messages if message["role"] == "tool"]
     assert [message["tool_call_id"] for message in results] == ["a", "b", "c"]
     assert results[0]["content"] == "original"
-    assert all("was not recorded" in message["content"] for message in results[1:])
+    assert all("未记录该工具的执行结果" in message["content"] for message in results[1:])
 
 
 def test_compaction_requests_distillation_after_persisting_summary(tmp_path):

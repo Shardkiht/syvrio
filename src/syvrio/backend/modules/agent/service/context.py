@@ -167,7 +167,7 @@ def records_to_messages(
                 {
                     "role": "tool",
                     "tool_call_id": call_id,
-                    "content": "Tool result was not recorded. Execution status and side effects are unknown.",
+                    "content": "未记录该工具的执行结果，执行状态及副作用均未知。",
                 }
             )
 

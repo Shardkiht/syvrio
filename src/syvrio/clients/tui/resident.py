@@ -454,7 +454,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
             try:
                 receipt = await asyncio.to_thread(
                     self.client.submit,
-                    item.text or "Analyze the attached files.",
+                    item.text,
                     item.request_session_id,
                     item.files,
                     submission_id=item.id,

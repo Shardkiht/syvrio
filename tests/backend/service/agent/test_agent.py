@@ -576,7 +576,7 @@ def test_reopening_session_with_interrupted_tool_results_does_not_reexecute(tmp_
     assert request[batch + 1]["content"] == next(
         r["content"] for r in interrupted.records if r.get("tool_call_id") == "read"
     )
-    assert "side effects are unknown" in request[batch + 2]["content"]
+    assert "副作用均未知" in request[batch + 2]["content"]
     assert request[batch + 3]["role"] == "user"
     assert writes == [1]
     assert runtime.sessions.load(interrupted.id).records[: len(original)] == original

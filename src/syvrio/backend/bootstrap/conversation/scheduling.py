@@ -212,9 +212,9 @@ class ConversationScheduler:
             self.command_lock.release()
 
     @staticmethod
-    def _chat_text(message: str) -> str:
+    def _chat_text(message: str, *, has_attachments: bool = False) -> str:
         text = message.strip()
-        if not text:
+        if not text and not has_attachments:
             raise ConversationError(ErrorCode.EMPTY_MESSAGE, ErrorMessage.MESSAGE_CANNOT_BE_EMPTY)
         if text.startswith("/"):
             raise ConversationError(
@@ -231,7 +231,7 @@ class ConversationScheduler:
         *,
         submission_id: str | None = None,
     ) -> ConversationTurn:
-        text = self._chat_text(message)
+        text = self._chat_text(message, has_attachments=bool(attachments and attachments.files))
         with self._lock:
             self._require_open()
             if session_id is not None:
@@ -286,7 +286,7 @@ class ConversationScheduler:
         session_id: str | None,
         attachments: AttachmentBatch | None,
     ) -> ConversationTurn:
-        text = self._chat_text(message)
+        text = self._chat_text(message, has_attachments=bool(attachments and attachments.files))
         if not session_id:
             raise ConversationError(
                 ErrorCode.INVALID_REQUEST, ErrorMessage.EDITING_A_MESSAGE_REQUIRES_ITS_SESSION

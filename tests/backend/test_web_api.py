@@ -565,6 +565,39 @@ def test_gateway_preserves_attachment_if_range(resident_backend):
         assert stale.status_code == 200 and stale.content == data
 
 
+def test_image_only_message_has_no_synthetic_text(client, backend):
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = BytesIO()
+    Image.new("RGB", (2, 2), color="blue").save(image, "PNG")
+
+    class Model(FakeModel):
+        def chat(self, messages, tools, **kwargs):
+            parts = messages[-1]["content"]
+            assert any(part.get("type") == "image_url" for part in parts)
+            assert all("请分析附件内容" not in str(part) for part in parts)
+            return AssistantTurn(content="已查看图片。")
+
+    backend._runtime.model = Model([])
+    response = client.post(
+        "/api/chat/attachments",
+        data={"message": ""},
+        files=[("files", ("picture.png", image.getvalue(), "image/png"))],
+    )
+    events = [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
+    assert response.status_code == 200 and events[-1]["type"] == "done", response.text
+    record = client.get(f"/api/sessions/{events[-1]['session_id']}").json()["items"][0]
+    assert record["content"] == ""
+    assert [item["name"] for item in record["attachments"]] == ["picture.png"]
+    empty = client.post("/api/chat", json={"message": ""})
+    assert empty.status_code == 422
+    assert empty.json()["error"]["code"] == "invalid_request"
+
+
 def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_path, monkeypatch):
     import base64
     from io import BytesIO
