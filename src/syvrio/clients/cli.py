@@ -32,20 +32,17 @@ app = typer.Typer(
 )
 
 
-class _ConfigEntryParamType(click.ParamType):
-    name = "path"
-
-    def convert(self, value, param, ctx) -> Path | None:
-        if value is None:
-            return None
-        return maintenance.resolve_config_entry(value)
+def _parse_config_option(value: str | Path | None) -> Path | None:
+    if value is None:
+        return None
+    return maintenance.resolve_config_entry(value)
 
 
 CONFIG_OPTION = typer.Option(
     None,
     "--config",
     "-c",
-    click_type=_ConfigEntryParamType(),
+    parser=_parse_config_option,
     help="配置文件或配置目录路径",
 )
 
