@@ -25,6 +25,7 @@ from .files import (
     MEMORY_SECTIONS,
     ConfigError,
     ConfigFiles,
+    ConfigWriteError,
     file_for,
     merge,
     package_defaults,
@@ -642,7 +643,7 @@ def _save_dynamic_settings(
                 k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS
             }
         except sqlite3.Error as exc:
-            raise ConfigError(f"无法读取主库 settings 表：{exc}") from exc
+            raise ConfigWriteError(f"无法读取主库 settings 表：{exc}") from exc
         updates: dict[str, dict] = {}
         deletes: list[str] = []
         for section in target_keys:
@@ -675,7 +676,7 @@ def _save_dynamic_settings(
         try:
             write_settings(syvrio_paths, updates=updates, deletes=deletes)
         except sqlite3.Error as exc:
-            raise ConfigError(f"无法将动态设置写入主库 settings 表：{exc}") from exc
+            raise ConfigWriteError(f"无法将动态设置写入主库 settings 表：{exc}") from exc
 
 
 def _snapshot_static_files(layout: ConfigFiles) -> dict[Path, bytes | None]:
@@ -795,11 +796,14 @@ def update_config(
             layout = ConfigFiles(entry)
             with layout.lock:
                 if config._baseline is None:
-                    existing_dyn = {
-                        k: v
-                        for k, v in read_all_settings(syvrio_paths).items()
-                        if k in DYNAMIC_KEYS
-                    }
+                    try:
+                        existing_dyn = {
+                            k: v
+                            for k, v in read_all_settings(syvrio_paths).items()
+                            if k in DYNAMIC_KEYS
+                        }
+                    except sqlite3.Error as exc:
+                        raise ConfigWriteError(f"无法读取主库 settings 表：{exc}") from exc
                     base_snapshot = _settings_data(
                         _build(
                             {},

@@ -68,6 +68,10 @@ class ConfigError(SyvrioError, ValueError):
     """配置文件无法读取或未通过校验。"""
 
 
+class ConfigWriteError(ConfigError):
+    """主库设置或配置文件写入失败。"""
+
+
 def resolve_entry(path: Path | str) -> Path:
     """将已存在目录（或以路径分隔符结尾的字符串路径）解析为入口 TOML；其余路径按文件处理。"""
     raw = str(path)

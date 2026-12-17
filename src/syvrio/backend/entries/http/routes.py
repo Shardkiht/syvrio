@@ -23,6 +23,7 @@ from syvrio.backend.modules.updates import register_update_routes
 from syvrio.backend.modules.vault import register_vault_routes
 from syvrio.backend.shared.command_catalog import parse_command
 
+from ...infra.config import ConfigError, ConfigWriteError
 from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.errors import ConversationError
 from ...shared.errors import ErrorCode, ErrorMessage, UnknownOperationError
@@ -75,6 +76,21 @@ def create_api(
     @app.exception_handler(ConversationError)
     async def _conversation_error(request: Request, exc: ConversationError):
         return await _api_error(request, APIError.from_conversation(exc))
+
+    @app.exception_handler(ConfigError)
+    async def _config_error(request: Request, exc: ConfigError):
+        record_event("web.config_error", exc)
+        if isinstance(exc, ConfigWriteError):
+            return error_response(
+                ErrorCode.CONFIG_UNWRITABLE,
+                ErrorMessage.SETTINGS_COULD_NOT_BE_SAVED_CHECK_THAT_THE_VAULT_DATABASE_IS_WRITABLE,
+                422,
+            )
+        return error_response(
+            ErrorCode.INVALID_REQUEST,
+            ErrorMessage.CONFIGURATION_IS_INVALID,
+            422,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(request: Request, exc: RequestValidationError):

@@ -8,7 +8,7 @@
 ├── vault/        # 主库 syvrio.sqlite3（含动态 settings 表）与附件（核心业务数据）
 ├── runtime/      # cache/、state/、locks/、logs/（可删重建）
 ├── update/       # 受管更新器：current、versions/、job.json 与锁
-├── backups/      # 定时 .zip 主库快照（与 vault 同级）
+├── backups/      # 定时 .zip 主库快照（默认 vault 放此目录；非默认名称 Vault 隔离在 backups/<vault-name>/）
 └── credentials/  # Linux/WSL 无系统钥匙串时的加密凭据
 ```
 

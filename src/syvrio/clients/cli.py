@@ -207,6 +207,9 @@ def setup(
     except KeyboardInterrupt:
         fail("已取消。")
         return
+    except SyvrioError as exc:
+        fail(f"配置失败：{exc}", exc=exc)
+        return
     console.print(f"配置已保存：{result['config_path']}")
     if result.get("mode") == "search":
         console.print(f"Search providers：{result['search_providers']}")

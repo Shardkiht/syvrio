@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from ...shared.paths import SyvrioPaths
 from ..persistence.settings import delete_setting, write_setting
-from .files import DYNAMIC_DEFAULTS, ConfigError, static_defaults
+from .files import DYNAMIC_DEFAULTS, ConfigError, ConfigWriteError, static_defaults
 
 SEARCH_ROUTING_KEY = "search_routing"
 
@@ -63,7 +63,7 @@ def write_search_routing(paths: SyvrioPaths, routing: SearchRouting) -> None:
             },
         )
     except sqlite3.Error as exc:
-        raise ConfigError(f"无法将搜索路由写入主库 settings 表：{exc}") from exc
+        raise ConfigWriteError(f"无法将搜索路由写入主库 settings 表：{exc}") from exc
 
 
 def clear_search_routing(paths: SyvrioPaths) -> None:
@@ -71,4 +71,4 @@ def clear_search_routing(paths: SyvrioPaths) -> None:
     try:
         delete_setting(paths, SEARCH_ROUTING_KEY)
     except sqlite3.Error as exc:
-        raise ConfigError(f"无法重置主库 settings 表中的搜索路由：{exc}") from exc
+        raise ConfigWriteError(f"无法重置主库 settings 表中的搜索路由：{exc}") from exc

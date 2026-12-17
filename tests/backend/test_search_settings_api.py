@@ -574,3 +574,34 @@ def test_a_running_turn_keeps_the_routing_it_started_with(client, backend):
     # 真实客户端在已有会话中继续发送时会带上当前会话 ID。
     chat(client, "second message", backend._conversation.current_id)
     assert model.offered == [["open_websearch"], ["open_websearch", "tavily"]]
+
+
+def test_http_layer_distinguishes_config_write_error_from_validation_error(client, monkeypatch):
+    from syvrio.backend.infra.config import ConfigError, ConfigWriteError
+    from syvrio.backend.infra.observability import diagnostics
+
+    assert "web.config_error" in diagnostics._EVENTS
+
+    def raise_write(*args, **kwargs):
+        raise ConfigWriteError("readonly database")
+
+    monkeypatch.setattr("syvrio.backend.infra.llm.settings.update_config", raise_write)
+    write_resp = client.post(
+        "/api/settings/providers/deepseek",
+        json={"action": "set_endpoint", "endpoint": "https://example.invalid/v1"},
+    )
+    assert write_resp.status_code == 422
+    assert write_resp.json()["error"]["code"] == "config_unwritable"
+    assert "Vault database" in write_resp.json()["error"]["message"]
+
+    def raise_invalid(*args, **kwargs):
+        raise ConfigError("missing service.toml")
+
+    monkeypatch.setattr("syvrio.backend.infra.llm.settings.update_config", raise_invalid)
+    invalid_resp = client.post(
+        "/api/settings/providers/deepseek",
+        json={"action": "set_endpoint", "endpoint": "https://example.invalid/v1"},
+    )
+    assert invalid_resp.status_code == 422
+    assert invalid_resp.json()["error"]["code"] == "invalid_request"
+    assert invalid_resp.json()["error"]["message"] == "Configuration is invalid."
