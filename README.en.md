@@ -53,7 +53,7 @@ uv run syvrio web
 
 ## Configuration & common commands
 
-The default config entry is `~/.syvrio/config.toml` (override via `--config` or `SYVRIO_CONFIG`). Local files only need fields that override the packaged defaults (details in [Configuration & credentials](docs/configuration.md)):
+The default config entry is `~/syvrio/config/config.toml` (override via `--config` or `SYVRIO_CONFIG`). Local files only need fields that override the packaged defaults (details in [Configuration & credentials](docs/configuration.md)):
 
 | File | Scope |
 | --- | --- |

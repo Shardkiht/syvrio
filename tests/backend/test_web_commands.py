@@ -864,7 +864,7 @@ def test_backup_command_reports_status_and_creates_snapshot_after_confirmation(c
     assert created["intent"] == "backup"
     filename = created["data"]["filename"]
     assert filename.startswith("syvrio-") and filename.endswith(".zip")
-    assert (backend._service.paths.vault_dir / "backups" / filename).is_file()
+    assert (backend._service.paths.vault_dir.parent / "backups" / filename).is_file()
 
     after = run(client, "/backup status").json()
     assert after["data"]["status"]["backup_count"] == 1

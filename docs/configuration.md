@@ -1,6 +1,18 @@
 # 配置与凭据指南
 
-默认配置入口是 `~/.syvrio/config.toml`，也可以通过 `--config` 或环境变量 `SYVRIO_CONFIG` 指定。四份内置 TOML 提供完整默认值，本地只需写入要覆盖的字段，完整默认值见 [src/syvrio/backend/infra/config/defaults/](../src/syvrio/backend/infra/config/defaults/)，覆盖示例见 [config.example.toml](../config.example.toml)。
+所有服务文件默认统一收拢在 `~/syvrio/` 下，配置文件集中放在 `~/syvrio/config/`，入口文件统一为 `config.toml`（也可通过 `--config` 或环境变量 `SYVRIO_CONFIG` 指定）：
+
+```text
+~/syvrio/
+├── config/       # config.toml、models.toml、chat.toml、memory.toml、update.toml
+├── vault/        # 主库 syvrio.sqlite3 与附件（核心业务数据）
+├── runtime/      # cache/、state/、locks/、logs/（可删重建）
+├── update/       # 受管更新器：current、versions/、job.json 与锁
+├── backups/      # 定时 .zip 主库快照（与 vault 同级）
+└── credentials/  # Linux/WSL 无系统钥匙串时的加密凭据
+```
+
+四份内置 TOML 提供完整默认值，本地只需写入要覆盖的字段，完整默认值见 [src/syvrio/backend/infra/config/defaults/](../src/syvrio/backend/infra/config/defaults/)，覆盖示例见 [config.example.toml](../config.example.toml)。
 
 ## 分组配置文件
 
@@ -10,6 +22,7 @@
 | `models.toml` | 供应商、端点、模型及请求参数；API Key 由凭据库提供 |
 | `chat.toml` | 上下文窗口、压缩阈值、输出预留和工具预算 |
 | `memory.toml` | 检索与 embedding、自动召回、会话沉淀、记忆维护和 Dream |
+| `update.toml` | 受管 PyPI 自动更新配置（`service`、`port`、可选 `python` / `uv`），与主配置同目录 |
 
 - 删除某个覆盖项或可选分组文件，下次加载自动恢复对应默认值。
 - 显式指定的入口文件丢失时启动报错；包内默认文件缺失时需要修复安装。
@@ -26,7 +39,7 @@
 
 - 在 Web 的 **Settings → Providers**（模型）、**Settings → Search → Keys & quota**（搜索）或终端 `syvrio setup` 中保存与删除 API Key。**Remove API key** 删除凭据后可在同一卡片重新添加；若当前模型正在使用该凭据，需先切换到其他模型。
 - 模型配置中的 `api_key_env` 与搜索模块中的 `credential_name` 均指**凭据库条目名**（不读环境变量）。此前仅通过环境变量提供的 Key，需在对应入口保存一次。
-- 密钥默认保存在系统钥匙串（Keyring）。在没有可用钥匙串的 Linux 或 WSL 上，Syvrio 调用 `systemd-creds --user` 加密保存，密文默认位于用户数据目录下的 `syvrio/credentials/`（也可用 `SYVRIO_CREDENTIALS_DIR` 指定绝对路径），每个条目单独保存为可读文件名（如 `EXA_API_KEY.cred`）并与条目名绑定。换机器或系统账号后需要重新添加密钥。
+- 密钥默认保存在系统钥匙串（Keyring）。在没有可用钥匙串的 Linux 或 WSL 上，Syvrio 调用 `systemd-creds --user` 加密保存，密文默认位于 `~/syvrio/credentials/`（也可用 `SYVRIO_CREDENTIALS_DIR` 指定绝对路径），每个条目单独保存为可读文件名（如 `EXA_API_KEY.cred`）并与条目名绑定。换机器或系统账号后需要重新添加密钥。
 
 ## 检索、后台任务与人设
 

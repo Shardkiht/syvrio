@@ -53,7 +53,7 @@ uv run syvrio web
 
 ## 配置与常用命令
 
-默认配置入口为 `~/.syvrio/config.toml`（可用 `--config` 或 `SYVRIO_CONFIG` 指定），按用途拆分为 4 份文件（本地只需写覆盖项，完整说明见 [配置与凭据指南](docs/configuration.md)）：
+默认配置入口为 `~/syvrio/config/config.toml`（可用 `--config` 或 `SYVRIO_CONFIG` 指定），按用途拆分为 4 份文件（本地只需写覆盖项，完整说明见 [配置与凭据指南](docs/configuration.md)）：
 
 | 文件 | 覆盖范围 |
 | --- | --- |

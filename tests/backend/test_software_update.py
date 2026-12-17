@@ -215,7 +215,7 @@ def test_worker_survives_service_handover_and_uses_confirmed_version(tmp_path, m
     paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
     calls = []
     monkeypatch.setattr(jobs, "_root", lambda: tmp_path)
-    monkeypatch.setattr(jobs, "_managed", lambda root: True)
+    monkeypatch.setattr(jobs, "_managed", lambda root, config_file=None: True)
     monkeypatch.setattr(jobs.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
     monkeypatch.setattr(update, "_service_state", lambda name: "active")
     assert jobs.start("1.0.0", paths)["state"] == "running"
@@ -224,15 +224,16 @@ def test_worker_survives_service_handover_and_uses_confirmed_version(tmp_path, m
         jobs.start("1.0.0", paths)
     (command,) = calls
     assert command[0] == "systemd-run" and f"--unit={jobs.UNIT}" in command
-    assert command[-5:] == [
+    assert command[-6:] == [
         "syvrio.backend.modules.updates.worker",
         "1.0.0",
         str(tmp_path),
         str(paths.vault_dir),
         str(paths.runtime_dir),
+        str(jobs._config_path(paths.config_file)),
     ]
     monkeypatch.setattr(
-        update, "config_options", lambda root: ("stable", "demo.service", 8746, None, None)
+        update, "config_options", lambda cfg: ("stable", "demo.service", 8746, None, None)
     )
 
     def execute(root, *options, expected_version, prepare_restart, on_progress):
@@ -257,7 +258,7 @@ def test_worker_survives_service_handover_and_uses_confirmed_version(tmp_path, m
 def test_submit_failure_and_interrupted_worker_can_be_retried(tmp_path, monkeypatch):
     paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
     monkeypatch.setattr(jobs, "_root", lambda: tmp_path)
-    monkeypatch.setattr(jobs, "_managed", lambda root: True)
+    monkeypatch.setattr(jobs, "_managed", lambda root, config_file=None: True)
     monkeypatch.setattr(update, "_service_state", lambda name: "inactive")
 
     def fail(cmd, **kwargs):
@@ -308,7 +309,9 @@ def test_drain_serializes_writes_and_recovers_after_abort_or_worker_death(
     tmp_path, monkeypatch, resident_backend
 ):
     _, resident = resident_backend
-    monkeypatch.setattr("syvrio.backend.modules.updates.activity.syvrio_home", lambda: tmp_path)
+    monkeypatch.setattr(
+        "syvrio.backend.modules.updates.activity.update_root", lambda: tmp_path / "update"
+    )
     entered, finish = Event(), Event()
 
     def slow_start(*args):

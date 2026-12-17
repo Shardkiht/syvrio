@@ -96,7 +96,7 @@ def test_snapshot_zip_contains_db_and_soul_excludes_attachments_and_restores(tmp
     )
     assert result.size > 0 and result.pruned == 0
 
-    archive = service.paths.vault_dir / "backups" / result.filename
+    archive = service.paths.vault_dir.parent / "backups" / result.filename
     assert archive.is_file()
     with zipfile.ZipFile(archive, "r") as zf:
         assert set(zf.namelist()) == {"syvrio.sqlite3", "manifest.json"}
@@ -131,7 +131,7 @@ def test_restore_rejects_tampered_or_invalid_snapshot_zip(tmp_path):
     open_vault(service.paths, service.initialize_files)
     backup = BackupService(config, service.paths)
     result = backup.run("manual")
-    original = service.paths.vault_dir / "backups" / result.filename
+    original = service.paths.vault_dir.parent / "backups" / result.filename
 
     # 1. 篡改数据库字节导致 SHA-256 不匹配
     tampered = tmp_path / "tampered.zip"

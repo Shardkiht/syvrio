@@ -7,7 +7,7 @@
 # vault = "~/my-syvrio-vault"
 # runtime = "~/my-syvrio-runtime"
 #
-# 定时快照备份（在线热备主库到 vault/backups/syvrio-*.zip，不含附件原件）
+# 定时快照备份（在线热备主库到与 vault 同级的 backups/syvrio-*.zip，默认 ~/syvrio/backups/，不含附件原件）
 # [backup]
 # enabled = true
 # interval_days = 7

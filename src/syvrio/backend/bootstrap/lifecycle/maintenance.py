@@ -126,15 +126,17 @@ def verify_local_attachments(
         lock.release()
 
 
-def update_managed(on_progress) -> str:
+def update_managed(on_progress, config_path: Path | None = None) -> str:
+    from syvrio.backend.infra.config import update_config_path
     from syvrio.backend.modules.updates import config_options, prepare_restart, update
 
-    root = local_paths.syvrio_home() / "update"
+    root = local_paths.update_root()
+    cfg_file = update_config_path(config_path)
     try:
-        options = config_options(root)
+        options = config_options(cfg_file)
     except FileNotFoundError as exc:
         raise MaintenanceError(
-            f"更新配置缺失（{root / 'config.toml'}），请先按 Web 文档配置受管理的服务。"
+            f"更新配置缺失（{cfg_file}），请先按 Web 文档配置受管理的服务。"
         ) from exc
     return update(root, *options, prepare_restart=prepare_restart, on_progress=on_progress)
 

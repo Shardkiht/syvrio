@@ -13,7 +13,7 @@ import httpx
 
 from syvrio.backend.shared.paths import SyvrioPaths
 
-from ...infra.config import load_config
+from ...infra.config import load_config, update_config_path
 from ...infra.observability.diagnostics import record_event
 from ...infra.system.lease import BackendLease, discover
 from . import installer as update
@@ -81,14 +81,17 @@ def prepare_restart(
     return finish_stop
 
 
-def run_worker(version: str, root: Path, paths: SyvrioPaths) -> None:
+def run_worker(
+    version: str, root: Path, paths: SyvrioPaths, config_file: Path | None = None
+) -> None:
     def report(progress: update.UpdateProgress) -> None:
         _save(root, "running", progress.message, progress)
 
+    cfg_file = config_file or update_config_path(paths.config_file)
     try:
         result = update.update(
             root,
-            *update.config_options(root),
+            *update.config_options(cfg_file),
             expected_version=version,
             on_progress=report,
             prepare_restart=partial(prepare_restart, paths=paths),
@@ -114,5 +117,6 @@ def run_worker(version: str, root: Path, paths: SyvrioPaths) -> None:
 
 
 if __name__ == "__main__":
-    version, root, vault, runtime = sys.argv[1:]
-    run_worker(version, Path(root), SyvrioPaths(Path(vault), Path(runtime)))
+    version, root, vault, runtime, *rest = sys.argv[1:]
+    cfg = Path(rest[0]) if rest else None
+    run_worker(version, Path(root), SyvrioPaths(Path(vault), Path(runtime)), cfg)

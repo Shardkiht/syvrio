@@ -103,7 +103,10 @@ def isolate_user_config(monkeypatch, tmp_path, tmp_path_factory):
 @pytest.fixture(autouse=True)
 def isolate_llm_credentials(monkeypatch, tmp_path):
     """测试禁止读取本机 keyring / 真实 Key，避免误调模型和产生费用。"""
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "user-data"))
+    monkeypatch.setattr(
+        "syvrio.backend.infra.security.credentials.default_credentials_dir",
+        lambda: tmp_path / "syvrio" / "credentials",
+    )
     monkeypatch.delenv("SYVRIO_CREDENTIALS_DIR", raising=False)
     fake = types.ModuleType("keyring")
     keys = {}

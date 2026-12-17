@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from threading import Lock
 
-from syvrio.backend.infra.persistence.paths import runtime_path, syvrio_home
+from syvrio.backend.infra.persistence.paths import default_config_dir, runtime_path
 from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..security.credentials import KEYRING_SERVICE as KEYRING_SERVICE
@@ -48,7 +48,8 @@ DEFAULT_CONTEXT_WINDOW = DEFAULTS["chat"]["context_window"]
 DEFAULT_EMBEDDING_MODEL = DEFAULTS["retrieval"]["embedding"]["model"]
 DEFAULT_EMBEDDING_BASE_URL = DEFAULTS["retrieval"]["embedding"]["base_url"]
 SPARK_THINKING_MODES = ("auto", "disabled", "enabled")
-CONFIG_FILENAME = "syvrio.toml"
+CONFIG_FILENAME = "config.toml"
+UPDATE_CONFIG_FILENAME = "update.toml"
 RECENT_MODEL_LIMIT = 6
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -269,10 +270,12 @@ def default_config_path() -> Path:
     env_path = os.environ.get("SYVRIO_CONFIG")
     if env_path:
         return Path(env_path).expanduser()
-    local = Path.cwd() / CONFIG_FILENAME
-    if local.exists():
-        return local
-    return syvrio_home() / "config.toml"
+    return default_config_dir() / CONFIG_FILENAME
+
+
+def update_config_path(config_path: Path | None = None) -> Path:
+    entry = Path(config_path).expanduser() if config_path else default_config_path()
+    return entry.parent / UPDATE_CONFIG_FILENAME
 
 
 def default_vault_path() -> Path:

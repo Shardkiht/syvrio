@@ -29,11 +29,11 @@ SNAPSHOT_NAME_RE = re.compile(r"^syvrio-\d{8}-\d{6}(?:-\d+)?\.zip$")
 
 
 def backups_dir(paths: SyvrioPaths) -> Path:
-    return paths.vault_dir / "backups"
+    return paths.vault_dir.parent / "backups"
 
 
 def list_snapshots(paths: SyvrioPaths) -> list[Path]:
-    """按文件名（时间戳）降序返回 vault/backups 下的合法快照文件。"""
+    """按文件名（时间戳）降序返回 backups 目录下的合法快照文件。"""
     directory = backups_dir(paths)
     if directory.is_symlink() or not directory.is_dir():
         return []
@@ -111,7 +111,7 @@ def _unique_target(directory: Path, local_now: datetime) -> Path:
 def create_snapshot_zip(
     paths: SyvrioPaths, *, keep: int, local_now: datetime, utc_now: datetime
 ) -> tuple[str, int, int]:
-    """在线热备主库并原子写入 vault/backups/syvrio-YYYYMMDD-HHMMSS.zip，同时按 keep 滚动清理。"""
+    """在线热备主库并原子写入与 vault 同级的 backups/syvrio-YYYYMMDD-HHMMSS.zip，同时按 keep 滚动清理。"""
     source_db = database_path(paths)
     directory = backups_dir(paths)
     if directory.is_symlink():

@@ -558,14 +558,19 @@ def test_search_config_roundtrip(tmp_path):
     assert loaded.search.max_requests == 7
 
 
-def test_resolve_config_path_env_wins_over_cwd(tmp_path, monkeypatch):
+def test_resolve_config_path_uses_env_or_home_config(tmp_path, monkeypatch):
+    from pathlib import Path
+
     from syvrio.backend.infra.config import resolve_config_path
 
     (tmp_path / "syvrio.toml").write_text("vault = 'local'\n", encoding="utf-8")
     env_path = tmp_path / "isolated.toml"
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("SYVRIO_CONFIG", str(env_path))
+    monkeypatch.delenv("SYVRIO_CONFIG", raising=False)
+    assert resolve_config_path(None) == tmp_path / "syvrio" / "config" / "config.toml"
 
+    monkeypatch.setenv("SYVRIO_CONFIG", str(env_path))
     assert resolve_config_path(None) == env_path
 
 

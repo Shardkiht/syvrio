@@ -263,7 +263,7 @@ def test_init_note_recall_status(tmp_path):
     result = invoke(["backup", "--config", str(config)])
     assert result.exit_code == 0, result.output
     assert "快照已保存" in result.output
-    snapshots = list((vault / "backups").glob("syvrio-*.zip"))
+    snapshots = list((vault.parent / "backups").glob("syvrio-*.zip"))
     assert len(snapshots) == 1
 
     restored = tmp_path / "restored-from-zip"
@@ -434,24 +434,24 @@ def test_cli_help_with_western_pipe_encoding():
 def _update_home(tmp_path, monkeypatch, **config):
     from syvrio.backend.infra.persistence import paths
 
-    directory = tmp_path / ".syvrio" / "update"
+    directory = tmp_path / "data" / "update"
     directory.mkdir(parents=True)
     lines = [f'{key} = "{value}"' for key, value in config.items()]
-    (directory / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    monkeypatch.setattr(paths, "syvrio_home", lambda: tmp_path / ".syvrio")
+    (tmp_path / "update.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    monkeypatch.setattr(paths, "update_root", lambda: directory)
     return directory
 
 
 def test_update_without_configuration_exits_nonzero(tmp_path, monkeypatch):
     from syvrio.backend.infra.persistence import paths
 
-    monkeypatch.setattr(paths, "syvrio_home", lambda: tmp_path / ".syvrio")
+    monkeypatch.setattr(paths, "update_root", lambda: tmp_path / "data" / "update")
     result = invoke(["update"])
 
     assert result.exit_code == 1
     text = result.output + result.stderr
     assert "更新配置缺失" in text
-    assert "config.toml" in text
+    assert "update.toml" in text
 
 
 def test_update_missing_executable_is_not_reported_as_missing_config(tmp_path, monkeypatch):

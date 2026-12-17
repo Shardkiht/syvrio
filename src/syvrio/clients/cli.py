@@ -72,7 +72,7 @@ def _service(config: Path | None) -> ResidentClient:
 def backup(
     destination: Annotated[
         Path | None,
-        typer.Argument(help="可选目标目录；省略时在 vault/backups/ 生成在线 .zip 快照"),
+        typer.Argument(help="可选目标目录；省略时在与 vault 同级的 backups/ 生成在线 .zip 快照"),
     ] = None,
     status_only: bool = typer.Option(False, "--status", help="查看定时备份计划与快照状态"),
     config: Path | None = CONFIG_OPTION,
@@ -134,6 +134,7 @@ def verify_attachments(
 
 @app.command()
 def update(
+    config: Path | None = CONFIG_OPTION,
     verify_install: bool = typer.Option(
         False,
         "--verify-install",
@@ -155,7 +156,7 @@ def update(
 
     try:
         with show_update_progress() as display:
-            result = maintenance.update_managed(on_progress=display)
+            result = maintenance.update_managed(on_progress=display, config_path=config)
     except Exception as exc:
         record_event("update.failed", exc)
         typer.echo(f"更新失败：{exc}", err=True)

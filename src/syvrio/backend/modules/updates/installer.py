@@ -61,8 +61,8 @@ def _stable_channel(channel: str) -> str:
     return channel
 
 
-def config_options(root: Path) -> tuple:
-    with (root / "config.toml").open("rb") as file:
+def config_options(config_path: Path) -> tuple:
+    with config_path.open("rb") as file:
         config = tomllib.load(file)
     if not config.get("service"):
         raise UpdateError("config", "更新配置缺少 service，请先配置受管理的服务。")

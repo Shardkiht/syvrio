@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from threading import Lock
 
 from ...infra.persistence.locking import LockTimeout, VaultLock
-from ...infra.persistence.paths import syvrio_home
+from ...infra.persistence.paths import update_root
 
 
 class ResidentActivity:
@@ -20,7 +20,7 @@ class ResidentActivity:
     def _reserved(self) -> bool:
         if self._ticket:
             # 更新进程异常退出也会释放系统锁，后台任务无需等客户端重连才能恢复。
-            lock = VaultLock(syvrio_home() / "update" / "update.lock")
+            lock = VaultLock(update_root() / "update.lock")
             try:
                 lock.acquire(timeout=0)
             except LockTimeout:

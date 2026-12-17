@@ -1,5 +1,5 @@
-vault = "~/.syvrio/vault"
-runtime = "~/.syvrio/runtime"
+vault = "~/syvrio/vault"
+runtime = "~/syvrio/runtime"
 
 [web_share]
 domain = ""

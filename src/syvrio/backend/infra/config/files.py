@@ -101,7 +101,7 @@ def encode(data: dict) -> bytes:
 
 class ConfigFiles:
     def __init__(self, entry: Path):
-        if entry.name in NAMES[:-1]:
+        if entry.name in (*NAMES[:-1], "update.toml"):
             raise ConfigError(f"{entry} 是分组配置，请指定同目录的入口 config.toml。")
         self.paths = {name: entry.with_name(name) for name in NAMES}
         self.paths["config.toml"] = entry
