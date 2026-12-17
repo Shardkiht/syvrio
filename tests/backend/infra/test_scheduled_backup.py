@@ -260,3 +260,34 @@ def test_scheduled_failure_applies_retry_backoff(tmp_path, monkeypatch):
         .fetchone()[0]
         == "ok"
     )
+
+
+def test_sibling_vaults_isolate_backup_status_and_pruning(tmp_path):
+    cfg_a = Config(vault=tmp_path / "vault", backup=BackupConfig(keep=1))
+    cfg_b = Config(vault=tmp_path / "vault-v2", backup=BackupConfig(keep=1))
+    svc_a = MemoryService(cfg_a)
+    svc_b = MemoryService(cfg_b)
+    open_vault(svc_a.paths, svc_a.initialize_files)
+    open_vault(svc_b.paths, svc_b.initialize_files)
+    bk_a = BackupService(cfg_a, svc_a.paths)
+    bk_b = BackupService(cfg_b, svc_b.paths)
+
+    tz = datetime.now().astimezone().tzinfo
+    t1 = datetime(2026, 12, 10, 4, 0, 0, tzinfo=tz)
+    t2 = datetime(2026, 12, 11, 4, 0, 0, tzinfo=tz)
+    res_b = bk_b.run("manual", now=t1)
+    assert res_b.status == "ok"
+    assert len(list_snapshots(svc_b.paths)) == 1
+    assert len(list_snapshots(svc_a.paths)) == 0
+
+    # Vault A 连续备份并按 keep=1 清理，绝不能删掉同父目录下 Vault B 的快照。
+    assert bk_a.run("manual", now=t1).status == "ok"
+    assert bk_a.run("manual", now=t2).status == "ok"
+    assert bk_a.status()["backup_count"] == 1
+    assert bk_b.status()["backup_count"] == 1
+    assert len(list_snapshots(svc_b.paths)) == 1
+    assert list_snapshots(svc_b.paths)[0].parent == tmp_path / "backups" / "vault-v2"
+    assert list_snapshots(svc_a.paths)[0].parent == tmp_path / "backups"
+    # 跨 Vault 快照还原仍完全允许。
+    restored = assemble(list_snapshots(svc_b.paths)[0], tmp_path / "restored-from-b", restore=True)
+    assert (restored / "syvrio.sqlite3").is_file()

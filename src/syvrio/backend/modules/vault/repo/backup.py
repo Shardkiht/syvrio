@@ -28,14 +28,29 @@ from ....shared.time import serialize_timestamp
 SNAPSHOT_NAME_RE = re.compile(r"^syvrio-\d{8}-\d{6}(?:-\d+)?\.zip$")
 
 
+def _vault_backup_subdir(paths: SyvrioPaths) -> str | None:
+    """默认 vault 目录直接落到同级 backups/；同父目录下其他名称的 Vault 各自隔离在子目录。"""
+    name = paths.vault_dir.name
+    if name == "vault":
+        return None
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._-") or "vault"
+    if safe != name or safe in {".", ".."}:
+        digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+        return f"{safe}-{digest}"
+    return safe
+
+
 def backups_dir(paths: SyvrioPaths) -> Path:
-    return paths.vault_dir.parent / "backups"
+    root = paths.vault_dir.parent / "backups"
+    subdir = _vault_backup_subdir(paths)
+    return root if subdir is None else root / subdir
 
 
 def list_snapshots(paths: SyvrioPaths) -> list[Path]:
-    """按文件名（时间戳）降序返回 backups 目录下的合法快照文件。"""
+    """按文件名（时间戳）降序返回当前 Vault 专属备份目录下的合法快照文件。"""
+    root = paths.vault_dir.parent / "backups"
     directory = backups_dir(paths)
-    if directory.is_symlink() or not directory.is_dir():
+    if root.is_symlink() or directory.is_symlink() or not directory.is_dir():
         return []
     files = [
         item
@@ -111,13 +126,14 @@ def _unique_target(directory: Path, local_now: datetime) -> Path:
 def create_snapshot_zip(
     paths: SyvrioPaths, *, keep: int, local_now: datetime, utc_now: datetime
 ) -> tuple[str, int, int]:
-    """在线热备主库并原子写入与 vault 同级的 backups/syvrio-YYYYMMDD-HHMMSS.zip，同时按 keep 滚动清理。"""
+    """在线热备主库并原子写入当前 Vault 的备份目录，同时按 keep 滚动清理。"""
     source_db = database_path(paths)
+    root = paths.vault_dir.parent / "backups"
     directory = backups_dir(paths)
-    if directory.is_symlink():
+    if root.is_symlink() or directory.is_symlink():
         raise ValueError("Backup directory cannot be a symbolic link.")
     directory.mkdir(parents=True, exist_ok=True)
-    if directory.resolve() != directory.absolute():
+    if root.resolve() != root.absolute() or directory.resolve() != directory.absolute():
         raise ValueError("Backup directory cannot be redirected.")
 
     created_at = serialize_timestamp(utc_now)
@@ -131,6 +147,7 @@ def create_snapshot_zip(
             {
                 "version": 1,
                 "kind": "snapshot",
+                "vault": paths.vault_dir.name,
                 "created_at": created_at,
                 "app_version": __version__,
                 "files": {DATABASE_FILENAME: digest},
