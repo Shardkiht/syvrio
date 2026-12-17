@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -18,6 +17,7 @@ from syvrio.backend.infra.llm import settings as settings_module
 from syvrio.backend.infra.llm.catalog import effective_context_window
 from syvrio.backend.infra.llm.providers import PRESETS
 from syvrio.backend.infra.llm.settings import SettingsManager
+from syvrio.backend.infra.persistence.settings import read_setting, write_setting
 from syvrio.backend.modules.memory.service.core import MemoryService
 
 pytestmark = pytest.mark.config
@@ -62,13 +62,19 @@ def test_model_options_only_show_discovered_models(tmp_path):
     assert {option.model for option in options} == {"deepseek-flash"}
 
 
+def _entry_for(tmp_path, service):
+    entry = tmp_path / "service.toml"
+    entry.write_text(f'vault = "{service.config.vault.as_posix()}"\n', encoding="utf-8")
+    return entry
+
+
 def test_qianwen_catalog_and_chat_use_dedicated_credentials_on_the_wire(
     tmp_path, monkeypatch, isolate_llm_credentials
 ):
     from syvrio.backend.infra.llm.client import LiteLLMChatModel
 
     service, _, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "config.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
     isolate_llm_credentials["QIANWEN_API_KEY"] = "synthetic-qianwen"
     model_id = "qwen3.8-max"
     bodies = []
@@ -168,16 +174,17 @@ def test_qianwen_catalog_and_chat_use_dedicated_credentials_on_the_wire(
     assert [body["model"] for body in bodies] == [model_id, model_id]
     assert bodies[1]["messages"][1]["reasoning_content"] == "synthetic reasoning"
     assert bodies[1]["messages"][2]["tool_call_id"] == "lookup"
-    assert "synthetic-qianwen" not in service.config_path.with_name("models.toml").read_text(
-        encoding="utf-8"
-    )
+    assert not service.config_path.with_name("models.toml").exists()
+    assert "synthetic-qianwen" not in json.dumps(read_setting(service.paths, "llm"))
 
 
 def test_qianwen_config_does_not_reuse_another_provider_key(tmp_path, isolate_llm_credentials):
     isolate_llm_credentials["DASHSCOPE_API_KEY"] = "synthetic-bailian"
-    path = tmp_path / "config.toml"
-    path.with_name("models.toml").write_text(
-        '[llm]\nprovider = "qianwen"\nmodel = "vendor/model"\n', encoding="utf-8"
+    path = tmp_path / "service.toml"
+    vault = tmp_path / "vault"
+    path.write_text(f'vault = "{vault.as_posix()}"\n', encoding="utf-8")
+    write_setting(
+        Config(vault=vault).paths(path), "llm", {"provider": "qianwen", "model": "vendor/model"}
     )
     llm = load_config(path).llm
     assert llm.base_url == "https://maas.qianwenaiapi.com/compatible-mode/v1"
@@ -208,7 +215,7 @@ def test_discover_models_for_inactive_provider_at_saved_endpoint(
     from syvrio.backend.infra.config import load_config
 
     service, runtime, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "config.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
     isolate_llm_credentials["DEEPSEEK_API_KEY"] = "synthetic-deepseek-key"
     isolate_llm_credentials["DASHSCOPE_API_KEY"] = "synthetic-workspace-key"
     endpoint = "https://workspace.example.invalid/compatible-mode/v1"
@@ -288,7 +295,7 @@ def test_active_endpoint_is_used_by_chat_and_survives_restart(
     from syvrio.backend.infra.llm import LiteLLMChatModel
 
     service, runtime, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "config.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
     old, new = "https://old.example.invalid/v1", "https://new.example.invalid/v1"
     config = LLMConfig(provider=provider, base_url=old, api_key_env="SYNTHETIC_ENDPOINT_TEST_KEY")
     service.config.llm = config
@@ -306,8 +313,8 @@ def test_active_endpoint_is_used_by_chat_and_survives_restart(
     running = LiteLLMChatModel(config)
     assert settings.set_provider_endpoint(provider, new + "/").ok
     assert runtime.reloads == 1
-    with service.config_path.with_name("models.toml").open("rb") as handle:
-        written = tomllib.load(handle)["llm"]
+    assert not service.config_path.with_name("models.toml").exists()
+    written = read_setting(service.paths, "llm")
     assert written["base_url"] == written["provider_urls"][provider] == new
     saved = load_config(service.config_path).llm
     assert settings.provider_endpoint(provider) == new
@@ -320,11 +327,17 @@ def test_active_endpoint_is_used_by_chat_and_survives_restart(
 
 
 def test_older_config_uses_saved_provider_endpoint_for_chat(tmp_path):
-    path = tmp_path / "config.toml"
-    path.with_name("models.toml").write_text(
-        '[llm]\nprovider = "custom"\nbase_url = "https://old.example.invalid/v1"\n'
-        'provider_urls = { custom = "https://new.example.invalid/v1" }\n',
-        encoding="utf-8",
+    path = tmp_path / "service.toml"
+    vault = tmp_path / "vault"
+    path.write_text(f'vault = "{vault.as_posix()}"\n', encoding="utf-8")
+    write_setting(
+        Config(vault=vault).paths(path),
+        "llm",
+        {
+            "provider": "custom",
+            "base_url": "https://old.example.invalid/v1",
+            "provider_urls": {"custom": "https://new.example.invalid/v1"},
+        },
     )
     assert load_config(path).llm.base_url == "https://new.example.invalid/v1"
 
@@ -359,27 +372,28 @@ def test_provider_key_lifecycle_ignores_environment(tmp_path, monkeypatch, isola
 
 def test_apply_model_reloads_runtime_and_persists(tmp_path):
     service, runtime, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "syvrio.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
 
     result = settings.apply_model("deepseek", "deepseek-v4-pro")
 
     assert result.ok is True
     assert runtime.reloads == 1
     assert service.config.llm.model == "deepseek-v4-pro"
-    assert service.config_path.exists()
+    assert read_setting(service.paths, "llm")["model"] == "deepseek-v4-pro"
+    assert load_config(service.config_path).llm.model == "deepseek-v4-pro"
 
 
 def test_failed_save_keeps_the_current_model_and_context(tmp_path, monkeypatch):
     service, runtime, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "config.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
     current = service.config.llm
     window = service.config.chat.context_window
     monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda *_: {})
 
-    def fail_write(path, config):
+    def fail_write(*args, **kwargs):
         raise OSError("write failed")
 
-    monkeypatch.setattr("syvrio.backend.infra.config.write_config", fail_write)
+    monkeypatch.setattr("syvrio.backend.infra.config.write_settings", fail_write)
     with pytest.raises(OSError, match="write failed"):
         settings.apply_model("deepseek", "new-model")
     with pytest.raises(OSError, match="write failed"):
@@ -398,13 +412,15 @@ def test_switch_model_preserves_chat_configuration(tmp_path, monkeypatch):
     from syvrio.backend.infra.config import write_config
 
     service, _, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "config.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
     chat = replace(
         service.config.chat,
-        auto_reflect=False,
-        dream_auto_interval_hours=25,
+        max_tool_steps=12,
+        compact_threshold=0.75,
+        context_window=120_000,
     )
     service.config.chat = chat
+    write_config(service.config_path, service.config)
     monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda *_: {})
     assert settings.apply_model("deepseek", "synthetic-model").ok
     saved = load_config(service.config_path)
@@ -417,7 +433,7 @@ def test_recent_models_survive_reload_and_prioritize_matching_catalog_entries(
     tmp_path, isolate_llm_credentials
 ):
     service, _, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "config.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
     isolate_llm_credentials["DEEPSEEK_API_KEY"] = "synthetic-key"
     isolate_llm_credentials["DASHSCOPE_API_KEY"] = "synthetic-key"
     for model in ("oldest", "unlisted", "shared", "two", "three", "four"):
@@ -685,7 +701,7 @@ def test_spark_switch_respects_declared_modes(tmp_path, monkeypatch, declared, o
     from syvrio.backend.infra.llm import client
 
     service, _, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "config.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
     service.config.llm = LLMConfig(provider="spark", model="old", spark_thinking="disabled")
     levels = llm_catalog._advertised_levels({"thinking": {"supported_types": declared}}, spark=True)
     monkeypatch.setattr(
@@ -705,7 +721,7 @@ def test_spark_switch_respects_declared_modes(tmp_path, monkeypatch, declared, o
 
 def test_spark_thinking_modes_persist_without_overwriting_reasoning_effort(tmp_path):
     service, _, settings = build(tmp_path)
-    service.config_path = settings.config_path = tmp_path / "config.toml"
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
     llm = service.config.llm
     llm.provider = "spark"
     llm.model = "spark-x2.6"
@@ -730,7 +746,7 @@ def test_apply_model_updates_config_and_runtime(tmp_path, service):
         service, LiteLLMChatModel(service.config.llm), SessionStore(service.paths)
     )
     settings = SettingsManager(service.config, runtime, config_path=service.config_path)
-    config_path = tmp_path / "syvrio.toml"
+    config_path = _entry_for(tmp_path, service)
     service.config_path = settings.config_path = config_path
 
     result = settings.apply_model("deepseek", "deepseek-v4-pro")
@@ -739,7 +755,8 @@ def test_apply_model_updates_config_and_runtime(tmp_path, service):
     assert "deepseek/deepseek-v4-pro" in result.message
     assert service.config.llm.model == "deepseek-v4-pro"
     assert runtime.model_label == "deepseek/deepseek-v4-pro"
-    assert "deepseek-v4-pro" in config_path.with_name("models.toml").read_text(encoding="utf-8")
+    assert read_setting(service.paths, "llm")["model"] == "deepseek-v4-pro"
+    assert not config_path.with_name("models.toml").exists()
 
 
 def test_model_options_lists_current_first_when_api_returns_it(service):
@@ -873,7 +890,7 @@ def test_provider_keys_respect_current_credential_name(tmp_path, isolate_llm_cre
 
 
 def test_apply_reasoning_updates_config_hot(tmp_path, monkeypatch, service):
-    config_path = tmp_path / "syvrio.toml"
+    config_path = _entry_for(tmp_path, service)
     service.config_path = config_path
     monkeypatch.setattr(
         "syvrio.backend.infra.llm.catalog.supported_params",
@@ -887,9 +904,8 @@ def test_apply_reasoning_updates_config_hot(tmp_path, monkeypatch, service):
 
     assert "high" in result.message
     assert service.config.llm.reasoning_effort == "high"
-    assert 'reasoning_effort = "high"' in config_path.with_name("models.toml").read_text(
-        encoding="utf-8"
-    )
+    assert read_setting(service.paths, "llm")["reasoning_effort"] == "high"
+    assert not config_path.with_name("models.toml").exists()
 
 
 def test_reasoning_options_empty_when_unsupported(service, monkeypatch):
@@ -901,7 +917,7 @@ def test_reasoning_options_empty_when_unsupported(service, monkeypatch):
 
 
 def test_context_options_and_apply(tmp_path, monkeypatch, service):
-    config_path = tmp_path / "syvrio.toml"
+    config_path = _entry_for(tmp_path, service)
     service.config_path = config_path
 
     monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda *_: {})
@@ -910,7 +926,7 @@ def test_context_options_and_apply(tmp_path, monkeypatch, service):
     assert options == [50_000, 100_000, 200_000, 400_000, 600_000]
     assert "60K" in settings.apply_context(60000).message
     assert service.config.chat.context_window == 60000
-    assert (tmp_path / "syvrio.toml").exists()
+    assert read_setting(service.paths, "chat")["context_window"] == 60000
     assert "at least" in settings.apply_context(1000).message
 
 
@@ -918,7 +934,8 @@ def test_context_options_and_apply(tmp_path, monkeypatch, service):
 def test_model_change_preserves_same_provider_endpoint_and_credentials(
     tmp_path, monkeypatch, provider
 ):
-    config_path = tmp_path / "config.toml"
+    config_path = tmp_path / "service.toml"
+    config_path.write_text(f'vault = "{(tmp_path / "vault").as_posix()}"\n', encoding="utf-8")
     config = Config(
         vault=tmp_path / "vault",
         retrieval=RetrievalConfig(method="keyword"),

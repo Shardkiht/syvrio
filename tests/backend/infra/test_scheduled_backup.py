@@ -28,7 +28,7 @@ pytestmark = pytest.mark.memory
 
 
 def test_backup_config_defaults_and_validation(tmp_path):
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     path.write_text("", encoding="utf-8")
     loaded = load_config(path)
     assert loaded.backup == BackupConfig(enabled=True, interval_days=7, time="04:00", keep=4)
@@ -56,8 +56,11 @@ def test_snapshot_zip_contains_db_and_soul_excludes_attachments_and_restores(tmp
     config = Config(vault=tmp_path / "vault", backup=BackupConfig(keep=4))
     service = MemoryService(config)
     open_vault(service.paths, service.initialize_files)
+    from syvrio.backend.infra.persistence.settings import read_setting, write_setting
+
     entry = service.note("定时快照里必须保留这条记忆", topic="notes")
     save_soul_document(service.paths, "你是定时备份测试人设。")
+    write_setting(service.paths, "llm", {"provider": "deepseek", "model": "backup-check"})
 
     sessions = SessionStore(service.paths)
     session = sessions.create()
@@ -123,6 +126,7 @@ def test_snapshot_zip_contains_db_and_soul_excludes_attachments_and_restores(tmp
             == "带附件的会话"
         )
         assert db.execute("SELECT count(*) FROM backup_state").fetchone()[0] == 0
+    assert read_setting(recovered, "llm") == {"provider": "deepseek", "model": "backup-check"}
 
 
 def test_restore_rejects_tampered_or_invalid_snapshot_zip(tmp_path):

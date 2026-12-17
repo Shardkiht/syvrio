@@ -50,7 +50,7 @@ PROVIDER_IDS = [
     "zhihu",
     "zhihu_global",
 ]
-# 入口配置里带有注释：保存路由不得把它们抹掉。
+# 入口配置里带有注释：保存路由写主库 settings 表，不改动静态 TOML 文件。
 CONFIG = """\
 # 开发环境配置
 vault = "{vault}"
@@ -58,14 +58,6 @@ runtime = "{runtime}"
 
 [backup]
 enabled = false  # 不自动备份
-
-[search]
-# 联网搜索
-enabled = true
-providers = ["open_websearch"]
-
-[fetch]
-providers = ["open_websearch"]
 """
 
 
@@ -91,7 +83,7 @@ def start(
         "syvrio.backend.bootstrap.assembly.composition.warm_search_daemon",
         Mock(return_value=None),
     )
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     # TOML 基本字符串里反斜杠是转义符；用 POSIX 形式写入，Windows 路径才不会解析失败。
     path.write_text(
         CONFIG.format(
@@ -254,8 +246,9 @@ def test_saving_routing_keeps_comments_and_publishes_the_new_routing(client, bac
         False,
     )
     text = backend.service.config_path.read_text(encoding="utf-8")
-    for kept in ("# 开发环境配置", "# 不自动备份", "# 联网搜索", "enabled = false"):
+    for kept in ("# 开发环境配置", "# 不自动备份", "enabled = false"):
         assert kept in text
+    assert "[search]" not in text and "[fetch]" not in text
     reloaded = load_config(backend.service.config_path)
     assert (reloaded.search.enabled, reloaded.search.providers, reloaded.fetch.providers) == (
         True,
@@ -283,7 +276,7 @@ def test_reset_removes_local_overrides_and_returns_to_the_default_routing(client
     assert load_config(backend.service.config_path).fetch.providers == list(
         defaults.fetch_providers
     )
-    assert "# 联网搜索" in backend.service.config_path.read_text(encoding="utf-8")
+    assert "# 开发环境配置" in backend.service.config_path.read_text(encoding="utf-8")
 
 
 def test_a_local_service_that_is_not_ready_cannot_be_newly_enabled(tmp_path, monkeypatch, probes):

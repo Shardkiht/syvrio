@@ -76,7 +76,7 @@ class Rig:
             search=search or local_search(),
             fetch=FetchConfig(providers=list(fetch)),
         )
-        self.path = tmp_path / "config.toml"
+        self.path = tmp_path / "service.toml"
         self.keys = dict(keys or {})
         self.saved: list[SearchRouting | None] = []
         self.fail_save = False

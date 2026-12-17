@@ -1,6 +1,6 @@
 # 联网搜索与网页抓取
 
-`search` 工具默认通过本地 [open-websearch](https://github.com/Aas-ee/open-webSearch) daemon 查询公开网页，不需要 API Key；网页抓取（`fetch_web`）由独立的 `[fetch]` 配置控制。Web 可在 **Settings → Search**（Routing + Keys & quota）可视化管理顺序、密钥与额度，终端可用 `syvrio setup`。
+`search` 工具默认通过本地 [open-websearch](https://github.com/Aas-ee/open-webSearch) daemon 查询公开网页，不需要 API Key；联网搜索开关、搜索供应商顺序和网页抓取（`fetch_web`）顺序均存放在主库 `settings` 表的 `search_routing` 中，可在 Web **Settings → Search**（Routing + Keys & quota）可视化管理，或在终端用 `syvrio setup` 调整。静态服务参数（如 `base_url`、`searxng_base_url`、默认引擎、超时与预算）位于 `~/syvrio/config/search.toml`。
 
 ## open-websearch（默认本地搜索与抓取）
 
@@ -25,35 +25,14 @@ npx -y open-websearch@latest serve
 
 两者仅支持 Search，不支持 Fetch；请求自动携带 Bearer Token 与秒级 `X-Request-Timestamp`。两个搜索共用同一凭据与额度池，官方 `GET /api/v1/quota` 一次查询两个池并聚合为一条额度，仅在 `zhihu` 供应商下展示。业务错误码 `20001`（鉴权）、`30001`（限流）、`30002`（额度耗尽）分别映射为失败、限流和供应商暂停。
 
-```toml
-[search]
-providers = ["open_websearch", "zhihu", "zhihu_global"]
-
-[search.usage_limits.zhihu]
-daily = 0
-monthly = 0
-
-[search.usage_limits.zhihu_global]
-daily = 0
-monthly = 0
-```
-
-默认不启用；只有显式加入 `[search].providers` 且配置 Key 后才注册。
+默认不启用；在 Web **Settings → Search** 或 `syvrio setup` 保存 `ZHIHU_ACCESS_SECRET` 并启用 `zhihu` / `zhihu_global` 后即生效。
 
 ## AnySearch 与 Parallel MCP
 
-AnySearch 和 Parallel MCP 都支持 Search 和 Fetch，可分别加入 `[search].providers` 或 `[fetch].providers`。两类操作共用同一个 Key，未配置 Key 时使用匿名模式：
+AnySearch 和 Parallel MCP 都支持 Search 和 Fetch，可在 Web **Settings → Search** 或 `syvrio setup` 分别启用并调整顺序。两类操作共用同一个 Key，未配置 Key 时使用匿名模式：
 
-- `anysearch`：调用 AnySearch REST 搜索（`https://api.anysearch.com/v1/search`）。未配置 Key 时不发送 `Authorization`；在凭据库保存 `ANYSEARCH_API_KEY` 后自动改用 Bearer Token。`zone` 与 `language` 取 `[search]` 的 `anysearch_zone` / `anysearch_language`，默认 `cn` / `zh-CN`。查询原文不会被改写。
+- `anysearch`：调用 AnySearch REST 搜索（`https://api.anysearch.com/v1/search`）。未配置 Key 时不发送 `Authorization`；在凭据库保存 `ANYSEARCH_API_KEY` 后自动改用 Bearer Token。`zone` 与 `language` 取 `search.toml` 中 `[search]` 的 `anysearch_zone` / `anysearch_language`，默认 `cn` / `zh-CN`。查询原文不会被改写。
 - `parallel_mcp`：Search 继续通过独立的 Search MCP（`https://search.parallel.ai/mcp`）调用 `web_search`。匿名和认证模式使用相同的接口；在凭据库保存 `PARALLEL_API_KEY` 后只增加 Bearer 认证。优先读取 `structuredContent.results`，也兼容 `content[].text` 中的 JSON；重复 URL 会合并，聚合结果和会话使用上游提供的全部摘录，无法验证的发布时间保留为空。
-
-```toml
-[search]
-providers = ["parallel_mcp", "anysearch", "open_websearch"]
-
-[fetch]
-providers = ["anysearch", "parallel_mcp", "open_websearch"]
-```
 
 - **AnySearch Fetch**：向 [Extract API](https://www.anysearch.com/docs/api-endpoints/v1-extract) 发送 `POST https://api.anysearch.com/v1/extract`（仅传 `url`），从 `data.content` 提取正文并清理 HTML。
 - **Parallel Fetch**：通过 [Parallel MCP 2.0](https://docs.parallel.ai/integrations/mcp/quickstart) 的 `https://mcp.parallel.ai/mcp` 调用 `web_fetch`，仅收到摘录时，抓取路由继续尝试其他服务。
@@ -62,11 +41,11 @@ providers = ["anysearch", "parallel_mcp", "open_websearch"]
 
 ## SearXNG 自托管搜索
 
-`searxng` 把整个自托管实例当作一个 provider，实例内部的百度、Bing、DuckDuckGo 等引擎由 SearXNG 自行聚合。默认不启用，也不会调用公共实例；只有显式加入 `search.providers` 并配置自己的实例地址后才会请求：
+`searxng` 把整个自托管实例当作一个 provider，实例内部的百度、Bing、DuckDuckGo 等引擎由 SearXNG 自行聚合。默认不启用，也不会调用公共实例；在 `search.toml` 中配置实例地址并在 **Settings → Search** 或 `syvrio setup` 启用后才会请求：
 
 ```toml
+# ~/syvrio/config/search.toml
 [search]
-providers = ["searxng", "open_websearch"]
 searxng_base_url = "http://127.0.0.1:8888"
 searxng_timeout = 10.0
 ```
@@ -114,9 +93,9 @@ search:
 }
 ```
 
-- **`[search]` 主要配置项**：`enabled`、`providers`、`base_url`、`timeout`、`max_results`、`cache_ttl`、`transport`（`http` 默认 / `mcp`）、`auto_start`、`engines`（默认 `["bing"]`）、`fallback_engines`（默认 `["baidu", "duckduckgo", "sogou"]`）、`max_engines`（默认 3）、`max_search_engines`（默认 0 不限）、`timeout_budget`（默认 25 秒）、`max_requests`（默认 9）、`anysearch_zone` / `anysearch_language`（默认 `cn` / `zh-CN`）、`searxng_base_url` / `searxng_timeout`（默认 `http://127.0.0.1:8888` / 10 秒）、`fetch_timeout`（默认 45 秒）。
-- **`[fetch]` 配置**：`providers` 控制抓取正文顺序（默认 `["open_websearch"]`），与 `[search].providers` 独立；配置了 Key 的官方厂商（tavily / exa / you）加入该列表后参与抓取。
-- **缓存**：保存在 `Runtime/cache/web-search.sqlite3`，普通成功结果缓存 24 小时（`cache_ttl`）；时效性查询与空结果短缓存（10 / 5 分钟），失败与预算截断结果不入缓存。
+- **动态路由（主库 `settings` 表 `search_routing`）**：由 Web **Settings → Search** 与 `syvrio setup` 维护，包含总开关 `enabled`、搜索顺序 `providers`（默认 `["open_websearch"]`）和抓取顺序 `fetch_providers`（默认 `["open_websearch"]`）。
+- **`search.toml` 静态 `[search]` 配置项**：`base_url`、`timeout`、`max_results`、`cache_ttl`、`transport`（`http` 默认 / `mcp`）、`auto_start`、`engines`（默认 `["bing"]`）、`fallback_engines`（默认 `["sogou", "baidu"]`）、`max_engines`（默认 3）、`max_search_engines`（默认 0 不限）、`timeout_budget`（默认 18 秒）、`max_requests`（默认 9）、`anysearch_zone` / `anysearch_language`（默认 `cn` / `zh-CN`）、`searxng_base_url` / `searxng_timeout`（默认 `http://127.0.0.1:8888` / 10 秒）、`fetch_timeout`（默认 45 秒）。
+- **缓存**：保存在 `~/syvrio/runtime/cache/web-search.sqlite3`，普通成功结果缓存 24 小时（`cache_ttl`）；时效性查询与空结果短缓存（10 / 5 分钟），失败与预算截断结果不入缓存。
 
 ## 供应商暂停、恢复与冒烟验证
 

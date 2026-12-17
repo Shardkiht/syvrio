@@ -94,8 +94,8 @@ def isolate_user_config(monkeypatch, tmp_path, tmp_path_factory):
     起因：源码回退（突变验证）等场景下，写配置可能落到 default_config_path()，
     曾把 pytest 临时 vault 写进用户真实 config.toml。环境变量是最后一道闸。
     """
-    (tmp_path / "config.toml").touch()
-    monkeypatch.setenv("SYVRIO_CONFIG", str(tmp_path / "config.toml"))
+    (tmp_path / "service.toml").touch()
+    monkeypatch.setenv("SYVRIO_CONFIG", str(tmp_path / "service.toml"))
     monkeypatch.setenv("SYVRIO_VAULT", str(tmp_path / "default-vault"))
     monkeypatch.setenv("SYVRIO_RUNTIME", str(tmp_path_factory.mktemp("runtime")))
 

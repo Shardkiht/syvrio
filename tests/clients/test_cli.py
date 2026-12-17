@@ -436,8 +436,8 @@ def _update_home(tmp_path, monkeypatch, **config):
 
     directory = tmp_path / "data" / "update"
     directory.mkdir(parents=True)
-    lines = [f'{key} = "{value}"' for key, value in config.items()]
-    (tmp_path / "update.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    lines = ["[update]", *(f'{key} = "{value}"' for key, value in config.items())]
+    (tmp_path / "service.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
     monkeypatch.setattr(paths, "update_root", lambda: directory)
     return directory
 
@@ -446,12 +446,13 @@ def test_update_without_configuration_exits_nonzero(tmp_path, monkeypatch):
     from syvrio.backend.infra.persistence import paths
 
     monkeypatch.setattr(paths, "update_root", lambda: tmp_path / "data" / "update")
+    (tmp_path / "service.toml").unlink(missing_ok=True)
     result = invoke(["update"])
 
     assert result.exit_code == 1
     text = result.output + result.stderr
-    assert "更新配置缺失" in text
-    assert "update.toml" in text
+    assert "服务配置文件缺失" in text
+    assert "service.toml" in text
 
 
 def test_update_missing_executable_is_not_reported_as_missing_config(tmp_path, monkeypatch):
@@ -468,7 +469,7 @@ def test_update_missing_executable_is_not_reported_as_missing_config(tmp_path, m
 
     assert result.exit_code == 1
     text = result.output + result.stderr
-    assert "更新配置缺失" not in text
+    assert "服务配置文件缺失" not in text
     assert "更新失败" in text and "uv" in text
 
 
@@ -477,7 +478,7 @@ def test_update_rejects_configuration_without_service(tmp_path, monkeypatch):
     result = invoke(["update"])
 
     assert result.exit_code == 1
-    assert "更新配置缺少 service" in result.output + result.stderr
+    assert "缺少 [update].service" in result.output + result.stderr
 
 
 def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):

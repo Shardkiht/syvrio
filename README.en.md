@@ -49,18 +49,18 @@ uv run syvrio web
 - **Cross-session memory & review**: Formal facts live in local SQLite with source links, revision history and preserved date precision (`memorize`, `recall`, `correct`, `transition`, `deprecate`). In Web, **Documents** browses topics, all memories, profiles, inferences and Soul persona, while **Inbox** unifies pending Facts, Inferences and Maintenance suggestions with background distillation, Dream and duplicate/conflict scans.
 - **Concurrent sessions & control**: Different sessions stream in parallel while messages in the same session queue in order. Supports sidebar search, pinning frequent chats, archiving with confirmed permanent delete, context usage meter and auto-compaction, `/undo` rollback and in-place edit/resend.
 - **Attachments & web search**: Attach up to 8 local files per message (20 MiB each, 40 MiB total), with document parsing (optional `documents` extra) and image preview. Web search defaults to local `open-websearch` and also supports Zhihu, AnySearch, Parallel MCP, self-hosted SearXNG, Tavily, Exa and You.com — see [Web search & fetch](docs/search.md).
-- **Local-first storage & backup**: Primary state lives in `Vault/syvrio.sqlite3` (memories, sessions, profile, inferences and Soul persona), uploaded files deduplicate by SHA-256, and rebuildable caches live under `Runtime/cache/`. API keys are stored in the OS credential store (or `systemd-creds` on Linux/WSL without a keyring). Supports scheduled nightly `.zip` snapshots under `Vault/backups/` and `syvrio backup` / `syvrio restore` — see [Storage & recovery](docs/storage.md).
+- **Local-first storage & backup**: Primary state lives in `~/syvrio/vault/syvrio.sqlite3` (memories, sessions, profile, inferences, Soul persona and dynamic `settings`), uploaded files deduplicate by SHA-256, and rebuildable caches live under `~/syvrio/runtime/cache/`. API keys are stored in the OS credential store (or `systemd-creds` under `~/syvrio/credentials/` on Linux/WSL without a keyring). Supports scheduled `.zip` snapshots under `~/syvrio/backups/` and `syvrio backup` / `syvrio restore` — see [Storage & recovery](docs/storage.md).
 
 ## Configuration & common commands
 
-The default config entry is `~/syvrio/config/config.toml` (override via `--config` or `SYVRIO_CONFIG`). Local files only need fields that override the packaged defaults (details in [Configuration & credentials](docs/configuration.md)):
+Static deployment configs live under `~/syvrio/config/` (entry `service.toml`; override with `--config` or `SYVRIO_CONFIG` using either a directory or file path). Frequently changed UI settings live in the Vault database `settings` table (details in [Configuration & credentials](docs/configuration.md)):
 
-| File | Scope |
+| Location | Scope |
 | --- | --- |
-| `config.toml` | Vault, Runtime, scheduled `[backup]`, web search, fetch and `[web_share]` |
-| `models.toml` | Model providers, endpoints, active model and request options |
-| `chat.toml` | Context window, compaction threshold, output reserve and tool budgets |
+| `service.toml` | Vault, Runtime, scheduled `[backup]` and managed `[update]` |
 | `memory.toml` | Retrieval & embeddings, auto-recall, distillation, maintenance and Dream |
+| `search.toml` | Static web search daemon, SearXNG endpoint, engines, timeouts and budgets |
+| Vault `settings` table | Active model & endpoints (`llm`), context & tool budgets (`chat`), search toggle & provider order (`search_routing`), sharing (`web_share`) |
 
 Common CLI commands (run `syvrio --help` for the full reference):
 

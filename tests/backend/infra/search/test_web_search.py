@@ -445,9 +445,10 @@ def test_build_fetch_router_from_config_defaults_to_open_websearch(tmp_path):
     assert "open_websearch" in router.registry
     assert router.supports_fetch
 
-    # 省略可选的 [fetch] 时使用默认抓取配置。
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\nmax_results = 3\n", encoding="utf-8")
+    # 未写入数据库 search_routing 时使用默认抓取配置。
+    config_path = tmp_path / "service.toml"
+    config_path.touch()
+    (tmp_path / "search.toml").write_text("[search]\nmax_results = 3\n", encoding="utf-8")
     loaded = load_config(config_path)
     assert loaded.fetch.providers == ["open_websearch"]
     assert build_fetch_router(loaded.fetch, loaded.search).supports_fetch

@@ -1,11 +1,14 @@
-# 这里只填写需要覆盖内置默认值的本地配置。
-# 用 --config 或 SYVRIO_CONFIG 指定此文件。同目录还可按用途提供配置：
-# models.toml 的 [llm]、chat.toml 的 [chat]，以及 memory.toml 的
-# [retrieval]、[retrieval.embedding]、[recall]、[background]、[distillation]、[maintenance] 和 [dream]。
-# 完整的内置配置见 src/syvrio/backend/infra/config/defaults/。
+# 这里只填写需要覆盖内置默认值的静态本地配置（默认位于 ~/syvrio/config/service.toml）。
+# 用 --config 或 SYVRIO_CONFIG 可指定此文件或其所在的配置目录。
+# 同目录还可按用途提供两份静态配置：
+# - search.toml：联网搜索的本地服务与超时等基础设施参数（[search]）
+# - memory.toml：[retrieval]、[retrieval.embedding]、[recall]、[background]、[distillation]、[maintenance] 和 [dream]
+# 频繁变更或由界面维护的动态设置（模型/llm、对话预算/chat、联网搜索路由/search_routing、分享/web_share）
+# 统一保存在主库 syvrio.sqlite3 的 settings 表中，不再写入 TOML。
+# 完整的静态内置默认值见 src/syvrio/backend/infra/config/defaults/。
 #
-# vault = "~/my-syvrio-vault"
-# runtime = "~/my-syvrio-runtime"
+# vault = "~/syvrio/vault"
+# runtime = "~/syvrio/runtime"
 #
 # 定时快照备份（在线热备主库到与 vault 同级的 backups/syvrio-*.zip，默认 ~/syvrio/backups/，不含附件原件）
 # [backup]
@@ -14,10 +17,19 @@
 # time = "04:00"
 # keep = 4
 #
-# 可选的 ngrok 分享配置，使用 GitHub 身份验证，仅用于 syvrio web share。
-# [web_share]
-# domain = "demo.ngrok-free.dev"
-# github_user_id = "12345"
+# 受管 PyPI 自动更新（仅 Linux/WSL systemd 用户服务部署需要填写 service）
+# [update]
+# channel = "stable"
+# service = "syvrio-web.service"
+# port = 8746
+# python = "/usr/bin/python3.13"
+# uv = "/home/<user>/.local/bin/uv"
+#
+# 独立 search.toml 配置示例：
+# [search]
+# base_url = "http://127.0.0.1:3000"
+# searxng_base_url = "http://127.0.0.1:8888"
+# max_results = 5
 #
 # 独立 memory.toml 配置示例：
 # [retrieval]

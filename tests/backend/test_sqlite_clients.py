@@ -108,7 +108,10 @@ async def wait_for(probe):
 
 
 async def test_four_clients_share_one_database(tmp_path, monkeypatch):
-    config = tmp_path / "config.toml"
+    from syvrio.backend.infra.persistence.settings import write_settings
+    from syvrio.backend.shared.paths import SyvrioPaths
+
+    config = tmp_path / "service.toml"
     vault = tmp_path / "vault"
     runtime = tmp_path / "runtime"
     model = ThreadingHTTPServer(("127.0.0.1", 0), LocalModel)
@@ -124,13 +127,31 @@ async def test_four_clients_share_one_database(tmp_path, monkeypatch):
     }.items():
         monkeypatch.setenv(name, str(value))
     config.write_text(
-        f'vault = "{vault.as_posix()}"\nruntime = "{runtime.as_posix()}"\n[backup]\nenabled=false\n[search]\nenabled=false\nauto_start=false\n'
+        f'vault = "{vault.as_posix()}"\nruntime = "{runtime.as_posix()}"\n[backup]\nenabled=false\n',
+        encoding="utf-8",
     )
-    (tmp_path / "models.toml").write_text(
-        f'[llm]\nprovider="custom"\nbase_url="http://127.0.0.1:{model.server_port}/v1"\nmodel="local-demo"\napi_key_env="LOCAL_TEST_TOKEN"\nnum_retries=0\ntimeout=4\n'
-    )
+    (tmp_path / "search.toml").write_text("[search]\nauto_start=false\n", encoding="utf-8")
     (tmp_path / "memory.toml").write_text(
-        '[retrieval]\nmethod="keyword"\n[recall]\nauto_recall=0\n[dream]\nauto_reflect=false\n'
+        '[retrieval]\nmethod="keyword"\n[recall]\nauto_recall=0\n[dream]\nauto_reflect=false\n',
+        encoding="utf-8",
+    )
+    write_settings(
+        SyvrioPaths(vault, runtime, config),
+        updates={
+            "llm": {
+                "provider": "custom",
+                "base_url": f"http://127.0.0.1:{model.server_port}/v1",
+                "model": "local-demo",
+                "api_key_env": "LOCAL_TEST_TOKEN",
+                "num_retries": 0,
+                "timeout": 4.0,
+            },
+            "search_routing": {
+                "enabled": False,
+                "providers": ["open_websearch"],
+                "fetch_providers": ["open_websearch"],
+            },
+        },
     )
     paths = client_paths(config)
     assert (paths.vault_dir, paths.runtime_dir, paths.config_file) == (vault, runtime, config)

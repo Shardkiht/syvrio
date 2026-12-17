@@ -318,7 +318,7 @@ PyPI wheel 包含分享命令及网页资源。先在运行 Syvrio 的同一系�
 syvrio web share --domain demo.ngrok-free.dev --github-id 12345
 ```
 
-确认后在本地 `config.toml` 的 `[web_share]` 下保存 `domain` 和字符串 `github_user_id`。以后只需 `syvrio web share`。改绑账号时再次指定参数并确认。CLI 只向本次分享的 Web 网关加入该可信域名，不修改系统 hosts。端口沿用 `--port` 或 `SYVRIO_WEB_PORT`，默认 8746。启动前先停掉占用同一端口的旧 Web 服务及占用该网址的旧隧道。
+确认后在主库 `settings` 表的 `web_share` 键下保存 `domain` 和字符串 `github_user_id`。以后只需 `syvrio web share`。改绑账号时再次指定参数并确认。CLI 只向本次分享的 Web 网关加入该可信域名，不修改系统 hosts。端口沿用 `--port` 或 `SYVRIO_WEB_PORT`，默认 8746。启动前先停掉占用同一端口的旧 Web 服务及占用该网址的旧隧道。
 
 ngrok 校验 GitHub 账号的数字 ID，邮箱可以隐藏。手机和电脑使用同一个 HTTPS 地址。验收时用无痕窗口分别打开首页和 `/api/sessions`，两者都应先跳转至 GitHub。授权账号登录后应可打开会话，其他账号应收到 403。Ctrl+C 或停止 Web 服务会同时结束随它启动的 ngrok 子进程。
 
@@ -413,9 +413,10 @@ WantedBy=default.target
 
 将现有 Web 服务的配置、凭据库访问权限、域名白名单和启动参数迁入该服务。切换前停掉旧的源码服务，再启用此 unit，核对 `/api/health` 中的版本和前端状态。跨 Windows 重启仍需确保 WSL 和用户 systemd 实例会启动。
 
-在配置目录创建 `~/syvrio/config/update.toml`（与 `config.toml` 同目录；若设置了 `SYVRIO_CONFIG` 或 `--config`，则放在对应入口文件的同目录）：
+在 `~/syvrio/config/service.toml`（若设置了 `SYVRIO_CONFIG` 或 `--config`，则为对应入口文件）中添加 `[update]` 段：
 
 ```toml
+[update]
 service = "syvrio-web.service"
 port = 8746
 # 可选：显式指定本地解释器；默认用当前版本 venv 的基础解释器
@@ -424,9 +425,9 @@ port = 8746
 # uv = "/home/<user>/.local/bin/uv"
 ```
 
-更新器只选择 PyPI 上更新的正式版，忽略已撤回的包和历史候选版。更新配置可以省略 `channel`，显式配置时只接受 `channel = "stable"`。升级前请核对配置、确认 Vault 使用当前格式，并备份 Vault 和配套 Runtime。服务正常启动以后，停用旧的源码拉取任务，定时任务只运行 `syvrio update`。定时任务的 PATH 须包含 `syvrio`，并可访问对应的用户 systemd 实例；`uv` 须位于 PATH，或在 `update.toml` 中配置绝对路径。未配置且 PATH 里没有 `uv` 时，更新器在下载前就报错，不会走到一半才失败。更新命令应在 Web unit 外运行。
+更新器只选择 PyPI 上更新的正式版，忽略已撤回的包和历史候选版。更新配置可以省略 `channel`，显式配置时只接受 `channel = "stable"`。升级前请核对配置、确认 Vault 使用当前格式，并备份 Vault 和配套 Runtime。服务正常启动以后，停用旧的源码拉取任务，定时任务只运行 `syvrio update`。定时任务的 PATH 须包含 `syvrio`，并可访问对应的用户 systemd 实例；`uv` 须位于 PATH，或在 `service.toml` 的 `[update]` 中配置绝对路径。未配置且 PATH 里没有 `uv` 时，更新器在下载前就报错，不会走到一半才失败。更新命令应在 Web unit 外运行。
 
-如果 `uv` 只通过开发环境的 `env.sh` 注入 PATH，注意 `wsl.exe -d <发行版> -- bash -s` 这类非登录、非交互 shell 不读 `.bashrc` / `.profile`，此时要么 `bash -lc 'syvrio update'`、要么先 `source <env.sh>`，要么在 `update.toml` 里写死 `uv` 的绝对路径。
+如果 `uv` 只通过开发环境的 `env.sh` 注入 PATH，注意 `wsl.exe -d <发行版> -- bash -s` 这类非登录、非交互 shell 不读 `.bashrc` / `.profile`，此时要么 `bash -lc 'syvrio update'`、要么先 `source <env.sh>`，要么在 `service.toml` 的 `[update]` 里写死 `uv` 的绝对路径。
 
 新版先安装在独立环境，校验通过后才停止旧版。新版启动后健康检查最多等待 120 秒（容忍慢启动的初始化与记忆补记），切换链接、启动或健康检查失败时，更新器检查当前链接指向；如果已指向新版，先停止新版并恢复旧链接，再启动并验证旧版。若链接已经指向旧版，直接尝试启动旧服务。遇到意外链接目标或恢复失败时会报出具体阶段，留待人工处理。停止单元最多等待 6 分钟并确认单元确实停下，避免「更新器以为停止失败、旧服务却被继续停掉」的半停止状态。更新保留旧安装目录用于回滚，配置和 Vault 继续使用服务定义的原有路径。
 

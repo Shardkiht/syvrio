@@ -26,13 +26,15 @@ pytestmark = pytest.mark.web
 @pytest.fixture(autouse=True)
 def share_client(monkeypatch, resident_backend, tmp_path):
     owner, client = resident_backend
-    owner._service.config_path = tmp_path / "config.toml"
+    entry = tmp_path / "service.toml"
+    entry.write_text(f'vault = "{owner._service.config.vault.as_posix()}"\n', encoding="utf-8")
+    owner._service.config_path = entry
     monkeypatch.setattr(share, "ResidentClient", lambda *args: client)
 
 
 def test_share_confirmation_settings_and_private_default(monkeypatch, tmp_path):
-    entry = tmp_path / "config.toml"
-    entry.touch()
+    entry = tmp_path / "service.toml"
+    before = entry.read_text(encoding="utf-8")
     calls = []
     monkeypatch.setattr(share.shutil, "which", lambda name: "/bin/ngrok")
     monkeypatch.setattr(share, "run_server", lambda *a, **kw: calls.append((a, kw)))
@@ -40,9 +42,11 @@ def test_share_confirmation_settings_and_private_default(monkeypatch, tmp_path):
     args = ["web", "share", "--config", str(entry), "--port", "9432"]
     flags = ["--domain", "demo.ngrok-free.dev", "--github-id", "12345"]
     assert runner.invoke(app, args + flags, input="n\n").exit_code != 0
-    assert entry.read_text() == "" and not calls
+    assert entry.read_text(encoding="utf-8") == before and not calls
     assert runner.invoke(app, args + flags + ["--yes"]).exit_code == 0
     assert load_config(entry).web_share == WebShareConfig("demo.ngrok-free.dev", "12345")
+    # web_share 写入主库 settings 表，不改动静态 service.toml。
+    assert entry.read_text(encoding="utf-8") == before
     assert runner.invoke(app, args + ["--yes"]).exit_code == 0
     assert calls[0] == calls[1]
     assert calls[0][0] == ("127.0.0.1", 9432)
