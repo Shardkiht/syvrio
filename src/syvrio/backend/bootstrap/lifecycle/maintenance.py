@@ -12,9 +12,9 @@ from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...infra.config import (
     Config,
-    default_config_path,
     default_vault_path,
     load_config,
+    resolve_config_path,
 )
 from ...infra.config.files import ConfigFiles
 from ...infra.persistence import paths as local_paths
@@ -31,6 +31,11 @@ class MaintenanceError(SyvrioError, ValueError):
 def prepare_vault_runtime(paths: SyvrioPaths) -> None:
     """调用方持有后端租约，在写入前核对部署目录并恢复未完成的事务。"""
     bind_runtime(paths)
+
+
+def vault_initialized(paths: SyvrioPaths) -> bool:
+    """检查目标 Vault 主库是否已初始化。"""
+    return database_path(paths).is_file()
 
 
 def initialize_owned_vault(
@@ -65,7 +70,7 @@ def configured_maintenance(
     config_path: Path | None, *, initial_vault: Path | None = None
 ) -> Iterator[tuple[Config, Path]]:
     """首次部署可指定目录。已有部署的维护操作始终使用配置中的 Vault。"""
-    path = (config_path or default_config_path()).expanduser().resolve()
+    path = resolve_config_path(config_path).resolve()
     layout = ConfigFiles(path)
     requested = initial_vault.expanduser().resolve() if initial_vault is not None else None
     stored, runtime = layout.connection_locations(required=False)
@@ -127,16 +132,16 @@ def verify_local_attachments(
 
 
 def update_managed(on_progress, config_path: Path | None = None) -> str:
-    from syvrio.backend.infra.config import update_config_path
+    from syvrio.backend.infra.config import resolve_config_path
     from syvrio.backend.modules.updates import config_options, prepare_restart, update
 
     root = local_paths.update_root()
-    cfg_file = update_config_path(config_path)
+    cfg_file = resolve_config_path(config_path)
     try:
         options = config_options(cfg_file)
     except FileNotFoundError as exc:
         raise MaintenanceError(
-            f"更新配置缺失（{cfg_file}），请先按 Web 文档配置受管理的服务。"
+            f"服务配置文件缺失（{cfg_file}），请先在 service.toml 中配置 [update] 段。"
         ) from exc
     return update(root, *options, prepare_restart=prepare_restart, on_progress=on_progress)
 

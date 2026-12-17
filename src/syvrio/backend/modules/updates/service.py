@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 
-from syvrio.backend.infra.config import update_config_path
+from syvrio.backend.infra.config import resolve_config_path
 from syvrio.backend.infra.persistence.paths import update_root
 from syvrio.backend.shared.paths import SyvrioPaths
 
@@ -29,7 +29,7 @@ def _root() -> Path:
 
 
 def _config_path(config_file: Path | None = None) -> Path:
-    return update_config_path(config_file)
+    return resolve_config_path(config_file)
 
 
 def _managed(root: Path, config_file: Path | None = None) -> bool:
@@ -39,7 +39,7 @@ def _managed(root: Path, config_file: Path | None = None) -> bool:
         and link.is_symlink()
         and link.is_file()
         and link.resolve() == (Path(sys.prefix) / "bin" / "syvrio").resolve()
-        and _config_path(config_file).is_file()
+        and update.has_managed_service(_config_path(config_file))
         and shutil.which("systemd-run") is not None
     )
 

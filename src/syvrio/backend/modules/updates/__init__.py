@@ -15,6 +15,7 @@ _EXPORTS = {
     "check": ".service",
     "check_release": ".installer",
     "config_options": ".installer",
+    "has_managed_service": ".installer",
     "prepare_restart": ".worker",
     "register_update_routes": ".api",
     "run_worker": ".worker",

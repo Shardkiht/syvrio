@@ -3,28 +3,36 @@ from __future__ import annotations
 import math
 import os
 import re
+from collections.abc import Iterable
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from threading import Lock
 
+from syvrio.backend.infra.persistence.database import database_path
 from syvrio.backend.infra.persistence.paths import default_config_dir, runtime_path
+from syvrio.backend.infra.persistence.settings import read_all_settings, write_settings
 from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..security.credentials import KEYRING_SERVICE as KEYRING_SERVICE
 from ..security.credentials import credential_revision as credential_revision
 from ..security.credentials import stored_key
 from .files import (
+    DYNAMIC_KEYS,
+    ENTRY_FILENAME,
     MEMORY_SECTIONS,
     ConfigError,
     ConfigFiles,
     file_for,
     merge,
     package_defaults,
+    resolve_entry,
 )
 from .files import (
     toml_literal as toml_literal,
 )
 from .routing import SearchRouting as SearchRouting
+from .routing import _check as _check_search_routing
 from .routing import clear_search_routing, default_routing, write_search_routing
 from .routing import default_searxng_url as default_searxng_url
 
@@ -48,8 +56,7 @@ DEFAULT_CONTEXT_WINDOW = DEFAULTS["chat"]["context_window"]
 DEFAULT_EMBEDDING_MODEL = DEFAULTS["retrieval"]["embedding"]["model"]
 DEFAULT_EMBEDDING_BASE_URL = DEFAULTS["retrieval"]["embedding"]["base_url"]
 SPARK_THINKING_MODES = ("auto", "disabled", "enabled")
-CONFIG_FILENAME = "config.toml"
-UPDATE_CONFIG_FILENAME = "update.toml"
+CONFIG_FILENAME = ENTRY_FILENAME
 RECENT_MODEL_LIMIT = 6
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -158,8 +165,10 @@ class RetrievalConfig:
 
 @dataclass(slots=True)
 class SearchConfig:
-    enabled: bool = DEFAULTS["search"]["enabled"]
-    providers: list[str] = field(default_factory=lambda: list(DEFAULTS["search"]["providers"]))
+    enabled: bool = DEFAULTS["search_routing"]["enabled"]
+    providers: list[str] = field(
+        default_factory=lambda: list(DEFAULTS["search_routing"]["providers"])
+    )
     base_url: str = DEFAULTS["search"]["base_url"]
     timeout: float = DEFAULTS["search"]["timeout"]
     max_results: int = DEFAULTS["search"]["max_results"]
@@ -197,7 +206,9 @@ def read_api_key(name: str) -> str:
 @dataclass(slots=True)
 class FetchConfig:
     # 网页抓取的 provider 顺序；与 search.providers 相互独立。
-    providers: list[str] = field(default_factory=lambda: list(DEFAULTS["fetch"]["providers"]))
+    providers: list[str] = field(
+        default_factory=lambda: list(DEFAULTS["search_routing"]["fetch_providers"])
+    )
 
 
 @dataclass(slots=True)
@@ -243,6 +254,15 @@ class BackupConfig:
 
 
 @dataclass(slots=True)
+class UpdateConfig:
+    channel: str = DEFAULTS["update"]["channel"]
+    service: str = DEFAULTS["update"]["service"]
+    port: int = DEFAULTS["update"]["port"]
+    python: str = DEFAULTS["update"]["python"]
+    uv: str = DEFAULTS["update"]["uv"]
+
+
+@dataclass(slots=True)
 class Config:
     vault: Path
     llm: LLMConfig = field(default_factory=LLMConfig)
@@ -253,6 +273,7 @@ class Config:
     runtime: str = DEFAULTS["runtime"]
     web_share: WebShareConfig = field(default_factory=WebShareConfig, kw_only=True)
     backup: BackupConfig = field(default_factory=BackupConfig, kw_only=True)
+    update: UpdateConfig = field(default_factory=UpdateConfig, kw_only=True)
     background: BackgroundConfig = field(default_factory=BackgroundConfig, kw_only=True)
     distillation: DistillationConfig = field(default_factory=DistillationConfig, kw_only=True)
     maintenance: MaintenanceConfig = field(default_factory=MaintenanceConfig, kw_only=True)
@@ -262,20 +283,17 @@ class Config:
 
     def paths(self, config_file: Path | None = None) -> SyvrioPaths:
         return SyvrioPaths(
-            self.vault, runtime_path(self.runtime), config_file or default_config_path()
+            self.vault,
+            runtime_path(self.runtime),
+            resolve_config_path(config_file),
         )
 
 
 def default_config_path() -> Path:
     env_path = os.environ.get("SYVRIO_CONFIG")
     if env_path:
-        return Path(env_path).expanduser()
+        return resolve_entry(Path(env_path))
     return default_config_dir() / CONFIG_FILENAME
-
-
-def update_config_path(config_path: Path | None = None) -> Path:
-    entry = Path(config_path).expanduser() if config_path else default_config_path()
-    return entry.parent / UPDATE_CONFIG_FILENAME
 
 
 def default_vault_path() -> Path:
@@ -393,6 +411,7 @@ def _validate_config(data: dict) -> None:
         "search.max_requests",
         "backup.interval_days",
         "backup.keep",
+        "update.port",
     ):
         _validate_range(data, name, positive=True)
     for name in (
@@ -414,12 +433,15 @@ def _validate_config(data: dict) -> None:
     backup_time = data.get("backup", {}).get("time")
     if backup_time is not None and not _TIME_RE.match(backup_time):
         raise ConfigError("配置字段 backup.time 必须是 24 小时制 HH:MM（例如 04:00）。")
+    update_port = data.get("update", {}).get("port")
+    if update_port is not None and update_port > 65535:
+        raise ConfigError("配置字段 update.port 必须在 1 到 65535 之间。")
 
 
 def _settings_data(config: Config) -> dict:
     data = {
         name: asdict(getattr(config, name))
-        for name in ("llm", "chat", "search", "fetch", "retrieval", "web_share", "backup")
+        for name in ("llm", "chat", "search", "retrieval", "web_share", "backup", "update")
     }
     data.update(vault=config.vault.as_posix(), runtime=config.runtime)
     llm = data["llm"]
@@ -427,6 +449,12 @@ def _settings_data(config: Config) -> dict:
     if llm["temperature"] is None:
         llm.pop("temperature")
     llm["recent_models"] = [list(pair) for pair in llm["recent_models"]]
+    search = data["search"]
+    data["search_routing"] = {
+        "enabled": search.pop("enabled"),
+        "providers": search.pop("providers"),
+        "fetch_providers": list(config.fetch.providers),
+    }
     for section, names in MEMORY_SECTIONS.items():
         data[section] = {name: data["chat"].pop(name) for name in names}
     data["background"].update(asdict(config.background))
@@ -436,20 +464,51 @@ def _settings_data(config: Config) -> dict:
     return data
 
 
+def _static_part(data: dict) -> dict:
+    return {k: v for k, v in data.items() if k not in DYNAMIC_KEYS}
+
+
+def _dynamic_part(data: dict) -> dict:
+    return {k: v for k, v in data.items() if k in DYNAMIC_KEYS}
+
+
 def _options(cls, data: dict) -> dict:
     return {f.name: data[f.name] for f in fields(cls) if f.name in data}
 
 
-def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
+def _validate_static(overrides: dict, paths: ConfigFiles) -> None:
     for key, value in overrides.items():
         try:
             _validate_config({key: value})
         except ConfigError as exc:
             raise ConfigError(f"{paths.paths[file_for(key)]} ({key}): {exc}") from exc
+
+
+def _validate_dynamic(overrides: dict, db_label: Path) -> None:
+    for key, value in overrides.items():
+        if key not in DYNAMIC_KEYS:
+            continue
+        try:
+            _validate_config({key: value})
+        except ConfigError as exc:
+            raise ConfigError(f"{db_label} ({key}): {exc}") from exc
+
+
+def _build(
+    static_overrides: dict,
+    dynamic_overrides: dict,
+    defaults: dict,
+    paths: ConfigFiles,
+    db_label: Path,
+) -> Config:
+    _validate_static(static_overrides, paths)
+    known_dynamic = {k: v for k, v in dynamic_overrides.items() if k in DYNAMIC_KEYS}
+    _validate_dynamic(known_dynamic, db_label)
+    overrides = {**static_overrides, **known_dynamic}
     data = merge(defaults, overrides)
     llm = _options(LLMConfig, data["llm"])
     if llm["provider"] == "qianwen":
-        configured = overrides.get("llm", {})
+        configured = known_dynamic.get("llm", {})
         llm["base_url"] = configured.get("base_url", QIANWEN_BASE_URL)
         llm["api_key_env"] = configured.get("api_key_env", QIANWEN_API_KEY_ENV)
     llm["base_url"] = llm["provider_urls"].get(llm["provider"], llm["base_url"])
@@ -462,14 +521,22 @@ def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
     retrieval = _options(RetrievalConfig, data["retrieval"])
     retrieval["embedding"] = EmbeddingConfig(**_options(EmbeddingConfig, retrieval["embedding"]))
     search = _options(SearchConfig, data["search"])
+    routing = data["search_routing"]
+    search["enabled"] = routing["enabled"]
+    search["providers"] = routing["providers"]
     for key in ("engines", "fallback_engines", "providers"):
         values = [s for s in search[key] if s.strip()]
         if key != "providers":
             values = list(dict.fromkeys(s.strip() for s in values))
-        search[key] = values or defaults["search"][key]
+        fallback = (
+            defaults["search_routing"]["providers"]
+            if key == "providers"
+            else defaults["search"][key]
+        )
+        search[key] = values or fallback
     config = Config(
         vault=Path(
-            overrides.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
+            static_overrides.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
         ).expanduser(),
         runtime=data["runtime"],
         llm=LLMConfig(**llm),
@@ -482,24 +549,34 @@ def _build(overrides: dict, defaults: dict, paths: ConfigFiles) -> Config:
         search=SearchConfig(**search),
         web_share=WebShareConfig(**_options(WebShareConfig, data["web_share"])),
         backup=BackupConfig(**_options(BackupConfig, data["backup"])),
-        fetch=FetchConfig(providers=[p for p in data["fetch"]["providers"] if p.strip()]),
+        update=UpdateConfig(**_options(UpdateConfig, data["update"])),
+        fetch=FetchConfig(providers=[p for p in routing["fetch_providers"] if p.strip()]),
     )
     config._baseline = _settings_data(config)
     return config
 
 
 def load_config(path: Path | str | None = None) -> Config:
-    entry = Path(path).expanduser() if path else default_config_path()
+    entry = resolve_config_path(Path(path) if path else None)
     layout = ConfigFiles(entry)
     defaults = package_defaults()
     required = path is not None or bool(os.environ.get("SYVRIO_CONFIG"))
     if required and not entry.exists() and not layout.journal.exists():
         raise ConfigError(f"指定的入口配置文件不存在：{entry}")
     with layout.lock:
-        overrides = layout.read()
+        static_overrides = layout.read()
         if required and not entry.exists():
             raise ConfigError(f"指定的入口配置文件不存在：{entry}")
-        return _build(overrides, defaults, layout)
+    _validate_static(static_overrides, layout)
+    vault = Path(
+        static_overrides.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
+    ).expanduser()
+    runtime = static_overrides.get("runtime", defaults["runtime"])
+    syvrio_paths = SyvrioPaths(vault, runtime_path(runtime), entry)
+    dynamic_overrides = read_all_settings(syvrio_paths)
+    return _build(
+        static_overrides, dynamic_overrides, defaults, layout, database_path(syvrio_paths)
+    )
 
 
 def _apply_changes(local: dict, before: dict, after: dict, defaults: dict) -> None:
@@ -519,22 +596,72 @@ def _apply_changes(local: dict, before: dict, after: dict, defaults: dict) -> No
             local[key] = value
 
 
+def _save_dynamic_settings(
+    syvrio_paths: SyvrioPaths,
+    before: dict,
+    after: dict,
+    defaults: dict,
+    *,
+    keys: Iterable[str] | None = None,
+) -> None:
+    target_keys = tuple(DYNAMIC_KEYS if keys is None else keys)
+    if not target_keys:
+        return
+    existing = {k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS}
+    updates: dict[str, dict] = {}
+    deletes: list[str] = []
+    for section in target_keys:
+        if before.get(section) == after.get(section):
+            continue
+        if section == "search_routing":
+            routing_data = after["search_routing"]
+            _check_search_routing(
+                SearchRouting(
+                    routing_data["enabled"],
+                    list(routing_data["providers"]),
+                    list(routing_data["fetch_providers"]),
+                )
+            )
+            if routing_data == defaults["search_routing"]:
+                deletes.append(section)
+            else:
+                updates[section] = deepcopy(routing_data)
+            continue
+        stored = deepcopy(existing.get(section, {}))
+        if not isinstance(stored, dict):
+            stored = {}
+        _apply_changes(stored, before.get(section, {}), after.get(section, {}), defaults[section])
+        if stored:
+            updates[section] = stored
+        else:
+            deletes.append(section)
+    write_settings(syvrio_paths, updates=updates, deletes=deletes)
+
+
 def write_config(path: Path, config: Config) -> None:
-    layout = ConfigFiles(path)
+    entry = resolve_entry(path)
+    layout = ConfigFiles(entry)
     defaults = package_defaults()
     current = _settings_data(config)
+    syvrio_paths = config.paths(entry)
+    db_path = database_path(syvrio_paths)
     with layout.lock:
-        local = layout.read()
+        local_static = layout.read()
+        existing_dyn = {
+            k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS
+        }
         if config._baseline is None:
-            before = _settings_data(_build(local, defaults, layout))
-            _apply_changes(local, before, current, defaults)
-            local["vault"] = config.vault.as_posix()
+            before = _settings_data(_build(local_static, existing_dyn, defaults, layout, db_path))
+            _apply_changes(local_static, _static_part(before), _static_part(current), defaults)
+            local_static["vault"] = config.vault.as_posix()
         else:
-            if not path.exists():
-                raise ConfigError(f"指定的入口配置文件不存在：{path}")
-            _apply_changes(local, config._baseline, current, defaults)
-        _build(local, defaults, layout)
-        layout.write(local, initialize=not path.exists())
+            if not entry.exists():
+                raise ConfigError(f"指定的入口配置文件不存在：{entry}")
+            before = config._baseline
+            _apply_changes(local_static, _static_part(before), _static_part(current), defaults)
+        _build(local_static, _dynamic_part(current), defaults, layout, db_path)
+        layout.write(local_static, initialize=not entry.exists())
+    _save_dynamic_settings(syvrio_paths, _dynamic_part(before), _dynamic_part(current), defaults)
     config._baseline = current
 
 
@@ -546,6 +673,7 @@ def update_config(
     context_window: int | None = None,
     web_share: WebShareConfig | None = None,
 ) -> None:
+    """将动态设置（模型、上下文预算、分享配置）写入主库 settings 表并原位发布，不改写 TOML 文件。"""
     # 同一实例按保存顺序发布，防止较早的快照恢复已更新的设置或基线。
     with config._update_lock:
         pending = replace(
@@ -556,9 +684,49 @@ def update_config(
             else replace(config.chat, context_window=context_window),
             web_share=config.web_share if web_share is None else web_share,
         )
-        if path is not None:
-            write_config(path, pending)
-            config._baseline = pending._baseline
+        changed_keys: list[str] = []
+        if llm is not None:
+            changed_keys.append("llm")
+        if context_window is not None:
+            changed_keys.append("chat")
+        if web_share is not None:
+            changed_keys.append("web_share")
+        after = _settings_data(pending)
+        if changed_keys:
+            _validate_config({key: after[key] for key in changed_keys})
+        if path is not None and changed_keys:
+            entry = resolve_entry(path)
+            defaults = package_defaults()
+            syvrio_paths = pending.paths(entry)
+            if config._baseline is None:
+                existing_dyn = {
+                    k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS
+                }
+                before_dyn = _dynamic_part(
+                    _settings_data(
+                        _build(
+                            {},
+                            existing_dyn,
+                            defaults,
+                            ConfigFiles(entry),
+                            database_path(syvrio_paths),
+                        )
+                    )
+                )
+            else:
+                before_dyn = _dynamic_part(config._baseline)
+            _save_dynamic_settings(
+                syvrio_paths,
+                before_dyn,
+                _dynamic_part(after),
+                defaults,
+                keys=changed_keys,
+            )
+            if config._baseline is None:
+                config._baseline = after
+            else:
+                for key in changed_keys:
+                    config._baseline[key] = after[key]
         # 已启动的会话共用 ChatConfig 引用，保存成功后原位发布预算变更。
         config.llm = pending.llm
         config.chat.context_window = pending.chat.context_window
@@ -566,18 +734,20 @@ def update_config(
 
 
 def update_search_routing(path: Path | None, config: Config, routing: SearchRouting | None) -> None:
-    """保存联网搜索路由并原位发布；routing 为 None 时移除本地覆盖，回到默认路由。
+    """保存联网搜索路由到主库 settings 表并原位发布；routing 为 None 时移除覆盖，回到默认路由。
 
-    只改入口文件中的三个路由键并保留注释。保存后替换 config.search 与
-    config.fetch 对象：进行中的回合仍持有开始时的对象，新回合读到最新路由。
+    保存后替换 config.search 与 config.fetch 对象：进行中的回合仍持有开始时的对象，
+    新回合读到最新路由。全程不修改 TOML 文件。
     """
     with config._update_lock:
         if routing is None:
             routing = default_routing()
             if path is not None:
-                clear_search_routing(path)
-        elif path is not None:
-            write_search_routing(path, routing)
+                clear_search_routing(config.paths(resolve_entry(path)))
+        else:
+            _check_search_routing(routing)
+            if path is not None:
+                write_search_routing(config.paths(resolve_entry(path)), routing)
         pending = replace(
             config,
             search=replace(
@@ -587,8 +757,8 @@ def update_search_routing(path: Path | None, config: Config, routing: SearchRout
             ),
             fetch=replace(config.fetch, providers=list(routing.fetch_providers)),
         )
-        if path is not None:
-            config._baseline = _settings_data(pending)
+        if path is not None and config._baseline is not None:
+            config._baseline["search_routing"] = _settings_data(pending)["search_routing"]
         config.search = pending.search
         config.fetch = pending.fetch
 
@@ -599,5 +769,5 @@ def write_example_config(path: Path, vault: Path) -> None:
 
 def resolve_config_path(config_path: Path | None) -> Path:
     if config_path:
-        return config_path.expanduser()
+        return resolve_entry(config_path)
     return default_config_path()

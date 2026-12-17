@@ -13,7 +13,7 @@ import httpx
 
 from syvrio.backend.shared.paths import SyvrioPaths
 
-from ...infra.config import load_config, update_config_path
+from ...infra.config import load_config, resolve_config_path
 from ...infra.observability.diagnostics import record_event
 from ...infra.system.lease import BackendLease, discover
 from . import installer as update
@@ -87,7 +87,7 @@ def run_worker(
     def report(progress: update.UpdateProgress) -> None:
         _save(root, "running", progress.message, progress)
 
-    cfg_file = config_file or update_config_path(paths.config_file)
+    cfg_file = config_file or resolve_config_path(paths.config_file)
     try:
         result = update.update(
             root,

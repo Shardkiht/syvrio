@@ -29,7 +29,7 @@ from ...infra.llm.providers import PRESETS as PRESETS
 from ...infra.llm.providers import normalize_provider_url as normalize_provider_url
 from ...infra.llm.providers import provider_base_url as provider_base_url
 from ...infra.security.credentials import delete_api_key, save_api_key
-from .maintenance import configured_maintenance, prepare_vault_runtime
+from .maintenance import configured_maintenance, prepare_vault_runtime, vault_initialized
 
 SEARCH_PROVIDER_LABELS = {name: spec.label for name, spec in PROVIDERS.items()}
 SEARCH_CREDENTIAL_NAMES = {
@@ -220,7 +220,7 @@ class SetupSession:
         return test_connection(self._config.llm)
 
     def needs_initialization(self) -> bool:
-        return not (self._config.vault / "export" / ".git").exists()
+        return not vault_initialized(self._config.paths(self.path))
 
     def initialize(self) -> None:
         from .maintenance import initialize_owned_vault

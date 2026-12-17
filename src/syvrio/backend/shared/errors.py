@@ -241,7 +241,7 @@ class ErrorMessage:
     RESPONSE_SIZE_LIMIT_MIB = "Response exceeds the {} MiB limit."
     RESTORE_THE_MATCHING_ATTACHMENT_ARCHIVE = "Restore the matching attachment archive."
     ROUTING_WAS_NOT_SAVED_CHECK_THAT_CONFIG_TOML_IS_WRITABLE = (
-        "Routing was not saved. Check that config.toml is writable."
+        "Routing was not saved. Check that the Vault database is writable."
     )
     RUN_TURN_WITHOUT_BEGIN_TURN = "run_turn without begin_turn"
     SEARCH_ENGINE_ENTRIES_MUST_BE_STRINGS = "search_engine entries must be strings"
@@ -271,7 +271,7 @@ class ErrorMessage:
     SEARXNG_INSTANCE_URL_MUST_USE_HTTP_OR_HTTPS = "SearXNG instance URL must use http or https."
     SEARXNG_IS_NOT_CONFIGURED_SET_SEARXNG_BASE_URL_IN_CONFIG_TOML = (
         "SearXNG is not configured. Start an instance at the default address or set "
-        "search.searxng_base_url in config.toml."
+        "search.searxng_base_url in search.toml."
     )
     SELECT_ONLY_ONE_SESSION_ACTION = "Select only one session action."
     SEND_A_JSON_CONFIRMATION = "Send a JSON confirmation."

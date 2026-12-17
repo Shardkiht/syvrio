@@ -13,14 +13,14 @@ from pathlib import Path
 from syvrio.backend.infra.persistence.paths import runtime_path
 from syvrio.backend.shared.paths import SyvrioPaths
 
-from ...infra.config import default_config_path, default_vault_path
+from ...infra.config import default_config_path, default_vault_path, resolve_config_path
 from ...infra.config.files import ConfigFiles
 from ...infra.persistence.locking import VaultLock
 from ...infra.system.lease import discover
 
 
 def client_paths(config: Path | None) -> SyvrioPaths:
-    filename = (config or default_config_path()).expanduser().resolve()
+    filename = resolve_config_path(config).resolve()
     configured_vault, runtime = ConfigFiles(filename).connection_locations(
         required=config is not None or bool(os.environ.get("SYVRIO_CONFIG"))
     )

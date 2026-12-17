@@ -8,7 +8,7 @@ const MOVE_EASING = 'cubic-bezier(.2, .8, .2, 1)';
 
 /** 未就绪的本地服务为什么不能启用；简短单行展示，避免撑高列表行。 */
 const SETUP_HINTS: Record<string, string> = {
-  instance_url: 'Set search.searxng_base_url in config.toml',
+  instance_url: 'Set search.searxng_base_url in search.toml',
   daemon: 'Start the daemon or install Node.js',
 };
 
@@ -178,7 +178,7 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
           {label}
           {!provider.configured && <small>{SETUP_HINTS[provider.unconfigured]}</small>}
           {id === 'searxng' && provider.configured && (
-            <small>Configured in config.toml</small>
+            <small>Configured in search.toml</small>
           )}
           {id === 'open_websearch' && daemon?.fetch_reason === 'mcp_transport' && (
             <small>MCP (stdio): search only</small>

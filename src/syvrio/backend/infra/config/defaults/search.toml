@@ -1,19 +1,4 @@
-vault = "~/syvrio/vault"
-runtime = "~/syvrio/runtime"
-
-[web_share]
-domain = ""
-github_user_id = ""
-
-[backup]
-enabled = true
-interval_days = 7
-time = "04:00"
-keep = 4
-
 [search]
-enabled = true
-providers = ["open_websearch"]
 base_url = "http://127.0.0.1:3000"
 timeout = 6.0
 max_results = 5
@@ -31,6 +16,3 @@ anysearch_language = "zh-CN"
 searxng_base_url = "http://127.0.0.1:8888"
 searxng_timeout = 10.0
 fetch_timeout = 45.0
-
-[fetch]
-providers = ["open_websearch"]
