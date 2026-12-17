@@ -10,7 +10,7 @@ Syvrio 不为旧布局提供兼容层，也不做自动迁移：服务目录、�
 | 配置入口 | `~/.syvrio/config.toml`（当前目录存在 `syvrio.toml` 时优先） | `~/syvrio/config/service.toml`（不再探测当前目录） |
 | 分组配置 | `models.toml`（`[llm]`）、`chat.toml`（`[chat]`）、`memory.toml` | `memory.toml`（字段不变，可直接沿用）、`search.toml`（`[search]` 静态字段） |
 | 动态设置 | 写在 TOML：`[llm]`、`[chat]`、`[search]` 的 `enabled` 与 `providers`、`[fetch]`、`[web_share]` | 主库 `settings` 表：`llm`、`chat`、`search_routing`、`web_share`；`fetch` 也只接受库内配置 |
-| 定时快照 | `Vault/backups/syvrio-YYYYMMDD-HHMMSS.zip` | 与 `vault/` 同级的 `backups/`（默认 `~/syvrio/backups/`） |
+| 定时快照 | `Vault/backups/syvrio-YYYYMMDD-HHMMSS.zip` | 与 `vault/` 同级的 `backups/`（默认 `~/syvrio/backups/`；非默认名称 Vault 隔离在 `backups/<vault-name>/`） |
 | 受管更新 | `~/.syvrio/update/` | `~/syvrio/update/` |
 | 无钥匙串时的凭据 | 用户数据目录下的 `syvrio/credentials/` | `~/syvrio/credentials/`（或 `SYVRIO_CREDENTIALS_DIR`） |
 | systemd unit | `~/.config/systemd/user/syvrio-web.service` | 位置不变，`ExecStart` 需指向 `%h/syvrio/update/current` |

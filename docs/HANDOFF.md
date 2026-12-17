@@ -103,7 +103,7 @@ Web 和 TUI 的 `/update` 共用常驻后端的版本检查、安装确认和任
 
 更新阶段和下载字节数由 `backend/modules/updates/installer.py` 在实际操作处上报。CLI 将阶段写入标准错误。Web 和 TUI 发起的更新由独立任务把最新进度原子写入 `job.json`，两端通过 `/api/update/status` 读取。任务完成或失败后，状态文件保存最终结果。Web 以当前页面构建时的包版本与后端运行版本判断是否需要刷新。打开 About 时，只在本次面板跟进的更新完成后显示成功消息。
 
-后台任务的目标约定见 [项目规范](../AGENTS.md#后台任务的不可变读视图)。Dream 整轮共用启动时的输入，结果和游标原子提交。已确认推断保留其地位与原始来源版本。定时备份通过 SQLite backup API 在线热备一致快照并校验完整性和外键，写入临时文件后再原子替换到 `Vault/backups/`。
+后台任务的目标约定见 [项目规范](../AGENTS.md#后台任务的不可变读视图)。Dream 整轮共用启动时的输入，结果和游标原子提交。已确认推断保留其地位与原始来源版本。定时备份通过 SQLite backup API 在线热备一致快照并校验完整性和外键，写入临时文件后再原子替换到与 `vault/` 同级的 `backups/`（默认 `~/syvrio/backups/`；非默认名称 Vault 隔离在 `backups/<vault-name>/`）。
 
 ## 回归入口
 

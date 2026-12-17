@@ -8,7 +8,7 @@ README 必须与当前代码架构保持一致；目录结构、依赖方向、C
 
 ## 命名规范
 
-正式品牌、Python 包、CLI、MCP Server、Keyring 服务名与缓存/日志前缀统一为 `syvrio`；不保留旧品牌别名或兼容入口。默认配置文件为 `~/.syvrio/config.toml`，可通过 `SYVRIO_CONFIG` 指定配置入口；Vault 与 Runtime 默认分别位于 `~/.syvrio/vault` 与 `~/.syvrio/runtime`。环境变量使用 `SYVRIO_` 前缀。PyPI 发布必须由用户明确操作。
+正式品牌、Python 包、CLI、MCP Server、Keyring 服务名与缓存/日志前缀统一为 `syvrio`；不保留旧品牌别名或兼容入口。默认静态配置入口为 `~/syvrio/config/service.toml`，可通过 `SYVRIO_CONFIG` 或 `--config` 指定配置目录或入口文件；Vault、Runtime、定时快照、受管更新与加密凭据默认分别位于 `~/syvrio/vault`、`~/syvrio/runtime`、`~/syvrio/backups`、`~/syvrio/update` 与 `~/syvrio/credentials`。环境变量使用 `SYVRIO_` 前缀。PyPI 发布必须由用户明确操作。
 
 ## 快速命令
 
@@ -159,7 +159,7 @@ README 面向用户，必须始终与 `src/syvrio` 的当前架构一致。以�
 - 新增或删除 CLI 子命令：更新“命令行”示例。
 - 两端会话指令或其适用范围变化时，同步更新“会话内命令”表。
 - 新增或删除 MCP 工具：同步 `backend/entries/mcp/server.py` 与 README 工具列表。
-- 配置的默认值只在 `src/syvrio/backend/infra/config/defaults/` 的四份 TOML 维护，本地配置只保存覆盖。配置字段或默认值变化：同步 `config.example.toml`、README 配置示例与 `backend/infra/config/`。
+- 静态配置的默认值只在 `src/syvrio/backend/infra/config/defaults/` 的三份 TOML（`service.toml`、`memory.toml`、`search.toml`）维护，本地文件只保存静态覆盖；动态设置（`llm`、`chat`、`search_routing`、`web_share`）存放在主库 `settings` 表。配置字段或默认值变化：同步 `config.example.toml`、README 配置示例与 `backend/infra/config/`。
 - 存储格式或写入规则变化：更新 README 的“写入规则”和“结构”章节。
 - README 不写会快速过期的固定数字（如测试数量），只写稳定的覆盖范围。
 - 功能待办以 GitHub Issues 为准（创建时写清现状/方案/验收标准，完成时带验收记录关闭）；README Roadmap 只留条目级摘要并指向 Issues。
