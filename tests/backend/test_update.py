@@ -111,11 +111,10 @@ def test_update_channels_ignore_yanked_and_source_releases():
 
 
 def test_update_rejects_removed_channel(tmp_path):
-    (tmp_path / "config.toml").write_text(
-        'service = "syvrio-web.service"\nchannel = "evo"\n', encoding="utf-8"
-    )
+    cfg = tmp_path / "service.toml"
+    cfg.write_text('[update]\nservice = "syvrio-web.service"\nchannel = "evo"\n', encoding="utf-8")
     with pytest.raises(update.UpdateError, match="stable PyPI channel"):
-        update.config_options(tmp_path)
+        update.config_options(cfg)
     with pytest.raises(update.UpdateError, match="stable PyPI channel"):
         update.select_release({}, "0.5.2", "evo")
 

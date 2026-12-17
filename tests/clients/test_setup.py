@@ -70,7 +70,7 @@ def test_spark_preset_and_configuration_roundtrip(tmp_path):
     )
     assert llm.litellm_model() == "openai/spark-x2.6"
     assert provider_label("spark") == "讯飞星火"
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     write_config(path, Config(vault=tmp_path / "vault", llm=llm))
     assert load_config(path).llm == llm
 
@@ -93,7 +93,7 @@ def test_sensenova_uses_shared_openai_compatible_path(
         model="sensenova-6.7-flash-lite",
         api_key_env=preset.api_key_env,
     )
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     write_config(path, Config(vault=tmp_path / "vault", llm=llm))
     assert load_config(path).llm == llm
 
@@ -120,8 +120,9 @@ def test_optional_temperature_roundtrips_and_only_explicit_values_are_sent(
     from types import SimpleNamespace
 
     from syvrio.backend.infra.llm import client
+    from syvrio.backend.infra.persistence.settings import read_setting
 
-    path = tmp_path / "syvrio.toml"
+    path = tmp_path / "service.toml"
     write_config(
         path,
         Config(
@@ -136,8 +137,9 @@ def test_optional_temperature_roundtrips_and_only_explicit_values_are_sent(
     )
     config = load_config(path)
     assert config.llm.temperature == temperature
-    models_text = (tmp_path / "models.toml").read_text()
-    assert ("temperature" in models_text) == (temperature is not None)
+    assert not (tmp_path / "models.toml").exists()
+    stored_llm = read_setting(config.paths(path), "llm") or {}
+    assert ("temperature" in stored_llm) == (temperature is not None)
 
     calls = []
 
@@ -166,7 +168,7 @@ def test_optional_temperature_roundtrips_and_only_explicit_values_are_sent(
     config.llm.temperature = None
     write_config(path, config)
     assert load_config(path).llm.temperature is None
-    assert "temperature" not in (tmp_path / "models.toml").read_text()
+    assert "temperature" not in (read_setting(config.paths(path), "llm") or {})
 
 
 @pytest.mark.parametrize("mode", ["", "enabled", "auto", "disabled"])
@@ -392,52 +394,79 @@ def test_write_config_roundtrip(tmp_path):
     ],
 )
 def test_load_context_uses_config_only_above_floor(tmp_path, configured, expected):
-    path = tmp_path / "config.toml"
+    from syvrio.backend.infra.persistence.settings import write_setting
+
+    path = tmp_path / "service.toml"
+    vault = tmp_path / "vault"
+    path.write_text(f'vault = "{vault.as_posix()}"\n', encoding="utf-8")
     if configured is not None:
-        path.with_name("chat.toml").write_text(
-            f"[chat]\ncontext_window = {configured}\n", encoding="utf-8"
-        )
+        write_setting(Config(vault=vault).paths(path), "chat", {"context_window": configured})
     assert load_config(path).chat.context_window == expected
 
 
 def test_load_config_reports_invalid_toml(tmp_path):
-    path = tmp_path / "syvrio.toml"
-    path.write_text("[chat\ncontext_window = 1000\n", encoding="utf-8")
+    path = tmp_path / "service.toml"
+    path.write_text("[backup\nenabled = true\n", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="TOML 语法错误"):
         load_config(path)
 
 
 def test_load_config_rejects_wrong_types_and_ranges(tmp_path):
-    cases = [
-        ('[chat]\ncontext_window = "big"\n', "必须是整数"),
-        ("[chat]\ncompact_threshold = 1.5\n", "必须在 0 到 1 之间"),
-        ('[search]\nenabled = "yes"\n', "必须是布尔值"),
-        ("[search]\nproviders = [1, 2]\n", "必须是字符串"),
-        ("[search]\nmax_requests = 0\n", "必须大于 0"),
-        ("[search]\nmax_requests = -2\n", "必须大于 0"),
-        ("[search]\nmax_requests = 1.5\n", "必须是整数"),
-        ('[search]\nmax_requests = "nine"\n', "必须是整数"),
-        ('[llm]\nspark_thinking = "high"\n', "llm.spark_thinking"),
+    from syvrio.backend.infra.persistence.settings import delete_setting, write_setting
+
+    entry = tmp_path / "service.toml"
+    vault = tmp_path / "vault"
+    entry.write_text(f'vault = "{vault.as_posix()}"\n', encoding="utf-8")
+    paths = Config(vault=vault).paths(entry)
+    static_cases = [
+        ("search.toml", "[search]\nmax_requests = 0\n", "必须大于 0"),
+        ("search.toml", "[search]\nmax_requests = -2\n", "必须大于 0"),
+        ("search.toml", "[search]\nmax_requests = 1.5\n", "必须是整数"),
+        ("search.toml", '[search]\nmax_requests = "nine"\n', "必须是整数"),
     ]
-    for content, message in cases:
-        entry = tmp_path / "config.toml"
-        names = {"[chat]": "chat.toml", "[llm]": "models.toml"}
-        group = entry.with_name(names.get(content.splitlines()[0], entry.name))
+    for filename, content, message in static_cases:
+        group = entry.with_name(filename)
         group.write_text(content, encoding="utf-8")
         with pytest.raises(ConfigError, match=message):
             load_config(entry)
         group.write_text("", encoding="utf-8")
+    dynamic_cases = [
+        ("chat", {"context_window": "big"}, "必须是整数"),
+        ("chat", {"compact_threshold": 1.5}, "必须在 0 到 1 之间"),
+        ("search_routing", {"enabled": "yes"}, "必须是布尔值"),
+        ("search_routing", {"providers": [1, 2]}, "必须是字符串"),
+        ("llm", {"spark_thinking": "high"}, "llm.spark_thinking"),
+    ]
+    for key, payload, message in dynamic_cases:
+        write_setting(paths, key, payload)
+        with pytest.raises(ConfigError, match=message):
+            load_config(entry)
+        delete_setting(paths, key)
 
 
 def test_write_config_escapes_special_characters(tmp_path):
-    path = tmp_path / "syvrio.toml"
-    vault = tmp_path / 'vault "quoted" \\ path\x7f'
-    write_config(path, Config(vault=vault, llm=LLMConfig(model="model\x7f")))
+    static_path = tmp_path / "static.toml"
+    quoted_vault = tmp_path / 'vault "quoted" \\ path\x7f'
+    write_config(
+        static_path,
+        Config(
+            vault=quoted_vault,
+            retrieval=RetrievalConfig(
+                embedding=EmbeddingConfig(query_prefix='prefix "quoted" \\ \x7f')
+            ),
+        ),
+    )
+    loaded_static = load_config(static_path)
+    assert loaded_static.vault == quoted_vault
+    assert loaded_static.retrieval.embedding.query_prefix == 'prefix "quoted" \\ \x7f'
 
-    loaded = load_config(path)
-    assert loaded.vault == vault
-    assert loaded.llm.model == "model\x7f"
+    db_path = tmp_path / "service.toml"
+    write_config(
+        db_path,
+        Config(vault=tmp_path / "vault", llm=LLMConfig(model='model "quoted" \\ \x7f')),
+    )
+    assert load_config(db_path).llm.model == 'model "quoted" \\ \x7f'
 
 
 def test_toml_literal_roundtrips_unicode_and_controls():
@@ -446,7 +475,7 @@ def test_toml_literal_roundtrips_unicode_and_controls():
 
 
 def test_load_config_defaults_to_hybrid_local(tmp_path):
-    loaded = load_config(tmp_path / "config.toml")
+    loaded = load_config(tmp_path / "service.toml")
 
     assert loaded.retrieval.method == "hybrid"
     assert loaded.retrieval.embedding.backend == "local"
@@ -470,7 +499,7 @@ def test_search_auto_start_defaults_match_example(tmp_path):
     assert SearchConfig().auto_start is True
     assert SearchConfig().engines == ["bing"]
     assert SearchConfig().fetch_timeout == 45.0
-    assert load_config(tmp_path / "config.toml").search.auto_start is True
+    assert load_config(tmp_path / "service.toml").search.auto_start is True
 
 
 @pytest.mark.parametrize("provider", ["openai", "ollama"])
@@ -558,14 +587,19 @@ def test_search_config_roundtrip(tmp_path):
     assert loaded.search.max_requests == 7
 
 
-def test_resolve_config_path_env_wins_over_cwd(tmp_path, monkeypatch):
+def test_resolve_config_path_uses_env_or_home_config(tmp_path, monkeypatch):
+    from pathlib import Path
+
     from syvrio.backend.infra.config import resolve_config_path
 
     (tmp_path / "syvrio.toml").write_text("vault = 'local'\n", encoding="utf-8")
     env_path = tmp_path / "isolated.toml"
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("SYVRIO_CONFIG", str(env_path))
+    monkeypatch.delenv("SYVRIO_CONFIG", raising=False)
+    assert resolve_config_path(None) == tmp_path / "syvrio" / "config" / "service.toml"
 
+    monkeypatch.setenv("SYVRIO_CONFIG", str(env_path))
     assert resolve_config_path(None) == env_path
 
 
@@ -1024,19 +1058,15 @@ def _install_fake_keyring(monkeypatch, store: dict):
 
 
 def test_run_setup_routes_to_search_wizard(tmp_path, monkeypatch):
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\nproviders = ['open_websearch']\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     _script_answers(monkeypatch, ["search", "providers", "open_websearch", "back", "done"])
     from syvrio.clients.setup import run_setup
 
     result = run_setup(config_path)
     assert result["mode"] == "search"
     assert result["search_providers"] == ["open_websearch"]
-    # 未做任何启停时，重写出的配置保持原样。
-    import tomllib
-
-    data = tomllib.loads(config_path.read_text(encoding="utf-8"))
-    assert data["search"]["providers"] == ["open_websearch"]
+    assert load_config(config_path).search.providers == ["open_websearch"]
 
 
 @pytest.mark.parametrize(
@@ -1081,7 +1111,7 @@ def test_llm_setup_discovers_models_using_the_entered_workspace_and_key(
         return choose(values, current)
 
     monkeypatch.setattr(providers, "_choose_reasoning", check_options)
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     result = providers.run_setup(path)
     assert result["model"] == model
     saved = load_config(path).llm
@@ -1099,7 +1129,7 @@ def test_setup_uses_only_entered_or_saved_credentials(tmp_path, monkeypatch, cap
 
     preset = next(item for item in PRESETS if item.key == "spark")
     env_name = preset.api_key_env
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     vault = tmp_path / "vault"
     previous = {env_name: "synthetic-stored"}
     _install_fake_keyring(monkeypatch, previous)
@@ -1193,7 +1223,7 @@ def test_mcp_fetch_can_be_removed_but_not_reenabled(tmp_path, monkeypatch):
         search=SearchConfig(transport="mcp"),
         fetch=FetchConfig(providers=["open_websearch"]),
     )
-    setup = SetupSession(config, tmp_path / "config.toml")
+    setup = SetupSession(config, tmp_path / "service.toml")
     shown = []
 
     def select(title, choices):
@@ -1217,12 +1247,10 @@ def test_mcp_fetch_can_be_removed_but_not_reenabled(tmp_path, monkeypatch):
 
 
 def test_search_setup_saves_key_and_enables_search_and_fetch(tmp_path, monkeypatch):
-    import tomllib
-
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     store: dict = {}
     _install_fake_keyring(monkeypatch, store)
     _script_answers(
@@ -1244,18 +1272,18 @@ def test_search_setup_saves_key_and_enables_search_and_fetch(tmp_path, monkeypat
     assert store == {"TAVILY_API_KEY": "sk-tavily-placeholder"}
     assert result["search_providers"] == ["open_websearch", "tavily"]
     assert result["fetch_providers"] == ["open_websearch", "tavily"]
-    data = tomllib.loads(config_path.read_text(encoding="utf-8"))
-    # TOML 只写非敏感配置，不落 Key。
+    loaded = load_config(config_path)
+    # TOML 只写非敏感静态配置，不落 Key 也不落路由。
     assert "sk-tavily-placeholder" not in config_path.read_text(encoding="utf-8")
-    assert data["search"]["providers"] == ["open_websearch", "tavily"]
-    assert data["fetch"]["providers"] == ["open_websearch", "tavily"]
+    assert loaded.search.providers == ["open_websearch", "tavily"]
+    assert loaded.fetch.providers == ["open_websearch", "tavily"]
 
 
 def test_search_setup_enables_optional_provider_anonymously(tmp_path, monkeypatch):
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     _install_fake_keyring(monkeypatch, {})
     monkeypatch.delenv("ANYSEARCH_API_KEY", raising=False)
     _script_answers(
@@ -1267,8 +1295,7 @@ def test_search_setup_enables_optional_provider_anonymously(tmp_path, monkeypatc
 
     assert result["search_providers"] == ["open_websearch", "anysearch"]
     assert any("匿名模式" in message for message in result["messages"])
-    data = tomllib.loads(config_path.read_text(encoding="utf-8"))
-    assert data["search"]["providers"] == ["open_websearch", "anysearch"]
+    assert load_config(config_path).search.providers == ["open_websearch", "anysearch"]
 
 
 def test_search_setup_configures_searxng_without_key(tmp_path, monkeypatch):
@@ -1276,8 +1303,8 @@ def test_search_setup_configures_searxng_without_key(tmp_path, monkeypatch):
 
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     _install_fake_keyring(monkeypatch, {})
     _script_answers(
         monkeypatch,
@@ -1295,7 +1322,7 @@ def test_search_setup_configures_searxng_without_key(tmp_path, monkeypatch):
     result = providers_module.run_setup(config_path)
 
     assert result["search_providers"] == ["open_websearch", "searxng"]
-    data = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    data = tomllib.loads((tmp_path / "search.toml").read_text(encoding="utf-8"))
     assert data["search"]["searxng_base_url"] == "http://127.0.0.1:9999"
     assert any("SearXNG 实例地址" in message for message in result["messages"])
 
@@ -1332,8 +1359,8 @@ def test_setup_refuses_to_enable_local_services_that_are_not_ready(tmp_path, mon
 def test_search_setup_clears_optional_key_back_to_anonymous(tmp_path, monkeypatch):
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     store = {"ANYSEARCH_API_KEY": "sk-placeholder"}
     _install_fake_keyring(monkeypatch, store)
     monkeypatch.delenv("ANYSEARCH_API_KEY", raising=False)
@@ -1350,8 +1377,8 @@ def test_search_setup_clears_optional_key_back_to_anonymous(tmp_path, monkeypatc
 def test_search_setup_refuses_enable_without_key(tmp_path, monkeypatch):
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     _install_fake_keyring(monkeypatch, {})
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     _script_answers(
@@ -1368,8 +1395,8 @@ def test_search_setup_refuses_enable_without_key(tmp_path, monkeypatch):
 def test_search_setup_updates_existing_key(tmp_path, monkeypatch):
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     store = {"TAVILY_API_KEY": "old"}
     _install_fake_keyring(monkeypatch, store)
     _script_answers(
@@ -1381,12 +1408,20 @@ def test_search_setup_updates_existing_key(tmp_path, monkeypatch):
 
 
 def test_search_setup_adjusts_provider_order(tmp_path, monkeypatch):
-    import tomllib
-
+    from syvrio.backend.infra.persistence.settings import write_setting
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\nproviders = ['open_websearch', 'tavily']\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
+    write_setting(
+        load_config(config_path).paths(config_path),
+        "search_routing",
+        {
+            "enabled": True,
+            "providers": ["open_websearch", "tavily"],
+            "fetch_providers": ["open_websearch"],
+        },
+    )
     _script_answers(
         monkeypatch,
         [
@@ -1401,15 +1436,14 @@ def test_search_setup_adjusts_provider_order(tmp_path, monkeypatch):
 
     result = providers_module.run_setup(config_path)
     assert result["search_providers"] == ["tavily", "open_websearch"]
-    data = tomllib.loads(config_path.read_text(encoding="utf-8"))
-    assert data["search"]["providers"] == ["tavily", "open_websearch"]
+    assert load_config(config_path).search.providers == ["tavily", "open_websearch"]
 
 
 def test_search_setup_search_and_fetch_independent(tmp_path, monkeypatch):
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     _install_fake_keyring(monkeypatch, {"EXA_API_KEY": "k"})
     _script_answers(
         monkeypatch,
@@ -1436,8 +1470,8 @@ def test_llm_setup_can_enter_a_model_manually_when_api_discovery_is_unavailable(
 ):
     from syvrio.clients import setup as providers_module
 
-    config_path = tmp_path / "syvrio.toml"
-    config_path.write_text("[search]\n", encoding="utf-8")
+    config_path = tmp_path / "service.toml"
+    config_path.write_text("", encoding="utf-8")
     _script_answers(
         monkeypatch,
         [
@@ -1469,7 +1503,7 @@ def test_search_pause_menu_lists_only_paused_providers_and_resumes(tmp_path, mon
     from syvrio.clients import setup as module
 
     config = Config(vault=tmp_path / "vault")
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     pauses = ProviderPauses(config.paths(path))
     pauses.note_error(
         "exa", ProviderError("exa", "quota", "Quota exhausted", pause_reason="balance")

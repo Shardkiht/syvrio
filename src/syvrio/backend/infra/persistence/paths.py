@@ -18,7 +18,22 @@ class RuntimeBindingError(SyvrioError, ValueError):
 
 
 def syvrio_home() -> Path:
-    return Path.home() / ".syvrio"
+    return Path.home() / "syvrio"
+
+
+def default_config_dir() -> Path:
+    """服务配置目录：~/syvrio/config。"""
+    return syvrio_home() / "config"
+
+
+def update_root() -> Path:
+    """受管更新器的运行与虚拟环境目录：~/syvrio/update。"""
+    return syvrio_home() / "update"
+
+
+def default_credentials_dir() -> Path:
+    """无系统钥匙串（Linux/WSL）时的加密凭据目录：~/syvrio/credentials。"""
+    return syvrio_home() / "credentials"
 
 
 def runtime_path(value: str = "") -> Path:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -33,6 +34,47 @@ class Unit:
 APPLICATION_ID = int.from_bytes(b"SYVR", "big")
 
 
+def _schema_statements() -> list[str]:
+    sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+    statements: list[str] = []
+    statement = ""
+    for line in sql.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            statements.append(statement)
+            statement = ""
+    if statement.strip():
+        raise DatabaseError("Incomplete schema.")
+    return statements
+
+
+_SETTINGS_TABLE_RE = re.compile(
+    r"^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?settings\b", re.IGNORECASE
+)
+
+
+def _settings_table_sql() -> str:
+    for statement in _schema_statements():
+        stripped = statement.lstrip()
+        if _SETTINGS_TABLE_RE.match(stripped):
+            if re.match(r"^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\b", stripped, re.IGNORECASE):
+                return stripped
+            return re.sub(
+                r"^(CREATE\s+TABLE)\s+",
+                r"\1 IF NOT EXISTS ",
+                stripped,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+    raise DatabaseError("Missing settings table definition in schema.sql.")
+
+
+def _has_settings_table(db: sqlite3.Connection) -> bool:
+    return bool(
+        db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='settings'").fetchone()
+    )
+
+
 class DatabaseError(SyvrioError, ValueError):
     """数据库结构、归属或事务用法无效。"""
 
@@ -54,6 +96,22 @@ def _owner() -> tuple:
 
 def database_path(paths: SyvrioPaths) -> Path:
     return paths.vault_dir / "syvrio.sqlite3"
+
+
+def _ensure_settings_table(db: sqlite3.Connection) -> None:
+    if _has_settings_table(db):
+        return
+    ddl = _settings_table_sql()
+    if db.in_transaction:
+        db.execute(ddl)
+        return
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute(ddl)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
 
 
 def _check_layout(db: sqlite3.Connection) -> None:
@@ -80,6 +138,8 @@ def require_current_schema(db: sqlite3.Connection) -> None:
     if db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID:
         raise DatabaseError("The configured database does not belong to Syvrio.")
     _check_layout(db)
+    if not _has_settings_table(db):
+        raise DatabaseError("The Vault database does not have the current Syvrio layout.")
 
 
 def _initialize(db: sqlite3.Connection) -> None:
@@ -88,6 +148,7 @@ def _initialize(db: sqlite3.Connection) -> None:
     ).fetchone()
     if owner == APPLICATION_ID:
         _check_layout(db)
+        _ensure_settings_table(db)
         return
     if owner or pages:
         raise DatabaseError("Choose an empty database or an existing Syvrio Vault.")
@@ -95,25 +156,21 @@ def _initialize(db: sqlite3.Connection) -> None:
     db.execute("BEGIN IMMEDIATE")
     owner = db.execute("PRAGMA application_id").fetchone()[0]
     if owner == APPLICATION_ID:
+        db.commit()
         _check_layout(db)
-    elif owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+        _ensure_settings_table(db)
+        return
+    if owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+        db.rollback()
         raise DatabaseError("The configured database does not belong to Syvrio.")
-    else:
-        _create_schema(db)
+    _create_schema(db)
     db.commit()
 
 
 def _create_schema(db: sqlite3.Connection) -> None:
     # 逐条执行，保证当前表、索引、触发器和应用标识在同一事务内发布。
-    sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
-    statement = ""
-    for line in sql.splitlines(keepends=True):
-        statement += line
-        if sqlite3.complete_statement(statement):
-            db.execute(statement)
-            statement = ""
-    if statement.strip():
-        raise DatabaseError("Incomplete schema.")
+    for statement in _schema_statements():
+        db.execute(statement)
     for domain in ("memories", "inferences", "candidates"):
         for event in ("insert", "update", "delete"):
             db.execute(f"""CREATE TRIGGER rev_{domain}_{event} AFTER {event} ON {domain}

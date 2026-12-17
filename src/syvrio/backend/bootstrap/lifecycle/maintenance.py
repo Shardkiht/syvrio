@@ -4,24 +4,36 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 from syvrio.backend.infra.persistence.paths import bind_runtime, runtime_path
 from syvrio.backend.modules.vault import initialize_vault as provision_vault
+from syvrio.backend.modules.vault import is_vault_initialized
 from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...infra.config import (
     Config,
-    default_config_path,
     default_vault_path,
     load_config,
+    load_uninitialized_config,
+    resolve_config_path,
 )
 from ...infra.config.files import ConfigFiles
 from ...infra.persistence import paths as local_paths
-from ...infra.persistence.database import database_path
 from ...infra.persistence.locking import LockTimeout
 from ...infra.system.lease import BackendLease, physical_vault_lock
 from ...shared.errors import SyvrioError
+
+_IGNORED_VAULT_ENTRIES = frozenset(
+    {
+        ".backend.lock",
+        "syvrio.sqlite3",
+        "syvrio.sqlite3-wal",
+        "syvrio.sqlite3-shm",
+        "syvrio.sqlite3-journal",
+    }
+)
 
 
 class MaintenanceError(SyvrioError, ValueError):
@@ -33,6 +45,16 @@ def prepare_vault_runtime(paths: SyvrioPaths) -> None:
     bind_runtime(paths)
 
 
+def vault_initialized(paths: SyvrioPaths) -> bool:
+    """检查目标 Vault 是否已完成初始化（仅提前建库写入 settings 不算）。"""
+    return is_vault_initialized(paths)
+
+
+def resolve_config_entry(value: Path | str) -> Path:
+    """将 CLI 传入的配置文件或目录参数（含尾部分隔符）解析为入口 TOML 路径。"""
+    return resolve_config_path(value)
+
+
 def initialize_owned_vault(
     config: Config, config_path: Path | None = None, *, force: bool = False
 ) -> dict:
@@ -40,14 +62,14 @@ def initialize_owned_vault(
     from syvrio.backend.modules.memory import MemoryService
 
     vault = config.vault
+    paths = config.paths(config_path)
     if (
         vault.exists()
-        and any(p.name != ".backend.lock" for p in vault.iterdir())
-        and not database_path(config.paths(config_path)).is_file()
+        and any(p.name not in _IGNORED_VAULT_ENTRIES for p in vault.iterdir())
+        and not vault_initialized(paths)
         and not force
     ):
         raise MaintenanceError(f"{vault} 非空且不是 Syvrio 记忆库；确认无误后加 --force。")
-    paths = config.paths(config_path)
     prepare_vault_runtime(paths)
     memory = MemoryService(config, config_path=config_path)
     return provision_vault(paths, memory.initialize_files)
@@ -65,7 +87,7 @@ def configured_maintenance(
     config_path: Path | None, *, initial_vault: Path | None = None
 ) -> Iterator[tuple[Config, Path]]:
     """首次部署可指定目录。已有部署的维护操作始终使用配置中的 Vault。"""
-    path = (config_path or default_config_path()).expanduser().resolve()
+    path = resolve_config_path(config_path).resolve()
     layout = ConfigFiles(path)
     requested = initial_vault.expanduser().resolve() if initial_vault is not None else None
     stored, runtime = layout.connection_locations(required=False)
@@ -76,11 +98,15 @@ def configured_maintenance(
     )
     with BackendLease(selected):
         # 获得租约后按最新配置复核目录，防止维护操作写入另一个位置。
-        stored, _ = layout.connection_locations(required=False)
+        stored, current_runtime = layout.connection_locations(required=False)
         if path.exists() or layout.journal.exists():
             cfg = load_config(path)
         else:
-            cfg = Config(vault=default_vault_path())
+            cfg = load_uninitialized_config(
+                path,
+                requested or default_vault_path(),
+                current_runtime or runtime,
+            )
         if requested is not None and not stored:
             cfg.vault = requested
         if cfg.paths(path) != selected:
@@ -126,17 +152,23 @@ def verify_local_attachments(
         lock.release()
 
 
-def update_managed(on_progress) -> str:
+def update_managed(on_progress, config_path: Path | None = None) -> str:
     from syvrio.backend.modules.updates import config_options, prepare_restart, update
 
-    root = local_paths.syvrio_home() / "update"
+    root = local_paths.update_root()
+    cfg_file = resolve_config_path(config_path)
     try:
-        options = config_options(root)
+        options = config_options(cfg_file)
     except FileNotFoundError as exc:
         raise MaintenanceError(
-            f"更新配置缺失（{root / 'config.toml'}），请先按 Web 文档配置受管理的服务。"
+            f"服务配置文件缺失（{cfg_file}），请先在 service.toml 中配置 [update] 段。"
         ) from exc
-    return update(root, *options, prepare_restart=prepare_restart, on_progress=on_progress)
+    restart = (
+        partial(prepare_restart, paths=load_config(cfg_file).paths(cfg_file))
+        if config_path is not None
+        else prepare_restart
+    )
+    return update(root, *options, prepare_restart=restart, on_progress=on_progress)
 
 
 def backup_database(config_path, destination):

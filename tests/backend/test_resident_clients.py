@@ -26,20 +26,36 @@ from tests.support.resident_api import create_app
 
 
 def configuration(root: Path) -> Path:
+    from syvrio.backend.infra.persistence.settings import write_settings
+    from syvrio.backend.shared.paths import SyvrioPaths
+
+    vault = root / "vault"
+    runtime = root / "runtime"
     config = root / "settings.toml"
     config.write_text(
-        f'vault="{(root / "vault").as_posix()}"\nruntime="{(root / "runtime").as_posix()}"\n'
-        "[search]\nenabled=false\nauto_start=false\n[backup]\nenabled=false\n",
+        f'vault="{vault.as_posix()}"\nruntime="{runtime.as_posix()}"\n[backup]\nenabled=false\n',
         encoding="utf-8",
     )
-    (root / "models.toml").write_text(
-        '[llm]\nprovider="custom"\nmodel="local-model"\nbase_url="http://127.0.0.1:9"\n',
-        encoding="utf-8",
-    )
+    (root / "search.toml").write_text("[search]\nauto_start=false\n", encoding="utf-8")
     (root / "memory.toml").write_text(
         '[retrieval]\nmethod="keyword"\n[dream]\nauto_reflect=false\n'
         "[distillation]\nextract_on_exit=false\n[recall]\nauto_recall=0\n",
         encoding="utf-8",
+    )
+    write_settings(
+        SyvrioPaths(vault, runtime, config),
+        updates={
+            "llm": {
+                "provider": "custom",
+                "model": "local-model",
+                "base_url": "http://127.0.0.1:9",
+            },
+            "search_routing": {
+                "enabled": False,
+                "providers": ["open_websearch"],
+                "fetch_providers": ["open_websearch"],
+            },
+        },
     )
     return config
 
@@ -72,17 +88,17 @@ def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatc
     monkeypatch.setattr(endpoint, "default_config_path", lambda: entry)
     assert client_paths(None).vault_dir == endpoint.default_vault_path()
     assert not entry.exists()
-    entry.write_text(f'vault = "{vault.as_posix()}"\n[chat]\nauto_recall = 1\n', encoding="utf-8")
+    entry.write_text(f'vault = "{vault.as_posix()}"\n[recall]\nauto_recall = 1\n', encoding="utf-8")
     before = entry.read_bytes()
     assert client_paths(entry).vault_dir == vault
-    assert entry.read_bytes() == before and not (tmp_path / "chat.toml").exists()
-    (tmp_path / "models.toml").write_text("invalid TOML", encoding="utf-8")
+    assert entry.read_bytes() == before and not (tmp_path / "memory.toml").exists()
+    (tmp_path / "search.toml").write_text("invalid TOML", encoding="utf-8")
     journal = tmp_path / ".syvrio-config-transaction.json"
     journal.write_text(
         json.dumps(
             {
                 "entry": entry.name,
-                "files": {"config.toml": f'vault = "{changed.as_posix()}"', "models.toml": ""},
+                "files": {"service.toml": f'vault = "{changed.as_posix()}"', "search.toml": ""},
             }
         ),
         encoding="utf-8",

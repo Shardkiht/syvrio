@@ -28,7 +28,7 @@ pytestmark = pytest.mark.memory
 
 
 def test_backup_config_defaults_and_validation(tmp_path):
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     path.write_text("", encoding="utf-8")
     loaded = load_config(path)
     assert loaded.backup == BackupConfig(enabled=True, interval_days=7, time="04:00", keep=4)
@@ -56,8 +56,11 @@ def test_snapshot_zip_contains_db_and_soul_excludes_attachments_and_restores(tmp
     config = Config(vault=tmp_path / "vault", backup=BackupConfig(keep=4))
     service = MemoryService(config)
     open_vault(service.paths, service.initialize_files)
+    from syvrio.backend.infra.persistence.settings import read_setting, write_setting
+
     entry = service.note("定时快照里必须保留这条记忆", topic="notes")
     save_soul_document(service.paths, "你是定时备份测试人设。")
+    write_setting(service.paths, "llm", {"provider": "deepseek", "model": "backup-check"})
 
     sessions = SessionStore(service.paths)
     session = sessions.create()
@@ -96,7 +99,7 @@ def test_snapshot_zip_contains_db_and_soul_excludes_attachments_and_restores(tmp
     )
     assert result.size > 0 and result.pruned == 0
 
-    archive = service.paths.vault_dir / "backups" / result.filename
+    archive = service.paths.vault_dir.parent / "backups" / result.filename
     assert archive.is_file()
     with zipfile.ZipFile(archive, "r") as zf:
         assert set(zf.namelist()) == {"syvrio.sqlite3", "manifest.json"}
@@ -123,6 +126,7 @@ def test_snapshot_zip_contains_db_and_soul_excludes_attachments_and_restores(tmp
             == "带附件的会话"
         )
         assert db.execute("SELECT count(*) FROM backup_state").fetchone()[0] == 0
+    assert read_setting(recovered, "llm") == {"provider": "deepseek", "model": "backup-check"}
 
 
 def test_restore_rejects_tampered_or_invalid_snapshot_zip(tmp_path):
@@ -131,7 +135,7 @@ def test_restore_rejects_tampered_or_invalid_snapshot_zip(tmp_path):
     open_vault(service.paths, service.initialize_files)
     backup = BackupService(config, service.paths)
     result = backup.run("manual")
-    original = service.paths.vault_dir / "backups" / result.filename
+    original = service.paths.vault_dir.parent / "backups" / result.filename
 
     # 1. 篡改数据库字节导致 SHA-256 不匹配
     tampered = tmp_path / "tampered.zip"
@@ -256,3 +260,34 @@ def test_scheduled_failure_applies_retry_backoff(tmp_path, monkeypatch):
         .fetchone()[0]
         == "ok"
     )
+
+
+def test_sibling_vaults_isolate_backup_status_and_pruning(tmp_path):
+    cfg_a = Config(vault=tmp_path / "vault", backup=BackupConfig(keep=1))
+    cfg_b = Config(vault=tmp_path / "vault-v2", backup=BackupConfig(keep=1))
+    svc_a = MemoryService(cfg_a)
+    svc_b = MemoryService(cfg_b)
+    open_vault(svc_a.paths, svc_a.initialize_files)
+    open_vault(svc_b.paths, svc_b.initialize_files)
+    bk_a = BackupService(cfg_a, svc_a.paths)
+    bk_b = BackupService(cfg_b, svc_b.paths)
+
+    tz = datetime.now().astimezone().tzinfo
+    t1 = datetime(2026, 12, 10, 4, 0, 0, tzinfo=tz)
+    t2 = datetime(2026, 12, 11, 4, 0, 0, tzinfo=tz)
+    res_b = bk_b.run("manual", now=t1)
+    assert res_b.status == "ok"
+    assert len(list_snapshots(svc_b.paths)) == 1
+    assert len(list_snapshots(svc_a.paths)) == 0
+
+    # Vault A 连续备份并按 keep=1 清理，绝不能删掉同父目录下 Vault B 的快照。
+    assert bk_a.run("manual", now=t1).status == "ok"
+    assert bk_a.run("manual", now=t2).status == "ok"
+    assert bk_a.status()["backup_count"] == 1
+    assert bk_b.status()["backup_count"] == 1
+    assert len(list_snapshots(svc_b.paths)) == 1
+    assert list_snapshots(svc_b.paths)[0].parent == tmp_path / "backups" / "vault-v2"
+    assert list_snapshots(svc_a.paths)[0].parent == tmp_path / "backups"
+    # 跨 Vault 快照还原仍完全允许。
+    restored = assemble(list_snapshots(svc_b.paths)[0], tmp_path / "restored-from-b", restore=True)
+    assert (restored / "syvrio.sqlite3").is_file()

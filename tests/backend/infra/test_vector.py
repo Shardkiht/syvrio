@@ -890,7 +890,7 @@ def test_embedding_query_prefix_applies_only_to_queries_and_supports_local_api(
     from syvrio.backend.infra.config import load_config
 
     prefix = "Instruct: Retrieve memory\nQuery: "
-    config_file = tmp_path / "config.toml"
+    config_file = tmp_path / "service.toml"
     config_file.write_text(f'vault = "{(tmp_path / "vault").as_posix()}"\n', encoding="utf-8")
     (tmp_path / "memory.toml").write_text(
         "[retrieval]\n"

@@ -40,9 +40,9 @@
 
 ## 定时快照备份
 
-常驻后端在后台按 `config.toml` 的 `[backup]` 配置定期对主库执行在线热备（默认每 `7` 天凌晨 `04:00`，保留最近 `4` 份，关机错过窗口后在下次启动自动补偿）：
+常驻后端在后台按 `service.toml` 的 `[backup]` 配置定期对主库执行在线热备（默认每 `7` 天凌晨 `04:00`，保留最近 `4` 份，关机错过窗口后在下次启动自动补偿）：
 
-- 每份快照写入 `Vault/backups/syvrio-YYYYMMDD-HHMMSS.zip`，内含 SQLite backup API 导出并经过完整性与外键校验的 `syvrio.sqlite3`（覆盖全部记忆、版本历史、会话、画像、推断、待审项与 Soul 人设）以及带 SHA-256 的 `manifest.json`。
+- 每份快照写入与 `vault/` 同级的 `backups/syvrio-YYYYMMDD-HHMMSS.zip`（默认 `~/syvrio/backups/`；同父目录下非默认名称的 Vault 如 `vault-v2` 自动隔离在 `backups/<vault-name>/`），内含 SQLite backup API 导出并经过完整性与外键校验的 `syvrio.sqlite3`（覆盖全部记忆、版本历史、会话、画像、推断、待审项、Soul 人设与动态设置 `settings`）以及带 SHA-256 的 `manifest.json`。
 - 定时快照**不含**外部附件原件（`Vault/attachments/` 由用户按需自行备份），避免压缩包体积膨胀；超出 `keep` 数量的最旧快照自动清理。
 - 可随时通过 Web/TUI 的 `/backup`（查看状态）、`/backup run`（二次确认后立即快照）或终端 `syvrio backup` / `syvrio backup --status` 手动触发与查询。
 
@@ -51,10 +51,10 @@
 `syvrio backup <目录>` 适用于需要连同附件原件一起迁移或归档的场景：结束使用此 Vault 的常驻后端，选择位于 Vault 之外且尚不存在的目标目录。`syvrio restore` 同时支持目录备份与 `.zip` 定时快照：
 
 ```sh
-syvrio backup --config /srv/syvrio/config/config.toml                      # 在线生成 .zip 主库快照
-syvrio backup /backup/syvrio-01 --config /srv/syvrio/config/config.toml    # 离线完整备份（含附件）
+syvrio backup --config /srv/syvrio/config/service.toml                      # 在线生成 .zip 主库快照
+syvrio backup /backup/syvrio-01 --config /srv/syvrio/config/service.toml    # 离线完整备份（含附件）
 syvrio restore /backup/syvrio-01 /srv/syvrio/restored-vault                # 从目录备份还原
-syvrio restore Vault/backups/syvrio-20261216-040000.zip /srv/syvrio/restored-vault  # 从 .zip 快照还原
+syvrio restore ~/syvrio/backups/syvrio-20261216-040000.zip /srv/syvrio/restored-vault  # 从 .zip 快照还原
 syvrio verify-attachments --vault /srv/syvrio/restored-vault
 ```
 

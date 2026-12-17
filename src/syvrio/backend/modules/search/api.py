@@ -63,7 +63,7 @@ _REASONS = {
     ),
     "instance_url": (
         ErrorCode.SEARCH_INVALID_ROUTING,
-        ErrorMessage.SEARXNG_IS_NOT_CONFIGURED_SET_SEARXNG_BASE_URL_IN_CONFIG_TOML,
+        ErrorMessage.SEARXNG_IS_NOT_CONFIGURED_SET_SEARXNG_BASE_URL_IN_SEARCH_TOML,
         422,
     ),
     "daemon": (
@@ -78,7 +78,7 @@ _REASONS = {
     ),
     "config_unwritable": (
         ErrorCode.SEARCH_CONFIG_UNWRITABLE,
-        ErrorMessage.ROUTING_WAS_NOT_SAVED_CHECK_THAT_CONFIG_TOML_IS_WRITABLE,
+        ErrorMessage.ROUTING_WAS_NOT_SAVED_CHECK_THAT_THE_VAULT_DATABASE_IS_WRITABLE,
         422,
     ),
     "key_save_failed": (

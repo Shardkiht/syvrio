@@ -94,8 +94,8 @@ def isolate_user_config(monkeypatch, tmp_path, tmp_path_factory):
     起因：源码回退（突变验证）等场景下，写配置可能落到 default_config_path()，
     曾把 pytest 临时 vault 写进用户真实 config.toml。环境变量是最后一道闸。
     """
-    (tmp_path / "config.toml").touch()
-    monkeypatch.setenv("SYVRIO_CONFIG", str(tmp_path / "config.toml"))
+    (tmp_path / "service.toml").touch()
+    monkeypatch.setenv("SYVRIO_CONFIG", str(tmp_path / "service.toml"))
     monkeypatch.setenv("SYVRIO_VAULT", str(tmp_path / "default-vault"))
     monkeypatch.setenv("SYVRIO_RUNTIME", str(tmp_path_factory.mktemp("runtime")))
 
@@ -103,7 +103,10 @@ def isolate_user_config(monkeypatch, tmp_path, tmp_path_factory):
 @pytest.fixture(autouse=True)
 def isolate_llm_credentials(monkeypatch, tmp_path):
     """测试禁止读取本机 keyring / 真实 Key，避免误调模型和产生费用。"""
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "user-data"))
+    monkeypatch.setattr(
+        "syvrio.backend.infra.security.credentials.default_credentials_dir",
+        lambda: tmp_path / "syvrio" / "credentials",
+    )
     monkeypatch.delenv("SYVRIO_CREDENTIALS_DIR", raising=False)
     fake = types.ModuleType("keyring")
     keys = {}

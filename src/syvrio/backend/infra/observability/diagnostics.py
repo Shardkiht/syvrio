@@ -58,6 +58,7 @@ _EVENTS = frozenset(
         "web.shutdown_distill_failed",
         "web.history_unreadable",
         "web.switch_failed",
+        "web.config_error",
         "web.worker_failed",
         "web.edit_admission_failed",
         "web.submission_receipt_failed",

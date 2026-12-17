@@ -16,10 +16,10 @@ from syvrio.backend.infra.config import (
     ConfigError,
     SearchConfig,
     SearchRouting,
-    default_config_path,
     default_routing,
     default_searxng_url,
     read_api_key,
+    resolve_config_path,
     update_search_routing,
 )
 from syvrio.backend.infra.security.credentials import delete_api_key, save_api_key
@@ -169,7 +169,7 @@ class SearchSettingsService:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.config = config
-        self.path = config_path or default_config_path()
+        self.path = resolve_config_path(config_path)
         self.read_key = read_key
         self.save_key = save_key
         self.delete_key = delete_key

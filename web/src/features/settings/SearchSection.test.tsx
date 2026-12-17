@@ -174,7 +174,7 @@ describe('search settings section', () => {
     expect(within(row(scope, 'exa')).getByText('Key set')).toBeTruthy();
     expect(within(row(scope, 'searxng')).getByText('Self-hosted')).toBeTruthy();
     expect(within(row(scope, 'searxng')).getByText('Search only')).toBeTruthy();
-    expect(within(row(scope, 'searxng')).getByText(/config\.toml/)).toBeTruthy();
+    expect(within(row(scope, 'searxng')).getByText(/search\.toml/)).toBeTruthy();
     expect(within(row(scope, 'you')).getByText('Key required')).toBeTruthy();
     expect(within(scope).getByText('Not enabled')).toBeTruthy();
     expect(screen.queryByTestId('search-cards')).toBeNull();
@@ -763,8 +763,8 @@ describe('search settings section', () => {
     const { scope } = await openSection();
     const searxng = row(scope, 'searxng');
     expect(within(searxng).getByText('Not configured')).toBeTruthy();
-    expect(searxng.textContent).toContain('Set search.searxng_base_url in config.toml');
-    expect(searxng.textContent).not.toContain('Configured in config.toml');
+    expect(searxng.textContent).toContain('Set search.searxng_base_url in search.toml');
+    expect(searxng.textContent).not.toContain('Configured in search.toml');
     const toggle = within(searxng).getByRole('switch', { name: 'Enable SearXNG' });
     expect(isDisabled(toggle)).toBe(true);
     fireEvent.click(toggle);

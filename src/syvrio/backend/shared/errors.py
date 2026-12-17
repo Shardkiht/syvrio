@@ -73,6 +73,7 @@ class ErrorMessage:
     COMBINE_UPDATES_FOR_THE_SAME_MEMORY_ID = "Combine updates for the same memory ID."
     CONFIRM_A_SPECIFIC_STABLE_RELEASE = "Confirm a specific stable release."
     CONFIRM_BEFORE_ADDING_A_MEMORY = "Confirm before adding a memory."
+    CONFIGURATION_IS_INVALID = "Configuration is invalid."
     CONFIRM_BEFORE_CHANGING_A_MEMORY = "Confirm before changing a memory."
     CONFIRM_BEFORE_CHANGING_A_TOPIC = "Confirm before changing a topic."
     CONFIRM_BEFORE_MERGING_TOPICS = "Confirm before merging topics."
@@ -240,8 +241,8 @@ class ErrorMessage:
     )
     RESPONSE_SIZE_LIMIT_MIB = "Response exceeds the {} MiB limit."
     RESTORE_THE_MATCHING_ATTACHMENT_ARCHIVE = "Restore the matching attachment archive."
-    ROUTING_WAS_NOT_SAVED_CHECK_THAT_CONFIG_TOML_IS_WRITABLE = (
-        "Routing was not saved. Check that config.toml is writable."
+    ROUTING_WAS_NOT_SAVED_CHECK_THAT_THE_VAULT_DATABASE_IS_WRITABLE = (
+        "Routing was not saved. Check that the Vault database is writable."
     )
     RUN_TURN_WITHOUT_BEGIN_TURN = "run_turn without begin_turn"
     SEARCH_ENGINE_ENTRIES_MUST_BE_STRINGS = "search_engine entries must be strings"
@@ -269,9 +270,9 @@ class ErrorMessage:
         "SearXNG instance URL must not contain query parameters or fragments."
     )
     SEARXNG_INSTANCE_URL_MUST_USE_HTTP_OR_HTTPS = "SearXNG instance URL must use http or https."
-    SEARXNG_IS_NOT_CONFIGURED_SET_SEARXNG_BASE_URL_IN_CONFIG_TOML = (
+    SEARXNG_IS_NOT_CONFIGURED_SET_SEARXNG_BASE_URL_IN_SEARCH_TOML = (
         "SearXNG is not configured. Start an instance at the default address or set "
-        "search.searxng_base_url in config.toml."
+        "search.searxng_base_url in search.toml."
     )
     SELECT_ONLY_ONE_SESSION_ACTION = "Select only one session action."
     SEND_A_JSON_CONFIRMATION = "Send a JSON confirmation."
@@ -282,6 +283,9 @@ class ErrorMessage:
     SESSION_COULD_NOT_BE_RESTORED = "Session could not be restored."
     SESSION_HISTORY_COULD_NOT_BE_READ = "Session history could not be read."
     SESSION_NOT_FOUND = "Session not found."
+    SETTINGS_COULD_NOT_BE_SAVED_CHECK_THAT_THE_VAULT_DATABASE_IS_WRITABLE = (
+        "Settings could not be saved. Check that the Vault database is writable."
+    )
     SOFTWARE_UPDATE_SERVICE_UNAVAILABLE = "Software update service unavailable."
     SOURCE_DOES_NOT_IDENTIFY_A_UNIQUE_USER_MESSAGE = (
         "Source does not identify a unique user message."
@@ -407,6 +411,7 @@ class ErrorMessage:
         "Use --github-id to provide the numeric GitHub account allowed to sign in."
     )
     USE_RUN_OR_STATUS = "Use run or status."
+    VAULT_DATABASE_IS_CURRENTLY_BUSY = "The Vault database is busy. Try again later."
     WAIT_FOR_ACTIVE_WORK_TO_FINISH_BEFORE_UPDATING = (
         "Wait for active work to finish before updating."
     )
@@ -481,6 +486,7 @@ class ErrorCode:
     SESSION_UNREADABLE = "session_unreadable"
     DELETE_FAILED = "delete_failed"
     INTERNAL_ERROR = "internal_error"
+    CONFIG_UNWRITABLE = "config_unwritable"
 
     DOWNLOAD_STORAGE_FULL = "download_storage_full"
     DOWNLOAD_STORAGE_ERROR = "download_storage_error"

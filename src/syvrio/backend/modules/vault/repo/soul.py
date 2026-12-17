@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
-from ....infra.persistence.database import database_path, transaction
+from ....infra.persistence.database import DatabaseError, database_path, transaction
 from ....shared.errors import ErrorMessage
 from ....shared.paths import SyvrioPaths
 from ....shared.time import utc_timestamp
@@ -26,6 +27,21 @@ def _normalize(text: str) -> str:
     if normalized.endswith("\n"):
         normalized = normalized[:-1]
     return normalized
+
+
+def is_vault_initialized(paths: SyvrioPaths) -> bool:
+    """Vault 只有在完成初始化并写入 soul 记录后才算已初始化；仅提前建库写入 settings 不算。"""
+    if not database_path(paths).is_file():
+        return False
+    try:
+        with transaction(paths, write=False) as db:
+            return db.execute("SELECT 1 FROM soul WHERE singleton=1").fetchone() is not None
+    except sqlite3.OperationalError as exc:
+        if (exc.sqlite_errorcode & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise DatabaseError(ErrorMessage.VAULT_DATABASE_IS_CURRENTLY_BUSY) from exc
+        return False
+    except (DatabaseError, sqlite3.Error, OSError):
+        return False
 
 
 def ensure_soul_initialized(paths: SyvrioPaths, *, seed_default: bool = True) -> None:

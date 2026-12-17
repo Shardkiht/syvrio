@@ -263,7 +263,7 @@ def test_init_note_recall_status(tmp_path):
     result = invoke(["backup", "--config", str(config)])
     assert result.exit_code == 0, result.output
     assert "快照已保存" in result.output
-    snapshots = list((vault / "backups").glob("syvrio-*.zip"))
+    snapshots = list((vault.parent / "backups").glob("syvrio-*.zip"))
     assert len(snapshots) == 1
 
     restored = tmp_path / "restored-from-zip"
@@ -434,24 +434,25 @@ def test_cli_help_with_western_pipe_encoding():
 def _update_home(tmp_path, monkeypatch, **config):
     from syvrio.backend.infra.persistence import paths
 
-    directory = tmp_path / ".syvrio" / "update"
+    directory = tmp_path / "data" / "update"
     directory.mkdir(parents=True)
-    lines = [f'{key} = "{value}"' for key, value in config.items()]
-    (directory / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    monkeypatch.setattr(paths, "syvrio_home", lambda: tmp_path / ".syvrio")
+    lines = ["[update]", *(f'{key} = "{value}"' for key, value in config.items())]
+    (tmp_path / "service.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    monkeypatch.setattr(paths, "update_root", lambda: directory)
     return directory
 
 
 def test_update_without_configuration_exits_nonzero(tmp_path, monkeypatch):
     from syvrio.backend.infra.persistence import paths
 
-    monkeypatch.setattr(paths, "syvrio_home", lambda: tmp_path / ".syvrio")
+    monkeypatch.setattr(paths, "update_root", lambda: tmp_path / "data" / "update")
+    (tmp_path / "service.toml").unlink(missing_ok=True)
     result = invoke(["update"])
 
     assert result.exit_code == 1
     text = result.output + result.stderr
-    assert "更新配置缺失" in text
-    assert "config.toml" in text
+    assert "服务配置文件缺失" in text
+    assert "service.toml" in text
 
 
 def test_update_missing_executable_is_not_reported_as_missing_config(tmp_path, monkeypatch):
@@ -468,7 +469,7 @@ def test_update_missing_executable_is_not_reported_as_missing_config(tmp_path, m
 
     assert result.exit_code == 1
     text = result.output + result.stderr
-    assert "更新配置缺失" not in text
+    assert "服务配置文件缺失" not in text
     assert "更新失败" in text and "uv" in text
 
 
@@ -477,7 +478,7 @@ def test_update_rejects_configuration_without_service(tmp_path, monkeypatch):
     result = invoke(["update"])
 
     assert result.exit_code == 1
-    assert "更新配置缺少 service" in result.output + result.stderr
+    assert "缺少 [update].service" in result.output + result.stderr
 
 
 def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
@@ -511,6 +512,44 @@ def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
     assert seen["python"] == "/usr/bin/python3.13"
     assert seen["port"] == 8746
     assert seen["channel"] == "stable"
+
+
+def test_update_with_explicit_config_binds_restart_paths(tmp_path, monkeypatch):
+    from syvrio.backend.infra.persistence import paths
+    from syvrio.backend.modules import updates as update_module
+
+    custom_dir = tmp_path / "custom"
+    custom_dir.mkdir()
+    vault = custom_dir / "vault"
+    runtime = custom_dir / "runtime"
+    entry = custom_dir / "service.toml"
+    entry.write_text(
+        f'vault = "{vault.as_posix()}"\nruntime = "{runtime.as_posix()}"\n'
+        '[update]\nservice = "syvrio-web.service"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("SYVRIO_RUNTIME", raising=False)
+    monkeypatch.setattr(paths, "update_root", lambda: tmp_path / "update")
+    seen: dict[str, object] = {}
+
+    def fake(root, *options, prepare_restart, on_progress):
+        seen["prepare_restart"] = prepare_restart
+        return "ok"
+
+    monkeypatch.setattr(update_module, "update", fake)
+    result = invoke(["update", "--config", str(entry)])
+    assert result.exit_code == 0
+    bound = seen["prepare_restart"]
+    assert bound.keywords["paths"].vault_dir == vault
+    assert bound.keywords["paths"].runtime_dir == runtime
+
+
+def test_cli_config_option_preserves_trailing_slash_for_new_config_directory(tmp_path):
+    new_dir = tmp_path / "fresh-config"
+    vault = tmp_path / "fresh-vault"
+    result = invoke(["init", "--config", f"{new_dir}/", "--vault", str(vault)])
+    assert result.exit_code == 0, result.output
+    assert (new_dir / "service.toml").is_file()
 
 
 def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):

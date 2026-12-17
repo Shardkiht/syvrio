@@ -4,12 +4,12 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
 from .bootstrap.lifecycle.endpoint import client_paths
 from .bootstrap.lifecycle.server import serve_resident
 from .entries.http.channel import APIChannel
 from .entries.http.routes import create_api
+from .infra.config import resolve_config_path
 from .infra.observability import diagnostics
 
 __all__ = ["APIChannel", "create_api", "serve_resident", "main"]
@@ -17,7 +17,7 @@ __all__ = ["APIChannel", "create_api", "serve_resident", "main"]
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="运行内部常驻后端服务。")
-    parser.add_argument("--config", type=Path)
+    parser.add_argument("--config", type=resolve_config_path)
     args = parser.parse_args()
     paths = client_paths(args.config)
     # 常驻后端独立启动，与客户端使用不同日志，避免多个进程轮转同一文件。

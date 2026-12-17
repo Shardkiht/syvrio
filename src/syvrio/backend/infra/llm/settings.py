@@ -28,7 +28,7 @@ from ..security.credentials import delete_api_key, save_api_key
 
 
 class SettingsManager:
-    def __init__(self, config: Config, runtime, *, config_path: Path | None = None) -> None:
+    def __init__(self, config: Config, runtime, *, config_path: Path | None) -> None:
         self.config = config
         self.config_path = config_path
         self.runtime = runtime

@@ -395,8 +395,9 @@ def test_router_falls_back_on_auth_error():
 
 
 def test_config_roundtrip_keeps_anysearch_options(tmp_path):
-    path = tmp_path / "config.toml"
-    path.write_text(
+    path = tmp_path / "service.toml"
+    path.touch()
+    (tmp_path / "search.toml").write_text(
         "[search]\nanysearch_zone = 'us'\nanysearch_language = 'en-US'\n",
         encoding="utf-8",
     )

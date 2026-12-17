@@ -9,10 +9,9 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import quote
 
-from platformdirs import user_data_path
-
 from ...shared.errors import SyvrioError
 from ..persistence.files import atomic_write
+from ..persistence.paths import default_credentials_dir
 
 KEYRING_SERVICE = "syvrio"
 _REVISION_LOCK = Lock()
@@ -38,7 +37,7 @@ def _credential_path(env_name: str) -> Path | None:
     if sys.platform != "linux":
         return None
     override = os.environ.get("SYVRIO_CREDENTIALS_DIR")
-    directory = Path(override) if override else user_data_path(KEYRING_SERVICE) / "credentials"
+    directory = Path(override) if override else default_credentials_dir()
     if not directory.is_absolute():
         raise CredentialStoreError("SYVRIO_CREDENTIALS_DIR must be an absolute path.")
     # 常规条目名原样可读；自定义名称里的路径分隔符和百分号按字节转义。

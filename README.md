@@ -49,18 +49,18 @@ uv run syvrio web
 - **跨会话记忆与审阅**：正式记忆按主题存入本地 SQLite，保留来源会话、版本历史与原始日期精度；支持 `memorize`、`recall`、`correct`、`transition`、`deprecate`。Web 顶栏 **Documents** 浏览主题、全部记忆、画像、推断与 Soul 人设，**Inbox** 统一审阅待审事实（Facts）、推断（Inferences）与维护建议（Suggestions），后台任务支持沉淀、Dream 画像更新与重复/矛盾维护扫描。
 - **多端并发与可控会话**：不同会话可并行生成，同一会话按队列顺序执行；支持侧栏搜索、置顶常用会话、归档与二次确认永久删除、上下文水球监控与自动压缩、`/undo` 回滚最近回合及原地编辑重发。
 - **附件与联网搜索**：每条消息最多 8 个文件（单个 20 MiB、合计 40 MiB），支持文档解析（可选 extra `documents`）与图片预览。联网搜索默认接入本地 `open-websearch`，也支持知乎站内/全网、AnySearch、Parallel MCP、SearXNG 自托管及 Tavily / Exa / You.com，详见 [联网搜索与抓取](docs/search.md)。
-- **本地优先与安全存储**：业务主库位于 `Vault/syvrio.sqlite3`（含记忆、会话、画像、推断与 Soul 人设），附件原件按 SHA-256 去重保存，可重建缓存位于 `Runtime/cache/`；API Key 统一存放在系统凭据库（无 keyring 的 Linux/WSL 使用 `systemd-creds` 加密）。支持 `Vault/backups/` 定时 `.zip` 主库快照与 `syvrio backup` / `syvrio restore` 备份还原，详见 [存储与恢复](docs/storage.md)。
+- **本地优先与安全存储**：业务主库位于 `~/syvrio/vault/syvrio.sqlite3`（含记忆、会话、画像、推断、Soul 人设与动态设置 `settings`），附件原件按 SHA-256 去重保存，可重建缓存位于 `~/syvrio/runtime/cache/`；API Key 统一存放在系统凭据库（无 keyring 的 Linux/WSL 使用 `systemd-creds` 加密存入 `~/syvrio/credentials/`）。支持 `~/syvrio/backups/` 定时 `.zip` 主库快照与 `syvrio backup` / `syvrio restore` 备份还原，详见 [存储与恢复](docs/storage.md)。
 
 ## 配置与常用命令
 
-默认配置入口为 `~/.syvrio/config.toml`（可用 `--config` 或 `SYVRIO_CONFIG` 指定），按用途拆分为 4 份文件（本地只需写覆盖项，完整说明见 [配置与凭据指南](docs/configuration.md)）：
+静态部署配置默认位于 `~/syvrio/config/`（入口为 `service.toml`，可用 `--config` 或 `SYVRIO_CONFIG` 指定目录或文件，本地只需写覆盖项）；模型、对话预算、搜索路由与分享等动态设置统一保存在主库 `settings` 表中，完整说明见 [配置与凭据指南](docs/configuration.md)：
 
-| 文件 | 覆盖范围 |
+| 位置 | 覆盖范围 |
 | --- | --- |
-| `config.toml` | Vault、Runtime、定时备份 `[backup]`、联网搜索、网页抓取与 `[web_share]` |
-| `models.toml` | 模型供应商、端点、默认模型及请求参数 |
-| `chat.toml` | 上下文窗口、压缩阈值、输出预留与工具预算 |
+| `service.toml` | Vault、Runtime、定时备份 `[backup]` 与受管更新 `[update]` |
 | `memory.toml` | 检索与 embedding、自动召回、沉淀、维护与 Dream |
+| `search.toml` | 联网搜索本地服务地址、引擎、超时与预算等静态参数 |
+| 主库 `settings` 表 | 模型与端点（`llm`）、对话上下文与工具预算（`chat`）、搜索开关与路由顺序（`search_routing`）、分享（`web_share`） |
 
 常用 CLI 命令（完整列表见 `syvrio --help`）：
 

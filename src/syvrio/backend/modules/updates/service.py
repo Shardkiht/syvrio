@@ -12,7 +12,8 @@ from pathlib import Path
 
 import httpx
 
-from syvrio.backend.infra.persistence.paths import syvrio_home
+from syvrio.backend.infra.config import resolve_config_path
+from syvrio.backend.infra.persistence.paths import update_root
 from syvrio.backend.shared.paths import SyvrioPaths
 
 from .... import __version__
@@ -24,17 +25,21 @@ UNIT = "syvrio-software-update.service"
 
 
 def _root() -> Path:
-    return syvrio_home() / "update"
+    return update_root()
 
 
-def _managed(root: Path) -> bool:
+def _config_path(config_file: Path | None = None) -> Path:
+    return resolve_config_path(config_file)
+
+
+def _managed(root: Path, config_file: Path | None = None) -> bool:
     link = root / "current"
     return (
         sys.platform.startswith("linux")
         and link.is_symlink()
         and link.is_file()
         and link.resolve() == (Path(sys.prefix) / "bin" / "syvrio").resolve()
-        and (root / "config.toml").is_file()
+        and update.has_managed_service(_config_path(config_file))
         and shutil.which("systemd-run") is not None
     )
 
@@ -70,10 +75,11 @@ def status() -> dict:
         return _status(root)
 
 
-def check() -> dict:
+def check(config_file: Path | None = None) -> dict:
     root = _root()
-    managed = _managed(root)
-    channel = update.config_options(root)[0] if managed else "stable"
+    cfg_file = _config_path(config_file)
+    managed = _managed(root, config_file)
+    channel = update.config_options(cfg_file)[0] if managed else "stable"
     with httpx.Client(timeout=12, follow_redirects=False) as client:
         release = update.check_release(client, __version__, channel)
     return {
@@ -87,7 +93,8 @@ def check() -> dict:
 
 def start(version: str, paths: SyvrioPaths) -> dict[str, str]:
     root = _root()
-    if not _managed(root):
+    cfg_file = _config_path(paths.config_file)
+    if not _managed(root, paths.config_file):
         raise update.UpdateError("unmanaged", "This installation is not managed by the updater.")
     with VaultLock(root / "submit.lock"):
         if _status(root)["state"] == "running":
@@ -105,6 +112,7 @@ def start(version: str, paths: SyvrioPaths) -> dict[str, str]:
         ]
         for key in (
             "PATH",
+            "SYVRIO_CONFIG",
             "HTTPS_PROXY",
             "HTTP_PROXY",
             "NO_PROXY",
@@ -133,6 +141,7 @@ def start(version: str, paths: SyvrioPaths) -> dict[str, str]:
                     str(root),
                     str(paths.vault_dir),
                     str(paths.runtime_dir),
+                    str(cfg_file),
                 ],
                 check=True,
                 timeout=30,

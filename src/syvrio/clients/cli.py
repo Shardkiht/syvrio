@@ -31,7 +31,20 @@ app = typer.Typer(
     add_completion=False,
 )
 
-CONFIG_OPTION = typer.Option(None, "--config", "-c", help="配置文件路径")
+
+def _parse_config_option(value: str | Path | None) -> Path | None:
+    if value is None:
+        return None
+    return maintenance.resolve_config_entry(value)
+
+
+CONFIG_OPTION = typer.Option(
+    None,
+    "--config",
+    "-c",
+    parser=_parse_config_option,
+    help="配置文件或配置目录路径",
+)
 
 
 @dataclass
@@ -72,7 +85,7 @@ def _service(config: Path | None) -> ResidentClient:
 def backup(
     destination: Annotated[
         Path | None,
-        typer.Argument(help="可选目标目录；省略时在 vault/backups/ 生成在线 .zip 快照"),
+        typer.Argument(help="可选目标目录；省略时在与 vault 同级的 backups/ 生成在线 .zip 快照"),
     ] = None,
     status_only: bool = typer.Option(False, "--status", help="查看定时备份计划与快照状态"),
     config: Path | None = CONFIG_OPTION,
@@ -134,6 +147,7 @@ def verify_attachments(
 
 @app.command()
 def update(
+    config: Path | None = CONFIG_OPTION,
     verify_install: bool = typer.Option(
         False,
         "--verify-install",
@@ -155,7 +169,7 @@ def update(
 
     try:
         with show_update_progress() as display:
-            result = maintenance.update_managed(on_progress=display)
+            result = maintenance.update_managed(on_progress=display, config_path=config)
     except Exception as exc:
         record_event("update.failed", exc)
         typer.echo(f"更新失败：{exc}", err=True)
@@ -189,6 +203,9 @@ def setup(
         result = run_setup(config)
     except KeyboardInterrupt:
         fail("已取消。")
+        return
+    except SyvrioError as exc:
+        fail(f"配置失败：{exc}", exc=exc)
         return
     console.print(f"配置已保存：{result['config_path']}")
     if result.get("mode") == "search":
@@ -722,9 +739,9 @@ def main() -> None:
         if argument == "--":
             break
         if argument in {"--config", "-c"} and index + 1 < len(arguments):
-            config_file = Path(arguments[index + 1])
+            config_file = maintenance.resolve_config_entry(arguments[index + 1])
         elif argument.startswith("--config="):
-            config_file = Path(argument.split("=", 1)[1])
+            config_file = maintenance.resolve_config_entry(argument.split("=", 1)[1])
     start_diagnostics(config_file)
     invocation = _Invocation()
     try:

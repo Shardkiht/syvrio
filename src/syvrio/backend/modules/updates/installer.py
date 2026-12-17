@@ -61,17 +61,30 @@ def _stable_channel(channel: str) -> str:
     return channel
 
 
-def config_options(root: Path) -> tuple:
-    with (root / "config.toml").open("rb") as file:
-        config = tomllib.load(file)
-    if not config.get("service"):
-        raise UpdateError("config", "更新配置缺少 service，请先配置受管理的服务。")
+def has_managed_service(config_path: Path) -> bool:
+    if not config_path.is_file():
+        return False
+    try:
+        with config_path.open("rb") as file:
+            data = tomllib.load(file)
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+    section = data.get("update")
+    return isinstance(section, dict) and bool(section.get("service"))
+
+
+def config_options(config_path: Path) -> tuple:
+    with config_path.open("rb") as file:
+        data = tomllib.load(file)
+    section = data.get("update")
+    if not isinstance(section, dict) or not section.get("service"):
+        raise UpdateError("config", "service.toml 缺少 [update].service，请先配置受管理的服务。")
     return (
-        _stable_channel(config.get("channel", "stable")),
-        config["service"],
-        config.get("port", 8746),
-        config.get("python"),
-        config.get("uv"),
+        _stable_channel(section.get("channel", "stable")),
+        section["service"],
+        section.get("port", 8746),
+        section.get("python") or None,
+        section.get("uv") or None,
     )
 
 

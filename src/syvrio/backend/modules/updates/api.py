@@ -90,7 +90,7 @@ def register_update_routes(
 
     @app.get("/api/update", response_model=UpdateCheckResponse, tags=["updates"])
     def check_update(request: Request):
-        data = update_operation(software_update.check)
+        data = update_operation(software_update.check, paths.config_file)
         supplied = request.headers.get("x-syvrio-token", "")
         data["managed"] = (
             data["managed"]

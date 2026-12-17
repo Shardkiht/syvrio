@@ -35,7 +35,7 @@ from syvrio.backend.modules.retrieval import (
 )
 from syvrio.backend.modules.sessions import open_session_query
 
-from ....infra.config import Config, LLMConfig, RetrievalConfig, default_config_path, load_config
+from ....infra.config import Config, LLMConfig, RetrievalConfig, load_config, resolve_config_path
 from ....infra.llm import LiteLLMEmbedder
 from ....infra.persistence.work import VaultWork
 from ....infra.security.secrets import contains_secret
@@ -787,6 +787,6 @@ def get_service(
     *,
     retriever: Retriever | None = None,
 ) -> MemoryService:
-    resolved = Path(config_path).expanduser() if config_path else default_config_path()
-    config = load_config(config_path)
+    resolved = resolve_config_path(Path(config_path) if config_path else None)
+    config = load_config(resolved)
     return MemoryService(config, retriever=retriever, config_path=resolved)

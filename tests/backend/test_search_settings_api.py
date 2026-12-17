@@ -50,7 +50,7 @@ PROVIDER_IDS = [
     "zhihu",
     "zhihu_global",
 ]
-# 入口配置里带有注释：保存路由不得把它们抹掉。
+# 入口配置里带有注释：保存路由写主库 settings 表，不改动静态 TOML 文件。
 CONFIG = """\
 # 开发环境配置
 vault = "{vault}"
@@ -58,14 +58,6 @@ runtime = "{runtime}"
 
 [backup]
 enabled = false  # 不自动备份
-
-[search]
-# 联网搜索
-enabled = true
-providers = ["open_websearch"]
-
-[fetch]
-providers = ["open_websearch"]
 """
 
 
@@ -91,7 +83,7 @@ def start(
         "syvrio.backend.bootstrap.assembly.composition.warm_search_daemon",
         Mock(return_value=None),
     )
-    path = tmp_path / "config.toml"
+    path = tmp_path / "service.toml"
     # TOML 基本字符串里反斜杠是转义符；用 POSIX 形式写入，Windows 路径才不会解析失败。
     path.write_text(
         CONFIG.format(
@@ -254,8 +246,9 @@ def test_saving_routing_keeps_comments_and_publishes_the_new_routing(client, bac
         False,
     )
     text = backend.service.config_path.read_text(encoding="utf-8")
-    for kept in ("# 开发环境配置", "# 不自动备份", "# 联网搜索", "enabled = false"):
+    for kept in ("# 开发环境配置", "# 不自动备份", "enabled = false"):
         assert kept in text
+    assert "[search]" not in text and "[fetch]" not in text
     reloaded = load_config(backend.service.config_path)
     assert (reloaded.search.enabled, reloaded.search.providers, reloaded.fetch.providers) == (
         True,
@@ -283,7 +276,7 @@ def test_reset_removes_local_overrides_and_returns_to_the_default_routing(client
     assert load_config(backend.service.config_path).fetch.providers == list(
         defaults.fetch_providers
     )
-    assert "# 联网搜索" in backend.service.config_path.read_text(encoding="utf-8")
+    assert "# 开发环境配置" in backend.service.config_path.read_text(encoding="utf-8")
 
 
 def test_a_local_service_that_is_not_ready_cannot_be_newly_enabled(tmp_path, monkeypatch, probes):
@@ -581,3 +574,34 @@ def test_a_running_turn_keeps_the_routing_it_started_with(client, backend):
     # 真实客户端在已有会话中继续发送时会带上当前会话 ID。
     chat(client, "second message", backend._conversation.current_id)
     assert model.offered == [["open_websearch"], ["open_websearch", "tavily"]]
+
+
+def test_http_layer_distinguishes_config_write_error_from_validation_error(client, monkeypatch):
+    from syvrio.backend.infra.config import ConfigError, ConfigWriteError
+    from syvrio.backend.infra.observability import diagnostics
+
+    assert "web.config_error" in diagnostics._EVENTS
+
+    def raise_write(*args, **kwargs):
+        raise ConfigWriteError("readonly database")
+
+    monkeypatch.setattr("syvrio.backend.infra.llm.settings.update_config", raise_write)
+    write_resp = client.post(
+        "/api/settings/providers/deepseek",
+        json={"action": "set_endpoint", "endpoint": "https://example.invalid/v1"},
+    )
+    assert write_resp.status_code == 422
+    assert write_resp.json()["error"]["code"] == "config_unwritable"
+    assert "Vault database" in write_resp.json()["error"]["message"]
+
+    def raise_invalid(*args, **kwargs):
+        raise ConfigError("missing service.toml")
+
+    monkeypatch.setattr("syvrio.backend.infra.llm.settings.update_config", raise_invalid)
+    invalid_resp = client.post(
+        "/api/settings/providers/deepseek",
+        json={"action": "set_endpoint", "endpoint": "https://example.invalid/v1"},
+    )
+    assert invalid_resp.status_code == 422
+    assert invalid_resp.json()["error"]["code"] == "invalid_request"
+    assert invalid_resp.json()["error"]["message"] == "Configuration is invalid."

@@ -71,7 +71,9 @@ def test_update_waits_for_title_and_prevents_new_background_work(service, tmp_pa
     service.initialize_files()
     owner = APIChannel(service=service)
     bg = owner._background
-    monkeypatch.setattr("syvrio.backend.modules.updates.activity.syvrio_home", lambda: tmp_path)
+    monkeypatch.setattr(
+        "syvrio.backend.modules.updates.activity.update_root", lambda: tmp_path / "update"
+    )
     entered, finish = Event(), Event()
 
     def generate(*args):
