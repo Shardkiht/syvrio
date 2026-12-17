@@ -411,6 +411,7 @@ class ErrorMessage:
         "Use --github-id to provide the numeric GitHub account allowed to sign in."
     )
     USE_RUN_OR_STATUS = "Use run or status."
+    VAULT_DATABASE_IS_CURRENTLY_BUSY = "The Vault database is busy. Try again later."
     WAIT_FOR_ACTIVE_WORK_TO_FINISH_BEFORE_UPDATING = (
         "Wait for active work to finish before updating."
     )

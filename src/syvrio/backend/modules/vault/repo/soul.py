@@ -38,7 +38,7 @@ def is_vault_initialized(paths: SyvrioPaths) -> bool:
             return db.execute("SELECT 1 FROM soul WHERE singleton=1").fetchone() is not None
     except sqlite3.OperationalError as exc:
         if (exc.sqlite_errorcode & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-            raise DatabaseError("Vault database is currently busy; try again later.") from exc
+            raise DatabaseError(ErrorMessage.VAULT_DATABASE_IS_CURRENTLY_BUSY) from exc
         return False
     except (DatabaseError, sqlite3.Error, OSError):
         return False
