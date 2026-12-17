@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -47,12 +48,23 @@ def _schema_statements() -> list[str]:
     return statements
 
 
+_SETTINGS_TABLE_RE = re.compile(
+    r"^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?settings\b", re.IGNORECASE
+)
+
+
 def _settings_table_sql() -> str:
     for statement in _schema_statements():
         stripped = statement.lstrip()
-        if stripped.startswith("CREATE TABLE settings"):
-            return stripped.replace(
-                "CREATE TABLE settings", "CREATE TABLE IF NOT EXISTS settings", 1
+        if _SETTINGS_TABLE_RE.match(stripped):
+            if re.match(r"^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\b", stripped, re.IGNORECASE):
+                return stripped
+            return re.sub(
+                r"^(CREATE\s+TABLE)\s+",
+                r"\1 IF NOT EXISTS ",
+                stripped,
+                count=1,
+                flags=re.IGNORECASE,
             )
     raise DatabaseError("Missing settings table definition in schema.sql.")
 
@@ -90,6 +102,9 @@ def _ensure_settings_table(db: sqlite3.Connection) -> None:
     if _has_settings_table(db):
         return
     ddl = _settings_table_sql()
+    if db.in_transaction:
+        db.execute(ddl)
+        return
     db.execute("BEGIN IMMEDIATE")
     try:
         db.execute(ddl)

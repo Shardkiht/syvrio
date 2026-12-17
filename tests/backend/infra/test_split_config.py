@@ -368,3 +368,20 @@ def test_update_config_without_baseline_does_not_mask_unsaved_sections(tmp_path)
     assert load_config(entry).llm.model == "deepseek-chat"
     update_config(entry, cfg, llm=replace(cfg.llm, model="custom-model"))
     assert load_config(entry).llm.model == "custom-model"
+
+
+def test_ensure_settings_table_works_inside_an_open_transaction(tmp_path):
+    from syvrio.backend.infra.persistence.database import (
+        _ensure_settings_table,
+        _has_settings_table,
+    )
+
+    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime", tmp_path / "service.toml")
+    with transaction(paths):
+        pass
+    with closing(sqlite3.connect(database_path(paths), isolation_level=None)) as conn:
+        conn.execute("DROP TABLE settings")
+        conn.execute("BEGIN IMMEDIATE")
+        _ensure_settings_table(conn)
+        conn.commit()
+        assert _has_settings_table(conn)

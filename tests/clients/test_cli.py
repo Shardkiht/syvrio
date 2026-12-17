@@ -544,6 +544,14 @@ def test_update_with_explicit_config_binds_restart_paths(tmp_path, monkeypatch):
     assert bound.keywords["paths"].runtime_dir == runtime
 
 
+def test_cli_config_option_preserves_trailing_slash_for_new_config_directory(tmp_path):
+    new_dir = tmp_path / "fresh-config"
+    vault = tmp_path / "fresh-vault"
+    result = invoke(["init", "--config", f"{new_dir}/", "--vault", str(vault)])
+    assert result.exit_code == 0, result.output
+    assert (new_dir / "service.toml").is_file()
+
+
 def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):
     """fail() 把异常换成 typer.Exit 后原始原因会丢，失败必须在退出前先落诊断事件。"""
     from syvrio.backend.modules import updates as update_module

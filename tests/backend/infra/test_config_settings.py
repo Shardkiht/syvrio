@@ -60,6 +60,8 @@ def test_model_options_only_show_discovered_models(tmp_path):
     assert options[0].current
     assert options[0].provider == "deepseek"
     assert {option.model for option in options} == {"deepseek-flash"}
+    with pytest.raises(TypeError):
+        SettingsManager(service.config, runtime)  # type: ignore[call-arg]
 
 
 def _entry_for(tmp_path, service):

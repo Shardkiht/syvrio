@@ -31,7 +31,23 @@ app = typer.Typer(
     add_completion=False,
 )
 
-CONFIG_OPTION = typer.Option(None, "--config", "-c", help="配置文件路径")
+
+class _ConfigEntryParamType(click.ParamType):
+    name = "path"
+
+    def convert(self, value, param, ctx) -> Path | None:
+        if value is None:
+            return None
+        return maintenance.resolve_config_entry(value)
+
+
+CONFIG_OPTION = typer.Option(
+    None,
+    "--config",
+    "-c",
+    click_type=_ConfigEntryParamType(),
+    help="配置文件或配置目录路径",
+)
 
 
 @dataclass
@@ -723,9 +739,9 @@ def main() -> None:
         if argument == "--":
             break
         if argument in {"--config", "-c"} and index + 1 < len(arguments):
-            config_file = Path(arguments[index + 1])
+            config_file = maintenance.resolve_config_entry(arguments[index + 1])
         elif argument.startswith("--config="):
-            config_file = Path(argument.split("=", 1)[1])
+            config_file = maintenance.resolve_config_entry(argument.split("=", 1)[1])
     start_diagnostics(config_file)
     invocation = _Invocation()
     try:

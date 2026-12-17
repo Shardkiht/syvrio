@@ -39,6 +39,11 @@ def vault_initialized(paths: SyvrioPaths) -> bool:
     return database_path(paths).is_file()
 
 
+def resolve_config_entry(value: Path | str) -> Path:
+    """将 CLI 传入的配置文件或目录参数（含尾部分隔符）解析为入口 TOML 路径。"""
+    return resolve_config_path(value)
+
+
 def initialize_owned_vault(
     config: Config, config_path: Path | None = None, *, force: bool = False
 ) -> dict:
