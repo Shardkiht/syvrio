@@ -567,13 +567,13 @@ def load_config(path: Path | str | None = None) -> Config:
         static_overrides = layout.read()
         if required and not entry.exists():
             raise ConfigError(f"指定的入口配置文件不存在：{entry}")
-    _validate_static(static_overrides, layout)
-    vault = Path(
-        static_overrides.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
-    ).expanduser()
-    runtime = static_overrides.get("runtime", defaults["runtime"])
-    syvrio_paths = SyvrioPaths(vault, runtime_path(runtime), entry)
-    dynamic_overrides = read_all_settings(syvrio_paths)
+        _validate_static(static_overrides, layout)
+        vault = Path(
+            static_overrides.get("vault") or os.environ.get("SYVRIO_VAULT") or defaults["vault"]
+        ).expanduser()
+        runtime = static_overrides.get("runtime", defaults["runtime"])
+        syvrio_paths = SyvrioPaths(vault, runtime_path(runtime), entry)
+        dynamic_overrides = read_all_settings(syvrio_paths)
     return _build(
         static_overrides, dynamic_overrides, defaults, layout, database_path(syvrio_paths)
     )
@@ -664,6 +664,15 @@ def write_config(path: Path, config: Config) -> None:
             before = config._baseline
             _apply_changes(local_static, _static_part(before), _static_part(current), defaults)
         _build(local_static, _dynamic_part(current), defaults, layout, db_path)
+        routing_data = current["search_routing"]
+        if before.get("search_routing") != routing_data:
+            _check_search_routing(
+                SearchRouting(
+                    routing_data["enabled"],
+                    list(routing_data["providers"]),
+                    list(routing_data["fetch_providers"]),
+                )
+            )
         layout.write(local_static, initialize=not entry.exists())
         _save_dynamic_settings(
             entry, syvrio_paths, _dynamic_part(before), _dynamic_part(current), defaults
@@ -715,18 +724,18 @@ def update_config(
                         for k, v in read_all_settings(syvrio_paths).items()
                         if k in DYNAMIC_KEYS
                     }
-                    before_dyn = _dynamic_part(
-                        _settings_data(
-                            _build(
-                                {},
-                                existing_dyn,
-                                defaults,
-                                layout,
-                                database_path(syvrio_paths),
-                            )
+                    base_snapshot = _settings_data(
+                        _build(
+                            {},
+                            existing_dyn,
+                            defaults,
+                            layout,
+                            database_path(syvrio_paths),
                         )
                     )
+                    before_dyn = _dynamic_part(base_snapshot)
                 else:
+                    base_snapshot = config._baseline
                     before_dyn = _dynamic_part(config._baseline)
                 _save_dynamic_settings(
                     entry,
@@ -737,10 +746,9 @@ def update_config(
                     keys=changed_keys,
                 )
             if config._baseline is None:
-                config._baseline = after
-            else:
-                for key in changed_keys:
-                    config._baseline[key] = after[key]
+                config._baseline = base_snapshot
+            for key in changed_keys:
+                config._baseline[key] = after[key]
         # 已启动的会话共用 ChatConfig 引用，保存成功后原位发布预算变更。
         config.llm = pending.llm
         config.chat.context_window = pending.chat.context_window

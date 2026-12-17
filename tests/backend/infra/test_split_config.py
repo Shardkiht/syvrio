@@ -342,3 +342,29 @@ def test_dynamic_settings_save_honors_cross_process_config_lock(tmp_path):
             raise
     assert child.wait(timeout=15) == 0
     assert load_config(entry).llm.model == "child-model"
+
+
+def test_write_config_validates_search_routing_before_modifying_static_toml(tmp_path):
+    entry = tmp_path / "service.toml"
+    entry.write_text(f'vault = "{(tmp_path / "vault").as_posix()}"\n', encoding="utf-8")
+    before = entry.read_bytes()
+    cfg = load_config(entry)
+    cfg.backup.keep = 9
+    cfg.search.providers = []
+    with pytest.raises(ConfigError, match="search.providers"):
+        write_config(entry, cfg)
+    assert entry.read_bytes() == before
+
+
+def test_update_config_without_baseline_does_not_mask_unsaved_sections(tmp_path):
+    from syvrio.backend.infra.config import LLMConfig
+
+    entry = tmp_path / "service.toml"
+    vault = tmp_path / "vault"
+    entry.write_text(f'vault = "{vault.as_posix()}"\n', encoding="utf-8")
+    cfg = Config(vault=vault, llm=LLMConfig(model="custom-model"))
+    update_config(entry, cfg, context_window=80_000)
+    assert load_config(entry).chat.context_window == 80_000
+    assert load_config(entry).llm.model == "deepseek-chat"
+    update_config(entry, cfg, llm=replace(cfg.llm, model="custom-model"))
+    assert load_config(entry).llm.model == "custom-model"

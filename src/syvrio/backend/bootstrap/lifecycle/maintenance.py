@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 from syvrio.backend.infra.persistence.paths import bind_runtime, runtime_path
@@ -132,7 +133,6 @@ def verify_local_attachments(
 
 
 def update_managed(on_progress, config_path: Path | None = None) -> str:
-    from syvrio.backend.infra.config import resolve_config_path
     from syvrio.backend.modules.updates import config_options, prepare_restart, update
 
     root = local_paths.update_root()
@@ -143,7 +143,12 @@ def update_managed(on_progress, config_path: Path | None = None) -> str:
         raise MaintenanceError(
             f"服务配置文件缺失（{cfg_file}），请先在 service.toml 中配置 [update] 段。"
         ) from exc
-    return update(root, *options, prepare_restart=prepare_restart, on_progress=on_progress)
+    restart = (
+        partial(prepare_restart, paths=load_config(cfg_file).paths(cfg_file))
+        if config_path is not None
+        else prepare_restart
+    )
+    return update(root, *options, prepare_restart=restart, on_progress=on_progress)
 
 
 def backup_database(config_path, destination):

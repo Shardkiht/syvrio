@@ -514,6 +514,36 @@ def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
     assert seen["channel"] == "stable"
 
 
+def test_update_with_explicit_config_binds_restart_paths(tmp_path, monkeypatch):
+    from syvrio.backend.infra.persistence import paths
+    from syvrio.backend.modules import updates as update_module
+
+    custom_dir = tmp_path / "custom"
+    custom_dir.mkdir()
+    vault = custom_dir / "vault"
+    runtime = custom_dir / "runtime"
+    entry = custom_dir / "service.toml"
+    entry.write_text(
+        f'vault = "{vault.as_posix()}"\nruntime = "{runtime.as_posix()}"\n'
+        '[update]\nservice = "syvrio-web.service"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("SYVRIO_RUNTIME", raising=False)
+    monkeypatch.setattr(paths, "update_root", lambda: tmp_path / "update")
+    seen: dict[str, object] = {}
+
+    def fake(root, *options, prepare_restart, on_progress):
+        seen["prepare_restart"] = prepare_restart
+        return "ok"
+
+    monkeypatch.setattr(update_module, "update", fake)
+    result = invoke(["update", "--config", str(entry)])
+    assert result.exit_code == 0
+    bound = seen["prepare_restart"]
+    assert bound.keywords["paths"].vault_dir == vault
+    assert bound.keywords["paths"].runtime_dir == runtime
+
+
 def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):
     """fail() 把异常换成 typer.Exit 后原始原因会丢，失败必须在退出前先落诊断事件。"""
     from syvrio.backend.modules import updates as update_module
