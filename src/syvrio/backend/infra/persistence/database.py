@@ -32,6 +32,12 @@ class Unit:
 
 APPLICATION_ID = int.from_bytes(b"SYVR", "big")
 
+_SETTINGS_TABLE_SQL = """CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL CHECK(json_valid(value)),
+    updated_at TEXT NOT NULL DEFAULT ''
+)"""
+
 
 class DatabaseError(SyvrioError, ValueError):
     """数据库结构、归属或事务用法无效。"""
@@ -56,16 +62,33 @@ def database_path(paths: SyvrioPaths) -> Path:
     return paths.vault_dir / "syvrio.sqlite3"
 
 
+def _ensure_settings_table(db: sqlite3.Connection) -> None:
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='settings'").fetchone():
+        return
+    if db.isolation_level is None:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute(_SETTINGS_TABLE_SQL)
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+    else:
+        with db:
+            db.execute(_SETTINGS_TABLE_SQL)
+
+
 def _check_layout(db: sqlite3.Connection) -> None:
     # 只编译查询来核对当前读写需要的结构，不扫描聊天记录。
     try:
         db.execute("""SELECT sess.pinned_at, t.description, soul.body, bs.state,
+                        st.key, st.value, st.updated_at,
                         e.distilled, e.reasoning, e.tool_preview, e.tool_length, s.ready,
                         a.size, u.reason, u.resume_at,
                         v.reserved, m.commit_id, i.commit_id, tv.commit_id, l.memory_version,
                         log.reverts, log.memory_change, j.checkpoint, j.evidence_commit,
                         ms.first_revision, ms.second_revision, ms.kind, ms.state
-                   FROM sessions sess, topics t, soul, backup_state bs,
+                   FROM sessions sess, topics t, soul, backup_state bs, settings st,
                         session_events e, search_signatures s, attachments a,
                         provider_pauses u, revisions v, memory_versions m,
                         inference_versions i, topic_versions tv, inference_sources l,
@@ -79,6 +102,7 @@ def _check_layout(db: sqlite3.Connection) -> None:
 def require_current_schema(db: sqlite3.Connection) -> None:
     if db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID:
         raise DatabaseError("The configured database does not belong to Syvrio.")
+    _ensure_settings_table(db)
     _check_layout(db)
 
 
@@ -87,6 +111,7 @@ def _initialize(db: sqlite3.Connection) -> None:
         "SELECT application_id,page_count FROM pragma_application_id,pragma_page_count"
     ).fetchone()
     if owner == APPLICATION_ID:
+        _ensure_settings_table(db)
         _check_layout(db)
         return
     if owner or pages:
@@ -95,11 +120,14 @@ def _initialize(db: sqlite3.Connection) -> None:
     db.execute("BEGIN IMMEDIATE")
     owner = db.execute("PRAGMA application_id").fetchone()[0]
     if owner == APPLICATION_ID:
+        db.commit()
+        _ensure_settings_table(db)
         _check_layout(db)
-    elif owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+        return
+    if owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+        db.rollback()
         raise DatabaseError("The configured database does not belong to Syvrio.")
-    else:
-        _create_schema(db)
+    _create_schema(db)
     db.commit()
 
 

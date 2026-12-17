@@ -168,6 +168,12 @@ CREATE TABLE backup_state (
     state TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(state))
 );
 
+CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL CHECK(json_valid(value)),
+    updated_at TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE undo_effects (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
