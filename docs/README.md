@@ -12,6 +12,7 @@
 | [configuration.md](configuration.md) | 4 份配置文件分工、模型与凭据库管理、后台任务、定时备份与 Soul 人设 |
 | [search.md](search.md) | 联网搜索与网页抓取供应商、路由策略、配额暂停与冒烟验证 |
 | [storage.md](storage.md) | 数据格式、备份与恢复，以及 UTC 存储与时间字段清单 |
+| [upgrade.md](upgrade.md) | 升级与迁移：代码不做兼容，旧布局与旧备份由部署方自行迁移 |
 | [testing.md](testing.md) | 测试分层、必跑门禁与本地快速执行指南 |
 | [开发约定](../AGENTS.md) | 代码、数据安全、测试、脱敏和提交规则 |
 | [配置示例](../config.example.toml) | 本地覆盖示例，完整默认值见 [内置配置](../src/syvrio/backend/infra/config/defaults/) |
@@ -21,7 +22,7 @@
 
 - **产品或规划**：product（产品需求与路线图）。
 - **开发或审查**：架构 → AGENTS → 测试规范 → 对应技术规范 → 源码与测试。
-- **升级和部署**：SQLite 存储与恢复 → Web 指南。旧文件 Vault 的导入见存储文档的专节。
+- **升级和部署**：升级与迁移 → SQLite 存储与恢复 → Web 指南。旧文件 Vault 的导入见存储文档的专节。
 - **复现评测**：[评测指南](../evals/README.md)（本地记忆检索与联网搜索离线质量验证）。
 - **查旧决策或历史验证**：交接 → 原提交、发布记录或当时的审查报告。
 
