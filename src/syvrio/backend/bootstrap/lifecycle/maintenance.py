@@ -9,20 +9,31 @@ from pathlib import Path
 
 from syvrio.backend.infra.persistence.paths import bind_runtime, runtime_path
 from syvrio.backend.modules.vault import initialize_vault as provision_vault
+from syvrio.backend.modules.vault import is_vault_initialized
 from syvrio.backend.shared.paths import SyvrioPaths
 
 from ...infra.config import (
     Config,
     default_vault_path,
     load_config,
+    load_uninitialized_config,
     resolve_config_path,
 )
 from ...infra.config.files import ConfigFiles
 from ...infra.persistence import paths as local_paths
-from ...infra.persistence.database import database_path
 from ...infra.persistence.locking import LockTimeout
 from ...infra.system.lease import BackendLease, physical_vault_lock
 from ...shared.errors import SyvrioError
+
+_IGNORED_VAULT_ENTRIES = frozenset(
+    {
+        ".backend.lock",
+        "syvrio.sqlite3",
+        "syvrio.sqlite3-wal",
+        "syvrio.sqlite3-shm",
+        "syvrio.sqlite3-journal",
+    }
+)
 
 
 class MaintenanceError(SyvrioError, ValueError):
@@ -35,8 +46,8 @@ def prepare_vault_runtime(paths: SyvrioPaths) -> None:
 
 
 def vault_initialized(paths: SyvrioPaths) -> bool:
-    """检查目标 Vault 主库是否已初始化。"""
-    return database_path(paths).is_file()
+    """检查目标 Vault 是否已完成初始化（仅提前建库写入 settings 不算）。"""
+    return is_vault_initialized(paths)
 
 
 def resolve_config_entry(value: Path | str) -> Path:
@@ -51,14 +62,14 @@ def initialize_owned_vault(
     from syvrio.backend.modules.memory import MemoryService
 
     vault = config.vault
+    paths = config.paths(config_path)
     if (
         vault.exists()
-        and any(p.name != ".backend.lock" for p in vault.iterdir())
-        and not database_path(config.paths(config_path)).is_file()
+        and any(p.name not in _IGNORED_VAULT_ENTRIES for p in vault.iterdir())
+        and not vault_initialized(paths)
         and not force
     ):
         raise MaintenanceError(f"{vault} 非空且不是 Syvrio 记忆库；确认无误后加 --force。")
-    paths = config.paths(config_path)
     prepare_vault_runtime(paths)
     memory = MemoryService(config, config_path=config_path)
     return provision_vault(paths, memory.initialize_files)
@@ -87,11 +98,15 @@ def configured_maintenance(
     )
     with BackendLease(selected):
         # 获得租约后按最新配置复核目录，防止维护操作写入另一个位置。
-        stored, _ = layout.connection_locations(required=False)
+        stored, current_runtime = layout.connection_locations(required=False)
         if path.exists() or layout.journal.exists():
             cfg = load_config(path)
         else:
-            cfg = Config(vault=default_vault_path())
+            cfg = load_uninitialized_config(
+                path,
+                requested or default_vault_path(),
+                current_runtime or runtime,
+            )
         if requested is not None and not stored:
             cfg.vault = requested
         if cfg.paths(path) != selected:

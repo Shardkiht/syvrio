@@ -71,6 +71,8 @@ class ConfigError(SyvrioError, ValueError):
 def resolve_entry(path: Path | str) -> Path:
     """将已存在目录（或以路径分隔符结尾的字符串路径）解析为入口 TOML；其余路径按文件处理。"""
     raw = str(path)
+    if not raw.strip():
+        raise ConfigError("配置路径不能为空。")
     expanded = Path(path).expanduser()
     if expanded.is_dir() or raw.endswith(("/", "\\")):
         return expanded / ENTRY_FILENAME

@@ -11,6 +11,7 @@ _EXPORTS = {
     "DEFAULT_PERSONA": ".files",
     "SOUL_MAX_TOKENS": ".files",
     "initialize_vault": ".files",
+    "is_vault_initialized": ".files",
     "load_persona": ".files",
     "open_vault": ".files",
     "read_soul_document": ".files",

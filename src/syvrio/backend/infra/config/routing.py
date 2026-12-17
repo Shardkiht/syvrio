@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 
 from ...shared.paths import SyvrioPaths
@@ -51,17 +52,23 @@ def default_searxng_url() -> str:
 def write_search_routing(paths: SyvrioPaths, routing: SearchRouting) -> None:
     """校验并将搜索路由写入主库 settings 表。"""
     _check(routing)
-    write_setting(
-        paths,
-        SEARCH_ROUTING_KEY,
-        {
-            "enabled": routing.enabled,
-            "providers": list(routing.search_providers),
-            "fetch_providers": list(routing.fetch_providers),
-        },
-    )
+    try:
+        write_setting(
+            paths,
+            SEARCH_ROUTING_KEY,
+            {
+                "enabled": routing.enabled,
+                "providers": list(routing.search_providers),
+                "fetch_providers": list(routing.fetch_providers),
+            },
+        )
+    except sqlite3.Error as exc:
+        raise ConfigError(f"无法将搜索路由写入主库 settings 表：{exc}") from exc
 
 
 def clear_search_routing(paths: SyvrioPaths) -> None:
     """移除主库中的路由覆盖，回到内置默认路由。"""
-    delete_setting(paths, SEARCH_ROUTING_KEY)
+    try:
+        delete_setting(paths, SEARCH_ROUTING_KEY)
+    except sqlite3.Error as exc:
+        raise ConfigError(f"无法重置主库 settings 表中的搜索路由：{exc}") from exc

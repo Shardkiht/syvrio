@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import sqlite3
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -10,6 +11,7 @@ from pathlib import Path
 from threading import Lock
 
 from syvrio.backend.infra.persistence.database import database_path
+from syvrio.backend.infra.persistence.files import atomic_write
 from syvrio.backend.infra.persistence.paths import default_config_dir, runtime_path
 from syvrio.backend.infra.persistence.settings import read_all_settings, write_settings
 from syvrio.backend.shared.paths import SyvrioPaths
@@ -279,6 +281,7 @@ class Config:
     maintenance: MaintenanceConfig = field(default_factory=MaintenanceConfig, kw_only=True)
     dream: DreamConfig = field(default_factory=DreamConfig, kw_only=True)
     _baseline: dict | None = field(default=None, repr=False, compare=False, kw_only=True)
+    _allow_create: bool = field(default=False, repr=False, compare=False, kw_only=True)
     _update_lock: Lock = field(default_factory=Lock, init=False, repr=False, compare=False)
 
     def paths(self, config_file: Path | None = None) -> SyvrioPaths:
@@ -573,10 +576,35 @@ def load_config(path: Path | str | None = None) -> Config:
         ).expanduser()
         runtime = static_overrides.get("runtime", defaults["runtime"])
         syvrio_paths = SyvrioPaths(vault, runtime_path(runtime), entry)
-        dynamic_overrides = read_all_settings(syvrio_paths)
+        try:
+            dynamic_overrides = read_all_settings(syvrio_paths)
+        except sqlite3.Error as exc:
+            raise ConfigError(f"无法读取主库 settings 表：{exc}") from exc
     return _build(
         static_overrides, dynamic_overrides, defaults, layout, database_path(syvrio_paths)
     )
+
+
+def load_uninitialized_config(path: Path | str, vault: Path, runtime: str = "") -> Config:
+    """在入口 TOML 尚未落盘时，结合目标 Vault 主库中已有动态设置构造带基线的 Config。"""
+    entry = resolve_entry(path)
+    layout = ConfigFiles(entry)
+    defaults = package_defaults()
+    effective_runtime = runtime or defaults["runtime"]
+    syvrio_paths = SyvrioPaths(vault.expanduser(), runtime_path(effective_runtime), entry)
+    with layout.lock:
+        try:
+            dynamic_overrides = read_all_settings(syvrio_paths)
+        except sqlite3.Error as exc:
+            raise ConfigError(f"无法读取主库 settings 表：{exc}") from exc
+    static_overrides: dict = {"vault": vault.expanduser().as_posix()}
+    if runtime:
+        static_overrides["runtime"] = runtime
+    config = _build(
+        static_overrides, dynamic_overrides, defaults, layout, database_path(syvrio_paths)
+    )
+    config._allow_create = True
+    return config
 
 
 def _apply_changes(local: dict, before: dict, after: dict, defaults: dict) -> None:
@@ -609,7 +637,12 @@ def _save_dynamic_settings(
     if not target_keys:
         return
     with ConfigFiles(entry).lock:
-        existing = {k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS}
+        try:
+            existing = {
+                k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS
+            }
+        except sqlite3.Error as exc:
+            raise ConfigError(f"无法读取主库 settings 表：{exc}") from exc
         updates: dict[str, dict] = {}
         deletes: list[str] = []
         for section in target_keys:
@@ -639,7 +672,22 @@ def _save_dynamic_settings(
                 updates[section] = stored
             else:
                 deletes.append(section)
-        write_settings(syvrio_paths, updates=updates, deletes=deletes)
+        try:
+            write_settings(syvrio_paths, updates=updates, deletes=deletes)
+        except sqlite3.Error as exc:
+            raise ConfigError(f"无法将动态设置写入主库 settings 表：{exc}") from exc
+
+
+def _snapshot_static_files(layout: ConfigFiles) -> dict[Path, bytes | None]:
+    return {path: path.read_bytes() if path.exists() else None for path in layout.paths.values()}
+
+
+def _restore_static_files(snapshot: dict[Path, bytes | None]) -> None:
+    for path, content in snapshot.items():
+        if content is None:
+            path.unlink(missing_ok=True)
+        else:
+            atomic_write(path, content)
 
 
 def write_config(path: Path, config: Config) -> None:
@@ -651,18 +699,23 @@ def write_config(path: Path, config: Config) -> None:
     db_path = database_path(syvrio_paths)
     with layout.lock:
         local_static = layout.read()
-        existing_dyn = {
-            k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS
-        }
         if config._baseline is None:
-            before = _settings_data(_build(local_static, existing_dyn, defaults, layout, db_path))
-            _apply_changes(local_static, _static_part(before), _static_part(current), defaults)
+            # 无基线（如新构造的 Config）：静态部分相对已有 TOML+默认值求差，
+            # 动态部分仅相对内置默认值求差，避免把默认字段误判为“显式清空主库已有设置”。
+            before_static = _static_part(
+                _settings_data(_build(local_static, {}, defaults, layout, db_path))
+            )
+            before_dyn = _dynamic_part(_settings_data(_build({}, {}, defaults, layout, db_path)))
+            before = {**before_static, **before_dyn}
+            _apply_changes(local_static, before_static, _static_part(current), defaults)
             local_static["vault"] = config.vault.as_posix()
         else:
-            if not entry.exists():
+            if not entry.exists() and not config._allow_create:
                 raise ConfigError(f"指定的入口配置文件不存在：{entry}")
             before = config._baseline
             _apply_changes(local_static, _static_part(before), _static_part(current), defaults)
+            if not entry.exists():
+                local_static["vault"] = config.vault.as_posix()
         _build(local_static, _dynamic_part(current), defaults, layout, db_path)
         routing_data = current["search_routing"]
         if before.get("search_routing") != routing_data:
@@ -673,11 +726,34 @@ def write_config(path: Path, config: Config) -> None:
                     list(routing_data["fetch_providers"]),
                 )
             )
+        static_snapshot = _snapshot_static_files(layout)
         layout.write(local_static, initialize=not entry.exists())
-        _save_dynamic_settings(
-            entry, syvrio_paths, _dynamic_part(before), _dynamic_part(current), defaults
-        )
-    config._baseline = current
+        try:
+            _save_dynamic_settings(
+                entry, syvrio_paths, _dynamic_part(before), _dynamic_part(current), defaults
+            )
+        except Exception as exc:
+            try:
+                _restore_static_files(static_snapshot)
+            except OSError as rollback_exc:
+                raise ConfigError(
+                    f"静态配置已写入但主库动态设置保存失败（{exc}），且回滚静态配置失败（{rollback_exc}）。"
+                ) from exc
+            raise
+        if config._baseline is None:
+            # 保留未在本轮修改的主库现有设置到新基线。
+            try:
+                latest_dyn = {
+                    k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS
+                }
+            except sqlite3.Error as exc:
+                raise ConfigError(f"无法读取主库 settings 表：{exc}") from exc
+            config._baseline = _settings_data(
+                _build(local_static, latest_dyn, defaults, layout, db_path)
+            )
+        else:
+            config._baseline = current
+        config._allow_create = False
 
 
 def update_config(
@@ -794,6 +870,6 @@ def write_example_config(path: Path, vault: Path) -> None:
 
 
 def resolve_config_path(config_path: Path | str | None) -> Path:
-    if config_path:
+    if config_path is not None:
         return resolve_entry(config_path)
     return default_config_path()

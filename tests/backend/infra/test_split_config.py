@@ -385,3 +385,102 @@ def test_ensure_settings_table_works_inside_an_open_transaction(tmp_path):
         _ensure_settings_table(conn)
         conn.commit()
         assert _has_settings_table(conn)
+
+
+def test_setup_save_model_does_not_skip_initialization_or_nonempty_guard(tmp_path):
+    from syvrio.backend.bootstrap.lifecycle.maintenance import MaintenanceError
+    from syvrio.backend.bootstrap.lifecycle.setup import SetupSession
+
+    # 1. 空目录：保存模型会建库写 settings，但 Vault 尚未初始化，需继续初始化才写入 soul。
+    vault = tmp_path / "fresh-vault"
+    entry = tmp_path / "fresh-service.toml"
+    setup = SetupSession(Config(vault=vault), entry)
+    assert setup.needs_initialization() is True
+    setup.save_model(
+        "deepseek", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY", "m1", None, 100_000
+    )
+    assert (vault / "syvrio.sqlite3").is_file()
+    assert setup.needs_initialization() is True
+    setup.initialize()
+    assert setup.needs_initialization() is False
+
+    # 2. 非空目录：保存模型提前建库后，初始化守卫仍必须拒绝覆盖非空目录。
+    dirty_vault = tmp_path / "dirty-vault"
+    dirty_vault.mkdir()
+    (dirty_vault / "notes.txt").write_text("user data", encoding="utf-8")
+    dirty_entry = tmp_path / "dirty-service.toml"
+    dirty_setup = SetupSession(Config(vault=dirty_vault), dirty_entry)
+    dirty_setup.save_model(
+        "deepseek", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY", "m1", None, 100_000
+    )
+    assert dirty_setup.needs_initialization() is True
+    with pytest.raises(MaintenanceError, match="非空且不是 Syvrio 记忆库"):
+        dirty_setup.initialize()
+
+
+def test_write_config_without_baseline_preserves_existing_db_settings(tmp_path):
+    from syvrio.backend.bootstrap.lifecycle.setup import local_setup
+
+    vault = tmp_path / "vault"
+    entry = tmp_path / "service.toml"
+    paths = SyvrioPaths(vault, tmp_path / "runtime", entry)
+    write_setting(paths, "llm", {"provider": "spark", "model": "custom-model"})
+    write_setting(paths, "chat", {"context_window": 123_456})
+    write_setting(paths, "web_share", {"domain": "demo.example", "github_user_id": "42"})
+
+    # 入口文件缺失时，用无基线的默认 Config 调 write_config 不得清空已有动态设置。
+    write_config(entry, Config(vault=vault))
+    loaded = load_config(entry)
+    assert loaded.llm.provider == "spark" and loaded.llm.model == "custom-model"
+    assert loaded.chat.context_window == 123_456
+    assert loaded.web_share == WebShareConfig(domain="demo.example", github_user_id="42")
+
+    # 入口文件不存在时走 local_setup 只改搜索设置，也不得丢失已有模型/预算/分享。
+    entry.unlink()
+    with local_setup(entry) as session:
+        session._config.vault = vault
+        session.set_search_endpoint("http://127.0.0.1:9123")
+        session.save()
+    reloaded = load_config(entry)
+    assert reloaded.search.searxng_base_url == "http://127.0.0.1:9123"
+    assert reloaded.llm.model == "custom-model"
+    assert reloaded.chat.context_window == 123_456
+    assert reloaded.web_share.domain == "demo.example"
+
+
+def test_sqlite_write_failure_maps_to_config_error_and_rolls_back_static_toml(
+    tmp_path, monkeypatch
+):
+    from syvrio.backend.infra.config import SearchRouting, update_search_routing
+
+    entry = tmp_path / "service.toml"
+    vault = tmp_path / "vault"
+    entry.write_text(f'vault = "{vault.as_posix()}"\n', encoding="utf-8")
+    before = entry.read_bytes()
+
+    def fail_sqlite(*args, **kwargs):
+        raise sqlite3.OperationalError("attempt to write a readonly database")
+
+    monkeypatch.setattr(config_module, "write_settings", fail_sqlite)
+    cfg = load_config(entry)
+    cfg.backup.keep = 9
+    cfg.llm.model = "failing-model"
+    with pytest.raises(ConfigError, match="readonly database"):
+        write_config(entry, cfg)
+    # 静态 TOML 必须回滚到写入前状态。
+    assert entry.read_bytes() == before
+    assert not (tmp_path / "search.toml").exists()
+
+    monkeypatch.setattr("syvrio.backend.infra.config.routing.write_setting", fail_sqlite)
+    with pytest.raises(ConfigError, match="readonly database"):
+        update_search_routing(entry, cfg, SearchRouting(False, ["exa"], []))
+
+
+def test_empty_config_path_is_rejected():
+    from syvrio.backend.infra.config import resolve_config_path
+
+    for value in ("", "   "):
+        with pytest.raises(ConfigError, match="不能为空"):
+            config_files.resolve_entry(value)
+        with pytest.raises(ConfigError, match="不能为空"):
+            resolve_config_path(value)
