@@ -292,7 +292,7 @@ class Config:
 def default_config_path() -> Path:
     env_path = os.environ.get("SYVRIO_CONFIG")
     if env_path:
-        return resolve_entry(Path(env_path))
+        return resolve_entry(env_path)
     return default_config_dir() / CONFIG_FILENAME
 
 
@@ -557,7 +557,7 @@ def _build(
 
 
 def load_config(path: Path | str | None = None) -> Config:
-    entry = resolve_config_path(Path(path) if path else None)
+    entry = resolve_config_path(path)
     layout = ConfigFiles(entry)
     defaults = package_defaults()
     required = path is not None or bool(os.environ.get("SYVRIO_CONFIG"))
@@ -597,6 +597,7 @@ def _apply_changes(local: dict, before: dict, after: dict, defaults: dict) -> No
 
 
 def _save_dynamic_settings(
+    entry: Path,
     syvrio_paths: SyvrioPaths,
     before: dict,
     after: dict,
@@ -607,35 +608,38 @@ def _save_dynamic_settings(
     target_keys = tuple(DYNAMIC_KEYS if keys is None else keys)
     if not target_keys:
         return
-    existing = {k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS}
-    updates: dict[str, dict] = {}
-    deletes: list[str] = []
-    for section in target_keys:
-        if before.get(section) == after.get(section):
-            continue
-        if section == "search_routing":
-            routing_data = after["search_routing"]
-            _check_search_routing(
-                SearchRouting(
-                    routing_data["enabled"],
-                    list(routing_data["providers"]),
-                    list(routing_data["fetch_providers"]),
+    with ConfigFiles(entry).lock:
+        existing = {k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS}
+        updates: dict[str, dict] = {}
+        deletes: list[str] = []
+        for section in target_keys:
+            if before.get(section) == after.get(section):
+                continue
+            if section == "search_routing":
+                routing_data = after["search_routing"]
+                _check_search_routing(
+                    SearchRouting(
+                        routing_data["enabled"],
+                        list(routing_data["providers"]),
+                        list(routing_data["fetch_providers"]),
+                    )
                 )
+                if routing_data == defaults["search_routing"]:
+                    deletes.append(section)
+                else:
+                    updates[section] = deepcopy(routing_data)
+                continue
+            stored = deepcopy(existing.get(section, {}))
+            if not isinstance(stored, dict):
+                stored = {}
+            _apply_changes(
+                stored, before.get(section, {}), after.get(section, {}), defaults[section]
             )
-            if routing_data == defaults["search_routing"]:
-                deletes.append(section)
+            if stored:
+                updates[section] = stored
             else:
-                updates[section] = deepcopy(routing_data)
-            continue
-        stored = deepcopy(existing.get(section, {}))
-        if not isinstance(stored, dict):
-            stored = {}
-        _apply_changes(stored, before.get(section, {}), after.get(section, {}), defaults[section])
-        if stored:
-            updates[section] = stored
-        else:
-            deletes.append(section)
-    write_settings(syvrio_paths, updates=updates, deletes=deletes)
+                deletes.append(section)
+        write_settings(syvrio_paths, updates=updates, deletes=deletes)
 
 
 def write_config(path: Path, config: Config) -> None:
@@ -661,7 +665,9 @@ def write_config(path: Path, config: Config) -> None:
             _apply_changes(local_static, _static_part(before), _static_part(current), defaults)
         _build(local_static, _dynamic_part(current), defaults, layout, db_path)
         layout.write(local_static, initialize=not entry.exists())
-    _save_dynamic_settings(syvrio_paths, _dynamic_part(before), _dynamic_part(current), defaults)
+        _save_dynamic_settings(
+            entry, syvrio_paths, _dynamic_part(before), _dynamic_part(current), defaults
+        )
     config._baseline = current
 
 
@@ -673,7 +679,10 @@ def update_config(
     context_window: int | None = None,
     web_share: WebShareConfig | None = None,
 ) -> None:
-    """将动态设置（模型、上下文预算、分享配置）写入主库 settings 表并原位发布，不改写 TOML 文件。"""
+    """将动态设置（模型、上下文预算、分享配置）写入主库 settings 表并原位发布，不改写 TOML 文件。
+
+    path 为 None 时仅在内存中发布（供无持久化路径的单元测试使用）。
+    """
     # 同一实例按保存顺序发布，防止较早的快照恢复已更新的设置或基线。
     with config._update_lock:
         pending = replace(
@@ -698,30 +707,35 @@ def update_config(
             entry = resolve_entry(path)
             defaults = package_defaults()
             syvrio_paths = pending.paths(entry)
-            if config._baseline is None:
-                existing_dyn = {
-                    k: v for k, v in read_all_settings(syvrio_paths).items() if k in DYNAMIC_KEYS
-                }
-                before_dyn = _dynamic_part(
-                    _settings_data(
-                        _build(
-                            {},
-                            existing_dyn,
-                            defaults,
-                            ConfigFiles(entry),
-                            database_path(syvrio_paths),
+            layout = ConfigFiles(entry)
+            with layout.lock:
+                if config._baseline is None:
+                    existing_dyn = {
+                        k: v
+                        for k, v in read_all_settings(syvrio_paths).items()
+                        if k in DYNAMIC_KEYS
+                    }
+                    before_dyn = _dynamic_part(
+                        _settings_data(
+                            _build(
+                                {},
+                                existing_dyn,
+                                defaults,
+                                layout,
+                                database_path(syvrio_paths),
+                            )
                         )
                     )
+                else:
+                    before_dyn = _dynamic_part(config._baseline)
+                _save_dynamic_settings(
+                    entry,
+                    syvrio_paths,
+                    before_dyn,
+                    _dynamic_part(after),
+                    defaults,
+                    keys=changed_keys,
                 )
-            else:
-                before_dyn = _dynamic_part(config._baseline)
-            _save_dynamic_settings(
-                syvrio_paths,
-                before_dyn,
-                _dynamic_part(after),
-                defaults,
-                keys=changed_keys,
-            )
             if config._baseline is None:
                 config._baseline = after
             else:
@@ -737,17 +751,21 @@ def update_search_routing(path: Path | None, config: Config, routing: SearchRout
     """保存联网搜索路由到主库 settings 表并原位发布；routing 为 None 时移除覆盖，回到默认路由。
 
     保存后替换 config.search 与 config.fetch 对象：进行中的回合仍持有开始时的对象，
-    新回合读到最新路由。全程不修改 TOML 文件。
+    新回合读到最新路由。全程不修改 TOML 文件；path 为 None 时仅在内存中发布。
     """
     with config._update_lock:
         if routing is None:
             routing = default_routing()
             if path is not None:
-                clear_search_routing(config.paths(resolve_entry(path)))
+                entry = resolve_entry(path)
+                with ConfigFiles(entry).lock:
+                    clear_search_routing(config.paths(entry))
         else:
             _check_search_routing(routing)
             if path is not None:
-                write_search_routing(config.paths(resolve_entry(path)), routing)
+                entry = resolve_entry(path)
+                with ConfigFiles(entry).lock:
+                    write_search_routing(config.paths(entry), routing)
         pending = replace(
             config,
             search=replace(
@@ -767,7 +785,7 @@ def write_example_config(path: Path, vault: Path) -> None:
     write_config(path, Config(vault=vault))
 
 
-def resolve_config_path(config_path: Path | None) -> Path:
+def resolve_config_path(config_path: Path | str | None) -> Path:
     if config_path:
         return resolve_entry(config_path)
     return default_config_path()

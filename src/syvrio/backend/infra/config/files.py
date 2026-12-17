@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ...shared.errors import SyvrioError
 from ..persistence.files import atomic_write
-from ..persistence.locking import VaultLock
+from ..persistence.locking import shared_lock
 
 ENTRY_FILENAME = "service.toml"
 NAMES = ("memory.toml", "search.toml", ENTRY_FILENAME)
@@ -28,7 +28,6 @@ MEMORY_SECTIONS = {
     "maintenance": (),
     "dream": ("auto_reflect", "dream_auto_interval_hours", "default_budget"),
 }
-SERVICE_KEYS = frozenset({"vault", "runtime", "backup", "update"})
 
 # 频繁变更或由界面维护的动态设置，存放在 Vault 主库 settings 表中，不落盘到 TOML。
 DYNAMIC_DEFAULTS: dict[str, dict] = {
@@ -69,10 +68,11 @@ class ConfigError(SyvrioError, ValueError):
     """配置文件无法读取或未通过校验。"""
 
 
-def resolve_entry(path: Path) -> Path:
-    """将配置目录或文件路径统一解析为入口 TOML 文件路径。"""
-    expanded = path.expanduser()
-    if expanded.is_dir() or (not expanded.exists() and expanded.suffix.lower() != ".toml"):
+def resolve_entry(path: Path | str) -> Path:
+    """将已存在目录（或以路径分隔符结尾的字符串路径）解析为入口 TOML；其余路径按文件处理。"""
+    raw = str(path)
+    expanded = Path(path).expanduser()
+    if expanded.is_dir() or raw.endswith(("/", "\\")):
         return expanded / ENTRY_FILENAME
     return expanded
 
@@ -150,12 +150,12 @@ def encode(data: dict) -> bytes:
 class ConfigFiles:
     def __init__(self, entry: Path):
         resolved = resolve_entry(entry)
-        if resolved.name in NAMES[:-1]:
+        if resolved.name in (*NAMES[:-1], "update.toml"):
             raise ConfigError(f"{resolved} 是分组配置，请指定同目录的入口 {ENTRY_FILENAME}。")
         self.entry = resolved
         self.paths = {name: resolved.with_name(name) for name in NAMES}
         self.paths[ENTRY_FILENAME] = resolved
-        self.lock = VaultLock(resolved.with_name(".syvrio-config.lock"))
+        self.lock = shared_lock(resolved.with_name(".syvrio-config.lock"))
         self.journal = resolved.with_name(".syvrio-config-transaction.json")
 
     def read(self) -> dict:

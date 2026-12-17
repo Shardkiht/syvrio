@@ -157,6 +157,11 @@ def _shared(path: Path) -> VaultLock:
         return lock
 
 
+def shared_lock(path: Path) -> VaultLock:
+    """按规范路径复用同进程可重入、跨进程互斥的文件锁。"""
+    return _shared(path)
+
+
 def _lock_path(vault: Path | SyvrioPaths, name: str) -> Path:
     paths = vault if isinstance(vault, SyvrioPaths) else vault_paths(vault)
     validate_paths(paths)

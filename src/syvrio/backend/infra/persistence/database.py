@@ -32,11 +32,35 @@ class Unit:
 
 APPLICATION_ID = int.from_bytes(b"SYVR", "big")
 
-_SETTINGS_TABLE_SQL = """CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL CHECK(json_valid(value)),
-    updated_at TEXT NOT NULL DEFAULT ''
-)"""
+
+def _schema_statements() -> list[str]:
+    sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+    statements: list[str] = []
+    statement = ""
+    for line in sql.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            statements.append(statement)
+            statement = ""
+    if statement.strip():
+        raise DatabaseError("Incomplete schema.")
+    return statements
+
+
+def _settings_table_sql() -> str:
+    for statement in _schema_statements():
+        stripped = statement.lstrip()
+        if stripped.startswith("CREATE TABLE settings"):
+            return stripped.replace(
+                "CREATE TABLE settings", "CREATE TABLE IF NOT EXISTS settings", 1
+            )
+    raise DatabaseError("Missing settings table definition in schema.sql.")
+
+
+def _has_settings_table(db: sqlite3.Connection) -> bool:
+    return bool(
+        db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='settings'").fetchone()
+    )
 
 
 class DatabaseError(SyvrioError, ValueError):
@@ -63,32 +87,28 @@ def database_path(paths: SyvrioPaths) -> Path:
 
 
 def _ensure_settings_table(db: sqlite3.Connection) -> None:
-    if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='settings'").fetchone():
+    if _has_settings_table(db):
         return
-    if db.isolation_level is None:
-        db.execute("BEGIN IMMEDIATE")
-        try:
-            db.execute(_SETTINGS_TABLE_SQL)
-            db.commit()
-        except BaseException:
-            db.rollback()
-            raise
-    else:
-        with db:
-            db.execute(_SETTINGS_TABLE_SQL)
+    ddl = _settings_table_sql()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute(ddl)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
 
 
 def _check_layout(db: sqlite3.Connection) -> None:
     # 只编译查询来核对当前读写需要的结构，不扫描聊天记录。
     try:
         db.execute("""SELECT sess.pinned_at, t.description, soul.body, bs.state,
-                        st.key, st.value, st.updated_at,
                         e.distilled, e.reasoning, e.tool_preview, e.tool_length, s.ready,
                         a.size, u.reason, u.resume_at,
                         v.reserved, m.commit_id, i.commit_id, tv.commit_id, l.memory_version,
                         log.reverts, log.memory_change, j.checkpoint, j.evidence_commit,
                         ms.first_revision, ms.second_revision, ms.kind, ms.state
-                   FROM sessions sess, topics t, soul, backup_state bs, settings st,
+                   FROM sessions sess, topics t, soul, backup_state bs,
                         session_events e, search_signatures s, attachments a,
                         provider_pauses u, revisions v, memory_versions m,
                         inference_versions i, topic_versions tv, inference_sources l,
@@ -102,8 +122,9 @@ def _check_layout(db: sqlite3.Connection) -> None:
 def require_current_schema(db: sqlite3.Connection) -> None:
     if db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID:
         raise DatabaseError("The configured database does not belong to Syvrio.")
-    _ensure_settings_table(db)
     _check_layout(db)
+    if not _has_settings_table(db):
+        raise DatabaseError("The Vault database does not have the current Syvrio layout.")
 
 
 def _initialize(db: sqlite3.Connection) -> None:
@@ -111,8 +132,8 @@ def _initialize(db: sqlite3.Connection) -> None:
         "SELECT application_id,page_count FROM pragma_application_id,pragma_page_count"
     ).fetchone()
     if owner == APPLICATION_ID:
-        _ensure_settings_table(db)
         _check_layout(db)
+        _ensure_settings_table(db)
         return
     if owner or pages:
         raise DatabaseError("Choose an empty database or an existing Syvrio Vault.")
@@ -121,8 +142,8 @@ def _initialize(db: sqlite3.Connection) -> None:
     owner = db.execute("PRAGMA application_id").fetchone()[0]
     if owner == APPLICATION_ID:
         db.commit()
-        _ensure_settings_table(db)
         _check_layout(db)
+        _ensure_settings_table(db)
         return
     if owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
         db.rollback()
@@ -133,15 +154,8 @@ def _initialize(db: sqlite3.Connection) -> None:
 
 def _create_schema(db: sqlite3.Connection) -> None:
     # 逐条执行，保证当前表、索引、触发器和应用标识在同一事务内发布。
-    sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
-    statement = ""
-    for line in sql.splitlines(keepends=True):
-        statement += line
-        if sqlite3.complete_statement(statement):
-            db.execute(statement)
-            statement = ""
-    if statement.strip():
-        raise DatabaseError("Incomplete schema.")
+    for statement in _schema_statements():
+        db.execute(statement)
     for domain in ("memories", "inferences", "candidates"):
         for event in ("insert", "update", "delete"):
             db.execute(f"""CREATE TRIGGER rev_{domain}_{event} AFTER {event} ON {domain}

@@ -210,8 +210,8 @@ def test_shared_config_publishes_concurrent_updates_in_save_order(tmp_path, monk
     second_done = Event()
     original_save = config_module._save_dynamic_settings
 
-    def pause_after_first_save(syvrio_paths, before, after, defaults, *, keys=None):
-        original_save(syvrio_paths, before, after, defaults, keys=keys)
+    def pause_after_first_save(entry_path, syvrio_paths, before, after, defaults, *, keys=None):
+        original_save(entry_path, syvrio_paths, before, after, defaults, keys=keys)
         if keys and "web_share" in keys:
             first_saved.set()
             assert publish_first.wait(10)
@@ -278,12 +278,67 @@ def test_update_section_and_config_directory_entry(tmp_path):
 
 
 def test_settings_table_is_auto_created_on_existing_vault(tmp_path):
+    from syvrio.backend.infra.persistence.database import DatabaseError, require_current_schema
+
     paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime", tmp_path / "service.toml")
     with transaction(paths):
         pass
     with closing(sqlite3.connect(database_path(paths))) as conn:
         conn.execute("DROP TABLE settings")
         conn.commit()
+        # 校验函数不得静默写库，缺 settings 表必须直接报错。
+        with pytest.raises(DatabaseError):
+            require_current_schema(conn)
+        assert (
+            conn.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='settings'"
+            ).fetchone()
+            is None
+        )
+    # 正常经 _initialize 打开已有合规主库时自动补建 settings 表。
     assert read_setting(paths, "llm") is None
     write_setting(paths, "llm", {"model": "backfilled"})
     assert read_setting(paths, "llm") == {"model": "backfilled"}
+
+
+def test_resolve_entry_and_rejected_group_filenames(tmp_path):
+    existing_dir = tmp_path / "cfgdir"
+    existing_dir.mkdir()
+    assert config_files.resolve_entry(existing_dir) == existing_dir / "service.toml"
+    assert config_files.resolve_entry(f"{tmp_path / 'future'}/") == (
+        tmp_path / "future" / "service.toml"
+    )
+    # 不存在且无尾部分隔符的路径按文件对待，不擅自视作目录。
+    assert config_files.resolve_entry(tmp_path / "newcfg") == tmp_path / "newcfg"
+    for name in ("memory.toml", "search.toml", "update.toml"):
+        with pytest.raises(ConfigError, match="service.toml"):
+            config_files.ConfigFiles(tmp_path / name)
+
+
+def test_dynamic_settings_save_honors_cross_process_config_lock(tmp_path):
+    import subprocess
+    import sys
+
+    entry = tmp_path / "service.toml"
+    vault = tmp_path / "vault"
+    entry.write_text(f'vault = "{vault.as_posix()}"\n', encoding="utf-8")
+    layout = config_files.ConfigFiles(entry)
+    script = (
+        "from dataclasses import replace\n"
+        "from pathlib import Path\n"
+        "from syvrio.backend.infra.config import load_config, update_config\n"
+        f"entry = Path({str(entry)!r})\n"
+        "cfg = load_config(entry)\n"
+        "update_config(entry, cfg, llm=replace(cfg.llm, model='child-model'))\n"
+    )
+    with layout.lock:
+        child = subprocess.Popen([sys.executable, "-c", script])
+        try:
+            with pytest.raises(subprocess.TimeoutExpired):
+                child.wait(timeout=0.4)
+        except BaseException:
+            child.kill()
+            child.wait()
+            raise
+    assert child.wait(timeout=15) == 0
+    assert load_config(entry).llm.model == "child-model"
