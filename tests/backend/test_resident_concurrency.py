@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from syvrio.backend.bootstrap.conversation.turns import ConversationTurn
-from syvrio.backend.entries.http.channel import APIChannel
+from syvrio.backend.entries.http.api_channel import APIChannel
 from syvrio.backend.entries.http.routes import create_api
 from syvrio.backend.infra.persistence.errors import ConversationError
 from syvrio.backend.infra.persistence.locking import VaultLock

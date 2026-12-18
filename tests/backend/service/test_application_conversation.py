@@ -7,9 +7,9 @@ import threading
 
 import pytest
 
-from syvrio.backend.bootstrap.assembly.composition import ApplicationService
-from syvrio.backend.bootstrap.conversation.channels import ConversationDirectory
+from syvrio.backend.bootstrap.application.composition import ApplicationService
 from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
+from syvrio.backend.bootstrap.conversation.directory import ConversationDirectory
 from syvrio.backend.bootstrap.conversation.models import TurnCallbacks
 from syvrio.backend.bootstrap.conversation.turns import ConversationTurn, TurnRegistry
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig

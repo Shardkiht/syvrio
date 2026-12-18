@@ -14,7 +14,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,

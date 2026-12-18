@@ -6,7 +6,7 @@ from importlib import import_module
 from typing import Any
 
 _EXPORTS = {
-    "ApplicationService": ".assembly.composition",
+    "ApplicationService": ".application.composition",
     "ConversationUseCases": ".conversation.conversation",
     "QueuedLine": ".conversation.conversation",
     "SAFE_COMMANDS": ".conversation.conversation",

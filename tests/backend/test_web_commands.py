@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from syvrio.backend.bootstrap.commands.commands import CommandDispatcher
 from syvrio.backend.bootstrap.conversation.conversation import SAFE_COMMANDS
-from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
 from syvrio.backend.entries.local.contracts import SLASH_COMMANDS, slash_matches
 from syvrio.backend.infra.config import (
     ChatConfig,

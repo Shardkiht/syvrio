@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
@@ -80,7 +80,7 @@ def start(
     monkeypatch.setattr(distillation, "ask", lambda *args: distillation.Result(memories=[]))
     # 路由保存后的后台探活不得真的去拉起本机 daemon。
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.assembly.composition.warm_search_daemon",
+        "syvrio.backend.bootstrap.application.composition.warm_search_daemon",
         Mock(return_value=None),
     )
     path = tmp_path / "service.toml"

@@ -6,12 +6,12 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TypeVar
 
+from syvrio.backend.bootstrap.application.assembly import ResidentChannel
 from syvrio.backend.bootstrap.conversation.turns import ConversationTurn
 from syvrio.backend.infra.llm.models import ModelType
 from syvrio.backend.modules.sessions import SESSION_ID_RE, HistoryWindow
 
 from .... import __version__
-from ...bootstrap.conversation.channel import ResidentChannel
 from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.attachments import AttachmentBatch
 from ...infra.persistence.errors import (

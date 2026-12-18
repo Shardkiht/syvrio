@@ -1667,7 +1667,7 @@ async def test_input_cursor_is_vertical_bar(layout_app):
 
 
 def test_auto_start_warms_search_in_background(service, monkeypatch):
-    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
 
     started, release = threading.Event(), threading.Event()
     calls = []
@@ -1694,7 +1694,7 @@ def test_auto_start_warms_search_in_background(service, monkeypatch):
 
 
 def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypatch):
-    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
 
     original_start = threading.Thread.start
     errors = []
@@ -1706,7 +1706,7 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
 
     monkeypatch.setattr(threading.Thread, "start", start)
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.conversation.channel.record_event",
+        "syvrio.backend.bootstrap.application.assembly.record_event",
         lambda event, exc: errors.append(event),
     )
     owner = WebBackend(service=service)
@@ -1723,7 +1723,7 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
 
 
 async def test_startup_catchup_advances_crashed_session_cursor(service, monkeypatch):
-    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
     from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.search.auto_start = False
@@ -2166,7 +2166,7 @@ async def test_switch_defers_distill_then_catches_up_in_background(resident_back
 
 
 async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
-    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
     from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.search.auto_start = False

@@ -28,7 +28,7 @@ from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.errors import ConversationError
 from ...shared.errors import ErrorCode, ErrorMessage, UnknownOperationError
 from ...shared.http_contracts import APIError, view_key
-from .channel import APIChannel
+from .api_channel import APIChannel
 from .http import error_response, guard_hosts
 from .models import (
     ActionResponse,

@@ -146,7 +146,6 @@ def _import_group(name: str) -> str | None:
         ("syvrio.backend.infra", "infra"),
         ("syvrio.backend.bootstrap", "bootstrap"),
         ("syvrio.backend.entries", "entries"),
-        ("syvrio.backend.main", "main"),
         ("syvrio.backend.shared", "shared"),
     ):
         if name == prefix or name.startswith(prefix + "."):
@@ -241,7 +240,7 @@ def _in_data_home(rel: str) -> bool:
 
 def test_conversation_settings_and_model_loop_do_not_import_sqlite():
     connection_homes = {
-        "backend/bootstrap/conversation/channel.py",  # keep_wal_open：连接保活归属装配通道
+        "backend/bootstrap/application/assembly.py",  # keep_wal_open：连接保活归属装配根
         "backend/bootstrap/lifecycle/maintenance.py",  # database_path：维护任务探测库文件
     }
     paths = [
@@ -276,7 +275,7 @@ def test_service_orchestration_never_touches_sqlite():
     文件（connection_homes）用 transaction()/keep_wal_open 声明工作单元边界。
     """
     connection_homes = {
-        "backend/bootstrap/conversation/channel.py",
+        "backend/bootstrap/application/assembly.py",
         "backend/bootstrap/lifecycle/maintenance.py",
     }
     service_paths = [
@@ -334,7 +333,7 @@ def test_shared_is_a_leaf():
     paths = (ROOT / "backend/shared").rglob("*.py")
     found = [
         item
-        for item in _violations(paths, ("syvrio.backend", "sqlite3"))
+        for item in _violations(paths, ("syvrio.backend", "syvrio.clients", "sqlite3"))
         if not item.split(": ", 1)[-1].startswith(
             "syvrio.backend.shared."
         )  # 包内互引不是跨层依赖。
@@ -379,7 +378,7 @@ def _foreign(name: str, allowed: tuple[str, ...]) -> bool:
 def test_interfaces_depend_only_on_model():
     """核心协议文件只依赖所属层模型；对 bootstrap 的引用仅限类型检查块。"""
     found = []
-    for path in sorted((ROOT / "backend/bootstrap/assembly").glob("owner.py")) + sorted(
+    for path in sorted((ROOT / "backend/bootstrap/application").glob("owner.py")) + sorted(
         (ROOT / "backend/infra/llm").glob("protocols.py")
     ):
         runtime, typing = _typed_imports(path)
@@ -401,6 +400,7 @@ def test_infra_and_shared_do_not_import_service_or_api():
     """依赖单向：infra、shared 不得反向引用业务编排、入口层、装配根与客户端。"""
     forbidden = (
         "syvrio.backend.bootstrap",
+        "syvrio.backend.modules",
         *BACKEND_HOST,
         "syvrio.clients",
     )
@@ -416,21 +416,21 @@ def test_frontends_request_business_data_through_backend():
     forbidden = tuple(
         "syvrio." + module
         for module in (
-            "backend.bootstrap.conversation.channel",
-            "backend.bootstrap.conversation.channels",
-            "backend.bootstrap.assembly.composition",
+            "backend.bootstrap.conversation.directory",
+            "backend.bootstrap.application.composition",
             "backend.bootstrap.conversation.conversation",
             "backend.bootstrap.commands.commands",
-            "backend.bootstrap.assembly.owner",
+            "backend.bootstrap.application.owner",
             "backend.bootstrap.commands.reflection",
-            "backend.bootstrap.assembly.resident",
+            "backend.bootstrap.application.resident",
             "backend.bootstrap.conversation.scheduling",
             "backend.bootstrap.conversation.turns",
+            "backend.bootstrap.application.assembly",
             "backend.infra.config",
             "backend.infra.llm",
             "backend.infra.persistence",
             "backend.infra.security",
-            "backend.entries.http.channel",
+            "backend.entries.http.api_channel",
             "backend.entries.http.routes",
             "backend.entries.local.operations",
             "backend.modules.memory.service",
@@ -497,21 +497,23 @@ def test_local_api_does_not_orchestrate_business_modules():
 
 
 def test_service_uses_the_session_contract_not_the_concrete_store():
-    """service 只通过 interfaces.session 契约使用会话存储；构造具体类仅限后台装配点。"""
+    """service 只通过 interfaces.session 契约使用会话存储；构造具体类仅限装配根。"""
     allowed = {
-        "backend/bootstrap/conversation/channel.py",
+        "backend/bootstrap/application/assembly.py",
     }
     found = []
-    for package in ("backend/bootstrap", "backend/modules"):
-        for path in sorted((ROOT / package).rglob("*.py")):
-            rel = path.relative_to(ROOT).as_posix()
-            if rel in allowed:
-                continue
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.ImportFrom):
-                    found.extend(
-                        f"{rel}:{node.lineno}" for a in node.names if a.name == "SessionStore"
-                    )
+    paths = [
+        path for package in ("backend/bootstrap", "backend/modules") for path in (ROOT / package).rglob("*.py")
+    ]
+    for path in sorted(paths):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in allowed:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                found.extend(
+                    f"{rel}:{node.lineno}" for a in node.names if a.name == "SessionStore"
+                )
     assert not found, found
 
 
@@ -542,7 +544,7 @@ def test_modules_export_through_the_facade():
             if rel.startswith(f"backend/modules/{owner}/"):
                 continue
             if rel.startswith("backend/bootstrap/"):
-                continue  # bootstrap 是装配层，需要触达模块的具体组件（如更新器）。
+                continue  # 装配层是装配点，需要触达模块的具体组件（如更新器、SessionStore）。
             found.append(f"{rel}:{lineno} {resolved}")
     assert not found, found
 
@@ -718,13 +720,14 @@ def test_application_imports_without_textual_or_app():
         "syvrio.backend.infra.llm.settings",
         "syvrio.backend.bootstrap.commands.reflection",
         "syvrio.backend.bootstrap.conversation.models",
-        "syvrio.backend.bootstrap.assembly.owner",
+        "syvrio.backend.bootstrap.application.owner",
         "syvrio.backend.infra.llm.protocols",
         "syvrio.backend.shared.command_catalog",
         "syvrio.backend.shared.web_commands",
         "syvrio.backend.bootstrap.commands.commands",
-        "syvrio.backend.bootstrap.assembly.composition",
-        "syvrio.backend.bootstrap.assembly.resident",
+        "syvrio.backend.bootstrap.application.composition",
+        "syvrio.backend.bootstrap.application.resident",
+        "syvrio.backend.bootstrap.application.assembly",
     ):
         importlib.import_module(name)
 

@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths, publish
-from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
 from syvrio.backend.entries.local.client import ResidentClient
 from syvrio.backend.entries.mcp.server import build_server
 from syvrio.backend.infra.llm.models import AssistantTurn
@@ -111,9 +111,9 @@ def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatc
 
 def test_server_refuses_a_different_vault_after_acquiring_the_lease(headless_config, monkeypatch):
     from syvrio.backend.bootstrap.lifecycle import server
+    from syvrio.backend.entries.http.entry import APIChannel, create_api
     from syvrio.backend.infra.config import ConfigError
     from syvrio.backend.infra.system.lease import BackendLease
-    from syvrio.backend.main import APIChannel, create_api
 
     original = client_paths(headless_config)
     changed = headless_config.parent / "changed"

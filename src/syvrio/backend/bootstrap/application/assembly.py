@@ -1,33 +1,39 @@
-"""组装各常驻对话，管理持有 Vault 的进程所拥有的资源。"""
+"""进程装配根与常驻通道宿主：集中创建顶层对象、完成依赖注入并管理其生命周期。
+
+装配只做 new、接线、共享与启停顺序；具体实现留在各模块与 infra。
+"""
 
 from __future__ import annotations
 
 import threading
 from pathlib import Path
 
-from syvrio.backend.bootstrap.assembly.composition import ApplicationService
-from syvrio.backend.bootstrap.assembly.resident import ResidentOperations
+from syvrio.backend.bootstrap.application.composition import ApplicationService
+from syvrio.backend.bootstrap.application.resident import ResidentOperations
 from syvrio.backend.bootstrap.commands.commands import CommandDispatcher
-from syvrio.backend.bootstrap.conversation.channels import ConversationDirectory
 from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
+from syvrio.backend.bootstrap.conversation.directory import ConversationDirectory
+from syvrio.backend.bootstrap.lifecycle.maintenance import prepare_vault_runtime
+from syvrio.backend.infra.llm import LiteLLMChatModel
+from syvrio.backend.infra.observability.diagnostics import record_event
+from syvrio.backend.infra.persistence.database import keep_wal_open
+from syvrio.backend.infra.persistence.errors import ConversationError
+from syvrio.backend.infra.persistence.locking import LockTimeout
+from syvrio.backend.infra.system.lease import BackendLease
 from syvrio.backend.modules.agent import AgentRuntime
 from syvrio.backend.modules.jobs import BackupScheduler
 from syvrio.backend.modules.memory import BackgroundMemory, MemoryService, get_service
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.updates import ResidentActivity
 from syvrio.backend.modules.vault import BackupService, open_vault
+from syvrio.backend.shared.errors import ErrorCode, ErrorMessage
 
-from ...infra.llm import LiteLLMChatModel
-from ...infra.observability.diagnostics import record_event
-from ...infra.persistence.database import keep_wal_open
-from ...infra.persistence.errors import ConversationError
-from ...infra.persistence.locking import LockTimeout
-from ...infra.system.lease import BackendLease
-from ...shared.errors import ErrorCode, ErrorMessage
-from ..lifecycle.maintenance import prepare_vault_runtime
+__all__ = ["ResidentChannel", "ResidentParts", "bind_resident_root", "build_resident_parts"]
 
 
 class ResidentChannel:
+    """常驻通道：持有装配出的顶层对象，负责启停顺序与共享状态。"""
+
     def __init__(
         self,
         config_path: Path | None = None,
@@ -35,54 +41,26 @@ class ResidentChannel:
         *,
         parent: ResidentChannel | None = None,
     ) -> None:
-        self._parent = parent
-        self._service = parent._service if parent else service or get_service(config_path)
-        self.backup = (
-            parent.backup if parent else BackupService(self._service.config, self._service.paths)
-        )
-        self._sessions = parent._sessions if parent else SessionStore(self._service.paths)
-        settings_lock = parent.scheduling.settings_lock if parent else threading.RLock()
-        with settings_lock:
-            model = (
-                parent._runtime.model
-                if parent and parent._runtime.model_config is self._service.config.llm
-                else LiteLLMChatModel(self._service.config.llm)
-            )
-            self._runtime = AgentRuntime(self._service, model, self._sessions)
-        self._runtime.start()
-        self._runtime.allow_local_paths = False
-        self.activity = parent.activity if parent else ResidentActivity()
-        self._background = (
-            parent._background
-            if parent
-            else BackgroundMemory(self._service, sessions=self._sessions, work=self.activity.work)
-        )
-        self._runtime.on_distillation = self._background.request_distillation
-        self._runtime.on_title_needed = self._background.request_title
-        self._app_service = ApplicationService(
-            self._runtime,
-            self._service,
-            self._background,
-            backup=self.backup,
-            registry=parent.scheduling.registry if parent else None,
-            settings_lock=settings_lock,
-        )
-        self._conversation = self._app_service.conversation
-        self.scheduling = self._conversation.scheduling
-        if parent is None:
-            self.directory = ConversationDirectory(self, lambda: type(self)(parent=self))
-            self._background.busy = self.directory.session_busy
-            self._background.live_session = self.directory.live_session
-        else:
-            self.directory = parent.directory
-        self._backup_scheduler = (
-            parent._backup_scheduler if parent else BackupScheduler(self.backup, self.activity.work)
-        )
-        self._commands = CommandDispatcher(self._app_service)
-        self._client_lock = BackendLease(self._service.paths)
+        parts = build_resident_parts(config_path=config_path, service=service, parent=parent)
+        self._parent = parts.parent
+        self._service = parts.service
+        self.backup = parts.backup
+        self._sessions = parts.sessions
+        self._runtime = parts.runtime
+        self.activity = parts.activity
+        self._background = parts.background
+        self._app_service = parts.app_service
+        self._conversation = parts.conversation
+        self.scheduling = parts.scheduling
+        self.directory = parts.directory
+        self._backup_scheduler = parts.backup_scheduler
+        self._commands = parts.commands
+        self._client_lock = parts.client_lock
         self._started = False
         self._wal_connection = None
         self._search_warmup: threading.Thread | None = None
+        if parent is None:
+            bind_resident_root(self, type(self))
 
     @property
     def conversation(self) -> ConversationUseCases:
@@ -179,3 +157,66 @@ class ResidentChannel:
                     self._wal_connection = None
                     self._client_lock.release()
                     self._started = False
+
+
+class ResidentParts:
+    """一次顶层装配的产出；由 ResidentChannel.__init__ 原样接收。"""
+
+
+def build_resident_parts(
+    *,
+    config_path: Path | None = None,
+    service: MemoryService | None = None,
+    parent: ResidentChannel | None = None,
+) -> ResidentParts:
+    """创建一组常驻通道所需的顶层对象并完成相互注入。"""
+    parts = ResidentParts()
+    parts.parent = parent
+    parts.service = parent._service if parent else service or get_service(config_path)
+    parts.backup = (
+        parent.backup if parent else BackupService(parts.service.config, parts.service.paths)
+    )
+    parts.sessions = parent._sessions if parent else SessionStore(parts.service.paths)
+    settings_lock = parent.scheduling.settings_lock if parent else threading.RLock()
+    with settings_lock:
+        model = (
+            parent._runtime.model
+            if parent and parent._runtime.model_config is parts.service.config.llm
+            else LiteLLMChatModel(parts.service.config.llm)
+        )
+        parts.runtime = AgentRuntime(parts.service, model, parts.sessions)
+    parts.runtime.start()
+    parts.runtime.allow_local_paths = False
+    parts.activity = parent.activity if parent else ResidentActivity()
+    parts.background = (
+        parent._background
+        if parent
+        else BackgroundMemory(parts.service, sessions=parts.sessions, work=parts.activity.work)
+    )
+    parts.runtime.on_distillation = parts.background.request_distillation
+    parts.runtime.on_title_needed = parts.background.request_title
+    parts.app_service = ApplicationService(
+        parts.runtime,
+        parts.service,
+        parts.background,
+        backup=parts.backup,
+        registry=parent.scheduling.registry if parent else None,
+        settings_lock=settings_lock,
+    )
+    parts.conversation = parts.app_service.conversation
+    parts.scheduling = parts.conversation.scheduling
+    parts.directory = parent.directory if parent else None
+    parts.backup_scheduler = (
+        parent._backup_scheduler if parent else BackupScheduler(parts.backup, parts.activity.work)
+    )
+    parts.commands = CommandDispatcher(parts.app_service)
+    parts.client_lock = BackendLease(parts.service.paths)
+    return parts
+
+
+def bind_resident_root(channel: ResidentChannel, cls: type[ResidentChannel]) -> None:
+    """根通道需要自身实例才能建目录；子通道复用父通道的目录。"""
+    directory = ConversationDirectory(channel, lambda: cls(parent=channel))
+    channel.directory = directory
+    channel._background.busy = directory.session_busy
+    channel._background.live_session = directory.live_session

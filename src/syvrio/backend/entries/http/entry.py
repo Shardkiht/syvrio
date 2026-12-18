@@ -1,16 +1,16 @@
-"""组装入口：backend 的唯一装配点。
-模块（modules/*）之间只经门面交互；entries/ 只做协议转换；本文件（与 bootstrap/ 装配件）是把模块、entries 和 infra 拼成进程的地方，`main()` 直接可执行。"""
+"""进程薄入口：解析命令行、启动诊断并调用常驻服务。
+模块（modules/*）之间只经门面交互；entries/ 只做协议转换；顶层对象的创建与注入在 bootstrap/application/assembly.py，本文件只负责启动与转发。"""
 
 from __future__ import annotations
 
 import argparse
 
-from .bootstrap.lifecycle.endpoint import client_paths
-from .bootstrap.lifecycle.server import serve_resident
-from .entries.http.channel import APIChannel
-from .entries.http.routes import create_api
-from .infra.config import resolve_config_path
-from .infra.observability import diagnostics
+from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths
+from syvrio.backend.bootstrap.lifecycle.server import serve_resident
+from syvrio.backend.entries.http.api_channel import APIChannel
+from syvrio.backend.entries.http.routes import create_api
+from syvrio.backend.infra.config import resolve_config_path
+from syvrio.backend.infra.observability import diagnostics
 
 __all__ = ["APIChannel", "create_api", "serve_resident", "main"]
 

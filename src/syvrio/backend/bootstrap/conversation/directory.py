@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import RLock
 
-from syvrio.backend.bootstrap.assembly.owner import ConversationOwner
+from syvrio.backend.bootstrap.application.owner import ConversationOwner
 from syvrio.backend.modules.sessions import Session
 
 from ...infra.persistence.attachments import AttachmentBatch

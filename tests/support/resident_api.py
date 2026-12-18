@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from syvrio.backend.entries.http.channel import APIChannel
+from syvrio.backend.entries.http.api_channel import APIChannel
 from syvrio.clients.web.assets import WebAssets
 from syvrio.clients.web.http import web_hosts
 from syvrio.clients.web.server import DEFAULT_HOST

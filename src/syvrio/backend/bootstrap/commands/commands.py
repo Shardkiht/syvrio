@@ -21,7 +21,7 @@ from ...shared.errors import ErrorCode
 from ...shared.web_commands import CLIENT, UNSUPPORTED, WEB_CAPABILITIES, web_command_catalog
 
 if TYPE_CHECKING:
-    from syvrio.backend.bootstrap.assembly.composition import ApplicationService
+    from syvrio.backend.bootstrap.application.composition import ApplicationService
 
 REVIEW_ACTIONS = {
     "pending": frozenset({"approve", "reject", "edit"}),

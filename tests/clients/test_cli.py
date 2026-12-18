@@ -19,7 +19,7 @@ def resident_transport(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
     from syvrio.backend.entries.local.client import ResidentClient
     from syvrio.backend.modules.memory.service.core import get_service
     from tests.support.resident_api import create_app

@@ -608,7 +608,7 @@ def backend_command(
     from ..backend.infra.system.lease import discover
 
     if action == "run":
-        from ..backend.main import APIChannel, create_api, serve_resident
+        from ..backend.entries.http.entry import APIChannel, create_api, serve_resident
 
         serve_resident(
             config,

@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from syvrio.backend.bootstrap.assembly.resident import ResidentOperations
+from syvrio.backend.bootstrap.application.resident import ResidentOperations
 
 __all__ = ["ResidentOperations"]

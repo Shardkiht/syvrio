@@ -1621,7 +1621,7 @@ async def test_mcp_exposes_search_when_enabled(resident_backend, monkeypatch):
     owner, resident = resident_backend
     owner._service.config.search.enabled = True
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.assembly.resident.build_search_router", lambda *_: router
+        "syvrio.backend.bootstrap.application.resident.build_search_router", lambda *_: router
     )
     server = build_server(client=resident)
 
@@ -1654,7 +1654,7 @@ async def test_mcp_search_guidance_uses_enabled_providers(resident_backend, monk
     owner, resident = resident_backend
     owner._service.config.search.enabled = True
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.assembly.resident.build_search_router", lambda *_: router
+        "syvrio.backend.bootstrap.application.resident.build_search_router", lambda *_: router
     )
     server = build_server(client=resident)
 

@@ -58,7 +58,7 @@ Dream 状态包含暂停原因、当前能否手动运行及操作提示。状�
 
 应用层的 `ConversationDirectory` 管理客户端到会话的绑定，`ConversationUseCases` 保存活动回合和队列，`ConversationScheduler` 统一处理提交、取消、撤销、编辑重发和启动下一条。排查两端顺序不一致时，先比对会话 ID、回合 ID 和等待队列。
 
-自动启动和手动运行都进入 `backend/bootstrap/lifecycle/server.py`。它持有本地监听和 Vault 所有权，委托 `backend/bootstrap/conversation/channel.py` 管理会话及后台资源。`backend/entries/http/` 定义共享 HTTP 路由和 SSE 编码，业务端点分别由 `backend/modules/*/api.py` 注册。`clients/web/gateway.py` 提供网页、转发 API，网页健康检查中的 `static_ready` 表示网关本机的静态资源已就绪。
+自动启动和手动运行都进入 `backend/bootstrap/lifecycle/server.py`。它持有本地监听和 Vault 所有权，委托 `backend/bootstrap/application/assembly.py` 的 `ResidentChannel` 管理会话及后台资源。`backend/entries/http/` 定义共享 HTTP 路由和 SSE 编码，业务端点分别由 `backend/modules/*/api.py` 注册。`clients/web/gateway.py` 提供网页、转发 API，网页健康检查中的 `static_ready` 表示网关本机的静态资源已就绪。
 
 - 模型、当前供应商的 Base URL、思考档位和上下文窗口可在生成中修改。Web 与终端共用设置，每个会话在回合开始时固定一份。附件提取和工具续请求沿用原设置，排队消息和其他会话的新回合在实际开始时取最新设置。TUI 和 Web 的模型选择使用完整的后端目录。
 - 模型、向量、搜索和抓取的 API Key 统一经后端从凭据库读写。Web 和 TUI 根据后端的 `can_remove_key` 展示删除入口。`remove_key` 删除指定凭据，设置页继续显示供应商。当前模型正在使用的凭据受保护，包括自定义模型与其他供应商共用的条目。Linux 无钥匙串后端时，共享凭据层用 `systemd-creds --user` 将值加密至独立的 `<条目名>.cred` 文件。旧密文按 README 的离线步骤重新绑定名称。已有钥匙串锁定时会提示保存失败。搜索与抓取在同一次工具注册内共用凭据读取，模型目录在每次查询内复用已解析的值；下一次操作会重新读取，以便换钥立即生效。

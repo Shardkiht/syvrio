@@ -118,7 +118,7 @@ async def test_mcp_search_reports_quota_even_when_fallback_succeeds(resident_bac
         {"exa": exhausted, "backup": backup}, provider_pauses=ProviderPauses(owner._service.paths)
     )
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.assembly.resident.build_search_router", lambda *_: router
+        "syvrio.backend.bootstrap.application.resident.build_search_router", lambda *_: router
     )
     async with Client(build_server(client=resident)) as client:
         tools = await client.list_tools()

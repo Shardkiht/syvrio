@@ -181,7 +181,7 @@ def resident_backend(service):
 
     import uvicorn
 
-    from syvrio.backend.entries.http.channel import APIChannel as WebBackend
+    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
     from syvrio.backend.entries.local.client import ResidentClient
     from tests.support.resident_api import create_app
 

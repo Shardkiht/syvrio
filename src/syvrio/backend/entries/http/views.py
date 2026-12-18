@@ -9,7 +9,7 @@ from threading import Lock
 from ...infra.persistence.errors import SessionProtectedError
 from ...shared.errors import ErrorCode, ErrorMessage
 from ...shared.http_contracts import HISTORY_ITEM_LIMIT, APIError
-from .channel import TOOL_CONTENT_LIMIT, APIChannel
+from .api_channel import TOOL_CONTENT_LIMIT, APIChannel
 from .models import (
     CachedHistory,
     CommandResponse,
