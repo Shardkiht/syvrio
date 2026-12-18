@@ -503,7 +503,9 @@ def test_service_uses_the_session_contract_not_the_concrete_store():
     }
     found = []
     paths = [
-        path for package in ("backend/bootstrap", "backend/modules") for path in (ROOT / package).rglob("*.py")
+        path
+        for package in ("backend/bootstrap", "backend/modules")
+        for path in (ROOT / package).rglob("*.py")
     ]
     for path in sorted(paths):
         rel = path.relative_to(ROOT).as_posix()
@@ -511,9 +513,7 @@ def test_service_uses_the_session_contract_not_the_concrete_store():
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom):
-                found.extend(
-                    f"{rel}:{node.lineno}" for a in node.names if a.name == "SessionStore"
-                )
+                found.extend(f"{rel}:{node.lineno}" for a in node.names if a.name == "SessionStore")
     assert not found, found
 
 
