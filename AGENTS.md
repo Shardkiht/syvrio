@@ -39,11 +39,11 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 - 新增 SQLite 读写路径时，表结构、审计字段及版本规则由负责该契约的模块解释。多个调用方需要同一规则时，从该模块提供所需的查询或结果；调用方不应各自解析底层格式。核对新增依赖时，保留调用方已有的事务或一致读视图。
 - 合表仅调整持久化布局。上传客户端、聊天编排和后台任务通过各自的存储接口访问数据；通用事务层只提供事务机制。回归需覆盖共享同一存储结构的功能，查明改动是否引入跨模块读写或依赖。
 - 按职责组织源码、测试和 Web。先为文件选择已有的归属，再考虑新增目录。一个目录开始混放几个不同功能时，按功能建立子目录；同一职责只有少数文件时直接放在一起。新增功能前先检查现有目录，避免在包根逐个平铺模块。
-- `backend/infra/` 放基础服务与可复用组件。配置加载及内置默认值放在 `backend/infra/config/`；模型接入及供应商、模型和运行时设置由 `backend/infra/llm/` 的 `SettingsManager` 管理（token 估算在 `backend/shared/tokens.py`）。会话存储、附件与备份归 `backend/infra/persistence/`；检索融合在 `backend/modules/retrieval/`，搜索、抓取及供应商在 `backend/modules/search/`，Vault 归档同步在 `backend/modules/vault/`；记忆子域的 SQLite 存取（条目、候选、队列、审计、推断、画像、来源链、撤销）随切片在 `backend/modules/memory/repo/`。文件事务、凭据、系统命令和诊断按职责分别归入子目录。
-- `clients/` 和仓库根的 `web/` 负责输入、展示与发请求。会话历史、记忆、候选、附件、设置、任务进度等业务数据的**读和写**都走后端公开接口。客户端只在本机读取用户主动选中的上传文件、页面资源和界面偏好，显示缓存只保存后端已返回的数据。
-- 后端采用**高内聚、低耦合的模块化单体**架构，收敛为四层（`shared` → `infra` → `modules` → `bootstrap` / `entries`）：`backend/bootstrap/application/assembly.py` 是进程装配根与常驻通道宿主；`backend/entries/http/entry.py` 是进程薄入口；`backend/bootstrap/` 负责服务生命周期和会话编排，内部分四层：`lifecycle/`（启动、设置、诊断、维护；进程租约与常驻端点发现在 `infra/system/lease.py`）、`conversation/`（会话目录与编排、交互/事件模型：`directory.py`、`conversation.py`、`models.py`、`scheduling.py`、`turns.py`）、`commands/`（命令分发与 Dream 命令处理）、`application/`（应用服务组合 `composition.py`、常驻操作 `resident.py`、所有者协议 `owner.py`）。模块之间与入口层一律只走 `modules.<m>` 门面根（深层导入仅限装配根与 `bootstrap` 装配点），业务模块门面不得导出 `.repo.*` 内部仓储；`backend/shared/` 放 `SyvrioPaths`（`paths.py`）、错误文案、UTC 时间、token 估算、命令目录等无状态底层工具。首次初始化、离线核验等本机操作也由后端维护入口执行。客户端只收集参数并呈现结果。
-- 接口、数据类、基类各归所属层：模块对外协议放 `modules/<m>/protocols.py`（如 `sessions/protocols.py`、`search/protocols.py`、`retrieval/protocols.py`），跨模块所有者协议在 `bootstrap/application/owner.py`，模型协议在 `infra/llm/protocols.py`；公开数据模型归入各自层的 `models.py` / `api.py` / `contracts.py`（业务模型在 `modules/<m>/models.py`，LLM 与设置模型在 `infra/llm/models.py`，对话与事件契约在 `bootstrap/conversation/models.py`，配置类在 `infra/config/`，HTTP DTO 在 `entries/http/models.py` 与各模块 `api.py`），业务编排与路由文件不得定义公开数据类（`_` 私有内部结构与 `infra`/`bootstrap`/`repo` 运行态对象随所属层存放），由架构守卫按结构规则钉住（不维护手工白名单）。模块引用会话存储一律走门面导出的 `SessionGateway` 契约，不 import 具体 `SessionStore`（唯一构造点是 `backend/bootstrap/application/assembly.py`，并注入到 `BackgroundMemory`）。基类随其依赖的层存放。
-- `backend/modules/agent/service/` 管理模型循环、上下文和工具调用。正式记忆变更前通过 Recall 核验来源。`backend/modules/memory/service/` 管理记忆裁决与用例编排；`backend/modules/memory/background/` 负责沉淀、Context 补全、Dream 和记忆维护，`backend/modules/memory/repo/` 负责该子域的 SQL 存取。业务规则归到负责它们的模块切片，模块不直接碰 SQL（不得 import `sqlite3` 或数据库连接），落盘一律经 `backend/infra/persistence/` 或模块自身 `repo/`，后台任务可用 `transaction()` 声明跨存储操作的事务边界。
+- `backend/infra/` 放基础服务与可复用组件。`backend/infra/base/` 是零依赖底座（`SyvrioPaths`、错误基类与文案、UTC 时间、token 估算、HTTP 公共契约）；`backend/infra/jobs/` 是通用后台任务底座（SQLite `jobs` 表 checkpoint 读写、周期调度器 `PeriodicTask` 与更新/关机准入闸门 `ResidentActivity`）；配置加载及内置默认值放在 `backend/infra/config/`；模型接入、结构化后台调用（`structured.py`）及供应商、模型和运行时设置由 `backend/infra/llm/` 管理。会话存储、附件与备份底层归 `backend/infra/persistence/`；记忆检索融合在 `backend/modules/memory/retrieval/`，搜索、抓取及供应商在 `backend/modules/search/`，实例维护、定时热备、自更新与配置向导在 `backend/modules/system/`；记忆子域的 SQLite 存取（条目、候选、队列、审计、推断、画像、Soul、来源链、撤销）随切片在 `backend/modules/memory/repo/`。文件事务、凭据、系统命令（含常驻端点发现与客户端诊断启动）和诊断按职责分别归入子目录。
+- `cli/` 是顶层命令行总入口与离线运维启动器（`commands.py` 装配主命令行、`admin.py` 管离线维护/进程启停/网关启动、`setup.py` 负责首次配置向导）；`clients/`（`tui/`、`web/`、`commands.py`）和仓库根的 `web/` 是纯客户端层，只通过 `backend/entries/`（HTTP / 本地客户端协议）与后端通信，不得碰 `modules`、`infra`、`composition` 或 `cli`。会话历史、记忆、候选、附件、设置、任务进度等业务数据的**读和写**都走后端公开接口。客户端只在本机读取用户主动选中的上传文件、页面资源和界面偏好，显示缓存只保存后端已返回的数据。
+- 后端采用**高内聚、低耦合的模块化单体**架构，收敛为严格单向相邻的三层（`entries` → `modules` → `infra`，含纯叶子 `infra/base`），装配根位于图外 `backend/composition/`：`composition/` 只包含纯装配与进程生命周期（`assembly.py` 负责顶层对象 new/注入与常驻通道宿主、`entry.py` 进程入口、`server.py` 本地监听与租约、`service.py` 应用容器），不含具体业务逻辑。`entries/`（`http/`、`local/`、`mcp/`、`commands/`）只引 `entries` 自身和 `modules` 门面（公共错误与契约经 `modules/contracts.py` 暴露），`APIChannel` 组合持有宿主通道，`entries/local/dispatcher.py` 承接本地 RPC 分发；`modules/` 按业务域收敛为 5 个清晰切片（`chat`、`sessions`、`memory`、`search`、`system`），模块之间一律只走 `modules.<m>` 门面根（深层导入仅限 `composition/` 装配根），业务模块门面不得导出 `.repo.*` 内部仓储；任何内部层（含 `TYPE_CHECKING`）均不得跨层或反向引用 `composition/`。
+- 接口、数据类、基类各归所属层：模块对外协议放 `modules/<m>/protocols.py`（如 `chat/protocols.py`、`sessions/protocols.py`、`memory/protocols.py`、`search/protocols.py`），模型协议在 `infra/llm/protocols.py`；公开数据模型归入各自层的 `models.py` / `api.py` / `contracts.py`（业务模型在 `modules/<m>/models.py`，LLM 与设置模型在 `infra/llm/models.py`，配置类在 `infra/config/`，HTTP DTO 在 `entries/http/models.py` 与各模块 `api.py`），业务编排与路由文件不得定义公开数据类（`_` 私有内部结构与 `infra`/`composition`/`repo` 运行态对象随所属层存放），由架构守卫按结构规则钉住（不维护手工白名单）。模块引用会话存储一律走门面导出的 `SessionGateway` 契约，不 import 具体 `SessionStore`（唯一构造点是 `backend/composition/assembly.py`，并注入到 `BackgroundMemory`）。基类随其依赖的层存放。
+- `backend/modules/chat/` 合并多轮会话编排（`conversation.py`、`scheduling.py`、`directory.py`、`turns.py`）与单轮智能体循环（`service/` 下的模型循环、上下文与工具调用）。正式记忆变更前通过 Recall 核验来源。`backend/modules/memory/` 管理记忆裁决、人设 Soul（`repo/soul.py`）、混合检索（`retrieval/`）与后台任务（`background/`：沉淀、Context 补全、Dream、记忆维护与标题生成，均支持在配置启用联网搜索时按需调用只读 `web_search` 核实时效或真伪，绝不暴露写入工具）。业务规则归到负责它们的模块切片，模块不直接碰 SQL（不得 import `sqlite3` 或数据库连接），落盘一律经 `backend/infra/persistence/` 或模块自身 `repo/`，后台任务可用 `transaction()` 声明跨存储操作的事务边界。
 - `tests/` 按被测职责分组，共用夹具放在最近的公共层。Web 按聊天、会话侧栏、设置、命令等功能组织，组件专用样式与测试随功能放置。跨功能使用的界面组件与工具放在共享目录。移动模块时同步更新实际入口、测试导入、打包资源及文档链接。
 - 项目自有的存储格式与接口只维护当前版本。架构升级和代码审查重点验证现行格式下的功能、稳定性与职责边界。旧数据、旧格式和旧接口的兼容性不作为默认实现要求或发布门槛。只有任务明确要求时，才单独处理历史迁移或兼容。格式变更时同步更新运行时、客户端、用例、示例和工程文档。
 
@@ -63,7 +63,7 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 
 ## TUI 与 Web 会话指令
 
-- 两端共用 `backend/shared/command_catalog.py` 的斜杠指令名称和补全，`backend/bootstrap/commands/commands.py` 负责校验和分发。新增、修改或移除指令时，两端同步更新，保持名称、子命令、参数和操作语义一致。
+- 两端共用 `backend/entries/commands/catalog.py` 的斜杠指令名称和补全，`backend/entries/commands/dispatcher.py` 负责校验和分发。新增、修改或移除指令时，两端同步更新，保持名称、子命令、参数和操作语义一致。
 - 只有一端因平台能力限制确实无法完成该操作时，才可在该端停用对应指令或子命令，并在共享目录中注明原因。弹窗、按钮或快捷键的差异由各端适配，指令仍然保留。
 - 指令涉及业务操作时，两端调用同一后端接口，经同一模块门面（`modules.<m>`）用例完成校验、调度、执行和状态读写。客户端只适配输入、确认交互和结果展示，业务逻辑只在后端实现一次。
 
@@ -142,8 +142,8 @@ CI 的测试、构建、CLI 检查与发布作业统一在 Debian 13 容器中�
 
 ## 异常处理
 
-- 用户可达路径上的**故意失败**一律抛继承 `syvrio.backend.shared.errors.SyvrioError` 的异常（保留原基类多重继承，旧的 `except ValueError` 等不受影响）；边界层先 `except SyvrioError` 翻译成用户可读文案，再用裸 `except Exception` 兜底并记录事件，**不得手写枚举异常类型元组**（漏一个类型就冒裸 traceback）。
-- 异常消息按"阶段 + 可操作的解法"写，不按 errno 裸文写（参考 `UpdateError(stage, detail)` 与 `backend/modules/updates/installer.py::_uv`）。
+- 用户可达路径上的**故意失败**一律抛继承 `syvrio.backend.infra.base.errors.SyvrioError` 的异常（保留原基类多重继承，旧的 `except ValueError` 等不受影响）；边界层先 `except SyvrioError` 翻译成用户可读文案，再用裸 `except Exception` 兜底并记录事件，**不得手写枚举异常类型元组**（漏一个类型就冒裸 traceback）。
+- 异常消息按"阶段 + 可操作的解法"写，不按 errno 裸文写（参考 `UpdateError(stage, detail)` 与 `backend/modules/system/update_installer.py::_uv`）。
 - 用 `typer.Exit`/`click.Abort` 表示流程退出，不表示失败：`main()` 对它们直接放行不记录；`ui.fail(message, exc=exc)` 会在抛出退出码**之前**把原始异常记成 `cli.failed`（带 `command` 字段），调用侧拿到原始异常时必须传 `exc=`，否则诊断日志只剩退出码。
 - 降级路径（keyring 不可用、tiktoken 编码表下载失败等）静默退回默认行为时必须 `diagnostics.record_once` 记录一次，并写注释说明降级语义；`record_once` 的事件名必须加入 `_EVENTS` 白名单（`tests/backend/infra/test_diagnostics.py` 的静态对齐测试会拦截脱钩）。
 - `except BaseException` 只许用于"释放资源后重抛"的模式；裸 `except: pass` 只允许在探针/TOCTOU/尽力清理场景，且必须有注释。
@@ -175,7 +175,7 @@ README 面向用户，必须始终与 `src/syvrio` 的当前架构一致。以�
 
 ## 时间
 
-- 持久化绝对时间用 `syvrio.backend.shared.time` 生成、解析和序列化为 UTC ISO 8601（`+00:00`）。运行时拒绝无时区值，禁止直接调用 `datetime.now()`、`datetime.utcnow()` 或在业务模块自行解析时间戳。纯日期、本地计划和持续时间保持原有语义。
+- 持久化绝对时间用 `syvrio.backend.infra.base.time` 生成、解析和序列化为 UTC ISO 8601（`+00:00`）。运行时拒绝无时区值，禁止直接调用 `datetime.now()`、`datetime.utcnow()` 或在业务模块自行解析时间戳。纯日期、本地计划和持续时间保持原有语义。
 - 展示层使用时间工具转换为本地 24 小时制。新增时间字段同步更新 `docs/storage.md` 中的时间字段清单。
 
 ## 提交
