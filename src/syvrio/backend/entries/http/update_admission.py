@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 
-from syvrio.backend.modules.updates import ResidentActivity
+from syvrio.backend.modules.contracts import ErrorCode, ErrorMessage, ResidentActivity
 
-from ...shared.errors import ErrorCode, ErrorMessage
 from .http import STATE_MODIFYING, error_response
 
 

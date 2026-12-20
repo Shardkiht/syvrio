@@ -11,11 +11,11 @@ from evals.conversation_recall_eval import (
     evidence_score,
     load_corpus,
 )
-from syvrio.backend.modules.agent.service.context import MEMORY_TEMPLATE
-from syvrio.backend.modules.agent.service.recall import memory_references
-from syvrio.backend.modules.agent.service.registry import ToolRegistry
+from syvrio.backend.modules.chat.service.context import MEMORY_TEMPLATE
+from syvrio.backend.modules.chat.service.recall import memory_references
+from syvrio.backend.modules.chat.service.registry import ToolRegistry
 from syvrio.backend.modules.memory.models import RecallEntry
-from syvrio.backend.modules.retrieval.repo import vector
+from syvrio.backend.modules.memory.retrieval import vector
 
 
 def test_conflicts_and_unanswerable_cases_score_only_labeled_evidence():

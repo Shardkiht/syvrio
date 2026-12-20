@@ -10,11 +10,15 @@ import pytest
 from syvrio.backend.infra.config import Config, EmbeddingConfig, RetrievalConfig
 from syvrio.backend.infra.persistence.cache_database import cache_transaction
 from syvrio.backend.infra.persistence.database import database_path, transaction
+from syvrio.backend.modules.memory.models import SearchHit
 from syvrio.backend.modules.memory.repo.store import MemoryStore
+from syvrio.backend.modules.memory.retrieval import (
+    HybridRetriever,
+    KeywordRetriever,
+    VectorRetriever,
+)
 from syvrio.backend.modules.memory.service import core as service_module
-from syvrio.backend.modules.retrieval.models import SearchHit
-from syvrio.backend.modules.retrieval.repo import HybridRetriever, KeywordRetriever, VectorRetriever
-from syvrio.backend.modules.vault.files import initialize_vault
+from syvrio.backend.modules.system import provision_vault as initialize_vault
 
 pytestmark = pytest.mark.retrieval
 
@@ -113,7 +117,7 @@ def test_vector_cache_writes_only_changed_rows(tmp_path):
 
 
 def test_vector_cache_reuses_each_input_digest_when_persisting(tmp_path, monkeypatch):
-    from syvrio.backend.modules.retrieval.repo import vector
+    from syvrio.backend.modules.memory.retrieval import vector
 
     store = seeded_store(tmp_path)
     original = vector.text_hash
@@ -370,7 +374,7 @@ def _change_vector_in_another_process(paths, memory_id):
 
 
 def test_late_vector_publish_cannot_replace_another_writers_result(tmp_path):
-    from syvrio.backend.modules.retrieval.repo.vector import text_hash
+    from syvrio.backend.modules.memory.retrieval.vector import text_hash
 
     store = MemoryStore(tmp_path)
     entry = store.append("preferences", "咖啡")
@@ -429,7 +433,7 @@ class FakeClock:
 
 
 def test_sync_retries_after_embedding_failure(tmp_path):
-    from syvrio.backend.modules.retrieval.repo.vector import RETRY_COOLDOWN_SECONDS
+    from syvrio.backend.modules.memory.retrieval.vector import RETRY_COOLDOWN_SECONDS
 
     clock = FakeClock()
     store = seeded_store(tmp_path)
@@ -452,7 +456,7 @@ def test_sync_retries_after_embedding_failure(tmp_path):
 
 
 def test_query_failure_enters_cooldown(tmp_path):
-    from syvrio.backend.modules.retrieval.repo.vector import RETRY_COOLDOWN_SECONDS
+    from syvrio.backend.modules.memory.retrieval.vector import RETRY_COOLDOWN_SECONDS
 
     clock = FakeClock()
     store = seeded_store(tmp_path)
@@ -525,7 +529,7 @@ def test_hybrid_falls_back_to_keyword_when_vector_fails(tmp_path):
 
 
 def test_literal_coverage_does_not_join_words_across_separators():
-    from syvrio.backend.modules.retrieval.repo.matching import bigram_coverage
+    from syvrio.backend.modules.memory.retrieval.matching import bigram_coverage
 
     assert bigram_coverage("姓名，年龄", "姓名") == 0.5
     assert bigram_coverage("姓名 年龄", "姓名 年龄") == 1.0
@@ -664,7 +668,7 @@ def test_field_index_accepts_a_terminal_period_but_not_multiple_sentences(tmp_pa
 
 
 def test_embedding_cache_rebuilds_changed_short_fact_only(tmp_path):
-    from syvrio.backend.modules.retrieval.repo.vector import text_hash
+    from syvrio.backend.modules.memory.retrieval.vector import text_hash
 
     store = MemoryStore(tmp_path)
     short = store.append("identity", "姓名：虚构人物甲", title="合成人物资料")
@@ -929,7 +933,7 @@ def test_embedding_query_prefix_applies_only_to_queries_and_supports_local_api(
 
 
 def test_local_embedder_query_prefix_applies_only_to_queries(monkeypatch):
-    from syvrio.backend.modules.retrieval.repo.vector import LocalEmbedder
+    from syvrio.backend.modules.memory.retrieval.vector import LocalEmbedder
 
     recorded: list[tuple[str, list[str]]] = []
 
@@ -960,7 +964,7 @@ def test_local_embedder_query_prefix_applies_only_to_queries(monkeypatch):
 def test_warm_vector_retriever_reuses_memory_without_full_cache_reload_or_rehash(
     tmp_path, monkeypatch
 ):
-    from syvrio.backend.modules.retrieval.repo import vector as vector_module
+    from syvrio.backend.modules.memory.retrieval import vector as vector_module
 
     store = seeded_store(tmp_path)
     embedder = FakeEmbedder(GROUPS)
@@ -1019,7 +1023,7 @@ def test_warm_vector_retriever_reuses_rows_cached_by_another_writer(tmp_path):
 
 
 def test_vector_top_rows_matches_full_sort_on_large_array():
-    from syvrio.backend.modules.retrieval.repo.vector import _top_rows
+    from syvrio.backend.modules.memory.retrieval.vector import _top_rows
 
     rng = np.random.default_rng(7)
     scores = rng.standard_normal(500).astype(np.float32)

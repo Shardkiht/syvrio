@@ -7,7 +7,8 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from ...shared.errors import ErrorCode, ErrorMessage
+from syvrio.backend.modules.contracts import ErrorCode, ErrorMessage
+
 from .models import ApiErrorResponse, ErrorDetail
 
 STATE_MODIFYING = frozenset({"POST", "PUT", "PATCH", "DELETE"})

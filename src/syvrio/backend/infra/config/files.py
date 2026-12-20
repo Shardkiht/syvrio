@@ -9,7 +9,8 @@ from copy import deepcopy
 from importlib.resources import files
 from pathlib import Path
 
-from ...shared.errors import SyvrioError
+from syvrio.backend.infra.base.errors import SyvrioError
+
 from ..persistence.files import atomic_write
 from ..persistence.locking import shared_lock
 

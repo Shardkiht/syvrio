@@ -6,7 +6,7 @@ import pytest
 
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, SearchConfig
 from syvrio.backend.infra.persistence.paths import vault_paths
-from syvrio.backend.modules.agent.service.tools import build_tools
+from syvrio.backend.modules.chat.service.tools import build_tools
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.search.models import (
     ProviderError,

@@ -144,3 +144,15 @@ def quota_snapshots() -> QuotaSnapshots:
 
 def note_response_headers(provider: str, headers: Mapping[str, object]) -> None:
     _default.note_headers(provider, headers)
+
+
+def official_quota_sources(read_key=None):
+    """官方额度查询器的登记入口：只收录已实测核实的官方接口。"""
+    from syvrio.backend.infra.config import read_api_key
+
+    from .providers.tavily import TavilyQuota
+    from .providers.you import YouQuota
+    from .providers.zhihu import ZhihuQuota
+
+    reader = read_key or read_api_key
+    return [TavilyQuota(reader), YouQuota(reader), ZhihuQuota(reader)]

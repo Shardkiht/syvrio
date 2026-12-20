@@ -10,11 +10,11 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from threading import Lock
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.database import database_path
 from syvrio.backend.infra.persistence.files import atomic_write
 from syvrio.backend.infra.persistence.paths import default_config_dir, runtime_path
 from syvrio.backend.infra.persistence.settings import read_all_settings, write_settings
-from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..security.credentials import KEYRING_SERVICE as KEYRING_SERVICE
 from ..security.credentials import credential_revision as credential_revision

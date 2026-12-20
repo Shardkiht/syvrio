@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 import httpx
 
+from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.modules.search.models import (
     FetchQuery,
     FetchResult,
@@ -14,7 +15,6 @@ from syvrio.backend.modules.search.models import (
     SearchQuery,
     SearchResult,
 )
-from syvrio.backend.shared.errors import ErrorMessage
 
 from ..fetch_content import extract_text, extracted_result
 from ..http_client import JsonApiClient

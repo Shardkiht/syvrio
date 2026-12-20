@@ -5,9 +5,9 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
-from syvrio.backend.bootstrap.commands.reflection import DreamCommandHandler
-from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
-from syvrio.backend.modules.agent.service.evidence import RecallContext
+from syvrio.backend.entries.commands.reflection import DreamCommandHandler
+from syvrio.backend.modules.chat.conversation import ConversationUseCases
+from syvrio.backend.modules.chat.service.evidence import RecallContext
 from syvrio.backend.modules.memory.background import BackgroundMemory
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 

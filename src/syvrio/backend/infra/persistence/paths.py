@@ -5,9 +5,9 @@ import os
 import re
 from pathlib import Path, PurePath, PureWindowsPath
 
-from syvrio.backend.shared.paths import SyvrioPaths
+from syvrio.backend.infra.base.errors import SyvrioError
+from syvrio.backend.infra.base.paths import SyvrioPaths
 
-from ...shared.errors import SyvrioError
 from .files import atomic_write
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")

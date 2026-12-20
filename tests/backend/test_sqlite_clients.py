@@ -17,9 +17,9 @@ from fastmcp.client.transports import StdioTransport
 from keyring.backends.null import Keyring as NullKeyring
 from textual.widgets import Input
 
-from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths
 from syvrio.backend.entries.local.client import ResidentClient
 from syvrio.backend.infra.persistence.database import database_path
+from syvrio.backend.infra.system.endpoint import client_paths
 from syvrio.backend.infra.system.lease import discover
 from syvrio.clients.tui.resident import ResidentChatApp
 
@@ -108,8 +108,8 @@ async def wait_for(probe):
 
 
 async def test_four_clients_share_one_database(tmp_path, monkeypatch):
+    from syvrio.backend.infra.base.paths import SyvrioPaths
     from syvrio.backend.infra.persistence.settings import write_settings
-    from syvrio.backend.shared.paths import SyvrioPaths
 
     config = tmp_path / "service.toml"
     vault = tmp_path / "vault"

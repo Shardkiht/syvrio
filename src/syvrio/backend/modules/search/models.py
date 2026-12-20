@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import ConfigDict, with_config
 
-from syvrio.backend.shared.errors import SyvrioError
+from syvrio.backend.infra.base.errors import SyvrioError
 
 __all__ = [
     "CachedSearch",

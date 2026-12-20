@@ -93,7 +93,7 @@ def test_web_map_only_prints_remote_url_without_starting_a_server(
 ):
     from typer.testing import CliRunner
 
-    from syvrio.clients.cli import app
+    from syvrio.cli.commands import app
 
     if env_port is None:
         monkeypatch.delenv("SYVRIO_WEB_PORT", raising=False)
@@ -120,7 +120,7 @@ def test_web_map_only_prints_remote_url_without_starting_a_server(
 def test_web_rejects_an_invalid_mapping_ip():
     from typer.testing import CliRunner
 
-    from syvrio.clients.cli import app
+    from syvrio.cli.commands import app
 
     result = CliRunner().invoke(
         app,

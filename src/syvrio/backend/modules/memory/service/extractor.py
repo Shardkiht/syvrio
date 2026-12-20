@@ -5,6 +5,7 @@ import re
 
 from pydantic import ValidationError
 
+from syvrio.backend.infra.base.errors import SyvrioError
 from syvrio.backend.modules.memory.models import (
     Candidate,
     ExtractionResult,
@@ -14,7 +15,6 @@ from syvrio.backend.modules.memory.models import (
 
 from ....infra.config import LLMConfig
 from ....infra.llm.client import ChatModelError, complete, request_api_key
-from ....shared.errors import SyvrioError
 from ..prompts import IMPORT_PROMPT, SYSTEM_PROMPT
 
 

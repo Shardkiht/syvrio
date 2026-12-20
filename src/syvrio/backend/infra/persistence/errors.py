@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...shared.errors import SyvrioError
+from syvrio.backend.infra.base.errors import SyvrioError
 
 
 class SessionProtectedError(SyvrioError):

@@ -49,7 +49,7 @@ documents = [
 ]
 
 [project.scripts]
-syvrio = "syvrio.clients.cli:main"
+syvrio = "syvrio.cli:main"
 
 [dependency-groups]
 dev = [

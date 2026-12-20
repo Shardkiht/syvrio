@@ -12,17 +12,16 @@ from io import BytesIO
 
 import pytest
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
+from syvrio.backend.infra.base.time import serialize_timestamp
 from syvrio.backend.infra.config import BackupConfig, Config, ConfigError, load_config
 from syvrio.backend.infra.persistence.attachments import AttachmentBatch
 from syvrio.backend.infra.persistence.backup import assemble
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.jobs import BackupScheduler
-from syvrio.backend.modules.memory import MemoryService
+from syvrio.backend.modules.memory import MemoryService, save_soul_document
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.modules.vault import BackupService, open_vault, save_soul_document
-from syvrio.backend.modules.vault.repo.backup import list_snapshots, write_backup_state
-from syvrio.backend.shared.paths import SyvrioPaths
-from syvrio.backend.shared.time import serialize_timestamp
+from syvrio.backend.modules.system import BackupScheduler, BackupService, open_vault
+from syvrio.backend.modules.system.repo.backup import list_snapshots, write_backup_state
 
 pytestmark = pytest.mark.memory
 
@@ -244,7 +243,7 @@ def test_scheduled_failure_applies_retry_backoff(tmp_path, monkeypatch):
         service.paths, {"first_due_at": serialize_timestamp(now - timedelta(minutes=5))}
     )
     monkeypatch.setattr(
-        "syvrio.backend.modules.vault.backup.create_snapshot_zip",
+        "syvrio.backend.modules.system.backup.create_snapshot_zip",
         lambda *args, **kwargs: (_ for _ in ()).throw(OSError("disk full")),
     )
 

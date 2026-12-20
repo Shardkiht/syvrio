@@ -6,12 +6,12 @@ import threading
 
 import pytest
 
-from syvrio.backend.bootstrap.conversation import conversation as conversation_module
-from syvrio.backend.bootstrap.conversation.conversation import ConversationUseCases
-from syvrio.backend.bootstrap.conversation.models import TurnCallbacks
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
 from syvrio.backend.infra.llm.models import AssistantTurn
-from syvrio.backend.modules.agent.service.runtime import AgentRuntime
+from syvrio.backend.modules.chat import conversation as conversation_module
+from syvrio.backend.modules.chat.conversation import ConversationUseCases
+from syvrio.backend.modules.chat.models import TurnCallbacks
+from syvrio.backend.modules.chat.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 

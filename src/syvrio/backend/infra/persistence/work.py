@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from syvrio.backend.shared.paths import SyvrioPaths
+from syvrio.backend.infra.base.paths import SyvrioPaths
 
 from .database import transaction
 

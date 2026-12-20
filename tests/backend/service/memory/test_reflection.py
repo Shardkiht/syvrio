@@ -9,7 +9,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from syvrio.backend.bootstrap.commands.reflection import DreamCommandHandler
+from syvrio.backend.entries.commands.reflection import DreamCommandHandler
+from syvrio.backend.infra.base.tokens import estimate_tokens
 from syvrio.backend.infra.config import QIANWEN_BASE_URL, LLMConfig
 from syvrio.backend.modules.memory.background import BackgroundMemory
 from syvrio.backend.modules.memory.background import dream as dream
@@ -23,7 +24,6 @@ from syvrio.backend.modules.memory.models import (
 )
 from syvrio.backend.modules.memory.repo.jobs import read_job, save_job
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.shared.tokens import estimate_tokens
 
 pytestmark = pytest.mark.memory
 

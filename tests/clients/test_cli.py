@@ -5,7 +5,7 @@ import sys
 import pytest
 from typer.testing import CliRunner
 
-from syvrio.clients.cli import app
+from syvrio.cli.commands import app
 
 pytestmark = pytest.mark.cli
 
@@ -19,7 +19,7 @@ def resident_transport(monkeypatch):
 
     from fastapi.testclient import TestClient
 
-    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
+    from syvrio.backend.composition.entry import create_api_channel as WebBackend
     from syvrio.backend.entries.local.client import ResidentClient
     from syvrio.backend.modules.memory.service.core import get_service
     from tests.support.resident_api import create_app
@@ -48,7 +48,7 @@ def resident_transport(monkeypatch):
                 clients[config] = LocalClient(config)
             return clients[config]
 
-        monkeypatch.setattr("syvrio.clients.cli._service", use)
+        monkeypatch.setattr("syvrio.cli.commands._service", use)
         yield
 
 
@@ -93,7 +93,7 @@ def test_dream_cli_rejects_removed_actions_and_overrides(args):
 
 def test_resident_dream_rejects_legacy_operations_and_budget_overrides(monkeypatch):
     from syvrio.backend.modules.memory.background import BackgroundMemory
-    from syvrio.clients.cli import _service
+    from syvrio.cli.commands import _service
 
     monkeypatch.setattr(BackgroundMemory, "start", lambda self: None)
     api = _service(None).transport
@@ -119,7 +119,7 @@ def test_format_tokens_uses_km_units():
 
 
 def test_truncate_to_tokens_respects_limit():
-    from syvrio.backend.shared.tokens import estimate_tokens, truncate_to_tokens
+    from syvrio.backend.infra.base.tokens import estimate_tokens, truncate_to_tokens
 
     text = "清淡咖啡与手冲滤纸" * 50
     truncated = truncate_to_tokens(text, 20)
@@ -134,7 +134,7 @@ def test_truncate_to_tokens_respects_limit():
 @pytest.mark.parametrize("budget", [0, 1, 2, 5, 20])
 @pytest.mark.parametrize("text", ["清淡咖啡" * 30, "coffee and tea " * 30, "合成 coffee 茶 " * 30])
 def test_offline_token_truncation_respects_small_budgets(monkeypatch, budget, text):
-    from syvrio.backend.shared import tokens
+    from syvrio.backend.infra.base import tokens
 
     monkeypatch.setattr(tokens, "_ENCODING", False)
     truncated = tokens.truncate_to_tokens(text, budget)
@@ -296,7 +296,7 @@ def test_explicit_memorize_works_without_model_key(tmp_path, monkeypatch):
 
 def test_import_checks_all_upload_records_before_mutation(monkeypatch):
     from syvrio.backend.modules.memory.service import MemoryUseCases
-    from syvrio.clients.cli import _service
+    from syvrio.cli.commands import _service
 
     called = []
     monkeypatch.setattr(
@@ -421,7 +421,7 @@ def test_cli_help_with_western_pipe_encoding():
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "cp1252:strict"
     result = subprocess.run(
-        [sys.executable, "-m", "syvrio.clients.cli", "--help"],
+        [sys.executable, "-m", "syvrio.cli", "--help"],
         capture_output=True,
         env=env,
         timeout=30,
@@ -457,7 +457,7 @@ def test_update_without_configuration_exits_nonzero(tmp_path, monkeypatch):
 
 def test_update_missing_executable_is_not_reported_as_missing_config(tmp_path, monkeypatch):
     """uv 等可执行文件缺失属于更新失败，不能被翻译成「配置缺失」。"""
-    from syvrio.backend.modules import updates as update_module
+    from syvrio.backend.modules import system as update_module
 
     _update_home(tmp_path, monkeypatch, channel="stable", service="syvrio-web.service")
 
@@ -482,7 +482,7 @@ def test_update_rejects_configuration_without_service(tmp_path, monkeypatch):
 
 
 def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
-    from syvrio.backend.modules import updates as update_module
+    from syvrio.backend.modules import system as update_module
 
     _update_home(
         tmp_path,
@@ -516,7 +516,7 @@ def test_update_forwards_python_and_uv_paths(tmp_path, monkeypatch):
 
 def test_update_with_explicit_config_binds_restart_paths(tmp_path, monkeypatch):
     from syvrio.backend.infra.persistence import paths
-    from syvrio.backend.modules import updates as update_module
+    from syvrio.backend.modules import system as update_module
 
     custom_dir = tmp_path / "custom"
     custom_dir.mkdir()
@@ -554,8 +554,8 @@ def test_cli_config_option_preserves_trailing_slash_for_new_config_directory(tmp
 
 def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):
     """fail() 把异常换成 typer.Exit 后原始原因会丢，失败必须在退出前先落诊断事件。"""
-    from syvrio.backend.modules import updates as update_module
-    from syvrio.clients import cli as cli_module
+    from syvrio.backend.modules import system as update_module
+    from syvrio.cli import commands as cli_module
 
     _update_home(tmp_path, monkeypatch, channel="stable", service="syvrio-web.service")
     recorded: list[tuple[str, object]] = []
@@ -579,7 +579,7 @@ def test_update_failure_reaches_diagnostics(tmp_path, monkeypatch):
 def test_update_continues_when_progress_reader_closes(tmp_path, monkeypatch):
     import io
 
-    from syvrio.backend.modules import updates as update_module
+    from syvrio.backend.modules import system as update_module
     from syvrio.clients import ui
 
     class ClosedPipe(io.StringIO):

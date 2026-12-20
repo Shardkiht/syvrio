@@ -8,8 +8,8 @@ from urllib.parse import quote
 
 from textual.widgets import Input
 
-from syvrio.backend.modules.memory import Inference, PendingItem
-from syvrio.backend.shared.command_catalog import SLASH_COMMANDS, parse_command
+from syvrio.backend.entries.commands.catalog import SLASH_COMMANDS, parse_command
+from syvrio.backend.entries.local.contracts import Inference, PendingItem
 
 from .screens.inferences import InferenceScreen
 from .screens.pending import PendingScreen

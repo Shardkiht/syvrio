@@ -7,6 +7,9 @@ from copy import deepcopy
 from threading import RLock
 from typing import Any
 
+from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
+from syvrio.backend.infra.base.time import serialize_timestamp, timestamp_calendar_date, utc_now
+from syvrio.backend.infra.base.tokens import estimate_tokens
 from syvrio.backend.infra.persistence.attachment_objects import cleanup
 from syvrio.backend.infra.persistence.database import encode, on_commit, transaction
 from syvrio.backend.infra.persistence.errors import ConversationError
@@ -18,9 +21,6 @@ from syvrio.backend.infra.persistence.session_indexes import (
 )
 from syvrio.backend.infra.security.secrets import redact_secrets
 
-from ....shared.errors import ErrorCode, ErrorMessage
-from ....shared.time import serialize_timestamp, timestamp_calendar_date, utc_now
-from ....shared.tokens import estimate_tokens
 from ..models import HistoryRevision, Session, SessionState
 from .query import SessionQuery
 from .receipts import ReceiptStore

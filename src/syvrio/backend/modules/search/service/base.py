@@ -9,13 +9,13 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from syvrio.backend.infra.base.errors import ErrorMessage, SyvrioError
 from syvrio.backend.modules.search.models import (
     FetchQuery,
     FetchResult,
     ProviderError,
     ProviderErrorKind,
 )
-from syvrio.backend.shared.errors import ErrorMessage, SyvrioError
 
 # 常见 TUN 代理的合成 DNS 段，仅用于域名解析结果，不放行直接 IP 目标。
 DEFAULT_FAKE_IPV4 = "198.18.0.0/15"

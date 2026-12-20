@@ -146,11 +146,11 @@ def isolate_search_daemon_warmup(monkeypatch):
 def isolate_background_pacing(monkeypatch):
     """测试跳过后台模型调用的节流等待，需要验证节流行为的用例自行覆盖。"""
     monkeypatch.setattr(
-        "syvrio.backend.modules.memory.background.model._pace_background_request",
+        "syvrio.backend.infra.llm.structured._pace_background_request",
         lambda _interval: None,
     )
     monkeypatch.setattr(
-        "syvrio.backend.modules.memory.background.model._LAST_CALL_AT",
+        "syvrio.backend.infra.llm.structured._LAST_CALL_AT",
         0.0,
     )
 
@@ -181,7 +181,7 @@ def resident_backend(service):
 
     import uvicorn
 
-    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
+    from syvrio.backend.composition.entry import create_api_channel as WebBackend
     from syvrio.backend.entries.local.client import ResidentClient
     from tests.support.resident_api import create_app
 

@@ -11,11 +11,11 @@ from dataclasses import replace
 from datetime import datetime
 from threading import Event, Lock
 
+from syvrio.backend.infra.base.time import utc_timestamp
+from syvrio.backend.infra.base.tokens import estimate_tokens
 from syvrio.backend.modules.memory.models import ProfileSummaryResponse, ReflectionResponse
 
 from ....infra.llm.catalog import effective_context_window
-from ....shared.time import utc_timestamp
-from ....shared.tokens import estimate_tokens
 from ..prompts import DREAM_INFER_PROMPT as INFER
 from ..prompts import DREAM_PROFILE_PROMPT as PROFILE
 from ..repo.jobs import job_key, read_job, save_job
@@ -24,6 +24,7 @@ from .model import (
     DreamOutputTruncated,
     ask,
     encode_payload,
+    verification_scope,
 )
 
 
@@ -119,7 +120,8 @@ class Dream:
         with self._active_lock:
             self._active_request = request
         try:
-            return ask(config, prompt, payload, schema)
+            with verification_scope(self.service.paths):
+                return ask(config, prompt, payload, schema)
         finally:
             with self._active_lock:
                 if self._active_request == request:

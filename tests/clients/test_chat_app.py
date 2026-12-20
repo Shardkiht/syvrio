@@ -1667,7 +1667,7 @@ async def test_input_cursor_is_vertical_bar(layout_app):
 
 
 def test_auto_start_warms_search_in_background(service, monkeypatch):
-    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
+    from syvrio.backend.composition.entry import create_api_channel as WebBackend
 
     started, release = threading.Event(), threading.Event()
     calls = []
@@ -1694,7 +1694,7 @@ def test_auto_start_warms_search_in_background(service, monkeypatch):
 
 
 def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypatch):
-    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
+    from syvrio.backend.composition.entry import create_api_channel as WebBackend
 
     original_start = threading.Thread.start
     errors = []
@@ -1706,7 +1706,7 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
 
     monkeypatch.setattr(threading.Thread, "start", start)
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.application.assembly.record_event",
+        "syvrio.backend.composition.assembly.record_event",
         lambda event, exc: errors.append(event),
     )
     owner = WebBackend(service=service)
@@ -1723,7 +1723,7 @@ def test_search_warmup_thread_unavailable_keeps_backend_usable(service, monkeypa
 
 
 async def test_startup_catchup_advances_crashed_session_cursor(service, monkeypatch):
-    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
+    from syvrio.backend.composition.entry import create_api_channel as WebBackend
     from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.search.auto_start = False
@@ -1969,7 +1969,7 @@ async def test_pending_reopen_waits_for_decision_and_preserves_next_draft(
 async def test_pending_saved_decision_with_truncated_receipt_and_failed_reload(
     service, resident_backend, monkeypatch
 ):
-    from syvrio.backend.bootstrap.commands import commands
+    from syvrio.backend.entries.commands import dispatcher as commands
     from syvrio.backend.modules.memory.models import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
 
@@ -2166,7 +2166,7 @@ async def test_switch_defers_distill_then_catches_up_in_background(resident_back
 
 
 async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
-    from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
+    from syvrio.backend.composition.entry import create_api_channel as WebBackend
     from syvrio.backend.modules.memory.background import distillation as distillation
 
     service.config.search.auto_start = False
@@ -2209,7 +2209,7 @@ async def test_startup_catchup_does_not_block_switching(service, monkeypatch):
 async def test_transcript_replays_tool_events(resident_backend):
     # 回归：旧会话不仅回放问答正文，也要能看到当时的工具事件。
 
-    from syvrio.backend.modules.agent.service.network_tools import SEARCH_NOTICE
+    from syvrio.backend.modules.chat.service.network_tools import SEARCH_NOTICE
 
     owner, client = resident_backend
     app = ResidentChatApp(client)
@@ -2411,7 +2411,7 @@ async def test_session_picker_rename_current_updates_runtime(resident_backend):
 
 
 async def test_terminal_confirms_dream_through_the_shared_command(resident_backend, monkeypatch):
-    from syvrio.backend.bootstrap.conversation.models import CommandResult
+    from syvrio.backend.modules.chat.models import CommandResult
     from syvrio.clients.tui.widgets import PickScreen
 
     owner, client = resident_backend

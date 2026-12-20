@@ -8,11 +8,11 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.backend.bootstrap.conversation.turns import ConversationTurn
-from syvrio.backend.entries.http.api_channel import APIChannel
+from syvrio.backend.composition.entry import create_api_channel as APIChannel
 from syvrio.backend.entries.http.routes import create_api
 from syvrio.backend.infra.persistence.errors import ConversationError
 from syvrio.backend.infra.persistence.locking import VaultLock
+from syvrio.backend.modules.chat.turns import ConversationTurn
 from syvrio.backend.modules.memory.background import titles as titles
 from syvrio.backend.modules.memory.repo.jobs import job_key
 
@@ -26,7 +26,7 @@ def test_manual_maintenance_wakes_resident_and_allows_writes_during_comparison(
 
     from typer.testing import CliRunner
 
-    from syvrio.clients import cli
+    from syvrio.cli import commands as cli
 
     _, client = resident_backend
     service.note("The lab supplies station tea")
@@ -72,7 +72,7 @@ def test_update_waits_for_title_and_prevents_new_background_work(service, tmp_pa
     owner = APIChannel(service=service)
     bg = owner._background
     monkeypatch.setattr(
-        "syvrio.backend.modules.updates.activity.update_root", lambda: tmp_path / "update"
+        "syvrio.backend.infra.jobs.activity.update_root", lambda: tmp_path / "update"
     )
     entered, finish = Event(), Event()
 

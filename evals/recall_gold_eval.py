@@ -12,7 +12,7 @@ from statistics import mean
 from tempfile import TemporaryDirectory
 
 from syvrio.backend.infra.config import Config, EmbeddingConfig, RetrievalConfig
-from syvrio.backend.modules.agent.service.tools import build_tools
+from syvrio.backend.modules.chat.service.tools import build_tools
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 

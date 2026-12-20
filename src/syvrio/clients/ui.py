@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, tzinfo
 from time import monotonic
 from typing import NoReturn
 
@@ -15,9 +16,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
 from rich.theme import Theme
 
-from syvrio.backend.entries.local.contracts import ProgressCallback, UpdateProgress
-
-from ..backend.infra.observability.diagnostics import record_event
+from syvrio.backend.entries.local.contracts import ProgressCallback, UpdateProgress, record_event
 
 # 主题色：石板蓝（与个人主页 slate-blue 同族）；警告用暖琥珀，区别于灰色与错误红。
 ACCENT = "#8FAECB"
@@ -36,6 +35,17 @@ console = Console(
         }
     )
 )
+
+
+def format_local_timestamp(
+    value: str | None, pattern: str = "%Y-%m-%d %H:%M", *, zone: tzinfo | None = None
+) -> str:
+    if not value:
+        return ""
+    moment = datetime.fromisoformat(value)
+    if moment.utcoffset() is None:
+        raise ValueError("Timestamp requires an explicit UTC offset")
+    return moment.astimezone(UTC).astimezone(zone).strftime(pattern)
 
 
 def layout_widths(cols: int | None = None) -> tuple[int, int, int]:

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.modules.search.models import (
     ProviderError,
     ProviderErrorKind,
@@ -22,7 +23,6 @@ from syvrio.backend.modules.search.models import (
     SearchResult,
 )
 from syvrio.backend.modules.search.service.base import normalize_url, parse_published_date
-from syvrio.backend.shared.errors import ErrorMessage
 
 NAME = "searxng"
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024

@@ -5,7 +5,8 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-from ...shared.paths import SyvrioPaths
+from syvrio.backend.infra.base.paths import SyvrioPaths
+
 from ..persistence.settings import delete_setting, write_setting
 from .files import DYNAMIC_DEFAULTS, ConfigError, ConfigWriteError, static_defaults
 

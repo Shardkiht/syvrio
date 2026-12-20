@@ -8,13 +8,13 @@ import secrets
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-from syvrio.backend.shared.errors import ErrorMessage
-from syvrio.backend.shared.paths import SyvrioPaths
-from syvrio.backend.shared.time import parse_timestamp, serialize_timestamp, utc_timestamp
+from syvrio.backend.infra.base.errors import ErrorMessage
+from syvrio.backend.infra.base.time import parse_timestamp, serialize_timestamp, utc_timestamp
+from syvrio.backend.infra.jobs import JobKey, JobKind
 
 InferenceKind = str
 
@@ -57,6 +57,7 @@ __all__ = [
     "Result",
     "Review",
     "ReviewDecision",
+    "SearchHit",
     "Shortlist",
     "TimeRange",
     "Title",
@@ -437,9 +438,6 @@ class Review(BaseModel):
     exclude: bool
 
 
-JobKind = Literal["context", "distillation", "dream", "title", "maintenance"]
-
-
 class PairSuggestion(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     candidate_id: str
@@ -544,13 +542,6 @@ class Assessment(BaseModel):
     suggestions: list[PairSuggestion] = Field(max_length=MAX_CANDIDATES)
 
 
-@dataclass(frozen=True)
-class JobKey:
-    paths: SyvrioPaths
-    kind: JobKind
-    target: str
-
-
 @dataclass
 class ProfileSnapshot:
     body: str
@@ -603,6 +594,34 @@ class ImportChunkProgress:
 
 def pending_view(item: PendingItem) -> dict:
     return item.model_dump(exclude={"created_at", "session_id", "message_id"}, exclude_none=True)
+
+
+if TYPE_CHECKING:
+    from .protocols import SearchRecord
+
+
+class SearchHit(BaseModel):
+    id: str = ""
+    index_text: str = ""
+    text: str
+    topic: str
+    timestamp: str = ""
+    score: float = 0.0
+    status: str = "active"
+    context: dict[str, str | dict[str, str]] | None = None
+    matched_field: str = Field(default="", exclude=True)
+
+    @classmethod
+    def from_record(cls, record: SearchRecord, score: float, matched_field: str = "") -> SearchHit:
+        return cls(
+            id=record.id,
+            index_text=record.index_text,
+            text=record.text,
+            topic=record.topic,
+            timestamp=record.timestamp,
+            score=round(score, 4),
+            matched_field=matched_field,
+        )
 
 
 @dataclass(slots=True)

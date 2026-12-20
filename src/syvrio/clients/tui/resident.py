@@ -17,10 +17,10 @@ from textual.binding import Binding
 from textual.events import Mount, Unmount
 from textual.widgets import Collapsible, Input, ListView, Static
 
-from syvrio.backend.entries.http.models import AttachmentPolicy
 from syvrio.backend.entries.local.client import ResidentClient
+from syvrio.backend.entries.local.contracts import AttachmentPolicy
 
-from ...backend.shared.time import format_local_timestamp
+from ..ui import format_local_timestamp
 from .commands import ResidentCommands
 from .input import BarInput
 from .screens.attachments import AttachmentScreen

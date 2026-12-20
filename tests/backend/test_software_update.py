@@ -13,11 +13,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.locking import VaultLock
-from syvrio.backend.modules.updates import installer as update
-from syvrio.backend.modules.updates import service as jobs
-from syvrio.backend.modules.updates import worker as update_worker
-from syvrio.backend.shared.paths import SyvrioPaths
+from syvrio.backend.modules.system import update_installer as update
+from syvrio.backend.modules.system import update_service as jobs
+from syvrio.backend.modules.system import update_worker as update_worker
 from syvrio.clients.web.gateway import create_gateway
 
 
@@ -225,7 +225,7 @@ def test_worker_survives_service_handover_and_uses_confirmed_version(tmp_path, m
     (command,) = calls
     assert command[0] == "systemd-run" and f"--unit={jobs.UNIT}" in command
     assert command[-6:] == [
-        "syvrio.backend.modules.updates.worker",
+        "syvrio.backend.modules.system.update_worker",
         "1.0.0",
         str(tmp_path),
         str(paths.vault_dir),
@@ -310,7 +310,7 @@ def test_drain_serializes_writes_and_recovers_after_abort_or_worker_death(
 ):
     _, resident = resident_backend
     monkeypatch.setattr(
-        "syvrio.backend.modules.updates.activity.update_root", lambda: tmp_path / "update"
+        "syvrio.backend.infra.jobs.activity.update_root", lambda: tmp_path / "update"
     )
     entered, finish = Event(), Event()
 

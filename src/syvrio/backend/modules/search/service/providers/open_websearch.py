@@ -13,6 +13,7 @@ from typing import Any, Callable
 import httpx
 
 from syvrio import __version__
+from syvrio.backend.infra.base.time import utc_now
 from syvrio.backend.modules.search.models import (
     FetchQuery,
     FetchResult,
@@ -23,7 +24,6 @@ from syvrio.backend.modules.search.models import (
     SearchResult,
 )
 from syvrio.backend.modules.search.service.base import truncate_fetch_content
-from syvrio.backend.shared.time import utc_now
 
 from .catalog import OPEN_WEBSEARCH as NAME
 from .catalog import uses_websearch_daemon

@@ -13,11 +13,11 @@ from threading import Event, Thread
 import httpx
 import pytest
 
-from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths, publish
-from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
+from syvrio.backend.composition.entry import create_api_channel as WebBackend
 from syvrio.backend.entries.local.client import ResidentClient
 from syvrio.backend.entries.mcp.server import build_server
 from syvrio.backend.infra.llm.models import AssistantTurn
+from syvrio.backend.infra.system.endpoint import client_paths, publish
 from syvrio.backend.infra.system.lease import discover
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.service.core import MemoryService
@@ -26,8 +26,8 @@ from tests.support.resident_api import create_app
 
 
 def configuration(root: Path) -> Path:
+    from syvrio.backend.infra.base.paths import SyvrioPaths
     from syvrio.backend.infra.persistence.settings import write_settings
-    from syvrio.backend.shared.paths import SyvrioPaths
 
     vault = root / "vault"
     runtime = root / "runtime"
@@ -77,8 +77,8 @@ def headless_config(tmp_path, monkeypatch):
 def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatch):
     import json
 
-    from syvrio.backend.bootstrap.lifecycle import endpoint
     from syvrio.backend.infra.config import load_config
+    from syvrio.backend.infra.system import endpoint
 
     entry = tmp_path / "discovery.toml"
     vault = tmp_path / "vault"
@@ -110,8 +110,8 @@ def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatc
 
 
 def test_server_refuses_a_different_vault_after_acquiring_the_lease(headless_config, monkeypatch):
-    from syvrio.backend.bootstrap.lifecycle import server
-    from syvrio.backend.entries.http.entry import APIChannel, create_api
+    from syvrio.backend.composition import server
+    from syvrio.backend.composition.entry import create_api, create_api_channel
     from syvrio.backend.infra.config import ConfigError
     from syvrio.backend.infra.system.lease import BackendLease
 
@@ -122,7 +122,7 @@ def test_server_refuses_a_different_vault_after_acquiring_the_lease(headless_con
     with pytest.raises(ConfigError, match="Vault 或 Runtime"):
         server.serve_resident(
             headless_config,
-            channel_factory=lambda service: APIChannel(service=service),
+            channel_factory=lambda service: create_api_channel(service=service),
             app_factory=create_api,
         )
     assert not changed.exists()
@@ -172,10 +172,10 @@ def test_foreground_backend_starts_without_the_web_package(headless_config):
 
 
 def test_stopped_deployment_reads_backup_at_the_same_path(tmp_path, headless_config):
-    from syvrio.backend.bootstrap.lifecycle.maintenance import initialize_configured_vault
     from syvrio.backend.infra.persistence.backup import assemble
     from syvrio.backend.modules.memory.repo.store import MemoryStore
     from syvrio.backend.modules.sessions.repo.store import SessionStore
+    from syvrio.backend.modules.system import initialize_configured_vault
 
     initialize_configured_vault(headless_config, None)
     paths = client_paths(headless_config)
@@ -221,7 +221,7 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
     try:
         second = ResidentClient(config)
         assert first.base == second.base and first.view != second.view
-        from syvrio.backend.bootstrap.lifecycle.maintenance import verify_local_attachments
+        from syvrio.backend.modules.system import verify_local_attachments
 
         vault = client_paths(config).vault_dir
         assert verify_local_attachments(
@@ -298,7 +298,7 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
             [
                 sys.executable,
                 "-c",
-                "from syvrio.backend.bootstrap.lifecycle.endpoint import client_paths; from syvrio.backend.infra.system.lease import BackendLease;"
+                "from syvrio.backend.infra.system.endpoint import client_paths; from syvrio.backend.infra.system.lease import BackendLease;"
                 "from pathlib import Path; import sys; p=client_paths(Path(sys.argv[1])); BackendLease(p).acquire()",
                 str(config),
             ],

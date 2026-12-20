@@ -11,7 +11,7 @@ from syvrio.backend.infra.config import ChatConfig, LLMConfig
 from syvrio.backend.infra.llm import client, stream
 from syvrio.backend.infra.llm.models import ToolCall
 from syvrio.backend.infra.security.credentials import save_api_key
-from syvrio.backend.modules.agent.service.context import ContextManager, records_to_messages
+from syvrio.backend.modules.chat.service.context import ContextManager, records_to_messages
 from tests.backend.service.agent.test_agent import FakeSummarizer, build_runtime
 
 pytestmark = pytest.mark.agent
@@ -217,8 +217,8 @@ def test_reasoning_replay_respects_route_and_turn(monkeypatch, provider, model_i
 
 @pytest.mark.parametrize("provider", ["spark", "deepseek", "qianwen"])
 def test_history_budget_matches_wire_after_switch_and_tool_calls(tmp_path, monkeypatch, provider):
-    from syvrio.backend.modules.agent.service.context import estimate_tool_tokens
-    from syvrio.backend.shared.tokens import estimate_messages_tokens
+    from syvrio.backend.infra.base.tokens import estimate_messages_tokens
+    from syvrio.backend.modules.chat.service.context import estimate_tool_tokens
 
     base = {
         "deepseek": "https://api.deepseek.com",

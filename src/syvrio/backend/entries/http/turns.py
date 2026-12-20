@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-
-from syvrio.backend.bootstrap.conversation.turns import ConversationTurn
+from typing import TYPE_CHECKING
 
 from .models import sse_frame
+
+if TYPE_CHECKING:
+    from syvrio.backend.modules.chat import ConversationTurn
 
 
 async def stream_frames(turn: ConversationTurn, after: int = 0) -> AsyncIterator[str]:

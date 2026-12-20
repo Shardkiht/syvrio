@@ -19,7 +19,7 @@ from syvrio.clients.tui.widgets import ASSISTANT_NAME
 
 def test_only_syvrio_console_script():
     scripts = {entry.name: entry.value for entry in metadata.entry_points(group="console_scripts")}
-    assert scripts["syvrio"] == "syvrio.clients.cli:main"
+    assert scripts["syvrio"] == "syvrio.cli:main"
 
 
 def test_assistant_branding():
@@ -80,7 +80,7 @@ def test_runtime_metadata_uses_syvrio_directory(tmp_path: Path):
         retrieval=RetrievalConfig(method="keyword"),
     )
     service = MemoryService(config)
-    from syvrio.backend.bootstrap.lifecycle.maintenance import initialize_vault
+    from syvrio.backend.modules.system import initialize_vault
 
     initialize_vault(config)
     assert service.paths.state_dir.is_dir()

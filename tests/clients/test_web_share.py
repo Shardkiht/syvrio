@@ -15,9 +15,9 @@ import uvicorn
 from fastapi import FastAPI
 from typer.testing import CliRunner
 
+from syvrio.backend.infra.base.errors import SyvrioError
 from syvrio.backend.infra.config import WebShareConfig, load_config
-from syvrio.backend.shared.errors import SyvrioError
-from syvrio.clients.cli import app
+from syvrio.cli.commands import app
 from syvrio.clients.web import share
 
 pytestmark = pytest.mark.web

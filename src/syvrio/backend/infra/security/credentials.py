@@ -9,7 +9,8 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import quote
 
-from ...shared.errors import SyvrioError
+from syvrio.backend.infra.base.errors import SyvrioError
+
 from ..persistence.files import atomic_write
 from ..persistence.paths import default_credentials_dir
 

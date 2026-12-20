@@ -6,9 +6,14 @@ import hashlib
 from collections import OrderedDict
 from threading import Lock
 
-from ...infra.persistence.errors import SessionProtectedError
-from ...shared.errors import ErrorCode, ErrorMessage
-from ...shared.http_contracts import HISTORY_ITEM_LIMIT, APIError
+from syvrio.backend.modules.contracts import (
+    HISTORY_ITEM_LIMIT,
+    APIError,
+    ErrorCode,
+    ErrorMessage,
+    SessionProtectedError,
+)
+
 from .api_channel import TOOL_CONTENT_LIMIT, APIChannel
 from .models import (
     CachedHistory,

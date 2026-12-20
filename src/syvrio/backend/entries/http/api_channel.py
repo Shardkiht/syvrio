@@ -4,24 +4,27 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from typing import TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
-from syvrio.backend.bootstrap.application.assembly import ResidentChannel
-from syvrio.backend.bootstrap.conversation.turns import ConversationTurn
-from syvrio.backend.infra.llm.models import ModelType
+from syvrio.backend.modules.contracts import (
+    HISTORY_ITEM_LIMIT,
+    APIError,
+    AttachmentBatch,
+    BackendLease,
+    ConversationError,
+    ErrorCode,
+    ErrorMessage,
+    ModelType,
+    SessionDeletionChanged,
+    SessionProtectedError,
+    record_event,
+)
 from syvrio.backend.modules.sessions import SESSION_ID_RE, HistoryWindow
 
 from .... import __version__
-from ...infra.observability.diagnostics import record_event
-from ...infra.persistence.attachments import AttachmentBatch
-from ...infra.persistence.errors import (
-    ConversationError,
-    SessionDeletionChanged,
-    SessionProtectedError,
-)
-from ...infra.system.lease import BackendLease
-from ...shared.errors import ErrorCode, ErrorMessage
-from ...shared.http_contracts import HISTORY_ITEM_LIMIT, APIError
+
+if TYPE_CHECKING:
+    from syvrio.backend.modules.chat import ConversationTurn
 from .models import (
     ActionResponse,
     CommandCatalogResponse,
@@ -53,32 +56,98 @@ TOOL_CONTENT_LIMIT = 300
 _T = TypeVar("_T")
 
 
-class APIChannel(ResidentChannel):
-    """将常驻对话及其共享服务接入统一 HTTP 协议。"""
+class APIChannel:
+    """将常驻对话及其共享服务接入统一 HTTP 协议（组合持有宿主通道）。"""
+
+    def __init__(self, host: Any) -> None:
+        self._host = host
 
     def startup(self, ownership: BackendLease | None = None) -> None:
         try:
-            super().startup(ownership)
+            self._host.startup(ownership)
         except ConversationError as exc:
             raise APIError.from_conversation(exc) from exc
+
+    def shutdown(self) -> None:
+        self._host.shutdown()
+
+    def warm_search_later(self) -> None:
+        self._host.warm_search_later()
+
+    def local_operations(self):
+        return self._host.local_operations()
+
+    # 宿主通道属性委托
+
+    @property
+    def backup(self):
+        return self._host.backup
+
+    @property
+    def activity(self):
+        return self._host.activity
+
+    @property
+    def scheduling(self):
+        return self._host.scheduling
+
+    @property
+    def directory(self):
+        return self._host.directory
+
+    @property
+    def conversation(self):
+        return self._host.conversation
+
+    @property
+    def _service(self):
+        return self._host._service
+
+    @property
+    def _app_service(self):
+        return self._host._app_service
+
+    @property
+    def _background(self):
+        return self._host._background
+
+    @property
+    def _sessions(self):
+        return self._host._sessions
+
+    @property
+    def _runtime(self):
+        return self._host._runtime
+
+    @property
+    def _conversation(self):
+        return self._host._conversation
+
+    @property
+    def _commands(self):
+        return self._host._commands
+
+    @property
+    def _client_lock(self):
+        return self._host._client_lock
 
     # 模块 api 层的公共访问器：各模块路由经这些只读入口取得通道内部协作对象。
 
     @property
     def service(self):
-        return self._service
+        return self._host._service
 
     @property
     def app_service(self):
-        return self._app_service
+        return self._host._app_service
 
     @property
     def background(self):
-        return self._background
+        return self._host._background
 
     @property
     def sessions(self):
-        return self._sessions
+        return self._host._sessions
 
     def validate_session_id(self, session_id: str) -> None:
         self._validate_session_id(session_id)

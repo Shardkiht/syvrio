@@ -10,9 +10,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, Response
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
-from syvrio.backend.entries.http.http import error_response
-
-from ...backend.shared.errors import ErrorCode, ErrorMessage
+from .http import gateway_error
 
 # 带内容哈希的构建产物内容不会再变，可以长期缓存；其余入口必须每次核对，
 # 否则发版后浏览器会一直拿旧页面。
@@ -91,11 +89,11 @@ class WebAssets:
 
     def serve(self, full_path: str, headers: Mapping[str, str] | None = None) -> Response:
         if full_path == "api" or full_path.startswith("api/"):
-            return error_response(ErrorCode.NOT_FOUND, ErrorMessage.NOT_FOUND, 404)
+            return gateway_error("not_found", "Not found.", 404)
         if not self.ready:
-            return error_response(
-                ErrorCode.ASSETS_MISSING,
-                ErrorMessage.WEB_ASSETS_ARE_NOT_BUILT_RUN_SCRIPTS_BUILD_WEB_PY,
+            return gateway_error(
+                "assets_missing",
+                "Web assets are not built. Run scripts/build_web.py.",
                 503,
             )
         candidate = (self.root / full_path).resolve()

@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from syvrio.backend.shared.tokens import estimate_tokens
+from syvrio.backend.infra.base.tokens import estimate_tokens
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 

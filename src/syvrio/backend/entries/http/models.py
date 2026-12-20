@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
-from syvrio.backend.bootstrap.conversation.models import TurnEvent
-from syvrio.backend.infra.llm.models import ModelOption
+from syvrio.backend.modules.contracts import ATTACHMENT_POLICY, AttachmentPolicy, ModelOption
 
-from ...infra.persistence.attachment_policy import ATTACHMENT_POLICY, AttachmentPolicy
+if TYPE_CHECKING:
+    from syvrio.backend.modules.chat import TurnEvent
 
 
 class ErrorDetail(BaseModel):
