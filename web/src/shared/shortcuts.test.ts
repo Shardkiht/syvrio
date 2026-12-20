@@ -37,8 +37,11 @@ describe('browser-safe shortcut mapping', () => {
     expect(matchShortcut(key({ key: 'b', altKey: true }))).toBe('sidebar');
   });
 
-  it('maps model choices to Alt+M and Escape to the shared handler', () => {
+  it('maps model choices to Alt+M, new chat to Alt+N, and Escape to the shared handler', () => {
     expect(matchShortcut(key({ key: 'm', altKey: true }))).toBe('model');
+    expect(matchShortcut(key({ key: 'n', altKey: true }))).toBe('newChat');
+    expect(matchShortcut(key({ key: 'N', altKey: true }))).toBe('newChat');
+    expect(matchShortcut(key({ key: 'n', ctrlKey: true }))).toBeNull();
     expect(matchShortcut(key({ key: 'Escape' }))).toBe('escape');
     expect(matchShortcut(key({ key: 'escape', shiftKey: true }))).toBeNull();
   });

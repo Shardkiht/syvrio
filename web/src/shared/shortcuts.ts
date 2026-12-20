@@ -8,7 +8,7 @@
  * Ctrl+P 和 Ctrl+Q 留给浏览器打印页面和退出，网页端另设下列替代键位。
  */
 
-export type ShortcutAction = 'palette' | 'model' | 'settings' | 'sidebar' | 'escape';
+export type ShortcutAction = 'palette' | 'newChat' | 'model' | 'settings' | 'sidebar' | 'escape';
 
 export interface KeyBinding {
   action: ShortcutAction;
@@ -23,6 +23,7 @@ export interface KeyBinding {
 export const KEY_BINDINGS: KeyBinding[] = [
   { action: 'palette', key: 'p', ctrl: true, shift: true, label: 'Ctrl+Shift+P' },
   { action: 'palette', key: 'p', alt: true, label: 'Alt+P' },
+  { action: 'newChat', key: 'n', alt: true, label: 'Alt+N' },
   { action: 'model', key: 'm', alt: true, label: 'Alt+M' },
   { action: 'settings', key: 's', alt: true, label: 'Alt+S' },
   { action: 'sidebar', key: 'b', ctrl: true, label: 'Ctrl+B' },
@@ -57,6 +58,11 @@ export const SHORTCUT_HELP: ShortcutHelp[] = [
     note: 'Firefox reserves Ctrl+Shift+P for a private window; Alt+P works everywhere.',
   },
   { keys: 'Ctrl+B / Alt+B', description: 'Toggle the session sidebar (TUI: Ctrl+B)' },
+  {
+    keys: 'Alt+N',
+    description: 'Start a new chat',
+    note: 'Also available via /new or the New chat button.',
+  },
   {
     keys: 'Alt+M',
     description: 'Open model choices',

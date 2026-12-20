@@ -1742,6 +1742,29 @@ describe('Slash commands and shortcuts', () => {
     expect(spy.lines).toContain('/context');
   });
 
+  it('starts a new chat with Alt+N when no modal is open and ignores Ctrl+N', async () => {
+    const calls = installFetch({
+      'POST /api/sessions': () => json({ session_id: null, title: '', draft: true }),
+    });
+    render(<App />);
+    await ready();
+
+    fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
+    expect(calls).not.toContain('POST /api/sessions');
+
+    fireEvent.keyDown(window, { key: 's', altKey: true });
+    await waitFor(() => expect(screen.getByTestId('settings-overlay')).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'n', altKey: true });
+    expect(calls).not.toContain('POST /api/sessions');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('settings-overlay')).toBeNull());
+
+    fireEvent.keyDown(window, { key: 'n', altKey: true });
+    await waitFor(() => expect(calls).toContain('POST /api/sessions'));
+    expect(within(screen.getByTestId('message-list')).getByRole('heading', { name: 'Syvrio', level: 1 })).toBeTruthy();
+  });
+
   it('runs /undo directly from the command palette', async () => {
     const spy = spyCommands(() =>
       commandResult({ command: 'undo', intent: 'undo', message: 'Nothing to undo.' }));

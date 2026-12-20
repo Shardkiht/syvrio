@@ -79,7 +79,7 @@ export const Sidebar = memo(function Sidebar({
           </button>
         </div>
 
-        <button type="button" className="new-chat" onMouseDown={keepComposerFocus} onClick={onNew}>
+        <button type="button" className="new-chat" onMouseDown={keepComposerFocus} onClick={onNew} title="New chat (Alt+N)">
           <PlusIcon size={24} className="new-chat-icon" />
           <span className="new-chat-label">New chat</span>
           <span className="new-chat-hint" aria-hidden="true">/new</span>
