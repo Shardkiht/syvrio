@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date
 from threading import Lock
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from syvrio.backend.modules.memory.models import (
     Assessment,
@@ -21,12 +22,8 @@ from syvrio.backend.modules.memory.models import (
 
 from ....infra.config import Config
 from ....infra.llm.catalog import (
-    cached_reasoning_levels,
     effective_context_window,
-    limit_output_tokens,
-    model_metadata,
     provider_reasoning_levels,
-    supported_params,
 )
 from ....infra.llm.client import complete
 from ....infra.security.secrets import contains_secret
@@ -34,9 +31,10 @@ from ....shared.errors import SyvrioError
 from ....shared.tokens import estimate_tokens
 from ..service.temporal import resolve_relative
 
-MAX_DREAM_OUTPUT_TOKENS = 16_000
 MESSAGE_OVERHEAD = 64
 TITLE_CONTEXT_WINDOW = 8_192
+_INPUT_RESERVE_OUTPUT = 4_000
+_FENCED_JSON_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 _PACING_LOCK = Lock()
 _LAST_CALL_AT = 0.0
@@ -63,8 +61,8 @@ def encode_payload(payload: dict) -> str:
 @dataclass(frozen=True)
 class _RequestBudget:
     window: int
-    output: int
-    minimum_output: int
+    reserve: int
+    minimum_output: int = 256
 
     @classmethod
     def for_task(cls, settings: Config, schema: type[BaseModel]) -> _RequestBudget:
@@ -77,19 +75,15 @@ class _RequestBudget:
         else:
             task_window = settings.distillation.context_window
         window = effective_context_window(settings.llm, task_window)
-        output = (
-            4000
-            if schema in (ProfileSummaryResponse, ReflectionResponse) or settings.llm.is_spark
-            else 1800
-        )
-        return cls(window, output, 2048 if settings.llm.is_spark else 256)
+        reserve = max(256, min(_INPUT_RESERVE_OUTPUT, window // 4))
+        return cls(window, reserve)
 
     def available_output(self, prompt: str, content: str) -> int:
         return self.window - estimate_tokens(prompt + content) - MESSAGE_OVERHEAD
 
     @property
     def reserved_output(self) -> int:
-        return max(self.minimum_output, min(self.output, self.window // 4))
+        return self.reserve
 
     def fits(self, prompt: str, payload: dict) -> bool:
         return self.available_output(prompt, encode_payload(payload)) >= self.reserved_output
@@ -124,30 +118,144 @@ def fitting_parts(text: str, fits: Callable[[str], bool]) -> Iterator[str]:
         start = end
 
 
-def dream_output_ceiling(config) -> int:
-    metadata = model_metadata(config.litellm_model())
-    return limit_output_tokens(metadata, MAX_DREAM_OUTPUT_TOKENS)
-
-
 FAST_REASONING_LEVELS = ("none", "disabled", "minimal", "low")
 
 
-def fast_reasoning_effort(config) -> str:
-    """后台短任务不需要思考：已知档位时取最省的，未知时按参数支持情况决定。"""
+def fast_reasoning_effort(config, *, api_key: str | None = None) -> str:
+    """标题等短任务在厂商明确声明可用低档位时降/关思考，未知时不猜档位。"""
     if config.is_spark:
         # 星火由 spark_thinking 控制思考，reasoning_effort 会被适配层丢弃。
         return ""
-    levels = cached_reasoning_levels(config)
+    levels = provider_reasoning_levels(config, api_key=api_key)
     if levels is not None:
         return next((level for level in FAST_REASONING_LEVELS if level in levels), "")
-    return "none" if "reasoning_effort" in supported_params(config.litellm_model()) else ""
+    return ""
 
 
-class DreamOutputTruncated(SyvrioError):
-    def __init__(self, used_limit: int, next_limit: int):
-        super().__init__("The model reached its output limit before finishing this Dream batch.")
-        self.used_limit = used_limit
-        self.next_limit = next_limit
+class BackgroundOutputTruncated(SyvrioError):
+    """后台模型在生成完整 JSON 前达到输出上限或返回空正文。"""
+
+
+class DreamOutputTruncated(BackgroundOutputTruncated):
+    def __init__(self, detail: str = ""):
+        message = "The model reached its output limit before finishing this Dream batch."
+        if detail:
+            message = f"{message} ({detail})"
+        super().__init__(message)
+
+
+def _usage_detail(choice, response) -> str:
+    parts = []
+    finish_reason = getattr(choice, "finish_reason", None)
+    if finish_reason:
+        parts.append(f"finish_reason={finish_reason}")
+    usage = getattr(response, "usage", None)
+    if usage is not None:
+        completion = (
+            usage.get("completion_tokens")
+            if isinstance(usage, dict)
+            else getattr(usage, "completion_tokens", None)
+        )
+        if completion is not None:
+            parts.append(f"completion_tokens={completion}")
+        details = (
+            usage.get("completion_tokens_details")
+            if isinstance(usage, dict)
+            else getattr(usage, "completion_tokens_details", None)
+        )
+        if details is not None:
+            reasoning = (
+                details.get("reasoning_tokens")
+                if isinstance(details, dict)
+                else getattr(details, "reasoning_tokens", None)
+            )
+            if reasoning is not None:
+                parts.append(f"reasoning_tokens={reasoning}")
+    return ", ".join(parts)
+
+
+def _extract_json_object(text: str) -> str:
+    stripped = text.strip()
+    if not stripped:
+        return ""
+    fenced = [block for m in _FENCED_JSON_RE.finditer(stripped) if (block := m.group(1).strip())]
+    candidates = [*fenced, stripped]
+    decoder = json.JSONDecoder()
+    for candidate in candidates:
+        pos = 0
+        while (start := candidate.find("{", pos)) != -1:
+            try:
+                value, end = decoder.raw_decode(candidate, start)
+            except json.JSONDecodeError:
+                pos = start + 1
+                continue
+            if isinstance(value, dict):
+                return candidate[start:end]
+            pos = end
+    return fenced[0] if fenced else stripped
+
+
+def _validation_error_summary(exc: ValidationError) -> str:
+    items = []
+    for err in exc.errors()[:5]:
+        loc = ".".join(str(part) for part in err.get("loc", ()))
+        msg = str(err.get("msg", ""))
+        items.append(f"{loc}: {msg}" if loc else msg)
+    return "; ".join(items)[:600]
+
+
+def _is_reasoning_effort_error(exc: Exception) -> bool:
+    if getattr(exc, "status_code", None) not in {None, 400, 422}:
+        return False
+    message = str(exc).lower()
+    return "reasoning_effort" in message or (
+        "reasoning" in message
+        and any(
+            token in message for token in ("invalid", "unsupported", "must be", "allowed", "accept")
+        )
+    )
+
+
+def _call_complete(
+    settings: Config, config, messages: list[dict], api_key: str | None, *, fast: bool
+):
+    _pace_background_request(settings.background.min_request_interval)
+    try:
+        return complete(
+            config,
+            messages,
+            response_format={"type": "json_object"},
+            api_key=api_key,
+        )
+    except Exception as exc:
+        if fast and config.reasoning_effort and _is_reasoning_effort_error(exc):
+            # 某些端点不接受推断出的低思考档位时，去掉该参数重试一次。
+            config.reasoning_effort = ""
+            _pace_background_request(settings.background.min_request_interval)
+            return complete(
+                config,
+                messages,
+                response_format={"type": "json_object"},
+                api_key=api_key,
+            )
+        raise
+
+
+def _read_choice_text(response, *, dream: bool) -> str:
+    choice = response.choices[0]
+    if getattr(choice, "finish_reason", None) == "length":
+        detail = _usage_detail(choice, response)
+        if dream:
+            raise DreamOutputTruncated(detail)
+        suffix = f" ({detail})" if detail else ""
+        raise BackgroundOutputTruncated(
+            f"The model reached its output limit before finishing the response.{suffix}"
+        )
+    message = getattr(choice, "message", None)
+    text = (getattr(message, "content", None) or "").strip()
+    if contains_secret(text):
+        raise ValueError("Background response contains credentials.")
+    return text
 
 
 def source_calendar(source: dict, text: str) -> dict:
@@ -184,52 +292,53 @@ def ask(
     payload: dict,
     schema: type[BaseModel],
     *,
-    output_limit: int | None = None,
     api_key: str | None = None,
     fast: bool = False,
 ):
     config = replace(settings.llm, num_retries=0)
     if fast:
-        # 适配层分别用 reasoning_effort 与 spark_thinking 控制两类思考。
-        config.reasoning_effort = fast_reasoning_effort(config)
+        # 仅标题等短任务按厂商声明降/关思考，其余后台记忆任务保持默认思考强度。
+        config.reasoning_effort = fast_reasoning_effort(config, api_key=api_key)
         config.spark_thinking = "disabled"
     content = encode_payload(payload)
     limits = _RequestBudget.for_task(settings, schema)
     dream = schema in (ProfileSummaryResponse, ReflectionResponse)
-    available = limits.available_output(prompt, content)
-    if dream:
-        available = min(available, dream_output_ceiling(config))
-        if (
-            output_limit
-            and not config.is_spark
-            and config.reasoning_effort
-            not in {
-                "low",
-                "minimal",
-                "none",
-                "disabled",
-            }
-        ):
-            if "low" in (provider_reasoning_levels(config) or ()):
-                config.reasoning_effort = "low"
-    budget = min(output_limit or limits.output, available)
-    if budget < limits.minimum_output:
+    if limits.available_output(prompt, content) < limits.minimum_output:
         raise ValueError("Background task exceeds the model context window.")
-    _pace_background_request(settings.background.min_request_interval)
-    response = complete(
-        config,
-        [{"role": "system", "content": prompt}, {"role": "user", "content": content}],
-        response_format={"type": "json_object"},
-        max_tokens=budget,
-        api_key=api_key,
-    )
-    choice = response.choices[0]
-    if dream and getattr(choice, "finish_reason", None) == "length":
-        # 模型可能在生成 JSON 前就将输出额度全部用于思考。
-        raise DreamOutputTruncated(budget, min(budget * 4, available))
-    text = (choice.message.content or "").strip()
-    if text.startswith("```") and text.endswith("```"):
-        text = text.partition("\n")[2].removesuffix("```").strip()
-    if contains_secret(text):
-        raise ValueError("Background response contains credentials.")
-    return schema.model_validate_json(text)
+    messages = [{"role": "system", "content": prompt}, {"role": "user", "content": content}]
+    response = _call_complete(settings, config, messages, api_key, fast=fast)
+    text = _read_choice_text(response, dream=dream)
+    if not text:
+        response = _call_complete(settings, config, messages, api_key, fast=fast)
+        text = _read_choice_text(response, dream=dream)
+        if not text:
+            detail = _usage_detail(response.choices[0], response)
+            suffix = f" ({detail})" if detail else ""
+            raise BackgroundOutputTruncated(f"The model returned an empty response.{suffix}")
+    try:
+        return schema.model_validate_json(_extract_json_object(text))
+    except ValidationError as exc:
+        instruction = (
+            "你的上一次回复未通过 JSON 结构校验，请只输出修正后的合法 JSON 对象，不要包含额外说明。\n"
+            f"校验错误：{_validation_error_summary(exc)}"
+        )
+        if limits.available_output(prompt, content + text + instruction) >= limits.minimum_output:
+            repair_messages = [
+                *messages,
+                {"role": "assistant", "content": text},
+                {"role": "user", "content": instruction},
+            ]
+        else:
+            repair_messages = [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": f"{content}\n\n{instruction}"},
+            ]
+        repaired_response = _call_complete(settings, config, repair_messages, api_key, fast=fast)
+        repaired_text = _read_choice_text(repaired_response, dream=dream)
+        if not repaired_text:
+            detail = _usage_detail(repaired_response.choices[0], repaired_response)
+            suffix = f" ({detail})" if detail else ""
+            raise BackgroundOutputTruncated(
+                f"The model returned an empty response.{suffix}"
+            ) from exc
+        return schema.model_validate_json(_extract_json_object(repaired_text))

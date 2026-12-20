@@ -129,7 +129,7 @@ def test_generated_title_only_reads_title_evidence(service, monkeypatch):
     assert not store.untitled_exchange(session.id)
 
 
-def test_title_generation_disables_thinking_and_bounds_output(service, monkeypatch):
+def test_title_generation_disables_thinking_without_max_tokens(service, monkeypatch):
     from types import SimpleNamespace
 
     from syvrio.backend.modules.memory.background import model as model
@@ -147,37 +147,70 @@ def test_title_generation_disables_thinking_and_bounds_output(service, monkeypat
 
     monkeypatch.setattr(model, "complete", complete)
     monkeypatch.setattr(titles, "request_api_key", lambda _: "local")
-    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: None)
-    monkeypatch.setattr(model, "supported_params", lambda _: ("reasoning_effort",))
+    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high"))
 
     assert titles.generate(service, "question", "answer") == "Quick title"
     config = captured["config"]
     assert config.reasoning_effort == "none"
     assert config.spark_thinking == "disabled"
-    assert captured["kwargs"]["max_tokens"] == 256
+    assert "max_tokens" not in captured["kwargs"]
     assert service.config.llm.reasoning_effort == "max"
     assert service.config.llm.spark_thinking == "enabled"
 
 
-def test_fast_reasoning_effort_follows_declared_levels(service, monkeypatch):
+def test_title_generation_retries_without_reasoning_effort_when_rejected(service, monkeypatch):
+    from types import SimpleNamespace
+
+    from syvrio.backend.modules.memory.background import model as model
+    from syvrio.backend.modules.memory.background import titles as titles
+
+    class RejectedEffortError(RuntimeError):
+        status_code = 400
+
+    seen_efforts = []
+
+    def complete(config, messages, **kwargs):
+        seen_efforts.append(config.reasoning_effort)
+        if config.reasoning_effort:
+            raise RejectedEffortError("Invalid reasoning_effort: must be low, high, or max")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"title":"Recovered"}'))]
+        )
+
+    monkeypatch.setattr(model, "complete", complete)
+    monkeypatch.setattr(titles, "request_api_key", lambda _: "local")
+    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high"))
+
+    assert titles.generate(service, "question", "answer") == "Recovered"
+    assert seen_efforts == ["none", ""]
+
+
+def test_fast_reasoning_effort_follows_declared_levels_without_guessing(service, monkeypatch):
+    from syvrio.backend.infra.config import QIANWEN_BASE_URL, LLMConfig
+    from syvrio.backend.infra.llm import catalog
     from syvrio.backend.modules.memory.background import model as model
 
     llm = service.config.llm
-    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: ("none", "high"))
+    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high"))
     assert model.fast_reasoning_effort(llm) == "none"
 
-    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: ("low", "high", "max"))
+    monkeypatch.setattr(
+        model, "provider_reasoning_levels", lambda *_a, **_kw: ("low", "high", "max")
+    )
     assert model.fast_reasoning_effort(llm) == "low"
 
-    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: ("high", "max"))
+    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: ("high", "max"))
     assert model.fast_reasoning_effort(llm) == ""
 
-    monkeypatch.setattr(model, "cached_reasoning_levels", lambda _: None)
-    monkeypatch.setattr(model, "supported_params", lambda _: ())
+    # 未知档位时绝不盲猜 "none"，避免 400 拒绝。
+    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: None)
     assert model.fast_reasoning_effort(llm) == ""
 
-    monkeypatch.setattr(model, "supported_params", lambda _: ("reasoning_effort",))
-    assert model.fast_reasoning_effort(llm) == "none"
+    # 冷缓存下千问 glm-5.3 通过 provider_reasoning_levels 拿到已知档位 "low"。
+    monkeypatch.undo()
+    monkeypatch.setattr(catalog, "_provider_catalog", lambda *args, **kwargs: {})
+    glm = LLMConfig(provider="qianwen", model="glm-5.3", base_url=QIANWEN_BASE_URL)
+    assert model.fast_reasoning_effort(glm) == "low"
 
 
 def test_missing_title_credentials_leave_history_readable(service, monkeypatch):

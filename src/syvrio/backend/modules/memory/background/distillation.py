@@ -137,10 +137,7 @@ def process(
                 continue
 
             # 原话优先完整提炼；其他证据放不下时按批复核候选，避免遗漏靠后的冲突事实。
-            # 预留复核输入空间，即使原文很短也不让提炼回复耗尽下一次调用的窗口。
-            candidates = ask(
-                settings, PROMPT, base, Result, output_limit=budget.reserved_output
-            ).memories
+            candidates = ask(settings, PROMPT, base, Result).memories
             for draft in candidates:
                 for review_input in _review_batches(references, draft, budget):
                     if stop.is_set() or busy(session_id):

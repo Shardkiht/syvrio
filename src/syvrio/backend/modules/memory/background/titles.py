@@ -64,7 +64,6 @@ def generate(service, user: str, answer: str) -> str:
         payload,
         Title,
         api_key=api_key,
-        output_limit=256,
         fast=True,
     )
     return " ".join(result.title.split())

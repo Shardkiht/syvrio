@@ -20,11 +20,9 @@ from ..prompts import DREAM_INFER_PROMPT as INFER
 from ..prompts import DREAM_PROFILE_PROMPT as PROFILE
 from ..repo.jobs import job_key, read_job, save_job
 from .model import (
-    MAX_DREAM_OUTPUT_TOKENS,
     MESSAGE_OVERHEAD,
     DreamOutputTruncated,
     ask,
-    dream_output_ceiling,
     encode_payload,
 )
 
@@ -121,12 +119,7 @@ class Dream:
         with self._active_lock:
             self._active_request = request
         try:
-            options = (
-                {"output_limit": job["retry_output_tokens"]}
-                if job.get("retry_output_tokens")
-                else {}
-            )
-            return ask(config, prompt, payload, schema, **options)
+            return ask(config, prompt, payload, schema)
         finally:
             with self._active_lock:
                 if self._active_request == request:
@@ -245,7 +238,6 @@ class Dream:
         model = config.llm.litellm_model()
         job["version"] = version
         if job.get("model") != model:
-            job.pop("retry_output_tokens", None)
             job.update(model=model, failures=0, retry_at=0)
             job.pop("error", None)
         job["window"] = window
@@ -273,8 +265,7 @@ class Dream:
                 "known": [i.text for i in existing if ids.intersection(i.source_ids)],
             }
 
-        minimum_output = 2048 if config.llm.is_spark else 256
-        reserve = min(dream_output_ceiling(config.llm), max(minimum_output, window // 4))
+        reserve = max(256, min(16_000, window // 4))
         capped = evidence[: job["cursor"][0] + max_items]
         rows, next_cursor = _next_batch(
             capped,
@@ -294,8 +285,6 @@ class Dream:
                     save_job(self.path, job)
                     return
                 # 发送前先预留，失败、中断或过期的调用仍计入预算。
-                if job.get("retry_output_tokens", 0) > MAX_DREAM_OUTPUT_TOKENS:
-                    job["retry_output_tokens"] = MAX_DREAM_OUTPUT_TOKENS
                 job["requests"] += 1
                 job["remaining_requests"] -= 1
             job["phase_total"] = len(evidence)
@@ -324,8 +313,11 @@ class Dream:
                 if rows
                 else []
             )
-            if any(not set(p.source_ids).issubset(ids) for p in proposals):
-                raise ValueError("Dream proposed evidence outside its source batch.")
+            if proposals:
+                valid = [p for p in proposals if set(p.source_ids).issubset(ids)]
+                if not valid:
+                    raise ValueError("Dream proposed evidence outside its source batch.")
+                proposals = valid
         with self.service.work.write():
             if stop.is_set() or read_job(self.path) != job:
                 return
@@ -378,9 +370,6 @@ class Dream:
                 job["state"] = "paused"
             job.update(updated_at=utc_timestamp(), failures=0, retry_at=0)
             job.pop("error", None)
-            # 本阶段的下一批沿用上次成功取得有效响应时的额度。
-            if job["phase"] != phase or job["state"] == "completed":
-                job.pop("retry_output_tokens", None)
             save_job(self.path, job)
 
     def failed(self, error: Exception, expected: str, generation: int) -> None:
@@ -401,8 +390,6 @@ class Dream:
                 if count >= 3:
                     job["state"] = "failed"
                 if isinstance(error, DreamOutputTruncated):
-                    job["retry_output_tokens"] = error.next_limit
                     job["retry_at"] = 0
-                    if not job["remaining_requests"] or error.next_limit <= error.used_limit:
-                        job["state"] = "paused"
+                    job["state"] = "paused"
                 save_job(self.path, job)
