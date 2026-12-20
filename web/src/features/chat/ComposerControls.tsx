@@ -11,7 +11,6 @@ import { catalogCacheKey, syncActiveModel, useModelCatalogCache } from '../setti
 type OpenMenu = 'model' | 'thinking' | null;
 type ModelItem = ModelSearchResponse['items'][number];
 
-const NO_THINKING_HINT = 'This model exposes no reasoning options';
 const DEFAULT_CATALOG_KEY = catalogCacheKey(false, '');
 
 function pickRecentModels(result: ModelSearchResponse): ModelItem[] {
@@ -312,70 +311,69 @@ export function ComposerControls({
         </SurfacePresence>
       </div>
 
-      <div className="composer-picker">
-        <button
-          ref={thinkTrigger}
-          type="button"
-          className="composer-chip composer-think-chip"
-          data-testid="composer-think-trigger"
-          aria-label={hasThinking ? `Reasoning effort: ${effortLabel}` : `Reasoning effort: ${NO_THINKING_HINT}`}
-          aria-haspopup={hasThinking ? 'menu' : undefined}
-          aria-expanded={hasThinking ? openMenu === 'thinking' : undefined}
-          aria-controls={hasThinking ? (openMenu === 'thinking' ? 'composer-think-menu' : undefined) : undefined}
-          aria-busy={saving === 'thinking'}
-          disabled={!hasThinking || saving !== null}
-          title={hasThinking ? undefined : NO_THINKING_HINT}
-          onClick={() => {
-            if (!hasThinking) return;
-            setOpenMenu((current) => (current === 'thinking' ? null : 'thinking'));
-          }}
-          onKeyDown={(event) => {
-            if (!hasThinking) return;
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
-              setOpenMenu('thinking');
-            }
-          }}
-        >
-          <SparkleIcon size={20} className="composer-chip-icon" />
-          {hasThinking && <span className="composer-chip-label">{effortLabel}</span>}
-          {hasThinking && <ChevronDownIcon size={14} className="composer-chip-chevron" />}
-        </button>
+      {hasThinking && (
+        <div className="composer-picker">
+          <button
+            ref={thinkTrigger}
+            type="button"
+            className="composer-chip composer-think-chip"
+            data-testid="composer-think-trigger"
+            aria-label={`Reasoning effort: ${effortLabel}`}
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'thinking'}
+            aria-controls={openMenu === 'thinking' ? 'composer-think-menu' : undefined}
+            aria-busy={saving === 'thinking'}
+            disabled={saving !== null}
+            onClick={() => {
+              setOpenMenu((current) => (current === 'thinking' ? null : 'thinking'));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                setOpenMenu('thinking');
+              }
+            }}
+          >
+            <SparkleIcon size={20} className="composer-chip-icon" />
+            <span className="composer-chip-label">{effortLabel}</span>
+            <ChevronDownIcon size={14} className="composer-chip-chevron" />
+          </button>
 
-        <SurfacePresence>
-          {openMenu === 'thinking' && hasThinking && (
-            <div
-              key="thinking-menu"
-              id="composer-think-menu"
-              ref={menuRef}
-              className="composer-popover composer-think-popover"
-              data-testid="composer-think-menu"
-              role="menu"
-              aria-label="Reasoning effort"
-              onKeyDown={handleMenuKeyDown}
-            >
-              <div className="composer-popover-title">Reasoning effort</div>
-              {options.map((value) => {
-                const label = effortDisplayLabel(value);
-                const isCurrent = currentEffort === value;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    role="menuitemradio"
-                    tabIndex={-1}
-                    aria-checked={isCurrent}
-                    onClick={() => void selectThinking(value)}
-                  >
-                    <span className="composer-popover-label">{label}</span>
-                    {isCurrent && <CheckIcon size={15} className="composer-popover-check" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </SurfacePresence>
-      </div>
+          <SurfacePresence>
+            {openMenu === 'thinking' && (
+              <div
+                key="thinking-menu"
+                id="composer-think-menu"
+                ref={menuRef}
+                className="composer-popover composer-think-popover"
+                data-testid="composer-think-menu"
+                role="menu"
+                aria-label="Reasoning effort"
+                onKeyDown={handleMenuKeyDown}
+              >
+                <div className="composer-popover-title">Reasoning effort</div>
+                {options.map((value) => {
+                  const label = effortDisplayLabel(value);
+                  const isCurrent = currentEffort === value;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      role="menuitemradio"
+                      tabIndex={-1}
+                      aria-checked={isCurrent}
+                      onClick={() => void selectThinking(value)}
+                    >
+                      <span className="composer-popover-label">{label}</span>
+                      {isCurrent && <CheckIcon size={15} className="composer-popover-check" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </SurfacePresence>
+        </div>
+      )}
     </div>
   );
 }
