@@ -2,6 +2,8 @@
 
 export interface MaintenanceJob {
   state: 'idle' | 'queued' | 'failed' | 'completed';
+  enabled?: boolean;
+  interval_hours?: number;
   cursor: number;
   start_cursor?: number;
   through?: number;
@@ -17,6 +19,7 @@ export interface MaintenanceJob {
 }
 export interface DistillationStatus {
   state: 'idle' | 'queued' | 'running' | 'failed';
+  enabled?: boolean;
   queued: number;
   failed: number;
   max_failures: number;
@@ -28,6 +31,7 @@ export interface DreamJobStatus {
   pause_reason?: string | null;
   can_run: boolean;
   enabled: boolean;
+  interval_hours?: number;
   next_at?: number | null;
   phase?: string | null;
   batch?: number;

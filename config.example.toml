@@ -39,13 +39,16 @@
 # [background]
 # min_request_interval = 1.5
 # [distillation]
+# enabled = true
 # context_window = 200000
 # chunk_max_chars = 8000
 # [maintenance]
+# enabled = true
 # context_window = 200000
 # max_shortlist = 160
 # interval_hours = 168.0
 # [dream]
+# auto_reflect = true
 # context_window = 200000
 # profile_batch_items = 300
 # profile_batch_tokens = 24000

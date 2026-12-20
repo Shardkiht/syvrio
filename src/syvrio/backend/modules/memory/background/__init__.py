@@ -6,11 +6,13 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from typing import Literal
 
 from syvrio.backend.modules.memory.models import JobKey
 from syvrio.backend.modules.memory.repo.jobs import list_jobs, pending_title_ids, read_job, save_job
 from syvrio.backend.modules.sessions import Session, SessionGateway
 
+from ....infra.config import write_config
 from ....infra.observability.diagnostics import record_event
 from ....infra.persistence.database import transaction
 from . import context_fill, distillation, titles
@@ -83,6 +85,8 @@ class BackgroundMemory:
             signal.set()
 
     def request_distillation(self, session_id: str, through: str | None = None) -> None:
+        if not self.service.config.distillation.enabled:
+            return
         distillation.request(self.sessions, session_id, through)
         self._signals["distillation"].set()
 
@@ -137,6 +141,7 @@ class BackgroundMemory:
             state = "idle"
         return {
             "state": state,
+            "enabled": self.service.config.distillation.enabled,
             "queued": queued,
             "failed": failed,
             "max_failures": max_failures,
@@ -169,6 +174,8 @@ class BackgroundMemory:
             dream["error"] = "DreamError"
         maintenance = {
             **self.maintenance.status(),
+            "enabled": self.service.config.maintenance.enabled,
+            "interval_hours": self.service.config.maintenance.interval_hours,
             "pending_count": self.service.maintenance_reviews.pending_count(),
         }
         return {
@@ -198,10 +205,55 @@ class BackgroundMemory:
                 else bool(budget) and state != "running"
             ),
             "enabled": self.service.config.chat.auto_reflect,
+            "interval_hours": self.service.config.chat.dream_auto_interval_hours,
             "next_at": self.schedule.next_at(),
         }
 
+    def update_schedule(
+        self,
+        task: Literal["dream", "maintenance", "distillation"],
+        *,
+        enabled: bool | None = None,
+        interval_hours: float | None = None,
+    ) -> dict:
+        """在线修改后台记忆任务的自动开关与运行周期，并写回 memory.toml。"""
+        config = self.service.config
+        with config._update_lock:
+            prev_dream = (config.chat.auto_reflect, config.chat.dream_auto_interval_hours)
+            prev_maint = (config.maintenance.enabled, config.maintenance.interval_hours)
+            prev_dist = config.distillation.enabled
+            try:
+                if task == "dream":
+                    if enabled is not None:
+                        config.chat.auto_reflect = enabled
+                    if interval_hours is not None:
+                        config.chat.dream_auto_interval_hours = float(interval_hours)
+                elif task == "maintenance":
+                    if enabled is not None:
+                        config.maintenance.enabled = enabled
+                    if interval_hours is not None:
+                        config.maintenance.interval_hours = float(interval_hours)
+                elif task == "distillation":
+                    if enabled is not None:
+                        config.distillation.enabled = enabled
+                config_file = self.service.paths.config_file
+                if config_file is not None:
+                    write_config(config_file, config)
+            except Exception:
+                config.chat.auto_reflect, config.chat.dream_auto_interval_hours = prev_dream
+                config.maintenance.enabled, config.maintenance.interval_hours = prev_maint
+                config.distillation.enabled = prev_dist
+                raise
+        if task == "dream":
+            self.schedule.reschedule()
+        elif task == "maintenance":
+            self.maintenance.reschedule()
+        self.wake()
+        return self.status()
+
     def _discover(self, stop: threading.Event) -> None:
+        if not self.service.config.distillation.enabled:
+            return
         for session_id in self.sessions.pending_sessions():
             if stop.is_set():
                 return
@@ -244,13 +296,16 @@ class BackgroundMemory:
                                         record_event("reflection.failed", exc)
                                 progressed = True
                 else:
-                    for path in list_jobs(self.service.paths, lane):
-                        if stop.is_set():
-                            break
-                        try:
-                            progressed |= self._step_job(lane, path, stop)
-                        except (OSError, ValueError, KeyError, TypeError) as exc:
-                            record_event("catchup.failed", exc)
+                    if lane == "distillation" and not self.service.config.distillation.enabled:
+                        pass
+                    else:
+                        for path in list_jobs(self.service.paths, lane):
+                            if stop.is_set():
+                                break
+                            try:
+                                progressed |= self._step_job(lane, path, stop)
+                            except (OSError, ValueError, KeyError, TypeError) as exc:
+                                record_event("catchup.failed", exc)
             except Exception as exc:
                 record_event("reflection.failed" if lane == "dream" else "catchup.failed", exc)
             if not progressed and not stop.is_set():

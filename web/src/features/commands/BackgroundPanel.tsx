@@ -1,15 +1,155 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { describeError } from '../../shared/errors';
-import { CheckIcon, RefreshIcon } from '../../shared/Icons';
+import { CheckIcon, ChevronDownIcon, RefreshIcon } from '../../shared/Icons';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { SurfacePresence } from '../../shared/SurfacePresence';
 import { formatLocalTimestamp } from '../../shared/time';
 import { usePageHidden } from '../../shared/usePageHidden';
 import type { BackgroundStatus, DreamJobStatus, MaintenanceJob } from '../../types';
-import { CommandDialog } from './CommandUI';
+import { CommandDialog, moveOption } from './CommandUI';
 import './background.css';
 
 const POLL_MS = 3000;
+
+const INTERVAL_PRESETS: ReadonlyArray<{ hours: number; label: string }> = [
+  { hours: 12, label: 'Every 12 hours' },
+  { hours: 24, label: 'Every day' },
+  { hours: 72, label: 'Every 3 days' },
+  { hours: 168, label: 'Every 7 days' },
+  { hours: 336, label: 'Every 14 days' },
+  { hours: 720, label: 'Every 30 days' },
+];
+
+function formatIntervalLabel(hours: number): string {
+  const preset = INTERVAL_PRESETS.find(item => item.hours === hours);
+  if (preset) return preset.label;
+  if (hours >= 24 && hours % 24 === 0) {
+    const days = hours / 24;
+    return `Every ${days} ${days === 1 ? 'day' : 'days'}`;
+  }
+  return `Every ${hours}h`;
+}
+
+function intervalOptions(current?: number): ReadonlyArray<{ hours: number; label: string }> {
+  if (!current || !Number.isFinite(current) || current <= 0) return INTERVAL_PRESETS;
+  if (INTERVAL_PRESETS.some(item => item.hours === current)) return INTERVAL_PRESETS;
+  return [...INTERVAL_PRESETS, { hours: current, label: formatIntervalLabel(current) }]
+    .sort((a, b) => a.hours - b.hours);
+}
+
+function IntervalPicker({
+  id,
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  disabled: boolean;
+  onChange: (hours: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const options = intervalOptions(value);
+  const currentLabel = formatIntervalLabel(value);
+
+  useLayoutEffect(() => {
+    if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [open]);
+
+  useEffect(() => {
+    if (disabled && open) setOpen(false);
+  }, [disabled, open]);
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  return (
+    <div
+      ref={root}
+      className="bg-interval-picker"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="bg-interval-trigger"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        disabled={disabled}
+        onClick={() => setOpen(current => !current)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <span>{currentLabel}</span>
+        <ChevronDownIcon size={14} />
+      </button>
+      <SurfacePresence>
+        {open && (
+          <div
+            key={id}
+            id={id}
+            ref={menu}
+            className="model-type-menu bg-interval-menu"
+            role="menu"
+            aria-label={label}
+            onKeyDown={event => {
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+              } else if (event.key === 'Home' || event.key === 'End') {
+                event.preventDefault();
+                items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
+              } else {
+                moveOption(event, items);
+              }
+            }}
+          >
+            {options.map(opt => (
+              <button
+                key={opt.hours}
+                type="button"
+                role="menuitemradio"
+                tabIndex={-1}
+                aria-checked={opt.hours === value}
+                onClick={() => { onChange(opt.hours); close(); }}
+              >
+                <span>{opt.label}</span>
+                {opt.hours === value && <CheckIcon size={15} />}
+              </button>
+            ))}
+          </div>
+        )}
+      </SurfacePresence>
+    </div>
+  );
+}
 
 const ERROR_TEXT: Record<string, string> = {
   DreamOutputTruncated: 'The model reached its output limit.',
@@ -109,6 +249,7 @@ export function BackgroundPanel({
   const spinTimer = useRef<number | null>(null);
   const mounted = useRef(true);
   const [busy, setBusy] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
+  const [savingTask, setSavingTask] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
   const [confirmDream, setConfirmDream] = useState(false);
   const hidden = usePageHidden();
 
@@ -175,6 +316,24 @@ export function BackgroundPanel({
     }, POLL_MS);
     return () => { ctl.abort(); window.clearInterval(timer); };
   }, [anyActive, hidden, load]);
+
+  async function updateSchedule(
+    task: 'dream' | 'maintenance' | 'distillation',
+    patch: { enabled?: boolean; interval_hours?: number },
+  ) {
+    if (savingTask !== null) return;
+    setSavingTask(task);
+    setError('');
+    try {
+      const next = await api.updateBackgroundSchedule(task, patch);
+      setStatus(next);
+      onChanged?.();
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setSavingTask(null);
+    }
+  }
 
   async function runDream() {
     if (busy) return;
@@ -333,8 +492,33 @@ export function BackgroundPanel({
                 </div>
               </div>
             )}
+            <div className="bg-schedule">
+              <button
+                type="button"
+                role="switch"
+                className="bg-switch"
+                aria-checked={dream.enabled}
+                aria-label="Automatic Dream"
+                disabled={savingTask !== null}
+                onClick={() => void updateSchedule('dream', { enabled: !dream.enabled })}
+              >
+                <span className="bg-switch-track" aria-hidden="true"><span className="bg-switch-thumb" /></span>
+                <span>Auto</span>
+              </button>
+              <div className="bg-interval">
+                <span>Interval</span>
+                <IntervalPicker
+                  id="bg-dream-interval-menu"
+                  label="Dream interval"
+                  value={dream.interval_hours ?? 168}
+                  disabled={savingTask !== null || !dream.enabled}
+                  onChange={hours => void updateSchedule('dream', { interval_hours: hours })}
+                />
+              </div>
+              {savingTask === 'dream' && <span className="bg-saving" role="status">Saving…</span>}
+            </div>
             <dl className="bg-stats">
-              <div><dt>Schedule</dt><dd>{dream.enabled ? (formatUnix(dream.next_at) ?? 'Enabled') : 'Disabled'}</dd></div>
+              <div><dt>Schedule</dt><dd>{dream.enabled ? (formatUnix(dream.next_at) ?? formatIntervalLabel(dream.interval_hours ?? 168)) : 'Disabled'}</dd></div>
               {dream.requests != null && dream.requests > 0 && <div><dt>Requests</dt><dd>{dream.requests}</dd></div>}
               {dream.remaining_requests != null && dream.state !== 'idle' && dream.state !== 'completed' && (
                 <div><dt>Budget left</dt><dd>{dream.remaining_requests}</dd></div>
@@ -385,7 +569,33 @@ export function BackgroundPanel({
                 </div>
               </div>
             )}
+            <div className="bg-schedule">
+              <button
+                type="button"
+                role="switch"
+                className="bg-switch"
+                aria-checked={maint.enabled !== false}
+                aria-label="Automatic Maintenance"
+                disabled={savingTask !== null}
+                onClick={() => void updateSchedule('maintenance', { enabled: maint.enabled === false })}
+              >
+                <span className="bg-switch-track" aria-hidden="true"><span className="bg-switch-thumb" /></span>
+                <span>Auto</span>
+              </button>
+              <div className="bg-interval">
+                <span>Interval</span>
+                <IntervalPicker
+                  id="bg-maintenance-interval-menu"
+                  label="Maintenance interval"
+                  value={maint.interval_hours ?? 168}
+                  disabled={savingTask !== null || maint.enabled === false}
+                  onChange={hours => void updateSchedule('maintenance', { interval_hours: hours })}
+                />
+              </div>
+              {savingTask === 'maintenance' && <span className="bg-saving" role="status">Saving…</span>}
+            </div>
             <dl className="bg-stats">
+              <div><dt>Schedule</dt><dd>{maint.enabled === false ? 'Disabled' : (maint.next_at && maint.next_at * 1000 > Date.now() ? formatUnix(maint.next_at) : formatIntervalLabel(maint.interval_hours ?? 168))}</dd></div>
               <div><dt>Audit</dt><dd>{maint.through != null ? `${maint.cursor} / ${maint.through}` : maint.cursor}</dd></div>
               {maint.checked != null && <div><dt>Checked</dt><dd>{maint.checked}</dd></div>}
               <div><dt>Pending</dt><dd>{maint.pending_count ?? 0}</dd></div>
@@ -394,9 +604,6 @@ export function BackgroundPanel({
               {formatUnix(maint.started_at) && <div><dt>Started</dt><dd>{formatUnix(maint.started_at)}</dd></div>}
               {maint.state === 'completed' && formatUnix(maint.completed_at) && (
                 <div><dt>Completed</dt><dd>{formatUnix(maint.completed_at)}</dd></div>
-              )}
-              {maint.next_at && maint.next_at * 1000 > Date.now() && (
-                <div><dt>{maint.state === 'failed' ? 'Next retry' : 'Next check'}</dt><dd>{formatUnix(maint.next_at)}</dd></div>
               )}
             </dl>
           </section>
@@ -429,6 +636,21 @@ export function BackgroundPanel({
                     ? `${dist.queued} session(s) queued for fact extraction.`
                     : 'All recent chats have been distilled.'}
             </p>
+            <div className="bg-schedule">
+              <button
+                type="button"
+                role="switch"
+                className="bg-switch"
+                aria-checked={dist.enabled !== false}
+                aria-label="Automatic Distillation"
+                disabled={savingTask !== null}
+                onClick={() => void updateSchedule('distillation', { enabled: dist.enabled === false })}
+              >
+                <span className="bg-switch-track" aria-hidden="true"><span className="bg-switch-thumb" /></span>
+                <span>Auto</span>
+              </button>
+              {savingTask === 'distillation' && <span className="bg-saving" role="status">Saving…</span>}
+            </div>
             <dl className="bg-stats">
               <div><dt>Queued</dt><dd>{dist.queued}</dd></div>
               {dist.failed > 0 && <div><dt>Failed</dt><dd>{dist.failed}</dd></div>}

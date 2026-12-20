@@ -98,6 +98,15 @@ export function attachmentUrl(sessionId: string, messageId: string, fileId: stri
 export const api = {
   backgroundStatus: (signal?: AbortSignal) =>
     jsonRequest<BackgroundStatus>('/api/background/status', { signal, cache: 'no-store' }),
+  updateBackgroundSchedule: (
+    task: 'dream' | 'maintenance' | 'distillation',
+    body: { enabled?: boolean; interval_hours?: number },
+  ) =>
+    jsonRequest<BackgroundStatus>(`/api/background/${task}/schedule`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(body),
+    }),
   retryDistillation: () =>
     jsonRequest<DistillationStatus>('/api/background/distillation/retry', { method: 'POST' }),
   maintenance: (after: number, signal: AbortSignal) =>
