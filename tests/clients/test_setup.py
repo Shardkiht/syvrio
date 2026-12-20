@@ -1031,7 +1031,7 @@ def _script_answers(monkeypatch, answers: list):
     """把 providers.ask/questionary 换成按脚本出队的假交互。"""
     import sys
 
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     queue = list(answers)
 
@@ -1061,7 +1061,7 @@ def test_run_setup_routes_to_search_wizard(tmp_path, monkeypatch):
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
     _script_answers(monkeypatch, ["search", "providers", "open_websearch", "back", "done"])
-    from syvrio.clients.setup import run_setup
+    from syvrio.cli.setup import run_setup
 
     result = run_setup(config_path)
     assert result["mode"] == "search"
@@ -1081,7 +1081,7 @@ def test_llm_setup_discovers_models_using_the_entered_workspace_and_key(
     tmp_path, monkeypatch, provider, model, env_name
 ):
     import syvrio.backend.infra.llm
-    from syvrio.clients import setup as providers
+    from syvrio.cli import setup as providers
 
     preset = next(item for item in PRESETS if item.key == provider)
     endpoint = "https://workspace.example.invalid/compatible-mode/v1"
@@ -1124,8 +1124,8 @@ def test_llm_setup_discovers_models_using_the_entered_workspace_and_key(
 
 
 def test_setup_uses_only_entered_or_saved_credentials(tmp_path, monkeypatch, capsys):
-    from syvrio.backend.bootstrap.lifecycle.setup import SetupSession
-    from syvrio.clients import setup as wizard
+    from syvrio.backend.modules.system import SetupSession
+    from syvrio.cli import setup as wizard
 
     preset = next(item for item in PRESETS if item.key == "spark")
     env_name = preset.api_key_env
@@ -1179,7 +1179,7 @@ def test_custom_wizard_only_defaults_to_current_credentials_for_the_same_endpoin
     import sys
     from unittest.mock import Mock
 
-    from syvrio.clients import setup as wizard
+    from syvrio.cli import setup as wizard
 
     custom = next(preset for preset in PRESETS if preset.key == "custom")
     setup = Mock()
@@ -1213,10 +1213,10 @@ def test_custom_wizard_only_defaults_to_current_credentials_for_the_same_endpoin
 
 
 def test_mcp_fetch_can_be_removed_but_not_reenabled(tmp_path, monkeypatch):
-    from syvrio.backend.bootstrap.lifecycle.setup import SetupSession
     from syvrio.backend.infra.config import FetchConfig
     from syvrio.backend.modules.search.service.fetch_router import build_fetch_registry
-    from syvrio.clients import setup as wizard
+    from syvrio.backend.modules.system import SetupSession
+    from syvrio.cli import setup as wizard
 
     config = Config(
         vault=tmp_path / "vault",
@@ -1247,7 +1247,7 @@ def test_mcp_fetch_can_be_removed_but_not_reenabled(tmp_path, monkeypatch):
 
 
 def test_search_setup_saves_key_and_enables_search_and_fetch(tmp_path, monkeypatch):
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1280,7 +1280,7 @@ def test_search_setup_saves_key_and_enables_search_and_fetch(tmp_path, monkeypat
 
 
 def test_search_setup_enables_optional_provider_anonymously(tmp_path, monkeypatch):
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1301,7 +1301,7 @@ def test_search_setup_enables_optional_provider_anonymously(tmp_path, monkeypatc
 def test_search_setup_configures_searxng_without_key(tmp_path, monkeypatch):
     import tomllib
 
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1328,8 +1328,8 @@ def test_search_setup_configures_searxng_without_key(tmp_path, monkeypatch):
 
 
 def test_setup_refuses_to_enable_local_services_that_are_not_ready(tmp_path, monkeypatch):
-    from syvrio.backend.bootstrap.lifecycle.setup import SetupSession
     from syvrio.backend.modules.search.service import settings as search_settings
+    from syvrio.backend.modules.system import SetupSession
 
     config = Config(vault=tmp_path / "vault")
     setup = SetupSession(config, tmp_path / "syvrio.toml")
@@ -1357,7 +1357,7 @@ def test_setup_refuses_to_enable_local_services_that_are_not_ready(tmp_path, mon
 
 
 def test_search_setup_clears_optional_key_back_to_anonymous(tmp_path, monkeypatch):
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1375,7 +1375,7 @@ def test_search_setup_clears_optional_key_back_to_anonymous(tmp_path, monkeypatc
 
 
 def test_search_setup_refuses_enable_without_key(tmp_path, monkeypatch):
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1393,7 +1393,7 @@ def test_search_setup_refuses_enable_without_key(tmp_path, monkeypatch):
 
 
 def test_search_setup_updates_existing_key(tmp_path, monkeypatch):
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1409,7 +1409,7 @@ def test_search_setup_updates_existing_key(tmp_path, monkeypatch):
 
 def test_search_setup_adjusts_provider_order(tmp_path, monkeypatch):
     from syvrio.backend.infra.persistence.settings import write_setting
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1440,7 +1440,7 @@ def test_search_setup_adjusts_provider_order(tmp_path, monkeypatch):
 
 
 def test_search_setup_search_and_fetch_independent(tmp_path, monkeypatch):
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1468,7 +1468,7 @@ def test_search_setup_search_and_fetch_independent(tmp_path, monkeypatch):
 def test_llm_setup_can_enter_a_model_manually_when_api_discovery_is_unavailable(
     tmp_path, monkeypatch
 ):
-    from syvrio.clients import setup as providers_module
+    from syvrio.cli import setup as providers_module
 
     config_path = tmp_path / "service.toml"
     config_path.write_text("", encoding="utf-8")
@@ -1500,7 +1500,7 @@ def test_search_pause_menu_lists_only_paused_providers_and_resumes(tmp_path, mon
     from syvrio.backend.infra.config import Config
     from syvrio.backend.modules.search.models import ProviderError
     from syvrio.backend.modules.search.repo.pauses import ProviderPauses
-    from syvrio.clients import setup as module
+    from syvrio.cli import setup as module
 
     config = Config(vault=tmp_path / "vault")
     path = tmp_path / "service.toml"

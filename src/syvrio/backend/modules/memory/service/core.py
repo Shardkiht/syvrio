@@ -8,6 +8,8 @@ from itertools import zip_longest
 from pathlib import Path
 from uuid import uuid4
 
+from syvrio.backend.infra.base.errors import ErrorMessage, SyvrioError
+from syvrio.backend.infra.base.time import utc_timestamp
 from syvrio.backend.infra.persistence.paths import validate_paths
 from syvrio.backend.modules.memory.models import (
     Candidate,
@@ -25,35 +27,27 @@ from syvrio.backend.modules.memory.models import (
     TimeRange,
     pending_view,
 )
-from syvrio.backend.modules.retrieval import (
-    Embedder,
-    HybridRetriever,
-    KeywordRetriever,
-    LocalEmbedder,
-    Retriever,
-    VectorRetriever,
-)
 from syvrio.backend.modules.sessions import open_session_query
 
 from ....infra.config import Config, LLMConfig, RetrievalConfig, load_config, resolve_config_path
 from ....infra.llm import LiteLLMEmbedder
 from ....infra.persistence.work import VaultWork
 from ....infra.security.secrets import contains_secret
-from ....shared.errors import ErrorMessage, SyvrioError
-from ....shared.time import utc_timestamp
-from ..repo.audit import AuditLog
+from ..protocols import Embedder, Retriever
 from ..repo.inference import InferenceStore, source_version
 from ..repo.jobs import enqueue_context_fill
 from ..repo.maintenance_review import MaintenanceReviews
 from ..repo.queue import PendingQueue
-from ..repo.reflection import ProfileReader
 from ..repo.store import (
     STATUS_ACTIVE,
     STATUS_DEPRECATED,
+    AuditLog,
     MemorySnapshot,
     MemoryStore,
+    ProfileReader,
     normalize_text,
 )
+from ..retrieval import HybridRetriever, KeywordRetriever, LocalEmbedder, VectorRetriever
 from .extractor import ImportExtractor
 from .temporal import date_bounds, matches_context
 

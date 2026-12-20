@@ -22,18 +22,17 @@ def create_app(
     static_dir: Path | None = None,
 ) -> FastAPI:
     """通过常驻后端提供 API，并由网关提供静态页面。"""
-    from ...backend.bootstrap.lifecycle.endpoint import client_paths, connect
-    from ...backend.infra.system.lease import discover
+    from syvrio.backend.entries.local.client import connect_resident, discover_resident
+
     from .gateway import create_gateway
 
-    paths = client_paths(config_path)
-    base, token = connect(paths)
+    base, token = connect_resident(config_path)
     return create_gateway(
         base,
         host,
         allowed_hosts,
         static_dir=static_dir,
-        locate=lambda: discover(paths),
+        locate=lambda: discover_resident(config_path),
         token=token,
     )
 

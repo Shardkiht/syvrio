@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.observability.diagnostics import record_event
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.search.models import (
@@ -11,7 +12,6 @@ from syvrio.backend.modules.search.models import (
     ProviderPause,
     SearchFailure,
 )
-from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..service.providers.catalog import PROVIDERS
 

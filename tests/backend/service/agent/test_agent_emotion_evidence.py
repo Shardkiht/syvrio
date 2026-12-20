@@ -1,7 +1,7 @@
 import pytest
 
-from syvrio.backend.modules.agent.service.evidence import RecallContext
-from syvrio.backend.modules.agent.service.tools import build_tools
+from syvrio.backend.modules.chat.service.evidence import RecallContext
+from syvrio.backend.modules.chat.service.tools import build_tools
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.agent
@@ -89,7 +89,7 @@ def test_pending_accepts_only_emotions_from_actually_read_attachment_pages(
     page = read_page(sessions, session, tools, "attachment-A")
     assert page["next_offset"] and "满怀期待" in page["text"] and "深感遗憾" not in page["text"]
     monkeypatch.setattr(
-        "syvrio.backend.modules.agent.service.file_tools.read_document",
+        "syvrio.backend.modules.chat.service.file_tools.read_document",
         lambda *_: pytest.fail("reopened attachment"),
     )
     data = reviewed_write(

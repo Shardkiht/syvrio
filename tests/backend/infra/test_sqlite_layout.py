@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import RuntimeBindingError, bind_runtime, validate_paths
 from syvrio.backend.modules.memory.models import MemoryContext
 from syvrio.backend.modules.memory.repo.store import MemoryStore
-from syvrio.backend.shared.paths import SyvrioPaths
 
 
 def test_index_inputs_and_pending_are_independent(service):
@@ -43,7 +43,7 @@ def test_relative_topics_disambiguate_equal_stems(tmp_path):
 
 
 def test_runtime_binding_preserves_paired_state_and_refuses_another_vault(tmp_path):
-    from syvrio.backend.bootstrap.lifecycle.maintenance import prepare_vault_runtime
+    from syvrio.backend.modules.system import prepare_vault_runtime
 
     paths = SyvrioPaths(tmp_path / "first", tmp_path / "runtime")
     marker = paths.state_dir / "vault-binding.json"

@@ -12,15 +12,30 @@ from uuid import uuid4
 
 import httpx
 
+from syvrio.backend.modules.contracts import (
+    MAX_DOCUMENT_BYTES,
+    ErrorCode,
+    ErrorMessage,
+    SyvrioError,
+    client_paths,
+    connect,
+    discover,
+)
 from syvrio.backend.modules.memory import Entry, Inference, MemoryDraft, PendingItem, RecallEntry
-
-from ...bootstrap.lifecycle.endpoint import client_paths, connect
-from ...infra.persistence.documents import MAX_DOCUMENT_BYTES
-from ...shared.errors import ErrorCode, ErrorMessage, SyvrioError
 
 
 class ResidentRequestError(SyvrioError, ValueError):
     """常驻服务返回的可向用户展示的请求错误。"""
+
+
+def connect_resident(config: Path | None = None) -> tuple[str, str]:
+    """发现或按需拉起对应配置的本地常驻后端，返回 (base_url, token)。"""
+    return connect(client_paths(config))
+
+
+def discover_resident(config: Path | None = None) -> tuple[str, str] | None:
+    """探测已运行的本地常驻后端，不启动新进程。"""
+    return discover(client_paths(config))
 
 
 class ResidentClient:

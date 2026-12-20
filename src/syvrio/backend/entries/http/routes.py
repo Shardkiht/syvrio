@@ -13,21 +13,26 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Lifespan
 
+from syvrio.backend.entries.commands.catalog import parse_command
 from syvrio.backend.entries.mcp.writes import MCPWrites
-from syvrio.backend.infra.llm.models import ModelType
-from syvrio.backend.modules.agent import register_agent_routes
+from syvrio.backend.modules.chat import register_agent_routes
+from syvrio.backend.modules.contracts import (
+    APIError,
+    ConfigError,
+    ConfigWriteError,
+    ConversationError,
+    ErrorCode,
+    ErrorMessage,
+    ModelType,
+    UnknownOperationError,
+    record_event,
+    view_key,
+)
 from syvrio.backend.modules.memory import register_memory_routes
 from syvrio.backend.modules.search import register_search_routes
 from syvrio.backend.modules.sessions import register_sessions_routes
-from syvrio.backend.modules.updates import register_update_routes
-from syvrio.backend.modules.vault import register_vault_routes
-from syvrio.backend.shared.command_catalog import parse_command
+from syvrio.backend.modules.system import register_update_routes
 
-from ...infra.config import ConfigError, ConfigWriteError
-from ...infra.observability.diagnostics import record_event
-from ...infra.persistence.errors import ConversationError
-from ...shared.errors import ErrorCode, ErrorMessage, UnknownOperationError
-from ...shared.http_contracts import APIError, view_key
 from .api_channel import APIChannel
 from .http import error_response, guard_hosts
 from .models import (
@@ -209,11 +214,6 @@ def create_api(
         work=owner.service.work,
         maintenance_reviews=owner.service.maintenance_reviews,
         background=owner.background,
-    )
-
-    register_vault_routes(
-        app,
-        paths=owner.service.paths,
     )
 
     register_sessions_routes(

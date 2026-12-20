@@ -2,6 +2,22 @@
 
 from __future__ import annotations
 
+from pydantic import Base64Bytes, BaseModel, ConfigDict
+
+from syvrio.backend.entries.commands.catalog import (
+    SLASH_COMMANDS,
+    SLASH_SUBCOMMANDS,
+    parse_command,
+    slash_matches,
+)
+from syvrio.backend.modules.contracts import (
+    SUPPORTED_SUFFIXES,
+    AttachmentPolicy,
+    ErrorMessage,
+    SyvrioError,
+    WebShareConfig,
+    record_event,
+)
 from syvrio.backend.modules.memory import (
     Entry,
     Inference,
@@ -11,18 +27,18 @@ from syvrio.backend.modules.memory import (
     PendingItem,
     RecallEntry,
 )
-from syvrio.backend.modules.updates import ProgressCallback, UpdateProgress
-from syvrio.backend.shared.command_catalog import (
-    SLASH_COMMANDS,
-    SLASH_SUBCOMMANDS,
-    parse_command,
-    slash_matches,
-)
+from syvrio.backend.modules.sessions import SESSION_ID_RE
+from syvrio.backend.modules.system import ProgressCallback, UpdateProgress
 
-from ...infra.config import WebShareConfig as WebShareConfig
-from ...infra.persistence.attachment_policy import AttachmentPolicy
-from ...infra.persistence.documents import SUPPORTED_SUFFIXES
-from ...infra.persistence.paths import SESSION_ID_RE
+
+class UploadedImportDocument(BaseModel):
+    """本地导入接口的单条上传记录（NDJSON 行）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    content: Base64Bytes = b""
+    read_error: str = ""
+
 
 __all__ = [
     "SLASH_COMMANDS",
@@ -34,11 +50,16 @@ __all__ = [
     "SESSION_ID_RE",
     "ProgressCallback",
     "UpdateProgress",
+    "UploadedImportDocument",
     "Entry",
+    "ErrorMessage",
     "Inference",
     "MemoryContext",
     "MemoryCorrection",
     "MemoryDraft",
     "PendingItem",
     "RecallEntry",
+    "SyvrioError",
+    "WebShareConfig",
+    "record_event",
 ]

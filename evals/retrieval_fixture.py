@@ -9,10 +9,10 @@ from contextlib import contextmanager
 from importlib.metadata import version
 from unittest.mock import patch
 
+from syvrio.backend.infra.base.time import parse_timestamp
+from syvrio.backend.infra.base.tokens import estimate_tokens
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.shared.time import parse_timestamp
-from syvrio.backend.shared.tokens import estimate_tokens
 
 if __package__:
     from .retrieval_metrics import RankedResults
@@ -23,7 +23,7 @@ MODEL = "BAAI/bge-small-zh-v1.5"
 
 
 def run_metadata(method: str) -> dict:
-    from syvrio.backend.shared.tokens import _encoding
+    from syvrio.backend.infra.base.tokens import _encoding
 
     packages = {"fastembed", "onnxruntime", "numpy"} if method == "hybrid" else set()
     encoding = _encoding()

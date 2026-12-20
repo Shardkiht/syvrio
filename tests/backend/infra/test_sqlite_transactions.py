@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.backup import assemble
 from syvrio.backend.infra.persistence.database import (
     APPLICATION_ID,
@@ -21,7 +22,6 @@ from syvrio.backend.modules.memory.repo.jobs import read_job
 from syvrio.backend.modules.memory.repo.store import MemoryStore
 from syvrio.backend.modules.memory.service.turn_undo import TurnJournal, TurnUndoError
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.shared.paths import SyvrioPaths
 
 
 def test_schema_empty_reopen_and_refuse_foreign_database(tmp_path):
@@ -151,7 +151,7 @@ def test_backup_restores_profile_jobs_and_session(service, tmp_path):
     restore = assemble(backup, tmp_path / "restored", restore=True)
     paths = SyvrioPaths(restore, tmp_path / "fresh-runtime")
     assert MemoryStore(paths).find(source.id) == source
-    from syvrio.backend.modules.memory.repo.reflection import ProfileReader
+    from syvrio.backend.modules.memory.repo.store import ProfileReader
 
     assert ProfileReader(paths).read_text() == "profile"
     assert SessionStore(paths).exists(session.id)

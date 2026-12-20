@@ -7,10 +7,10 @@ from threading import Barrier
 
 import pytest
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence import database
 from syvrio.backend.modules.memory.background import distillation as distillation
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.shared.paths import SyvrioPaths
 
 pytestmark = pytest.mark.agent
 

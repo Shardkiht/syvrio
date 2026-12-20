@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.config import (
     Config,
     ConfigError,
@@ -23,7 +24,6 @@ from syvrio.backend.infra.config import (
     update_search_routing,
 )
 from syvrio.backend.infra.security.credentials import delete_api_key, save_api_key
-from syvrio.backend.shared.paths import SyvrioPaths
 
 from ..models import (
     ProviderSpec,

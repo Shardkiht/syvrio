@@ -6,7 +6,7 @@ import secrets
 from datetime import date
 from typing import Any
 
-from ...shared.time import (
+from syvrio.backend.infra.base.time import (
     format_prompt_timestamp,
     parse_timestamp,
     serialize_timestamp,

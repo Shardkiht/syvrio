@@ -4,7 +4,7 @@ import secrets
 import threading
 from collections import OrderedDict
 
-from syvrio.backend.modules.agent import RecallContext
+from syvrio.backend.modules.chat import RecallContext
 from syvrio.backend.modules.memory import MemoryCorrection, MemoryDraft
 
 

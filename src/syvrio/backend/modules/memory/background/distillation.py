@@ -15,7 +15,14 @@ from ..prompts import DISTILL_PROMPT as PROMPT
 from ..prompts import DISTILL_REVIEW_PROMPT as REVIEW_PROMPT
 from ..repo.store import normalize_text
 from ..service.extractor import grounded_context, split_chunks
-from .model import _RequestBudget, ask, encode_payload, fitting_parts, source_calendar
+from .model import (
+    _RequestBudget,
+    ask,
+    encode_payload,
+    fitting_parts,
+    source_calendar,
+    verification_scope,
+)
 
 
 def request(sessions: SessionGateway, session_id: str, through: str | None) -> None:
@@ -132,21 +139,22 @@ def process(
                 "earlier": [draft.text for draft in proposed],
             }
             payload = {**base, **references}
-            if budget.fits(PROMPT, payload):
-                proposed.extend(ask(settings, PROMPT, payload, Result).memories)
-                continue
+            with verification_scope(service.paths):
+                if budget.fits(PROMPT, payload):
+                    proposed.extend(ask(settings, PROMPT, payload, Result).memories)
+                    continue
 
-            # 原话优先完整提炼；其他证据放不下时按批复核候选，避免遗漏靠后的冲突事实。
-            candidates = ask(settings, PROMPT, base, Result).memories
-            for draft in candidates:
-                for review_input in _review_batches(references, draft, budget):
-                    if stop.is_set() or busy(session_id):
-                        return False
-                    review = ask(settings, REVIEW_PROMPT, review_input, Review)
-                    if review.exclude:
-                        break
-                else:
-                    proposed.append(draft)
+                # 原话优先完整提炼；其他证据放不下时按批复核候选，避免遗漏靠后的冲突事实。
+                candidates = ask(settings, PROMPT, base, Result).memories
+                for draft in candidates:
+                    for review_input in _review_batches(references, draft, budget):
+                        if stop.is_set() or busy(session_id):
+                            return False
+                        review = ask(settings, REVIEW_PROMPT, review_input, Review)
+                        if review.exclude:
+                            break
+                    else:
+                        proposed.append(draft)
     # 模型提案的重复检查复用召回快照；提交时再核对版本。
     known = (
         {normalize_text(fact.text) for fact in service.store.snapshot().records}

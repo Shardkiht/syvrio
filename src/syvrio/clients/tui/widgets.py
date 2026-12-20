@@ -28,10 +28,10 @@ from textual.style import Style
 from textual.visual import RenderOptions, RichVisual
 from textual.widgets import Button, Input, Label, ListItem, ListView, Static
 
-from syvrio.backend.shared.command_catalog import SLASH_COMMANDS, slash_matches
+from syvrio.backend.entries.commands.catalog import SLASH_COMMANDS, slash_matches
+from syvrio.backend.entries.local.contracts import record_event
 
-from ...backend.infra.observability.diagnostics import record_event
-from ...backend.shared.time import format_local_timestamp
+from ..ui import format_local_timestamp
 from .theme import MARKDOWN_THEME
 
 ASSISTANT_NAME = "Syvrio"

@@ -6,7 +6,6 @@ from collections import Counter, defaultdict
 from math import log1p
 
 from syvrio.backend.modules.memory.models import MAX_CANDIDATES, Assessment, Shortlist
-from syvrio.backend.modules.retrieval import KeywordRetriever, tokenize
 
 from ....infra.observability.diagnostics import record_event
 from ....infra.persistence import audit
@@ -20,6 +19,7 @@ from ..repo.jobs import (
     read_job,
     save_job,
 )
+from ..retrieval import KeywordRetriever, tokenize
 from ..service.temporal import date_bounds
 from . import model
 
@@ -258,15 +258,16 @@ class Maintenance:
                     "context": e.context.model_dump(exclude_none=True) if e.context else {},
                 }
 
-            result = model.ask(
-                self.service.config,
-                PROMPT,
-                {
-                    "target": evidence(target),
-                    "candidates": [evidence(e) for e in candidates.values()],
-                },
-                Assessment,
-            )
+            with model.verification_scope(self.service.paths):
+                result = model.ask(
+                    self.service.config,
+                    PROMPT,
+                    {
+                        "target": evidence(target),
+                        "candidates": [evidence(e) for e in candidates.values()],
+                    },
+                    Assessment,
+                )
             suggestions = result.suggestions
             ids = [s.candidate_id for s in suggestions]
             if len(set(ids)) != len(ids) or set(ids) - candidates.keys():

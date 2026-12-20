@@ -8,6 +8,8 @@ from heapq import merge
 from itertools import islice
 from pathlib import Path
 
+from syvrio.backend.infra.base.errors import ErrorMessage
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.attachments import AttachmentBatch
 from syvrio.backend.infra.persistence.database import transaction, transaction_mode
 from syvrio.backend.infra.persistence.documents import DocumentError
@@ -17,9 +19,7 @@ from syvrio.backend.infra.persistence.session_indexes import (
     TOOL_PREVIEW_SIZE,
     search_signature,
 )
-from syvrio.backend.shared.paths import SyvrioPaths
 
-from ....shared.errors import ErrorMessage
 from ..models import HistoryWindow, Session, first_title_exchange
 
 

@@ -53,7 +53,7 @@ jobs:
       - run: uv run syvrio --help
       - run: uv run syvrio --version
       - run: uv run python -m syvrio --version
-      - run: uv run python -c "import syvrio; from syvrio.clients.cli import app"
+      - run: uv run python -c "import syvrio; from syvrio.cli import app"
       - name: Test packaged wheel
         run: |
           uv venv /tmp/syvrio-wheel
@@ -115,7 +115,7 @@ jobs:
       - run: uv run --frozen syvrio --help
       - run: uv run --frozen syvrio --version
       - run: uv run --frozen python -m syvrio --version
-      - run: uv run --frozen python -c "import syvrio; from syvrio.clients.cli import app"
+      - run: uv run --frozen python -c "import syvrio; from syvrio.cli import app"
       - name: Test packaged wheel
         shell: pwsh
         run: |

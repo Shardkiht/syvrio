@@ -23,8 +23,8 @@ from syvrio.backend.infra.config import (
     SearchConfig,
 )
 from syvrio.backend.infra.llm.models import AssistantTurn
-from syvrio.backend.modules.agent.service.runtime import AgentRuntime
-from syvrio.backend.modules.agent.service.tools import build_tools
+from syvrio.backend.modules.chat.service.runtime import AgentRuntime
+from syvrio.backend.modules.chat.service.tools import build_tools
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 

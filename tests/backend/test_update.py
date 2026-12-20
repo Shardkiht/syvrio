@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from syvrio.backend.modules.updates import installer as update
+from syvrio.backend.modules.system import update_installer as update
 
 pytestmark = pytest.mark.cli
 

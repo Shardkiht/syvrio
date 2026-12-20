@@ -6,8 +6,9 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from ...shared.paths import SyvrioPaths
-from ...shared.time import utc_timestamp
+from syvrio.backend.infra.base.paths import SyvrioPaths
+from syvrio.backend.infra.base.time import utc_timestamp
+
 from .database import database_path, encode, transaction
 
 

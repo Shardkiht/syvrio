@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from syvrio.backend.infra.persistence.errors import ConversationError
-from syvrio.backend.shared.errors import ErrorCode, ErrorMessage
-from syvrio.backend.shared.http_contracts import (
+from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
+from syvrio.backend.infra.base.http_contracts import (
     CONVERSATION_DEFAULT_STATUS,
     CONVERSATION_STATUS,
     APIError,
 )
+from syvrio.backend.infra.persistence.errors import ConversationError
 
 EXPECTED_STATUS = {
     ErrorCode.INVALID_REQUEST: 422,

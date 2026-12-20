@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import pytest
 
+from syvrio.backend.infra.base.tokens import estimate_messages_tokens
 from syvrio.backend.infra.config import ChatConfig, LLMConfig
 from syvrio.backend.infra.persistence import new_message_id, transcript
-from syvrio.backend.modules.agent.service.context import (
+from syvrio.backend.modules.chat.service.context import (
     SUMMARY_TEMPLATE,
     ContextManager,
     records_to_messages,
 )
-from syvrio.backend.modules.agent.service.summarizer import LLMSummarizer
+from syvrio.backend.modules.chat.service.summarizer import LLMSummarizer
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.shared.tokens import estimate_messages_tokens
 
 pytestmark = pytest.mark.agent
 
@@ -52,7 +52,7 @@ def test_long_text_token_counts_match_the_serial_wire_format(monkeypatch, offlin
 
     import tiktoken
 
-    from syvrio.backend.shared import tokens
+    from syvrio.backend.infra.base import tokens
 
     # 固定小词表让原生分词和离线退化都能验证，不需要下载编码表。
     encoding = (
@@ -298,7 +298,7 @@ def test_compaction_summarizes_inserted_input_with_its_root_turn(tmp_path):
 
 
 def test_followup_summary_keeps_current_attachments_and_inserted_input(tmp_path):
-    from syvrio.backend.modules.agent.service.context import records_to_messages
+    from syvrio.backend.modules.chat.service.context import records_to_messages
 
     store = SessionStore(tmp_path)
     session = store.create()
@@ -341,7 +341,7 @@ def test_followup_summary_keeps_current_attachments_and_inserted_input(tmp_path)
 
 
 def test_local_summary_uses_the_same_budget_for_tool_records():
-    from syvrio.backend.modules.agent.service.summarizer import fallback_summary
+    from syvrio.backend.modules.chat.service.summarizer import fallback_summary
 
     source = "工具 search：" + "reference " * 30 + "https://example.org/source"
     assert fallback_summary("", source, 500) == source
@@ -377,7 +377,7 @@ def test_summary_requests_cover_full_evicted_history_within_turn_budget(tmp_path
             choices=[SimpleNamespace(message=SimpleNamespace(content=f"合成摘要 {len(chunks)}"))]
         )
 
-    monkeypatch.setattr("syvrio.backend.modules.agent.service.summarizer.complete", complete)
+    monkeypatch.setattr("syvrio.backend.modules.chat.service.summarizer.complete", complete)
     plan = manager.prepare(session, "系统", "继续", current_id="new")
     assert 1 < len(chunks) <= 8 and "".join(chunks) == source
     assert all(used <= manager.input_budget for used, _ in sizes)
@@ -419,7 +419,7 @@ def test_summary_fallback_keeps_previous_and_new_tail(tmp_path, monkeypatch, fai
             raise TimeoutError("synthetic timeout")
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=""))])
 
-    monkeypatch.setattr("syvrio.backend.modules.agent.service.summarizer.complete", fail)
+    monkeypatch.setattr("syvrio.backend.modules.chat.service.summarizer.complete", fail)
     plan = manager.prepare(session, "sys", "next")
     assert len(calls) == (0 if failure == "tiny" else 1)
     assert all(used <= manager.input_budget for used in calls)
@@ -447,7 +447,7 @@ def test_summary_request_limit_preserves_recent_and_remaining_material(monkeypat
             choices=[SimpleNamespace(message=SimpleNamespace(content="已处理的合成内容"))]
         )
 
-    monkeypatch.setattr("syvrio.backend.modules.agent.service.summarizer.complete", complete)
+    monkeypatch.setattr("syvrio.backend.modules.chat.service.summarizer.complete", complete)
     result = LLMSummarizer(LLMConfig()).summarize(
         "此前合成背景",
         "用户：合成开头。" + "持续的历史记录。" * 600 + "合成尾部。",
@@ -710,9 +710,9 @@ def test_compaction_skips_messages_before_the_distillation_cursor(tmp_path):
 def test_user_prompt_timestamps_reuse_persisted_at_and_keep_system_static(tmp_path):
     from datetime import timedelta, timezone
 
-    from syvrio.backend.modules.agent.service.context import format_user_content, record_to_message
-    from syvrio.backend.modules.agent.service.prompts import build_runtime_system_prompt
-    from syvrio.backend.shared.time import format_prompt_timestamp
+    from syvrio.backend.infra.base.time import format_prompt_timestamp
+    from syvrio.backend.modules.chat.service.context import format_user_content, record_to_message
+    from syvrio.backend.modules.chat.service.prompts import build_runtime_system_prompt
 
     tz_sh = timezone(timedelta(hours=8))
     tz_neg = timezone(timedelta(hours=-5, minutes=-30))

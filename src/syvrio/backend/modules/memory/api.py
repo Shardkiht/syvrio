@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+from threading import Lock
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
-from syvrio.backend.shared.http_contracts import APIError
+from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
+from syvrio.backend.infra.base.http_contracts import APIError
+from syvrio.backend.infra.base.tokens import estimate_tokens
 
 from ...infra.config import ConfigError
 from ...infra.persistence.work import VaultWork
-from ...shared.errors import ErrorCode, ErrorMessage
 from .models import ReviewDecision
 from .repo.maintenance_review import MaintenanceReviews, ReviewConflict
+from .repo.soul import (
+    DEFAULT_PERSONA,
+    SOUL_MAX_TOKENS,
+    read_soul_document,
+    save_soul_document,
+)
 from .service.core import MemoryRevisionConflict, MemoryTargetError
 
 if TYPE_CHECKING:
@@ -60,6 +68,32 @@ class BackgroundScheduleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool | None = None
     interval_hours: float | None = Field(default=None, gt=0, le=87600)
+
+
+class SoulDocument(BaseModel):
+    text: str
+    exists: bool
+    default_text: str
+    tokens: int
+    max_tokens: int
+    truncated: bool
+
+
+class SaveSoulRequest(BaseModel):
+    text: str = Field(max_length=200_000)
+    confirmed: StrictBool
+
+
+def _build_soul_document(text: str, exists: bool) -> SoulDocument:
+    tokens = estimate_tokens(text.strip()) if text.strip() else 0
+    return SoulDocument(
+        text=text,
+        exists=exists,
+        default_text=DEFAULT_PERSONA,
+        tokens=tokens,
+        max_tokens=SOUL_MAX_TOKENS,
+        truncated=tokens > SOUL_MAX_TOKENS,
+    )
 
 
 def register_memory_routes(
@@ -307,3 +341,28 @@ def register_memory_routes(
             raise APIError(
                 ErrorCode.NOT_FOUND, ErrorMessage.THIS_CANDIDATE_IS_NO_LONGER_PENDING, 404
             ) from exc
+
+    soul_lock = Lock()
+    soul_paths = memory.service.paths
+
+    @app.get("/api/soul", response_model=SoulDocument, tags=["web"])
+    def read_soul() -> SoulDocument:
+        with soul_lock:
+            try:
+                text, exists = read_soul_document(soul_paths)
+            except ValueError as exc:
+                raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc
+        return _build_soul_document(text, exists)
+
+    @app.put("/api/soul", response_model=SoulDocument, tags=["web"])
+    def write_soul(body: SaveSoulRequest) -> SoulDocument:
+        if not body.confirmed:
+            raise APIError(
+                ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_SAVING_SOUL, 409
+            )
+        with soul_lock:
+            try:
+                saved = save_soul_document(soul_paths, body.text)
+            except ValueError as exc:
+                raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc
+        return _build_soul_document(saved, True)

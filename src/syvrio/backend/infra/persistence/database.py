@@ -14,10 +14,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from syvrio.backend.infra.base.errors import SyvrioError
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import same_storage_path
-from syvrio.backend.shared.paths import SyvrioPaths
-
-from ...shared.errors import SyvrioError
 
 
 @dataclass

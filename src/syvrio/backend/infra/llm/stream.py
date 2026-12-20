@@ -7,9 +7,9 @@ import json
 import time
 from urllib.parse import urlsplit
 
+from syvrio.backend.infra.base.errors import SyvrioError
 from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall, Usage
 
-from ...shared.errors import SyvrioError
 from ..config import LLMConfig
 from ..observability.latency import mark_model
 

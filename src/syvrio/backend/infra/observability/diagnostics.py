@@ -13,9 +13,10 @@ from pathlib import Path
 from queue import Full, Queue
 from threading import RLock, current_thread
 
+from syvrio.backend.infra.base.time import serialize_timestamp, utc_now
+from syvrio.backend.infra.base.tokens import set_degraded_hook
+
 from .... import __version__
-from ...shared.time import serialize_timestamp, utc_now
-from ...shared.tokens import set_degraded_hook
 
 _EVENTS = frozenset(
     {

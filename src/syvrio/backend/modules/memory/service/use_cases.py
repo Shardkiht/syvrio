@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sized
 from pathlib import Path
 
+from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.modules.memory.models import (
     ImportChunkProgress,
     ImportDocument,
@@ -17,7 +18,27 @@ from syvrio.backend.modules.memory.models import (
 )
 
 from ....infra.persistence.documents import DocumentError, read_document
-from ....shared.errors import ErrorMessage
+from ..repo.soul import (
+    DEFAULT_PERSONA as DEFAULT_PERSONA,
+)
+from ..repo.soul import (
+    SOUL_MAX_TOKENS as SOUL_MAX_TOKENS,
+)
+from ..repo.soul import (
+    ensure_soul_initialized as ensure_soul_initialized,
+)
+from ..repo.soul import (
+    is_vault_initialized as is_vault_initialized,
+)
+from ..repo.soul import (
+    load_persona as load_persona,
+)
+from ..repo.soul import (
+    read_soul_document as read_soul_document,
+)
+from ..repo.soul import (
+    save_soul_document as save_soul_document,
+)
 from .core import MemoryService
 from .extractor import split_chunks
 

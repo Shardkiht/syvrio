@@ -11,6 +11,7 @@ from threading import Event
 import pytest
 
 from syvrio.backend.infra import config as config_module
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.config import (
     Config,
     ConfigError,
@@ -23,7 +24,6 @@ from syvrio.backend.infra.config import (
 from syvrio.backend.infra.config import files as config_files
 from syvrio.backend.infra.persistence.database import database_path, transaction
 from syvrio.backend.infra.persistence.settings import delete_setting, read_setting, write_setting
-from syvrio.backend.shared.paths import SyvrioPaths
 
 pytestmark = pytest.mark.config
 
@@ -388,8 +388,7 @@ def test_ensure_settings_table_works_inside_an_open_transaction(tmp_path):
 
 
 def test_setup_save_model_does_not_skip_initialization_or_nonempty_guard(tmp_path):
-    from syvrio.backend.bootstrap.lifecycle.maintenance import MaintenanceError
-    from syvrio.backend.bootstrap.lifecycle.setup import SetupSession
+    from syvrio.backend.modules.system import MaintenanceError, SetupSession
 
     # 1. 空目录：保存模型会建库写 settings，但 Vault 尚未初始化，需继续初始化才写入 soul。
     vault = tmp_path / "fresh-vault"
@@ -419,7 +418,7 @@ def test_setup_save_model_does_not_skip_initialization_or_nonempty_guard(tmp_pat
 
 
 def test_write_config_without_baseline_preserves_existing_db_settings(tmp_path):
-    from syvrio.backend.bootstrap.lifecycle.setup import local_setup
+    from syvrio.backend.modules.system import local_setup
 
     vault = tmp_path / "vault"
     entry = tmp_path / "service.toml"

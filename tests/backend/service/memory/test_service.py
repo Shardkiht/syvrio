@@ -16,7 +16,7 @@ from syvrio.backend.modules.memory.models import (
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.memory.service.extractor import StaticExtractor
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.modules.vault.files import initialize_vault
+from syvrio.backend.modules.system import provision_vault as initialize_vault
 from tests.support.storage import rejected, rows
 
 pytestmark = pytest.mark.memory
@@ -256,7 +256,7 @@ def test_recall_decodes_matched_context_once(tmp_path, filtered):
 
 
 def test_load_persona_missing_or_empty(tmp_path):
-    from syvrio.backend.modules.vault.files import load_persona, save_soul_document
+    from syvrio.backend.modules.memory import load_persona, save_soul_document
 
     vault = tmp_path / "vault"
     vault.mkdir()

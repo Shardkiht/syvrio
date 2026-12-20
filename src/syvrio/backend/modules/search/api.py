@@ -13,9 +13,9 @@ from typing import Literal
 from fastapi import FastAPI
 from pydantic import BaseModel, Field, StrictBool, StrictStr
 
-from syvrio.backend.shared.http_contracts import APIError
+from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
+from syvrio.backend.infra.base.http_contracts import APIError
 
-from ...shared.errors import ErrorCode, ErrorMessage
 from .models import SearchProviderView, SearchSettingsError, SearchSettingsView
 from .service.settings import SearchSettingsService, SettingsUpdate
 

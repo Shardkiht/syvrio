@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 from syvrio.backend.infra.persistence import now_iso
 from syvrio.backend.modules.memory.models import MemoryContext, MemoryDraft
 from syvrio.backend.modules.memory.service.temporal import matches_context, resolve_relative
-from syvrio.clients.cli import app
+from syvrio.cli.commands import app
 from tests.support.storage import rows
 
 pytestmark = pytest.mark.memory
@@ -127,7 +127,7 @@ def test_context_range_and_missing_metadata(service):
 
 
 def test_filtered_recall_filters_before_limit(service):
-    from syvrio.backend.modules.retrieval.models import SearchHit
+    from syvrio.backend.modules.memory.models import SearchHit
 
     first = service.note("合成展览旧记录")
     second = service.add(
@@ -176,7 +176,7 @@ def test_keyword_context_retrieval_keeps_old_memories_without_filters(service):
 
 
 def test_inference_cli(service, monkeypatch):
-    monkeypatch.setattr("syvrio.clients.cli._service", lambda *args: service)
+    monkeypatch.setattr("syvrio.cli.commands._service", lambda *args: service)
     source = service.note("合成事实")
     item = service.propose_inference("合成假设", [source.id], "日常")
     result = CliRunner().invoke(app, ["inferences", item.id, "--action", "confirm"])
@@ -241,7 +241,7 @@ def test_transition_keeps_history_and_does_not_invent_dates(service, known_end):
 
 @pytest.mark.agent
 def test_agent_recall_passes_context_filters(service):
-    from syvrio.backend.modules.agent.service.tools import build_tools
+    from syvrio.backend.modules.chat.service.tools import build_tools
     from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     service.config.search.enabled = False

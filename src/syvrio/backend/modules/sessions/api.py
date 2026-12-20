@@ -16,11 +16,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.types import Receive, Scope, Send
 
-from syvrio.backend.shared.http_contracts import HISTORY_ITEM_LIMIT, APIError, view_key
+from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
+from syvrio.backend.infra.base.http_contracts import HISTORY_ITEM_LIMIT, APIError, view_key
 
 from ...infra.persistence.attachment_policy import IMAGE_TYPES
 from ...infra.persistence.documents import DocumentError
-from ...shared.errors import ErrorCode, ErrorMessage
 
 if TYPE_CHECKING:
     from .protocols import SessionGateway, SessionRouteChannel, SessionRouteHost, SessionViews

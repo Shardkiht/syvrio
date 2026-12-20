@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from threading import Event
 
+from syvrio.backend.infra.base.tokens import truncate_to_tokens
 from syvrio.backend.modules.memory.models import JobKey, Title
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job, save_job
 from syvrio.backend.modules.sessions import Session, SessionGateway
@@ -10,7 +11,6 @@ from syvrio.backend.modules.sessions import Session, SessionGateway
 from ....infra.llm.client import ChatModelError, request_api_key
 from ....infra.observability.diagnostics import record_event
 from ....infra.persistence.database import transaction
-from ....shared.tokens import truncate_to_tokens
 from ..prompts import TITLE_PROMPT as PROMPT
 from .model import ask
 

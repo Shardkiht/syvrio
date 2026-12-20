@@ -19,9 +19,8 @@ import uvicorn
 from fastapi import FastAPI
 
 from syvrio.backend.entries.local.client import ResidentClient
-from syvrio.backend.entries.local.contracts import WebShareConfig
+from syvrio.backend.entries.local.contracts import SyvrioError, WebShareConfig
 
-from ...backend.shared.errors import SyvrioError
 from .server import DEFAULT_HOST, run_server
 
 # 启动后立刻退出说明配置或参数有问题（authtoken、域名、端口占用），连续几次就判定为致命错误。

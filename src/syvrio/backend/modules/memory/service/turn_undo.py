@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from syvrio.backend.shared.paths import SyvrioPaths
+from syvrio.backend.infra.base.errors import SyvrioError
+from syvrio.backend.infra.base.paths import SyvrioPaths
 
-from ....shared.errors import SyvrioError
 from ..repo.undo_store import UndoStore
 
 

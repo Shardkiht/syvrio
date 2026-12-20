@@ -12,8 +12,8 @@ import threading
 import time
 from pathlib import Path
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import vault_paths
-from syvrio.backend.shared.paths import SyvrioPaths
 
 from .paths import validate_paths
 

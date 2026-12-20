@@ -46,7 +46,7 @@ _EXPORTS = {
     "normalize_base_url": ".service.providers.searxng",
     "normalize_search_engines": ".service.base",
     "normalize_search_providers": ".service.base",
-    "official_quota_sources": ".service.quota_sources",
+    "official_quota_sources": ".service.quota",
     "provider_selection_guidance": ".service.providers.catalog",
     "quota_snapshots": ".service.quota",
     "register_search_routes": ".api",

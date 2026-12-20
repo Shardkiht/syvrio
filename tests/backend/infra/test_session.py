@@ -132,6 +132,7 @@ def test_generated_title_only_reads_title_evidence(service, monkeypatch):
 def test_title_generation_disables_thinking_without_max_tokens(service, monkeypatch):
     from types import SimpleNamespace
 
+    from syvrio.backend.infra.llm import structured as structured
     from syvrio.backend.modules.memory.background import model as model
     from syvrio.backend.modules.memory.background import titles as titles
 
@@ -147,7 +148,9 @@ def test_title_generation_disables_thinking_without_max_tokens(service, monkeypa
 
     monkeypatch.setattr(model, "complete", complete)
     monkeypatch.setattr(titles, "request_api_key", lambda _: "local")
-    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high"))
+    monkeypatch.setattr(
+        structured, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high")
+    )
 
     assert titles.generate(service, "question", "answer") == "Quick title"
     config = captured["config"]
@@ -161,6 +164,7 @@ def test_title_generation_disables_thinking_without_max_tokens(service, monkeypa
 def test_title_generation_retries_without_reasoning_effort_when_rejected(service, monkeypatch):
     from types import SimpleNamespace
 
+    from syvrio.backend.infra.llm import structured as structured
     from syvrio.backend.modules.memory.background import model as model
     from syvrio.backend.modules.memory.background import titles as titles
 
@@ -179,7 +183,9 @@ def test_title_generation_retries_without_reasoning_effort_when_rejected(service
 
     monkeypatch.setattr(model, "complete", complete)
     monkeypatch.setattr(titles, "request_api_key", lambda _: "local")
-    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high"))
+    monkeypatch.setattr(
+        structured, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high")
+    )
 
     assert titles.generate(service, "question", "answer") == "Recovered"
     assert seen_efforts == ["none", ""]
@@ -187,30 +193,31 @@ def test_title_generation_retries_without_reasoning_effort_when_rejected(service
 
 def test_fast_reasoning_effort_follows_declared_levels_without_guessing(service, monkeypatch):
     from syvrio.backend.infra.config import QIANWEN_BASE_URL, LLMConfig
-    from syvrio.backend.infra.llm import catalog
-    from syvrio.backend.modules.memory.background import model as model
+    from syvrio.backend.infra.llm import catalog, structured
 
     llm = service.config.llm
-    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high"))
-    assert model.fast_reasoning_effort(llm) == "none"
+    monkeypatch.setattr(
+        structured, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high")
+    )
+    assert structured.fast_reasoning_effort(llm) == "none"
 
     monkeypatch.setattr(
-        model, "provider_reasoning_levels", lambda *_a, **_kw: ("low", "high", "max")
+        structured, "provider_reasoning_levels", lambda *_a, **_kw: ("low", "high", "max")
     )
-    assert model.fast_reasoning_effort(llm) == "low"
+    assert structured.fast_reasoning_effort(llm) == "low"
 
-    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: ("high", "max"))
-    assert model.fast_reasoning_effort(llm) == ""
+    monkeypatch.setattr(structured, "provider_reasoning_levels", lambda *_a, **_kw: ("high", "max"))
+    assert structured.fast_reasoning_effort(llm) == ""
 
     # 未知档位时绝不盲猜 "none"，避免 400 拒绝。
-    monkeypatch.setattr(model, "provider_reasoning_levels", lambda *_a, **_kw: None)
-    assert model.fast_reasoning_effort(llm) == ""
+    monkeypatch.setattr(structured, "provider_reasoning_levels", lambda *_a, **_kw: None)
+    assert structured.fast_reasoning_effort(llm) == ""
 
     # 冷缓存下千问 glm-5.3 通过 provider_reasoning_levels 拿到已知档位 "low"。
     monkeypatch.undo()
     monkeypatch.setattr(catalog, "_provider_catalog", lambda *args, **kwargs: {})
     glm = LLMConfig(provider="qianwen", model="glm-5.3", base_url=QIANWEN_BASE_URL)
-    assert model.fast_reasoning_effort(glm) == "low"
+    assert structured.fast_reasoning_effort(glm) == "low"
 
 
 def test_missing_title_credentials_leave_history_readable(service, monkeypatch):

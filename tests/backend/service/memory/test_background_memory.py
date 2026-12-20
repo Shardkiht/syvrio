@@ -8,7 +8,7 @@ import pytest
 
 from syvrio.backend.infra.config import ChatConfig
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.agent.service.context import ContextManager
+from syvrio.backend.modules.chat.service.context import ContextManager
 from syvrio.backend.modules.memory.background import BackgroundMemory
 from syvrio.backend.modules.memory.background import context_fill as context_fill
 from syvrio.backend.modules.memory.background import distillation as distillation
@@ -95,9 +95,9 @@ def test_distillation_commits_each_original_source_and_empty_decision(service, m
 def test_distillation_checks_all_evidence_within_model_window_and_advances(service, monkeypatch):
     from types import SimpleNamespace
 
+    from syvrio.backend.infra.base.tokens import estimate_tokens
     from syvrio.backend.modules.memory.background import model as model
     from syvrio.backend.modules.memory.models import RecallEntry
-    from syvrio.backend.shared.tokens import estimate_tokens
 
     owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
@@ -634,3 +634,146 @@ def test_background_schedule_toggles_and_intervals_persist_and_gate_tasks(servic
     assert reloaded.maintenance.enabled is False
     assert reloaded.maintenance.interval_hours == 72.0
     assert reloaded.distillation.enabled is False
+
+
+def test_background_ask_uses_readonly_web_search_to_verify_facts(service, monkeypatch):
+    from types import SimpleNamespace
+
+    from syvrio.backend.modules.memory.background import model
+    from syvrio.backend.modules.memory.models import Result
+
+    search_calls: list[dict] = []
+
+    class FakeRouter:
+        order = ("open_websearch",)
+        registry = {"open_websearch": object()}
+
+    monkeypatch.setattr(model, "build_search_router", lambda *_args, **_kwargs: FakeRouter())
+    monkeypatch.setattr(
+        model,
+        "run_tool_search",
+        lambda _router, _cfg, arguments: (
+            search_calls.append(arguments)
+            or {
+                "ok": True,
+                "results": [{"title": "官方发布说明", "snippet": "已于 2026 年停止维护"}],
+            }
+        ),
+    )
+
+    llm_calls: list[tuple[list[dict], dict]] = []
+
+    def complete(config, messages, **kwargs):
+        llm_calls.append((list(messages), dict(kwargs)))
+        if len(llm_calls) == 1:
+            assert "tools" in kwargs
+            assert {t["function"]["name"] for t in kwargs["tools"]} == {"web_search"}
+            tool_call = SimpleNamespace(
+                id="call_verify_1",
+                function=SimpleNamespace(
+                    name="web_search",
+                    arguments='{"query":"某框架 2026 维护状态"}',
+                ),
+            )
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="tool_calls",
+                        message=SimpleNamespace(content="", tool_calls=[tool_call]),
+                    )
+                ]
+            )
+        assert any(m.get("role") == "tool" and "停止维护" in m.get("content", "") for m in messages)
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(
+                        content='{"memories":[{"text":"用户关注的框架已于 2026 年停止维护","topic":"技术"}]}',
+                        tool_calls=None,
+                    ),
+                )
+            ]
+        )
+
+    monkeypatch.setattr(model, "complete", complete)
+    with model.verification_scope(service.paths):
+        result = model.ask(service.config, "prompt", {"source_text": "核实框架状态"}, Result)
+    assert len(search_calls) == 1
+    assert search_calls[0]["query"] == "某框架 2026 维护状态"
+    assert [(m.text, m.topic) for m in result.memories] == [
+        ("用户关注的框架已于 2026 年停止维护", "技术")
+    ]
+
+
+def test_background_ask_degrades_gracefully_when_search_fails_or_disabled(service, monkeypatch):
+    from types import SimpleNamespace
+
+    from syvrio.backend.modules.memory.background import model
+    from syvrio.backend.modules.memory.models import Result
+
+    class FakeRouter:
+        order = ("open_websearch",)
+        registry = {"open_websearch": object()}
+
+    monkeypatch.setattr(model, "build_search_router", lambda *_args, **_kwargs: FakeRouter())
+
+    def broken_search(*_args, **_kwargs):
+        raise RuntimeError("search timeout")
+
+    monkeypatch.setattr(model, "run_tool_search", broken_search)
+
+    # 1. 搜索失败时把错误返回给模型，仍能继续输出合法结构化 JSON
+    seen_calls = 0
+
+    def complete_with_failure(config, messages, **kwargs):
+        nonlocal seen_calls
+        seen_calls += 1
+        if seen_calls == 1:
+            call = SimpleNamespace(
+                id="call_fail_1",
+                function=SimpleNamespace(name="web_search", arguments='{"query":"test"}'),
+            )
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="tool_calls",
+                        message=SimpleNamespace(content="", tool_calls=[call]),
+                    )
+                ]
+            )
+        tool_msg = next(m for m in messages if m.get("role") == "tool")
+        assert "search timeout" in tool_msg["content"]
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content='{"memories":[]}', tool_calls=None),
+                )
+            ]
+        )
+
+    monkeypatch.setattr(model, "complete", complete_with_failure)
+    with model.verification_scope(service.paths):
+        out = model.ask(service.config, "prompt", {"source_text": "x"}, Result)
+    assert out.memories == []
+
+    # 2. 禁用搜索时完全不传 tools，直接走 json_object 模式
+    service.config.search.providers = []
+    disabled_kwargs: list[dict] = []
+
+    def complete_disabled(config, messages, **kwargs):
+        disabled_kwargs.append(dict(kwargs))
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content='{"memories":[]}'),
+                )
+            ]
+        )
+
+    monkeypatch.setattr(model, "complete", complete_disabled)
+    out2 = model.ask(service.config, "prompt", {"source_text": "y"}, Result)
+    assert out2.memories == []
+    assert disabled_kwargs == [{"api_key": None, "response_format": {"type": "json_object"}}]

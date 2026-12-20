@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 import syvrio
-from syvrio.backend.bootstrap.lifecycle.diagnostics import start_diagnostics
 from syvrio.backend.infra.observability import diagnostics
 from syvrio.backend.infra.persistence.paths import runtime_path
+from syvrio.backend.infra.system.diagnostics import start_diagnostics
 
 pytestmark = pytest.mark.config
 
@@ -84,9 +84,9 @@ def test_chat_latency_separates_stream_and_tool_completion_without_payloads(tmp_
 
     from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
     from syvrio.backend.infra.llm import client
-    from syvrio.backend.modules.agent.models import ToolOutcome, ToolSpec
-    from syvrio.backend.modules.agent.service.registry import ToolRegistry
-    from syvrio.backend.modules.agent.service.runtime import AgentRuntime
+    from syvrio.backend.modules.chat.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.chat.service.registry import ToolRegistry
+    from syvrio.backend.modules.chat.service.runtime import AgentRuntime
     from syvrio.backend.modules.memory.service.core import MemoryService
     from syvrio.backend.modules.sessions.repo.store import SessionStore
 
@@ -141,7 +141,7 @@ def test_chat_latency_separates_stream_and_tool_completion_without_payloads(tmp_
     registry = ToolRegistry()
     registry.register(ToolSpec("consult", "Consult a model", {"type": "object"}, consult))
     monkeypatch.setattr(
-        "syvrio.backend.modules.agent.service.turn_runner.build_tools",
+        "syvrio.backend.modules.chat.service.turn_runner.build_tools",
         lambda *args, **kwargs: registry,
     )
     service = MemoryService(config)
@@ -236,7 +236,7 @@ def test_full_queue_does_not_block_producer(monkeypatch):
 
 
 def test_cli_entrypoint_logs_unhandled_error(tmp_path, monkeypatch):
-    from syvrio.clients import cli
+    from syvrio.cli import commands as cli
 
     def fail(**kwargs):
         raise RuntimeError("synthetic command failure")
@@ -255,7 +255,7 @@ def test_cli_entrypoint_logs_unhandled_error(tmp_path, monkeypatch):
 
 
 def test_cli_uses_parsed_subcommand_in_diagnostics(tmp_path, monkeypatch):
-    from syvrio.clients import cli
+    from syvrio.cli import commands as cli
 
     def fail(*args, **kwargs):
         raise RuntimeError("synthetic command failure")

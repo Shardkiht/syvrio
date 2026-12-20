@@ -25,9 +25,9 @@ from syvrio.backend.modules.search.service.providers.you import YouQuota
 from syvrio.backend.modules.search.service.quota import (
     CACHE_TTL,
     QuotaSnapshots,
+    official_quota_sources,
     parse_rate_headers,
 )
-from syvrio.backend.modules.search.service.quota_sources import official_quota_sources
 from syvrio.backend.modules.search.service.router import SearchRouter
 from tests.support.search_settings import NOW, Rig, Source, guard_network
 

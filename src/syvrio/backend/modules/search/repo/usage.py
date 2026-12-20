@@ -6,10 +6,10 @@ import sqlite3
 import time
 from collections.abc import Callable
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.observability.diagnostics import record_once
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.infra.persistence.usage_schema import install
-from syvrio.backend.shared.paths import SyvrioPaths
 
 
 def usage_month(stamp: float) -> str:

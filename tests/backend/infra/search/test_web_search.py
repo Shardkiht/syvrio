@@ -17,8 +17,8 @@ from syvrio.backend.infra.config import (
     load_config,
 )
 from syvrio.backend.infra.persistence.paths import vault_paths
-from syvrio.backend.modules.agent.service.network_tools import SEARCH_NOTICE
-from syvrio.backend.modules.agent.service.tools import build_tools
+from syvrio.backend.modules.chat.service.network_tools import SEARCH_NOTICE
+from syvrio.backend.modules.chat.service.tools import build_tools
 from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.search.models import (
     FetchQuery,
@@ -1550,7 +1550,7 @@ def test_long_fetch_reaches_model_and_session_with_tail_intact(tmp_path, monkeyp
     )
     router = FetchRouter({"anysearch": provider})
     monkeypatch.setattr(
-        "syvrio.backend.modules.agent.service.network_tools.build_fetch_router",
+        "syvrio.backend.modules.chat.service.network_tools.build_fetch_router",
         lambda *args: router,
     )
     calls = [
@@ -1621,7 +1621,7 @@ async def test_mcp_exposes_search_when_enabled(resident_backend, monkeypatch):
     owner, resident = resident_backend
     owner._service.config.search.enabled = True
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.application.resident.build_search_router", lambda *_: router
+        "syvrio.backend.entries.local.dispatcher.build_search_router", lambda *_: router
     )
     server = build_server(client=resident)
 
@@ -1654,7 +1654,7 @@ async def test_mcp_search_guidance_uses_enabled_providers(resident_backend, monk
     owner, resident = resident_backend
     owner._service.config.search.enabled = True
     monkeypatch.setattr(
-        "syvrio.backend.bootstrap.application.resident.build_search_router", lambda *_: router
+        "syvrio.backend.entries.local.dispatcher.build_search_router", lambda *_: router
     )
     server = build_server(client=resident)
 

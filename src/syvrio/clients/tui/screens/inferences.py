@@ -17,9 +17,9 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
-from syvrio.backend.modules.memory import Inference
+from syvrio.backend.entries.local.contracts import Inference
 
-from ....backend.shared.time import format_local_timestamp
+from ...ui import format_local_timestamp
 
 STATUS_LABELS = {
     "hypothesis": "Pending",

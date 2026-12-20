@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ...shared.errors import ErrorMessage, SyvrioError
+from syvrio.backend.infra.base.errors import ErrorMessage, SyvrioError
 
 TEXT_SUFFIXES = frozenset(
     {

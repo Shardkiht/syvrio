@@ -14,7 +14,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from syvrio.backend.entries.http.api_channel import APIChannel as WebBackend
+from syvrio.backend.composition.entry import create_api_channel as WebBackend
+from syvrio.backend.infra.base.http_contracts import APIError as WebError
 from syvrio.backend.infra.config import (
     ChatConfig,
     Config,
@@ -26,12 +27,11 @@ from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLL
 from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.infra.persistence.locking import LockTimeout
-from syvrio.backend.modules.agent.service import turn_runner as agent_turn_runner
+from syvrio.backend.modules.chat.service import turn_runner as agent_turn_runner
 from syvrio.backend.modules.memory.background import distillation as distillation
 from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.shared.http_contracts import APIError as WebError
 from tests.support.proposals import decision_turn
 from tests.support.resident_api import create_app
 from tests.support.storage import rows
@@ -463,7 +463,7 @@ def test_memory_edit_conflict_reloads_only_the_active_entry(client, backend):
 
 
 def test_soul_document_api_requires_confirmation_and_hot_reloads(client, backend):
-    from syvrio.backend.modules.vault import DEFAULT_PERSONA, SOUL_MAX_TOKENS
+    from syvrio.backend.modules.memory import DEFAULT_PERSONA, SOUL_MAX_TOKENS
 
     initial = client.get("/api/soul")
     assert initial.status_code == 200
@@ -606,9 +606,9 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     from PIL import Image
     from typer.testing import CliRunner
 
+    from syvrio.backend.infra.base.paths import SyvrioPaths
     from syvrio.backend.modules.sessions.repo.store import SessionStore
-    from syvrio.backend.shared.paths import SyvrioPaths
-    from syvrio.clients.cli import app as cli
+    from syvrio.cli.commands import app as cli
 
     image = BytesIO()
     Image.new("RGB", (2, 2), color="blue").save(image, "PNG")
@@ -981,8 +981,8 @@ def test_context_usage_tracks_requested_session_without_switching(client, backen
 def test_context_usage_tracks_only_the_saved_active_tool_chain(client, backend, stop):
     from dataclasses import replace
 
+    from syvrio.backend.infra.base.tokens import estimate_tokens
     from syvrio.backend.infra.llm.stream import _reasoning_route
-    from syvrio.backend.shared.tokens import estimate_tokens
 
     runtime, store, conversation = backend._runtime, backend._sessions, backend._conversation
     config = replace(
@@ -1400,7 +1400,7 @@ def test_cli_archive_and_purge_use_resident_and_require_manual_confirmation(
     from typer.testing import CliRunner
 
     from syvrio.backend.entries.local.client import ResidentClient
-    from syvrio.clients import cli
+    from syvrio.cli import commands as cli
 
     class LocalClient:
         def request(self, method, path, **kwargs):
@@ -2333,7 +2333,7 @@ def test_client_busy_is_reported(backend, monkeypatch):
     monkeypatch.setattr(
         type(backend._sessions), "recover_deletions", lambda _: pytest.fail("unexpected recovery")
     )
-    type(backend)(parent=backend)
+    backend.directory._create()
 
     def denied(*args, **kwargs):
         raise LockTimeout("occupied")

@@ -1,261 +1,173 @@
-"""常驻记忆任务使用的结构化模型调用。"""
+"""常驻记忆任务使用的结构化模型调用适配：底层引擎位于 infra.llm.structured。"""
 
 from __future__ import annotations
 
 import json
-import re
-import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
-from threading import Lock
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
+from syvrio.backend.infra.config import Config
+from syvrio.backend.infra.llm.catalog import effective_context_window
+from syvrio.backend.infra.llm.client import complete
+from syvrio.backend.infra.llm.structured import (
+    FAST_REASONING_LEVELS,
+    MESSAGE_OVERHEAD,
+    BackgroundOutputTruncated,
+    DreamOutputTruncated,
+    RequestBudget,
+    ask_structured,
+    encode_payload,
+    fast_reasoning_effort,
+    fitting_parts,
+)
 from syvrio.backend.modules.memory.models import (
     Assessment,
     ProfileSummaryResponse,
     ReflectionResponse,
+    Result,
     Shortlist,
     Title,
 )
-
-from ....infra.config import Config
-from ....infra.llm.catalog import (
-    effective_context_window,
-    provider_reasoning_levels,
+from syvrio.backend.modules.search import (
+    SEARCH_DESCRIPTION,
+    SEARCH_PROVIDERS_DESCRIPTION,
+    SEARCH_QUOTA_GUIDANCE,
+    SEARCH_STRATEGY_DESCRIPTION,
+    build_search_router,
+    provider_selection_guidance,
+    run_tool_search,
 )
-from ....infra.llm.client import complete
-from ....infra.security.secrets import contains_secret
-from ....shared.errors import SyvrioError
-from ....shared.tokens import estimate_tokens
+
 from ..service.temporal import resolve_relative
 
-MESSAGE_OVERHEAD = 64
 TITLE_CONTEXT_WINDOW = 8_192
-_INPUT_RESERVE_OUTPUT = 4_000
-_FENCED_JSON_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+MAX_BACKGROUND_SEARCH_ROUNDS = 2
+_SEARCH_ELIGIBLE_SCHEMAS = (Result, Assessment, ProfileSummaryResponse, ReflectionResponse)
+_VERIFICATION_PATHS: ContextVar[SyvrioPaths | None] = ContextVar(
+    "syvrio_background_verification_paths", default=None
+)
 
-_PACING_LOCK = Lock()
-_LAST_CALL_AT = 0.0
-
-
-def _pace_background_request(interval: float) -> None:
-    """后台任务共享最小请求间隔，避免连续批次触发供应商 RPM/TPM 限流。"""
-    global _LAST_CALL_AT
-    if interval <= 0:
-        return
-    with _PACING_LOCK:
-        now = time.monotonic()
-        wait = _LAST_CALL_AT + interval - now
-        if _LAST_CALL_AT > 0 and wait > 0:
-            time.sleep(wait)
-            now = time.monotonic()
-        _LAST_CALL_AT = now
-
-
-def encode_payload(payload: dict) -> str:
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-
-
-@dataclass(frozen=True)
-class _RequestBudget:
-    window: int
-    reserve: int
-    minimum_output: int = 256
-
-    @classmethod
-    def for_task(cls, settings: Config, schema: type[BaseModel]) -> _RequestBudget:
-        if schema in (ProfileSummaryResponse, ReflectionResponse):
-            task_window = settings.dream.context_window
-        elif schema in (Assessment, Shortlist):
-            task_window = settings.maintenance.context_window
-        elif schema is Title:
-            task_window = min(TITLE_CONTEXT_WINDOW, settings.maintenance.context_window)
-        else:
-            task_window = settings.distillation.context_window
-        window = effective_context_window(settings.llm, task_window)
-        reserve = max(256, min(_INPUT_RESERVE_OUTPUT, window // 4))
-        return cls(window, reserve)
-
-    def available_output(self, prompt: str, content: str) -> int:
-        return self.window - estimate_tokens(prompt + content) - MESSAGE_OVERHEAD
-
-    @property
-    def reserved_output(self) -> int:
-        return self.reserve
-
-    def fits(self, prompt: str, payload: dict) -> bool:
-        return self.available_output(prompt, encode_payload(payload)) >= self.reserved_output
+__all__ = [
+    "BackgroundOutputTruncated",
+    "DreamOutputTruncated",
+    "FAST_REASONING_LEVELS",
+    "MAX_BACKGROUND_SEARCH_ROUNDS",
+    "MESSAGE_OVERHEAD",
+    "TITLE_CONTEXT_WINDOW",
+    "_RequestBudget",
+    "ask",
+    "build_verification_search",
+    "encode_payload",
+    "fast_reasoning_effort",
+    "fitting_parts",
+    "source_calendar",
+    "verification_scope",
+]
 
 
-def fitting_parts(text: str, fits: Callable[[str], bool]) -> Iterator[str]:
-    """按完整请求的预算切分原文，优先在行末断开，每个字符都进入一个片段。"""
-    start = 0
-    while start < len(text):
-        # 指数扩展探测范围，避免每个请求都重新编码整份剩余资料。
-        low = 0
-        high = min(2048, len(text) - start)
-        while fits(text[start : start + high]):
-            low = high
-            if start + high == len(text):
-                yield text[start:]
-                return
-            high = min(high * 2, len(text) - start)
-        while low + 1 < high:
-            middle = (low + high) // 2
-            if fits(text[start : start + middle]):
-                low = middle
-            else:
-                high = middle
-        if not low:
-            raise ValueError("Model context is too small for the background prompt and metadata.")
-        end = start + low
-        newline = text.rfind("\n", start, end)
-        if newline >= start and fits(text[start : newline + 1]):
-            end = newline + 1
-        yield text[start:end]
-        start = end
+@contextmanager
+def verification_scope(paths: SyvrioPaths | None) -> Iterator[None]:
+    """为当前后台任务绑定 Vault/Runtime 路径，供按需构造只读搜索路由使用。"""
+    token = _VERIFICATION_PATHS.set(paths)
+    try:
+        yield
+    finally:
+        _VERIFICATION_PATHS.reset(token)
 
 
-FAST_REASONING_LEVELS = ("none", "disabled", "minimal", "low")
+def build_verification_search(
+    settings: Config, paths: SyvrioPaths | None
+) -> tuple[list[dict], Callable[[str, dict], str]] | tuple[None, None]:
+    """为后台记忆任务按需提供只读 web_search 工具，用于核实时效信息或难辨真伪的外部事实。
 
+    严格只读：绝不向后台结构化模型暴露任何写入工具；搜索未启用或无可用供应商时返回 (None, None)。
+    """
+    if not settings.search.enabled or not settings.search.providers:
+        return None, None
+    resolved_paths = paths or _VERIFICATION_PATHS.get() or settings.paths(None)
+    router = build_search_router(settings.search, resolved_paths)
+    providers = [name for name in router.order if name in router.registry]
+    if not providers:
+        return None, None
 
-def fast_reasoning_effort(config, *, api_key: str | None = None) -> str:
-    """标题等短任务在厂商明确声明可用低档位时降/关思考，未知时不猜档位。"""
-    if config.is_spark:
-        # 星火由 spark_thinking 控制思考，reasoning_effort 会被适配层丢弃。
-        return ""
-    levels = provider_reasoning_levels(config, api_key=api_key)
-    if levels is not None:
-        return next((level for level in FAST_REASONING_LEVELS if level in levels), "")
-    return ""
-
-
-class BackgroundOutputTruncated(SyvrioError):
-    """后台模型在生成完整 JSON 前达到输出上限或返回空正文。"""
-
-
-class DreamOutputTruncated(BackgroundOutputTruncated):
-    def __init__(self, detail: str = ""):
-        message = "The model reached its output limit before finishing this Dream batch."
-        if detail:
-            message = f"{message} ({detail})"
-        super().__init__(message)
-
-
-def _usage_detail(choice, response) -> str:
-    parts = []
-    finish_reason = getattr(choice, "finish_reason", None)
-    if finish_reason:
-        parts.append(f"finish_reason={finish_reason}")
-    usage = getattr(response, "usage", None)
-    if usage is not None:
-        completion = (
-            usage.get("completion_tokens")
-            if isinstance(usage, dict)
-            else getattr(usage, "completion_tokens", None)
-        )
-        if completion is not None:
-            parts.append(f"completion_tokens={completion}")
-        details = (
-            usage.get("completion_tokens_details")
-            if isinstance(usage, dict)
-            else getattr(usage, "completion_tokens_details", None)
-        )
-        if details is not None:
-            reasoning = (
-                details.get("reasoning_tokens")
-                if isinstance(details, dict)
-                else getattr(details, "reasoning_tokens", None)
-            )
-            if reasoning is not None:
-                parts.append(f"reasoning_tokens={reasoning}")
-    return ", ".join(parts)
-
-
-def _extract_json_object(text: str) -> str:
-    stripped = text.strip()
-    if not stripped:
-        return ""
-    fenced = [block for m in _FENCED_JSON_RE.finditer(stripped) if (block := m.group(1).strip())]
-    candidates = [*fenced, stripped]
-    decoder = json.JSONDecoder()
-    for candidate in candidates:
-        pos = 0
-        while (start := candidate.find("{", pos)) != -1:
-            try:
-                value, end = decoder.raw_decode(candidate, start)
-            except json.JSONDecodeError:
-                pos = start + 1
-                continue
-            if isinstance(value, dict):
-                return candidate[start:end]
-            pos = end
-    return fenced[0] if fenced else stripped
-
-
-def _validation_error_summary(exc: ValidationError) -> str:
-    items = []
-    for err in exc.errors()[:5]:
-        loc = ".".join(str(part) for part in err.get("loc", ()))
-        msg = str(err.get("msg", ""))
-        items.append(f"{loc}: {msg}" if loc else msg)
-    return "; ".join(items)[:600]
-
-
-def _is_reasoning_effort_error(exc: Exception) -> bool:
-    if getattr(exc, "status_code", None) not in {None, 400, 422}:
-        return False
-    message = str(exc).lower()
-    return "reasoning_effort" in message or (
-        "reasoning" in message
-        and any(
-            token in message for token in ("invalid", "unsupported", "must be", "allowed", "accept")
+    description = "\n".join(
+        (
+            "只读联网核实工具：仅在涉及外部时效信息或难以辨别真伪的客观事实时按需调用。",
+            SEARCH_DESCRIPTION + SEARCH_QUOTA_GUIDANCE,
+            f"providers：{SEARCH_PROVIDERS_DESCRIPTION}{provider_selection_guidance(providers)}",
+            f"strategy：{SEARCH_STRATEGY_DESCRIPTION}",
         )
     )
+    tool_schema = [
+        {
+            "type": "function",
+            "function": {
+                "name": "web_search",
+                "description": description,
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "简洁、具体的核实关键词。",
+                        },
+                        "strategy": {
+                            "type": "string",
+                            "enum": ["auto", "compare", "strict"],
+                            "description": "auto 为常规核实，compare 为跨信源交叉核实，strict 为仅查指定供应商。",
+                        },
+                        "providers": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "可选，指定优先使用的搜索供应商。",
+                        },
+                        "max_results": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": settings.search.max_results,
+                            "description": "最多返回的搜索结果条数。",
+                        },
+                    },
+                    "required": ["query"],
+                    "additionalProperties": False,
+                },
+            },
+        }
+    ]
 
-
-def _call_complete(
-    settings: Config, config, messages: list[dict], api_key: str | None, *, fast: bool
-):
-    _pace_background_request(settings.background.min_request_interval)
-    try:
-        return complete(
-            config,
-            messages,
-            response_format={"type": "json_object"},
-            api_key=api_key,
-        )
-    except Exception as exc:
-        if fast and config.reasoning_effort and _is_reasoning_effort_error(exc):
-            # 某些端点不接受推断出的低思考档位时，去掉该参数重试一次。
-            config.reasoning_effort = ""
-            _pace_background_request(settings.background.min_request_interval)
-            return complete(
-                config,
-                messages,
-                response_format={"type": "json_object"},
-                api_key=api_key,
+    def execute(name: str, arguments: dict) -> str:
+        if name != "web_search":
+            return json.dumps(
+                {"ok": False, "error": f"Unknown background tool: {name}"},
+                ensure_ascii=False,
             )
-        raise
+        payload = run_tool_search(router, settings.search, arguments)
+        return json.dumps(payload, ensure_ascii=False)
+
+    return tool_schema, execute
 
 
-def _read_choice_text(response, *, dream: bool) -> str:
-    choice = response.choices[0]
-    if getattr(choice, "finish_reason", None) == "length":
-        detail = _usage_detail(choice, response)
-        if dream:
-            raise DreamOutputTruncated(detail)
-        suffix = f" ({detail})" if detail else ""
-        raise BackgroundOutputTruncated(
-            f"The model reached its output limit before finishing the response.{suffix}"
+def _task_window(settings: Config, schema: type[BaseModel]) -> int:
+    if schema in (ProfileSummaryResponse, ReflectionResponse):
+        return settings.dream.context_window
+    if schema in (Assessment, Shortlist):
+        return settings.maintenance.context_window
+    if schema is Title:
+        return min(TITLE_CONTEXT_WINDOW, settings.maintenance.context_window)
+    return settings.distillation.context_window
+
+
+class _RequestBudget(RequestBudget):
+    @classmethod
+    def for_task(cls, settings: Config, schema: type[BaseModel]) -> RequestBudget:
+        return cls.for_window(
+            settings, _task_window(settings, schema), window_fn=effective_context_window
         )
-    message = getattr(choice, "message", None)
-    text = (getattr(message, "content", None) or "").strip()
-    if contains_secret(text):
-        raise ValueError("Background response contains credentials.")
-    return text
 
 
 def source_calendar(source: dict, text: str) -> dict:
@@ -294,51 +206,29 @@ def ask(
     *,
     api_key: str | None = None,
     fast: bool = False,
+    allow_search: bool | None = None,
+    paths: SyvrioPaths | None = None,
 ):
-    config = replace(settings.llm, num_retries=0)
-    if fast:
-        # 仅标题等短任务按厂商声明降/关思考，其余后台记忆任务保持默认思考强度。
-        config.reasoning_effort = fast_reasoning_effort(config, api_key=api_key)
-        config.spark_thinking = "disabled"
-    content = encode_payload(payload)
-    limits = _RequestBudget.for_task(settings, schema)
-    dream = schema in (ProfileSummaryResponse, ReflectionResponse)
-    if limits.available_output(prompt, content) < limits.minimum_output:
-        raise ValueError("Background task exceeds the model context window.")
-    messages = [{"role": "system", "content": prompt}, {"role": "user", "content": content}]
-    response = _call_complete(settings, config, messages, api_key, fast=fast)
-    text = _read_choice_text(response, dream=dream)
-    if not text:
-        response = _call_complete(settings, config, messages, api_key, fast=fast)
-        text = _read_choice_text(response, dream=dream)
-        if not text:
-            detail = _usage_detail(response.choices[0], response)
-            suffix = f" ({detail})" if detail else ""
-            raise BackgroundOutputTruncated(f"The model returned an empty response.{suffix}")
-    try:
-        return schema.model_validate_json(_extract_json_object(text))
-    except ValidationError as exc:
-        instruction = (
-            "你的上一次回复未通过 JSON 结构校验，请只输出修正后的合法 JSON 对象，不要包含额外说明。\n"
-            f"校验错误：{_validation_error_summary(exc)}"
-        )
-        if limits.available_output(prompt, content + text + instruction) >= limits.minimum_output:
-            repair_messages = [
-                *messages,
-                {"role": "assistant", "content": text},
-                {"role": "user", "content": instruction},
-            ]
-        else:
-            repair_messages = [
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": f"{content}\n\n{instruction}"},
-            ]
-        repaired_response = _call_complete(settings, config, repair_messages, api_key, fast=fast)
-        repaired_text = _read_choice_text(repaired_response, dream=dream)
-        if not repaired_text:
-            detail = _usage_detail(repaired_response.choices[0], repaired_response)
-            suffix = f" ({detail})" if detail else ""
-            raise BackgroundOutputTruncated(
-                f"The model returned an empty response.{suffix}"
-            ) from exc
-        return schema.model_validate_json(_extract_json_object(repaired_text))
+    use_search = (
+        (not fast and schema in _SEARCH_ELIGIBLE_SCHEMAS) if allow_search is None else allow_search
+    )
+    tools: list[dict] | None = None
+    executor: Callable[[str, dict], str] | None = None
+    if use_search and not fast:
+        tools, executor = build_verification_search(settings, paths)
+
+    return ask_structured(
+        settings,
+        prompt,
+        payload,
+        schema,
+        task_window=_task_window(settings, schema),
+        api_key=api_key,
+        fast=fast,
+        dream=schema in (ProfileSummaryResponse, ReflectionResponse),
+        tools=tools,
+        tool_executor=executor,
+        max_tool_rounds=MAX_BACKGROUND_SEARCH_ROUNDS,
+        complete_fn=complete,
+        window_fn=effective_context_window,
+    )

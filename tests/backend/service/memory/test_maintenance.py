@@ -405,7 +405,11 @@ def test_structured_background_model_has_no_write_tools(service, monkeypatch):
 
     def complete(config, messages, **kwargs):
         assert transaction_mode() is None
-        assert kwargs["response_format"] == {"type": "json_object"} and "tools" not in kwargs
+        if "tools" in kwargs:
+            names = {tool["function"]["name"] for tool in kwargs["tools"]}
+            assert names == {"web_search"}
+        else:
+            assert kwargs["response_format"] == {"type": "json_object"}
         payload = json.loads(messages[1]["content"])
         requests.append(payload)
         answer = {

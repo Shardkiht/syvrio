@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from ..backend.shared.time import format_local_timestamp
-from .ui import console, styled_table
+from .ui import console, format_local_timestamp, styled_table
 
 
 def visible_sessions(rows: list[dict]) -> list[dict]:

@@ -1,9 +1,9 @@
 """维护建议独立于普通候选；只有人工审核可以修改正式事实。"""
 
+from syvrio.backend.infra.base.errors import SyvrioError
 from syvrio.backend.modules.memory.models import ReviewDecision
 
 from ....infra.persistence.database import transaction
-from ....shared.errors import SyvrioError
 
 
 class ReviewConflict(SyvrioError, ValueError):
