@@ -39,7 +39,7 @@ UNSUPPORTED = "unsupported"
 
 
 WEB_CAPABILITIES: dict[str, WebCapability] = {
-    "new": WebCapability(SERVER, "new_session"),
+    "new": WebCapability(SERVER, "new_session", shortcut="Alt+N"),
     "sessions": WebCapability(CLIENT, "open_sessions", shortcut="Ctrl+B / Alt+B"),
     "compact": WebCapability(SERVER, "compact"),
     "undo": WebCapability(

@@ -420,6 +420,8 @@ export default function App() {
       event.preventDefault();
       if (action === 'palette') {
         openDialog({ kind: 'palette' });
+      } else if (action === 'newChat') {
+        startNewSession();
       } else if (action === 'sidebar') {
         toggleSidebar();
       } else if (action === 'model') {
@@ -430,7 +432,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chat.busy, handleEscape, modalOpen, openDialog, runCommand, stop, toggleSidebar]);
+  }, [chat.busy, handleEscape, modalOpen, openDialog, runCommand, startNewSession, stop, toggleSidebar]);
 
   return (
     <ModelCatalogCacheProvider>
@@ -539,9 +541,9 @@ export default function App() {
                   event.preventDefault();
                 }
               }}
-              onClick={() => void newSession()}
+              onClick={startNewSession}
               aria-label="Start new chat"
-              title="New chat"
+              title="New chat (Alt+N)"
             >
               <PlusIcon size={22} />
             </button>
