@@ -148,3 +148,79 @@
 .bg-card-actions button:hover:enabled { border-color: var(--accent); }
 .bg-card-actions button.is-primary { border-color: var(--accent); color: var(--accent); }
 .bg-card-actions button:disabled { opacity: .5; cursor: default; }
+
+.bg-schedule {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.bg-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.bg-switch:disabled { opacity: .5; cursor: default; }
+.bg-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  transition: background-color 150ms ease;
+}
+.bg-switch[aria-checked='true'] .bg-switch-track { background: var(--accent); }
+.bg-switch-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: var(--panel);
+  transform: translateX(3px);
+  transition: transform 150ms ease;
+}
+.bg-switch[aria-checked='true'] .bg-switch-thumb { transform: translateX(17px); }
+.bg-interval {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.bg-interval-picker {
+  position: relative;
+  display: inline-flex;
+}
+.bg-interval-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  font-weight: 500;
+  cursor: pointer;
+}
+.bg-interval-trigger:hover:enabled { border-color: var(--accent); }
+.bg-interval-trigger:disabled { opacity: .55; cursor: default; }
+.bg-interval-menu {
+  left: 0;
+  right: auto;
+  min-width: 156px;
+}
+.bg-saving { font-size: var(--text-xs); color: var(--muted); }

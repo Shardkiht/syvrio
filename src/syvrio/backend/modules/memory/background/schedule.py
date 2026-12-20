@@ -21,6 +21,16 @@ class DreamSchedule:
         now = time.time() if now is None else now
         return (self.next_at() or 0) <= now or self.dream.resume_due(now)
 
+    def reschedule(self, now: float | None = None) -> None:
+        """修改自动运行开关或周期后，立即重算下一次自动执行时间。"""
+        config = self.service.config.chat
+        now = time.time() if now is None else now
+        with self.service.work.write():
+            if not config.auto_reflect:
+                return
+            interval = max(60.0, config.dream_auto_interval_hours * 3600)
+            save_job(self.path, {"next_at": now + interval})
+
     def tick(self, now: float | None = None) -> None:
         config = self.service.config.chat
         if not config.auto_reflect:

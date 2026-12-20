@@ -597,3 +597,40 @@ def test_background_ask_extracts_wrapped_json_and_repairs_validation_error(servi
     assert len(sent_messages) == 3
     assert sent_messages[2][-2]["role"] == "assistant"
     assert "校验错误" in sent_messages[2][-1]["content"]
+
+
+def test_background_schedule_toggles_and_intervals_persist_and_gate_tasks(service):
+    from syvrio.backend.infra.config import load_config, write_config
+
+    entry = service.paths.config_file
+    assert entry is not None
+    write_config(entry, service.config)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+
+    # 关闭 Dream 自动运行并调整周期为 24 小时
+    status = owner.update_schedule("dream", enabled=False, interval_hours=24)
+    assert status["dream"]["enabled"] is False
+    assert status["dream"]["interval_hours"] == 24.0
+
+    # 关闭 Maintenance 自动扫描后 due() 不因超时触发，但手动排队仍可执行
+    status = owner.update_schedule("maintenance", enabled=False, interval_hours=72)
+    assert status["maintenance"]["enabled"] is False
+    assert status["maintenance"]["interval_hours"] == 72.0
+    assert owner.maintenance.due(10**12) is False
+    owner.request_maintenance()
+    assert owner.maintenance.due(0) is True
+
+    # 关闭 Distillation 后不再自动入队
+    status = owner.update_schedule("distillation", enabled=False)
+    assert status["distillation"]["enabled"] is False
+    session = owner.sessions.create()
+    message(owner.sessions, session, "m1", "测试内容")
+    owner.request_distillation(session.id)
+    assert read_job(job_key(service.paths, "distillation", session.id)) is None
+
+    reloaded = load_config(entry)
+    assert reloaded.chat.auto_reflect is False
+    assert reloaded.chat.dream_auto_interval_hours == 24.0
+    assert reloaded.maintenance.enabled is False
+    assert reloaded.maintenance.interval_hours == 72.0
+    assert reloaded.distillation.enabled is False

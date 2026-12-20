@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Query
-from pydantic import BaseModel, Field, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from syvrio.backend.shared.http_contracts import APIError
 
+from ...infra.config import ConfigError
 from ...infra.persistence.work import VaultWork
 from ...shared.errors import ErrorCode, ErrorMessage
 from .models import ReviewDecision
@@ -53,6 +54,12 @@ class ResolveReviewRequest(BaseModel):
     action: Literal["approve", "reject", "edit"]
     text: str | None = None
     confirmed: StrictBool
+
+
+class BackgroundScheduleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool | None = None
+    interval_hours: float | None = Field(default=None, gt=0, le=87600)
 
 
 def register_memory_routes(
@@ -245,6 +252,18 @@ def register_memory_routes(
     @app.get("/api/background/status", tags=["web"])
     def background_status():
         return background.status()
+
+    @app.put("/api/background/{task}/schedule", tags=["web"])
+    def update_background_schedule(
+        task: Literal["dream", "maintenance", "distillation"],
+        body: BackgroundScheduleRequest,
+    ):
+        try:
+            return background.update_schedule(
+                task, enabled=body.enabled, interval_hours=body.interval_hours
+            )
+        except ConfigError as exc:
+            raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc
 
     @app.post("/api/background/distillation/retry", tags=["web"])
     def retry_distillation():

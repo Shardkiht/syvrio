@@ -227,12 +227,14 @@ class BackgroundConfig:
 
 @dataclass(slots=True)
 class DistillationConfig:
+    enabled: bool = DEFAULTS["distillation"]["enabled"]
     context_window: int = DEFAULTS["distillation"]["context_window"]
     chunk_max_chars: int = DEFAULTS["distillation"]["chunk_max_chars"]
 
 
 @dataclass(slots=True)
 class MaintenanceConfig:
+    enabled: bool = DEFAULTS["maintenance"]["enabled"]
     context_window: int = DEFAULTS["maintenance"]["context_window"]
     max_shortlist: int = DEFAULTS["maintenance"]["max_shortlist"]
     interval_hours: float = DEFAULTS["maintenance"]["interval_hours"]
@@ -409,6 +411,7 @@ def _validate_config(data: dict) -> None:
         "dream.profile_batch_tokens",
         "dream.infer_batch_items",
         "dream.infer_batch_tokens",
+        "dream.dream_auto_interval_hours",
         "dream.resume_interval_hours",
         "search.max_engines",
         "search.timeout_budget",

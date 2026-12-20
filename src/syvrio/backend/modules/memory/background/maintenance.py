@@ -144,9 +144,21 @@ class Maintenance:
                 return self._resume(job)
             return self._queue(db, job["cursor"])
 
+    def reschedule(self, now: float | None = None) -> None:
+        """修改自动维护开关或周期后，立即重算空闲/已完成状态的下一次扫描时间。"""
+        now = time.time() if now is None else now
+        with transaction(self.service.paths):
+            job = self.status()
+            if job["state"] in {"idle", "completed"}:
+                save_job(self.key, {**job, "next_at": now + self._interval()})
+
     def due(self, now):
         job = self.status()
-        return job["state"] == "queued" or job.get("next_at", 0) <= now
+        if job["state"] == "queued":
+            return True
+        if not self.service.config.maintenance.enabled:
+            return False
+        return job.get("next_at", 0) <= now
 
     def tick(self, stop):
         now = time.time()

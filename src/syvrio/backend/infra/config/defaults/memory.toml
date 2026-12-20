@@ -22,12 +22,14 @@ rewrite_timeout = 4.0
 min_request_interval = 1.5
 
 [distillation]
+enabled = true
 context_window = 200000
 chunk_max_chars = 8000
 extract_on_exit = true
 recall_limit = 7
 
 [maintenance]
+enabled = true
 context_window = 200000
 max_shortlist = 160
 interval_hours = 168.0
