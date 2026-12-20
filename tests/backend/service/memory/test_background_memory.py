@@ -115,11 +115,9 @@ def test_distillation_checks_all_evidence_within_model_window_and_advances(servi
     parts = []
 
     def complete(_, messages, **kwargs):
+        assert "max_tokens" not in kwargs
         prompt, content = [item["content"] for item in messages]
-        assert (
-            estimate_tokens(prompt + content) + model.MESSAGE_OVERHEAD + kwargs["max_tokens"]
-            <= window
-        )
+        assert estimate_tokens(prompt + content) + model.MESSAGE_OVERHEAD + 256 <= window
         data = json.loads(content)
         if "source_text" in data:
             assert not data["recalled"]
@@ -501,3 +499,101 @@ def test_shutdown_waits_for_inflight_worker_before_new_owner_can_resume(service,
     finally:
         release.set()
         owner.stop()
+
+
+def test_background_ask_handles_truncation_and_empty_responses_without_max_tokens(
+    service, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from syvrio.backend.modules.memory.background import model as model
+    from syvrio.backend.modules.memory.models import Assessment
+
+    calls = []
+    responses = iter(
+        [
+            SimpleNamespace(
+                usage=SimpleNamespace(
+                    completion_tokens=1800,
+                    completion_tokens_details=SimpleNamespace(reasoning_tokens=1800),
+                ),
+                choices=[
+                    SimpleNamespace(finish_reason="length", message=SimpleNamespace(content=""))
+                ],
+            ),
+            SimpleNamespace(
+                choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=""))]
+            ),
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop", message=SimpleNamespace(content='{"suggestions":[]}')
+                    )
+                ]
+            ),
+            SimpleNamespace(
+                choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=""))]
+            ),
+            SimpleNamespace(
+                choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=""))]
+            ),
+        ]
+    )
+
+    def complete(config, messages, **kwargs):
+        assert "max_tokens" not in kwargs
+        calls.append(messages)
+        return next(responses)
+
+    monkeypatch.setattr(model, "complete", complete)
+    with pytest.raises(model.BackgroundOutputTruncated) as truncated:
+        model.ask(service.config, "prompt", {"target": "x"}, Assessment)
+    assert "finish_reason=length" in str(truncated.value)
+    assert "reasoning_tokens=1800" in str(truncated.value)
+
+    # 偶发空正文（非长度截断）原地重试一次成功。
+    recovered = model.ask(service.config, "prompt", {"target": "x"}, Assessment)
+    assert recovered.suggestions == []
+
+    # 连续两次空正文抛出明确的 BackgroundOutputTruncated，而非 Pydantic EOF。
+    with pytest.raises(model.BackgroundOutputTruncated, match="empty response"):
+        model.ask(service.config, "prompt", {"target": "x"}, Assessment)
+    assert len(calls) == 5
+
+
+def test_background_ask_extracts_wrapped_json_and_repairs_validation_error(service, monkeypatch):
+    from types import SimpleNamespace
+
+    from syvrio.backend.modules.memory.background import model as model
+    from syvrio.backend.modules.memory.models import Result
+
+    sent_messages = []
+    responses = iter(
+        [
+            '分析完毕，结果如下：\n```json\n{"memories":[{"text":"喜欢乌龙茶","topic":"饮食"}]}\n```\n以上。',
+            '{"memories":[{"text":"缺 topic"}]}',
+            '{"memories":[{"text":"已修正","topic":"饮食"}]}',
+        ]
+    )
+
+    def complete(config, messages, **kwargs):
+        assert "max_tokens" not in kwargs
+        sent_messages.append(messages)
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop", message=SimpleNamespace(content=next(responses))
+                )
+            ]
+        )
+
+    monkeypatch.setattr(model, "complete", complete)
+    wrapped = model.ask(service.config, "prompt", {"source_text": "x"}, Result)
+    assert [(m.text, m.topic) for m in wrapped.memories] == [("喜欢乌龙茶", "饮食")]
+    assert len(sent_messages) == 1
+
+    repaired = model.ask(service.config, "prompt", {"source_text": "y"}, Result)
+    assert [(m.text, m.topic) for m in repaired.memories] == [("已修正", "饮食")]
+    assert len(sent_messages) == 3
+    assert sent_messages[2][-2]["role"] == "assistant"
+    assert "校验错误" in sent_messages[2][-1]["content"]

@@ -258,9 +258,8 @@ def test_manual_dream_retries_one_checkpoint_while_worker_applies_normal_backoff
     failed_once, failed_twice = Event(), Event()
     retrying, release = Event(), Event()
     record_failure = background.dream.failed
-    # 此用例测重试检查点，假模型的输入和输出容量也固定，避免冷加载 SDK 占用等待时间。
+    # 此用例测重试检查点，假模型的输入容量也固定，避免冷加载 SDK 占用等待时间。
     monkeypatch.setattr(dream, "effective_context_window", lambda _, configured: configured)
-    monkeypatch.setattr(dream, "dream_output_ceiling", lambda _: dream.MAX_DREAM_OUTPUT_TOKENS)
 
     def signal_failure(error, job_id, generation):
         record_failure(error, job_id, generation)

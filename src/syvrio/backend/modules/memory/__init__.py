@@ -8,6 +8,7 @@ from typing import Any
 _EXPORTS = {
     "Assessment": ".models",
     "BackgroundMemory": ".background",
+    "BackgroundOutputTruncated": ".background.model",
     "Candidate": ".models",
     "CandidateIndex": ".background.maintenance",
     "Dream": ".background.dream",
@@ -23,7 +24,6 @@ _EXPORTS = {
     "Inference": ".models",
     "JobKey": ".models",
     "LLMExtractor": ".service.extractor",
-    "MAX_DREAM_OUTPUT_TOKENS": ".background.model",
     "MESSAGE_OVERHEAD": ".background.model",
     "Maintenance": ".background.maintenance",
     "MemoryContext": ".models",
@@ -49,7 +49,6 @@ _EXPORTS = {
     "TurnUndoError": ".service.turn_undo",
     "ask": ".background.model",
     "build_retriever": ".service.core",
-    "dream_output_ceiling": ".background.model",
     "encode_payload": ".background.model",
     "fast_reasoning_effort": ".background.model",
     "fill": ".background.context_fill",

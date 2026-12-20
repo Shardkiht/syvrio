@@ -37,12 +37,12 @@ def test_full_stage_fits_one_request_above_old_row_and_chat_limits(service, monk
     service.config.dream.profile_batch_tokens = 200000
     service.config.dream.infer_batch_tokens = 200000
     records = [add(service, f"Fact {n}" + " sky" * 2700) for n in range(20)]
-    monkeypatch.setattr(model, "model_metadata", lambda _: {})
     monkeypatch.setattr(dream, "effective_context_window", lambda _, configured: configured)
     monkeypatch.setattr(model, "effective_context_window", lambda _, configured: configured)
     sends = []
 
     def complete(_config, messages, **kwargs):
+        assert "max_tokens" not in kwargs
         prompt, content = [message["content"] for message in messages]
         assert estimate_tokens(prompt + content) > service.config.chat.context_window
         data = json.loads(content)
@@ -353,14 +353,17 @@ def test_model_switch_while_preparing_request_takes_effect_on_next_batch(service
     calls = []
     counted_ids = []
 
+    switched = False
+
     def window(llm, _configured):
+        nonlocal switched
+        if not switched and llm.model == "original":
+            switched = True
+            service.config.llm = replace(service.config.llm, model="replacement")
         return 2000 if llm.model == "original" else 6000
 
-    def switch(_config):
-        service.config.llm = replace(service.config.llm, model="replacement")
-        return 500
-
-    def complete(llm, messages, **_):
+    def complete(llm, messages, **kwargs):
+        assert "max_tokens" not in kwargs
         prompt, content = (msg["content"] for msg in messages)
         data = json.loads(content)
         calls.append((llm.model, prompt))
@@ -374,8 +377,6 @@ def test_model_switch_while_preparing_request_takes_effect_on_next_batch(service
 
     monkeypatch.setattr(dream, "effective_context_window", window)
     monkeypatch.setattr(model, "effective_context_window", window)
-    monkeypatch.setattr(dream, "dream_output_ceiling", switch)
-    monkeypatch.setattr(model, "model_metadata", lambda _: {})
     monkeypatch.setattr(model, "complete", complete)
     engine = Dream(service)
     engine.request()
@@ -421,17 +422,18 @@ def test_profile_empty_vault_requires_no_llm_and_does_not_alter_inferences(servi
     assert service.profile.profile_summary() is None
 
 
-def test_dream_model_disables_retries_has_bounded_output_and_preserves_emotion(
-    service, monkeypatch
-):
-    service.config.llm = LLMConfig(provider="local", num_retries=7)
+def test_dream_model_disables_retries_omits_max_tokens_and_preserves_emotion(service, monkeypatch):
+    service.config.llm = LLMConfig(provider="local", num_retries=7, reasoning_effort="max")
     emotion = {"event": "有点紧张", "recollection": "挺开心"}
     source = add(service, "合成展览", emotion=emotion)
     captured = {}
 
     def complete(config, messages, **kwargs):
         captured.update(
-            retries=config.num_retries, facts=json.loads(messages[1]["content"])["facts"], **kwargs
+            retries=config.num_retries,
+            reasoning_effort=config.reasoning_effort,
+            facts=json.loads(messages[1]["content"])["facts"],
+            **kwargs,
         )
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content='{"proposals":[]}'))]
@@ -441,7 +443,8 @@ def test_dream_model_disables_retries_has_bounded_output_and_preserves_emotion(
     evidence = {"facts": [source.as_recall().model_dump(exclude_none=True)]}
     assert model.ask(service.config, dream.INFER, evidence, ReflectionResponse).proposals == []
     assert captured["retries"] == 0
-    assert 0 < captured["max_tokens"] <= min(4000, service.config.dream.context_window)
+    assert captured["reasoning_effort"] == "max"
+    assert "max_tokens" not in captured
     assert captured["facts"][0]["context"]["emotion"] == emotion
 
 
@@ -451,158 +454,97 @@ def test_model_cannot_omit_proposals_or_kind(output):
         ReflectionResponse.model_validate(output)
 
 
-def test_truncated_dream_retries_same_batch_with_next_request_and_resets_between_phases(
+def test_truncated_dream_pauses_and_resumes_same_batch_without_downgrading_thinking(
     service, monkeypatch
 ):
     entry = add(service, "Synthetic profile evidence")
     service.profile.publish("Old profile", {})
-    service.config.llm = LLMConfig(provider="local")
-    monkeypatch.setattr(model, "model_metadata", lambda _: {"max_output_tokens": 7300})
-    monkeypatch.setattr(model, "provider_reasoning_levels", lambda _: None)
+    service.config.llm = LLMConfig(
+        provider="qianwen", model="glm-5.3", base_url=QIANWEN_BASE_URL, reasoning_effort="max"
+    )
     proposal = {"text": "Synthetic inference", "kind": "interest", "source_ids": [entry.id]}
     responses = iter(
         [
-            ("length", '{"summary":"Incomplete"}'),
-            ("stop", '{"summary":"Complete"}'),
-            ("length", "{"),
-            ("stop", json.dumps({"proposals": [proposal]})),
+            (
+                "length",
+                '{"summary":"Incomplete"}',
+                SimpleNamespace(
+                    completion_tokens=4096,
+                    completion_tokens_details=SimpleNamespace(reasoning_tokens=3900),
+                ),
+            ),
+            ("stop", '{"summary":"Complete"}', None),
+            ("length", "{", None),
+            ("stop", json.dumps({"proposals": [proposal]}), None),
         ]
     )
     calls = []
 
     def complete(config, messages, **kwargs):
-        calls.append((messages, kwargs["max_tokens"]))
-        reason, content = next(responses)
+        assert "max_tokens" not in kwargs
+        calls.append((messages, config.reasoning_effort))
+        reason, content, usage = next(responses)
         return SimpleNamespace(
+            usage=usage,
             choices=[
                 SimpleNamespace(finish_reason=reason, message=SimpleNamespace(content=content))
-            ]
+            ],
         )
 
     monkeypatch.setattr(model, "complete", complete)
     engine = Dream(service)
-    service.config.chat.default_budget = 1
+    service.config.chat.default_budget = 3
     job = engine.request()
     with pytest.raises(model.DreamOutputTruncated) as truncated:
         engine.step(Event())
+    assert "completion_tokens=4096" in str(truncated.value)
+    assert "reasoning_tokens=3900" in str(truncated.value)
     engine.failed(truncated.value, job, engine.status()["generation"])
-    assert engine.status()["state"] == "paused" and engine.status()["remaining_requests"] == 0
-    engine.step(Event())
-    assert len(calls) == 1 and service.profile.read_text() == "Old profile"
+    assert not engine.due()
+    assert engine.status()["state"] == "paused" and engine.status()["remaining_requests"] == 2
+    assert service.profile.read_text() == "Old profile"
 
     restored = Dream(service)
     assert restored.request() == job
     restored.step(Event())
     assert calls[0][0] == calls[1][0]
     assert service.profile.read_text().strip() == "Complete"
-    assert restored.status()["state"] == "paused" and restored.status()["phase"] == "hypotheses"
+    assert restored.status()["phase"] == "hypotheses"
 
-    service.config.chat.default_budget = 2
-    restored.request()
     with pytest.raises(model.DreamOutputTruncated) as truncated:
         restored.step(Event())
     restored.failed(truncated.value, job, restored.status()["generation"])
-    assert service.list_inferences() == [] and restored.status()["remaining_requests"] == 1
-    assert restored.due() and restored.status()["retry_at"] == 0
+    assert service.list_inferences() == [] and restored.status()["state"] == "paused"
+
+    restored.request()
     restored.step(Event())
     assert calls[2][0] == calls[3][0]
-    assert [limit for _, limit in calls] == [4000, 7300, 4000, 7300]
+    assert [effort for _, effort in calls] == ["max", "max", "max", "max"]
     assert restored.status()["requests"] == 4 and restored.status()["state"] == "completed"
     assert [row.text for row in service.list_inferences()] == ["Synthetic inference"]
-
-
-def test_dream_keeps_bounded_retry_settings_for_remaining_batches_in_same_phase(
-    service, monkeypatch
-):
-    service.config.dream.context_window = 66000
-    service.config.dream.profile_batch_tokens = 66000
-    service.config.dream.infer_batch_tokens = 66000
-    for index in range(17):
-        add(service, f"Synthetic fact {index}" + " sky" * 3400)
-    service.config.chat.default_budget = 2
-    service.config.llm = LLMConfig(
-        provider="qianwen", model="glm-5.3", base_url=QIANWEN_BASE_URL, reasoning_effort="max"
-    )
-    monkeypatch.setattr(model, "model_metadata", lambda _: {})
-    monkeypatch.setattr(model, "provider_reasoning_levels", lambda _: ("low", "max"))
-    calls = []
-
-    def complete(config, messages, **kwargs):
-        phase = messages[0]["content"]
-        calls.append((phase, kwargs["max_tokens"], config.reasoning_effort))
-        if len(calls) == 1:
-            return SimpleNamespace(choices=[SimpleNamespace(finish_reason="length")])
-        text = '{"summary":"Complete"}' if phase == dream.PROFILE else '{"proposals":[]}'
-        return SimpleNamespace(
-            choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=text))]
-        )
-
-    monkeypatch.setattr(model, "complete", complete)
-    engine = Dream(service)
-    job_id = engine.request()
-    with pytest.raises(model.DreamOutputTruncated) as truncated:
-        engine.step(Event())
-    engine.failed(truncated.value, job_id, engine.status()["generation"])
-    assert engine.due() and engine.status()["remaining_requests"] == 1
-    # 旧版本留下的检查点可能已超过当前上限。
-    checkpoint = read_job(engine.path)
-    checkpoint["retry_output_tokens"] = 47332
-    save_job(engine.path, checkpoint)
-    engine.step(Event())
-    status = engine.status()
-    assert (status["state"], status["batch"], status["remaining_requests"]) == ("paused", 1, 0)
-    assert status["retry_output_tokens"] == 16000
-    assert not service.profile.read_text()
-
-    service.config.chat.default_budget = 3
-    restarted = Dream(service)
-    assert restarted.request() == job_id
-    for _ in range(3):
-        assert restarted.due()
-        restarted.step(Event())
-    assert calls == [
-        (dream.PROFILE, 4000, "max"),
-        (dream.PROFILE, 16000, "low"),
-        (dream.PROFILE, 16000, "low"),
-        (dream.INFER, 4000, "max"),
-        (dream.INFER, 4000, "max"),
-    ]
-    status = restarted.status()
-    assert (status["state"], status["requests"], status["remaining_requests"]) == (
-        "completed",
-        5,
-        0,
-    )
-    assert "retry_output_tokens" not in status
     assert service.config.llm.reasoning_effort == "max"
 
 
-def test_truncation_at_context_ceiling_pauses_without_spending_another_request(
-    service, monkeypatch
-):
-    add(service, "Synthetic fact")
-    service.config.llm = LLMConfig(provider="local")
-    monkeypatch.setattr(model, "model_metadata", lambda _: {})
-    monkeypatch.setattr(model, "effective_context_window", lambda *_: 3564)
-    monkeypatch.setattr(model, "estimate_tokens", lambda _: 500)
-    limits = []
-
-    def complete(config, messages, **kwargs):
-        limits.append(kwargs["max_tokens"])
-        return SimpleNamespace(
-            choices=[SimpleNamespace(finish_reason="length", message=SimpleNamespace(content=""))]
-        )
-
-    monkeypatch.setattr(model, "complete", complete)
+def test_dream_filters_partial_out_of_batch_proposals_without_failing_batch(service, monkeypatch):
+    source = add(service, "测试事实")
     engine = Dream(service)
-    service.config.chat.default_budget = 3
-    job = engine.request()
-    with pytest.raises(model.DreamOutputTruncated) as truncated:
-        engine.step(Event())
-    engine.failed(truncated.value, job, engine.status()["generation"])
-    assert not engine.due()
-    assert engine.status()["state"] == "paused" and engine.status()["remaining_requests"] == 2
-    assert limits == [3000] and not service.profile.read_text()
+    engine.request()
+    monkeypatch.setattr(dream, "ask", lambda _, prompt, payload, schema: schema(summary="当期画像"))
+    engine.step(Event())
+    monkeypatch.setattr(
+        dream,
+        "ask",
+        lambda *args: args[-1](
+            proposals=[
+                {"kind": "兴趣", "text": "有效提议", "source_ids": [source.id]},
+                {"kind": "兴趣", "text": "异批提议", "source_ids": ["not-present"]},
+                {"kind": "兴趣", "text": "混入异批提议", "source_ids": [source.id, "not-present"]},
+            ]
+        ),
+    )
+    engine.step(Event())
+    assert engine.status()["state"] == "completed"
+    assert [item.text for item in service.list_inferences()] == ["有效提议"]
 
 
 def test_invalid_finished_dream_response_preserves_validation_error(service, monkeypatch):
@@ -616,43 +558,6 @@ def test_invalid_finished_dream_response_preserves_validation_error(service, mon
     with pytest.raises(ValidationError) as invalid:
         model.ask(service.config, dream.INFER, {"facts": []}, ReflectionResponse)
     assert invalid.value.errors()[0]["type"] == "missing"
-
-
-@pytest.mark.parametrize(("levels", "retry_effort"), [(("low", "max"), "low"), (None, "max")])
-def test_larger_dream_retry_uses_only_supported_reasoning_without_changing_chat(
-    service, monkeypatch, levels, retry_effort
-):
-    service.config.llm = LLMConfig(
-        provider="qianwen", model="glm-5.3", base_url=QIANWEN_BASE_URL, reasoning_effort="max"
-    )
-    monkeypatch.setattr(model, "model_metadata", lambda _: {})
-    monkeypatch.setattr(model, "provider_reasoning_levels", lambda _: levels)
-    calls = []
-
-    def complete(config, messages, **kwargs):
-        calls.append((kwargs["max_tokens"], config.reasoning_effort))
-        if len(calls) == 1:
-            return SimpleNamespace(choices=[SimpleNamespace(finish_reason="length")])
-        return SimpleNamespace(
-            choices=[
-                SimpleNamespace(
-                    finish_reason="stop", message=SimpleNamespace(content='{"summary":"ok"}')
-                )
-            ]
-        )
-
-    monkeypatch.setattr(model, "complete", complete)
-    with pytest.raises(model.DreamOutputTruncated) as truncated:
-        model.ask(service.config, dream.PROFILE, {}, model.ProfileSummaryResponse)
-    model.ask(
-        service.config,
-        dream.PROFILE,
-        {},
-        model.ProfileSummaryResponse,
-        output_limit=truncated.value.next_limit,
-    )
-    assert calls == [(4000, "max"), (16000, retry_effort)]
-    assert service.config.llm.reasoning_effort == "max"
 
 
 def test_schedule_persists_cadence_and_only_enqueues_work(service, monkeypatch):
