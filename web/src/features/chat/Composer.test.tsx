@@ -411,10 +411,7 @@ describe('Composer model and thinking controls', () => {
         onStop={vi.fn()}
       />,
     );
-    const disabledBtn = screen.getByTestId('composer-think-trigger') as HTMLButtonElement;
-    expect(disabledBtn.disabled).toBe(true);
-    expect(disabledBtn.textContent).toBe('');
-    expect(disabledBtn.title).toBe('This model exposes no reasoning options');
+    expect(screen.queryByTestId('composer-think-trigger')).toBeNull();
   });
 
   it('retries recent model load errors in place and closes menus on Escape', async () => {
