@@ -223,7 +223,9 @@ function maintenanceDescription(job: MaintenanceJob): string {
     const retry = job.next_at && job.next_at * 1000 > Date.now() ? formatUnix(job.next_at) : null;
     return retry ? `${reason} Next retry at ${retry}.` : `${reason} A retry is pending.`;
   }
-  if (job.state === 'completed') return 'The last check finished.';
+  if (job.state === 'completed') {
+    return job.checked === 0 ? 'No new memories to check since the last run.' : 'The last check finished.';
+  }
   return 'Ready to scan saved memories for duplicates and conflicts.';
 }
 

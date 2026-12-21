@@ -1,8 +1,7 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { describeError } from '../../shared/errors';
-import { Markdown } from '../../shared/Markdown';
 import type { SoulDocument } from '../../types';
 import { usePanelRead } from './usePanelRead';
 
@@ -20,32 +19,41 @@ type ConfirmAction = 'save' | 'reset' | null;
 function SoulForm({ initial }: { initial: SoulDocument }) {
   const [saved, setSaved] = useState<SoulDocument>(initial);
   const [draft, setDraft] = useState(initial.text);
-  const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmAction>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const textarea = useRef<HTMLTextAreaElement>(null);
+
+  // 默认三行，内容超出后随文字增减自动调整高度。
+  useLayoutEffect(() => {
+    const element = textarea.current;
+    if (!element) return;
+    const fit = () => {
+      element.style.height = '';
+      const borders = element.offsetHeight - element.clientHeight;
+      const needed = element.scrollHeight + borders;
+      if (needed > element.offsetHeight) {
+        element.style.height = `${needed}px`;
+      }
+    };
+    fit();
+    // 面板宽度变化会改变换行，只观察宽度，避免写入高度再次触发观察器。
+    let width = element.clientWidth;
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      fit();
+    });
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [draft]);
 
   const dirty = draft !== saved.text;
   const isDefault = draft === saved.default_text && saved.text === saved.default_text;
   const tokens = dirty ? estimateTokens(draft) : saved.tokens;
   const truncated = dirty ? tokens > saved.max_tokens : saved.truncated;
-  const empty = !(editing ? draft : saved.text).trim();
-
-  function startEditing() {
-    setDraft(saved.text);
-    setEditing(true);
-    setConfirm(null);
-    setNotice('');
-    setError('');
-  }
-
-  function cancelEditing() {
-    setDraft(saved.text);
-    setEditing(false);
-    setConfirm(null);
-    setError('');
-  }
+  const empty = !draft.trim();
 
   async function commit(action: Exclude<ConfirmAction, null>) {
     setBusy(true);
@@ -57,7 +65,6 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
       setSaved(updated);
       setDraft(updated.text);
       setConfirm(null);
-      setEditing(false);
       setNotice(
         action === 'reset'
           ? 'Soul reset to default. Changes take effect on the next turn.'
@@ -75,17 +82,10 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
     <div className="topics-scroll topics-reader-body" role="region" aria-label="Soul editor">
       <div className="memory-editor soul-editor">
         <div className="soul-meta">
-          <div className="soul-meta-info">
-            <span className={truncated ? 'soul-tokens soul-tokens-over' : 'soul-tokens'}>
-              {dirty ? `~${tokens}` : tokens} / {saved.max_tokens} tokens
-            </span>
-            {!saved.exists && !dirty && <span className="soul-hint">Not created yet (using default persona)</span>}
-          </div>
-          {!editing && (
-            <button type="button" className="soul-edit-button" disabled={busy} onClick={startEditing}>
-              Edit
-            </button>
-          )}
+          <span className={truncated ? 'soul-tokens soul-tokens-over' : 'soul-tokens'}>
+            {dirty ? `~${tokens}` : tokens} / {saved.max_tokens} tokens
+          </span>
+          {!saved.exists && !dirty && <span className="soul-hint">Not created yet (using default persona)</span>}
         </div>
         {truncated && (
           <p className="soul-warning" role="status">
@@ -95,30 +95,21 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
         {empty && (
           <p className="soul-hint">Empty content falls back to the default persona.</p>
         )}
-        {editing ? (
-          <label>
-            <span>Persona instructions (Soul)</span>
-            <textarea
-              aria-label="Soul content"
-              rows={14}
-              autoFocus
-              value={draft}
-              readOnly={confirm !== null || busy}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setNotice('');
-                setError('');
-              }}
-            />
-          </label>
-        ) : (
-          <article
-            className={empty ? 'result-article soul-preview soul-preview-default' : 'result-article soul-preview'}
-            aria-label="Soul preview"
-          >
-            <Markdown text={empty ? saved.default_text : saved.text} reading />
-          </article>
-        )}
+        <label>
+          <span>Persona instructions (Soul)</span>
+          <textarea
+            ref={textarea}
+            aria-label="Soul content"
+            rows={3}
+            value={draft}
+            readOnly={confirm !== null || busy}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setNotice('');
+              setError('');
+            }}
+          />
+        </label>
         {notice && <p className="memory-notice soul-notice" role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="soul-actions">
@@ -145,40 +136,48 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
               </div>
             </ConfirmPopover>
           </span>
-          {editing && (
-            <div className="soul-actions-right">
-              <button type="button" disabled={busy} onClick={cancelEditing}>
-                Cancel
+          <div className="soul-actions-right">
+            {dirty && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(saved.text);
+                  setError('');
+                  setNotice('');
+                }}
+              >
+                Revert
               </button>
-              <span className="confirm-anchor">
-                <button type="button" disabled={busy || !dirty} aria-expanded={confirm === 'save'}
-                  onClick={() => setConfirm(current => (current === 'save' ? null : 'save'))}>
-                  Save
-                </button>
-                <ConfirmPopover
-                  open={confirm === 'save'}
-                  onDismiss={() => setConfirm(null)}
-                  busy={busy}
-                  placement="top"
-                  align="end"
-                  role="group"
-                  ariaLabel="Confirm save"
-                >
-                  <p>
-                    {empty
-                      ? 'Save empty Soul? Chat prompts will fall back to the default persona.'
-                      : 'Save changes to Soul? Changes take effect on the next turn.'}
-                  </p>
-                  <div className="confirm-popover-actions">
-                    <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
-                    <button type="button" className="is-primary" disabled={busy} onClick={() => void commit('save')}>
-                      {busy ? 'Saving…' : 'Confirm save'}
-                    </button>
-                  </div>
-                </ConfirmPopover>
-              </span>
-            </div>
-          )}
+            )}
+            <span className="confirm-anchor">
+              <button type="button" disabled={busy || !dirty} aria-expanded={confirm === 'save'}
+                onClick={() => setConfirm(current => (current === 'save' ? null : 'save'))}>
+                Save
+              </button>
+              <ConfirmPopover
+                open={confirm === 'save'}
+                onDismiss={() => setConfirm(null)}
+                busy={busy}
+                placement="top"
+                align="end"
+                role="group"
+                ariaLabel="Confirm save"
+              >
+                <p>
+                  {empty
+                    ? 'Save empty Soul? Chat prompts will fall back to the default persona.'
+                    : 'Save changes to Soul? Changes take effect on the next turn.'}
+                </p>
+                <div className="confirm-popover-actions">
+                  <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
+                  <button type="button" className="is-primary" disabled={busy} onClick={() => void commit('save')}>
+                    {busy ? 'Saving…' : 'Confirm save'}
+                  </button>
+                </div>
+              </ConfirmPopover>
+            </span>
+          </div>
         </div>
       </div>
     </div>

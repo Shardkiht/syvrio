@@ -213,7 +213,7 @@ describe('TopicBrowser', () => {
   it('edits and resets Soul inside Documents with two-step confirmation and token limit notice', async () => {
     const defaultText = '你是用户的个人记忆助手。';
     const initial = {
-      text: '## 风格\n- 你是研究助手。',
+      text: '你是研究助手。',
       exists: true,
       default_text: defaultText,
       tokens: 7,
@@ -228,47 +228,30 @@ describe('TopicBrowser', () => {
     render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Soul' }));
     expect(readSoul).toHaveBeenCalledOnce();
-    // 默认以 Markdown 预览呈现，不直接显示纯文本编辑框。
-    const preview = await screen.findByLabelText('Soul preview');
-    expect(preview.querySelector('h2')?.textContent).toBe('风格');
-    expect(preview.querySelector('li')?.textContent).toBe('你是研究助手。');
-    expect(screen.queryByLabelText('Soul content')).toBeNull();
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('Soul content');
+    expect(editor.value).toBe('你是研究助手。');
     expect(screen.getByText('7 / 2000 tokens')).toBeTruthy();
-
-    // 点击 Edit 进入编辑态，Cancel 丢弃未保存草稿并回到预览态。
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    const editor = screen.getByLabelText<HTMLTextAreaElement>('Soul content');
-    expect(editor.value).toBe('## 风格\n- 你是研究助手。');
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
 
     // 超过 2000 token 时给出截断提示。
     fireEvent.change(editor, { target: { value: '中'.repeat(2100) } });
     expect(screen.getByText(/Exceeds 2000 tokens/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByLabelText('Soul content')).toBeNull();
-    expect(screen.getByLabelText('Soul preview').textContent).toContain('你是研究助手。');
-
-    // 重新进入编辑态修改正文并走二次确认保存；默认焦点放在 Back。
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    const editorAgain = screen.getByLabelText<HTMLTextAreaElement>('Soul content');
-    fireEvent.change(editorAgain, { target: { value: '你是克制的架构评审助手。' } });
+    // 修改正文并走二次确认保存；默认焦点放在 Back。
+    fireEvent.change(editor, { target: { value: '你是克制的架构评审助手。' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saveSoul).not.toHaveBeenCalled();
     const backBtn = screen.getByRole('button', { name: 'Back' });
     expect(document.activeElement).toBe(backBtn);
-    expect(editorAgain.readOnly).toBe(true);
+    expect(editor.readOnly).toBe(true);
     fireEvent.click(backBtn);
-    expect(editorAgain.readOnly).toBe(false);
+    expect(editor.readOnly).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
     expect(await screen.findByText(/Soul saved/)).toBeTruthy();
     expect(saveSoul).toHaveBeenNthCalledWith(1, '你是克制的架构评审助手。');
     expect(screen.getByText('12 / 2000 tokens')).toBeTruthy();
-    // 保存成功后回到 Markdown 预览态。
-    expect(screen.queryByLabelText('Soul content')).toBeNull();
-    expect(screen.getByLabelText('Soul preview').textContent).toContain('你是克制的架构评审助手。');
 
     // 恢复默认人设同样需要二次确认。
     fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
@@ -276,7 +259,7 @@ describe('TopicBrowser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm reset' }));
     expect(await screen.findByText(/Soul reset to default/)).toBeTruthy();
     expect(saveSoul).toHaveBeenNthCalledWith(2, defaultText);
-    expect(screen.getByLabelText('Soul preview').textContent).toContain(defaultText);
+    expect(editor.value).toBe(defaultText);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reset to default' }).disabled).toBe(true);
   });
 
@@ -298,12 +281,10 @@ describe('TopicBrowser', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Soul' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Disk unavailable.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByLabelText('Soul preview')).toBeTruthy();
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('Soul content');
     expect(readSoul).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/Empty content falls back/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    const editor = screen.getByLabelText<HTMLTextAreaElement>('Soul content');
     fireEvent.change(editor, { target: { value: 'Unsaved draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));

@@ -111,20 +111,11 @@
 .memory-conflict strong { color: var(--muted); font-size: var(--text-base); }
 .memory-notice { color: var(--muted); }
 .soul-editor { padding: var(--space-6) 0 18px; gap: var(--space-4); }
-.soul-editor textarea { min-height: 240px; resize: vertical; line-height: var(--leading-snug); }
+.soul-editor textarea { min-height: calc(3 * 1.45em + 18px); resize: none; line-height: var(--leading-snug); overflow-y: hidden; }
 .soul-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.soul-meta-info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .soul-tokens { color: var(--muted); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
 .soul-tokens-over, .soul-warning { color: var(--danger, #c43d3d); font-size: var(--text-base); }
 .soul-hint { color: var(--muted); font-size: var(--text-base); }
-.soul-preview { padding: var(--space-4) 0 var(--space-2); border-block-start: 1px solid var(--border); min-width: 0; }
-.soul-preview-default { opacity: 0.78; }
-.soul-preview .markdown h2 { margin: 1.1em 0 0.45em; font-size: var(--text-lg); }
-.soul-preview .markdown h3 { margin: 0.9em 0 0.35em; font-size: var(--text-md); }
-.soul-preview .markdown p { margin: 0.5em 0; }
-.soul-preview .markdown ul { list-style: disc; padding-left: 1.4em; margin: 0.5em 0; }
-.soul-preview .markdown ol { padding-left: 1.4em; margin: 0.5em 0; }
-.soul-preview .markdown li { margin: 0.25em 0; }
 .soul-notice { padding: 0; }
 .soul-actions { justify-content: space-between; }
 .soul-actions-right { display: flex; gap: var(--space-3); }

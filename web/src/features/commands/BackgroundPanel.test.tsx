@@ -97,4 +97,22 @@ describe('BackgroundPanel schedule controls', () => {
     expect(distSwitch.getAttribute('aria-checked')).toBe('false');
     expect(onChanged).toHaveBeenCalledTimes(5);
   });
+
+  it('explains when a completed maintenance run had nothing new to check', async () => {
+    vi.spyOn(api, 'backgroundStatus').mockResolvedValue({
+      ...baseStatus,
+      maintenance: { ...baseStatus.maintenance, state: 'completed', checked: 0 },
+    });
+    render(<BackgroundPanel onClose={vi.fn()} onOpenInbox={vi.fn()} />);
+    expect(await screen.findByText('No new memories to check since the last run.')).toBeTruthy();
+  });
+
+  it('keeps the generic summary when the last maintenance run checked memories', async () => {
+    vi.spyOn(api, 'backgroundStatus').mockResolvedValue({
+      ...baseStatus,
+      maintenance: { ...baseStatus.maintenance, state: 'completed', checked: 3 },
+    });
+    render(<BackgroundPanel onClose={vi.fn()} onOpenInbox={vi.fn()} />);
+    expect(await screen.findByText('The last check finished.')).toBeTruthy();
+  });
 });
