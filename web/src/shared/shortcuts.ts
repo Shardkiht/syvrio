@@ -1,6 +1,6 @@
 /** 集中管理网页快捷键及与浏览器快捷键冲突时的替代键位。
  *
- * 键位与 TUI 的实际绑定核对，见 chat_app.py。
+ * 键位与 TUI 的实际绑定核对，见 clients/tui/resident.py。
  *   Ctrl+P 在模型选项中管理供应商
  *   Ctrl+B 展开或收起侧栏
  *   Ctrl+Q 退出
@@ -74,7 +74,7 @@ export const SHORTCUT_HELP: ShortcutHelp[] = [
     note: 'From model choices, opens Providers directly. Also available via /setup or the Settings button.',
   },
   { keys: 'C / R / E', description: 'Approve or confirm, reject, or edit in memory review' },
-  { keys: 'Ctrl+S / ⌘S', description: 'Save an edit or request Git synchronization in its dialog' },
+  { keys: 'Ctrl+S / ⌘S', description: 'Save an edit in its dialog' },
   { keys: 'Page Up / Page Down', description: 'Scroll the selected review item' },
   { keys: 'Esc', description: 'Close overlays or stop generation' },
   { keys: '↑ / ↓', description: 'Move through command suggestions' },

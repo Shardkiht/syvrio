@@ -145,9 +145,9 @@ FastAPI 自动提供 `/openapi.json` 与 `/docs`。
 
 ### 单一命令目录
 
-`src/syvrio/backend/shared/command_catalog.py` 定义命令名称、用法、说明、子命令和文本拆分规则。TUI 使用这一协议提供补全。Web 通过 `GET /api/commands` 取得同一份目录及能力信息，供输入框、命令面板和 `/help` 使用。`src/syvrio/backend/bootstrap/commands/commands.py` 负责校验命令、检查当前状态并调用相应的应用用例。
+`src/syvrio/backend/entries/commands/catalog.py` 定义命令名称、用法、说明、子命令和文本拆分规则。TUI 使用这一协议提供补全。Web 通过 `GET /api/commands` 取得同一份目录及能力信息，供输入框、命令面板和 `/help` 使用。`src/syvrio/backend/entries/commands/dispatcher.py` 负责校验命令、检查当前状态并调用相应的应用用例。
 
-`src/syvrio/backend/shared/web_commands.py` 中的 `WEB_CAPABILITIES` 用能力标记说明每个命令在 Web 的语义：
+`src/syvrio/backend/entries/commands/web_commands.py` 中的 `WEB_CAPABILITIES` 用能力标记说明每个命令在 Web 的语义：
 
 | `support` | 含义 | 例子 |
 | --- | --- | --- |
@@ -198,7 +198,7 @@ Web 空闲时每 10 秒检查队列状态，有排队或正在回复时每秒检
 | Model | `GET /api/settings/models?q=…`、`/model <provider>/<model>`、`/think`、`/context` | 顶部集成 **Reasoning**（优先读取模型目录公布的档位，缺失时采用预设；`default` 表示使用供应商默认设置）与 **Context**（最小和默认值 50,000 tokens，可选 50K / 100K / 200K / 400K / 600K 或自定义值）。下方可按名称搜索所有已配置厂商的对话模型：未输入搜索词且未按类型筛选时，**Recent** 优先展示最近使用的最多 5 个模型，与 **All models** 以分割线分隔；默认隐藏供应商明确标记的向量、重排、语音合成、转写等专用模型，可用搜索栏内的筛选与刷新按钮切换完整目录、按模型类型筛选或重新拉取目录 |
 | Appearance | 浏览器 `localStorage` | 默认跟随系统 / 浏览器明暗主题，也可固定亮色或暗色；只保存在当前浏览器 |
 | Providers | `GET /api/settings/providers`、`POST /api/settings/providers/{provider}` | 支持按名称、标识或端点搜索供应商，在对应卡片中管理 API Key 和 Base URL。配置凭据后，到 Model 搜索并选择模型 |
-| Search | `GET /api/settings/search`、`PUT /api/settings/search`、凭据与额度接口 | 含 **Routing**（启停搜索与抓取供应商、拖拽或按键调整优先级并保存）与 **Keys & quota**（管理云端搜索供应商 API Key、查看配额与当月用量） |
+| Search | `GET /api/search/settings`、`PATCH /api/search/routing`、`POST /api/search/routing/reset`、凭据与额度接口 | 含 **Routing**（启停搜索与抓取供应商、拖拽或按键调整优先级并保存）与 **Keys & quota**（管理云端搜索供应商 API Key、查看配额与当月用量） |
 | Shortcuts | `web/src/shared/shortcuts.ts` | 网页快捷键、浏览器保留键及替代组合键 |
 | About | `/api/health` | 版本、当前 provider/model、是否生成中、单客户端锁与静态资源状态 |
 
@@ -237,7 +237,7 @@ TUI 快捷键见 `src/syvrio/clients/tui/resident.py`（`Ctrl+P` 在模型面板
 | `↑ / ↓`、`Tab`、`Enter`、`Shift+Enter` | 同 TUI 语义 | 输入区支持补全与换行；弹窗内可移动焦点和选择 |
 | `C / R / E`、`Page Up / Page Down` | 相同 | 审核弹窗内确认、拒绝、编辑及翻阅详情 |
 | `← / →` | 相同 | 推断弹窗切换状态筛选 |
-| `Ctrl+S` | `Ctrl+S` / `⌘S` | 审核或重命名弹窗保存，Git 弹窗请求同步 |
+| `Ctrl+S` | `Ctrl+S` / `⌘S` | 审核或重命名弹窗保存 |
 
 `KEY_BINDINGS` 定义全局快捷键。`RESERVED_KEYS` 记录交由浏览器处理的 `Ctrl+Q` 和 `Ctrl+P`。可在 **Settings → Shortcuts** 查看替代组合键。
 
@@ -270,7 +270,7 @@ TUI 快捷键见 `src/syvrio/clients/tui/resident.py`（`Ctrl+P` 在模型面板
 
 ## WSL + systemd 常驻
 
-本节适用于从源码运行的系统级服务；如需由 `syvrio update` 管理安装版本，请使用下文的[用户级服务](#pypi-自动更新)。源码模板见 `docs/syvrio-web.service`，把 `REPLACE_USER`、`REPLACE_REPO`、`REPLACE_UV`、`REPLACE_TAILSCALE_HOST` 替换成实际值后安装。
+本节适用于从源码运行的系统级服务；如需由 `syvrio update` 管理安装版本，请使用下文的[用户级服务](#pypi-自动更新)。源码模板见 `scripts/syvrio-web.service`，把 `REPLACE_USER`、`REPLACE_REPO`、`REPLACE_UV`、`REPLACE_TAILSCALE_HOST` 替换成实际值后安装。
 
 ### 启用 systemd
 
@@ -291,7 +291,7 @@ systemctl is-system-running
 ### 安装与日常操作
 
 ```bash
-sudo cp docs/syvrio-web.service /etc/systemd/system/syvrio-web.service
+sudo cp scripts/syvrio-web.service /etc/systemd/system/syvrio-web.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now syvrio-web
 systemctl status syvrio-web
@@ -351,7 +351,7 @@ CLI 语法按 Tailscale 1.104.5 的 `tailscale serve --help` 核对：`serve <ta
    uv run syvrio web --host 127.0.0.1 --port 8746
    ```
 
-   同时用了自定义短名时写成 `"syvrio.local,<机器名>.<tailnet>.ts.net"`。WSL / systemd 常驻部署把该变量写进 `docs/syvrio-web.service` 的 `Environment=`。
+   同时用了自定义短名时写成 `"syvrio.local,<机器名>.<tailnet>.ts.net"`。WSL / systemd 常驻部署把该变量写进 `scripts/syvrio-web.service` 的 `Environment=`。
 
 2. 管理员 PowerShell 开启 Serve（target 填服务实际监听的端口）：
 
@@ -375,7 +375,7 @@ CLI 语法按 Tailscale 1.104.5 的 `tailscale serve --help` 核对：`serve <ta
 
 ## 使用边界
 
-Web 面向单用户私有部署。附件可用文件选择器添加，也可在输入框粘贴剪贴板中的图片或文件。相同内容在草稿中仅列出一次；选择或粘贴只更新本机草稿。手工发送后由常驻后端保存到 Vault 的 `attachments/` 目录；该目录由 Vault 的 Git 忽略。通过复制整个 Vault 可以一并迁移附件。
+Web 面向单用户私有部署。附件可用文件选择器添加，也可在输入框粘贴剪贴板中的图片或文件。相同内容在草稿中仅列出一次；选择或粘贴只更新本机草稿。手工发送后由常驻后端保存到 Vault 的 `attachments/` 目录。通过复制整个 Vault 可以一并迁移附件。
 
 ## 测试
 
