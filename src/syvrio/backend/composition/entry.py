@@ -1,7 +1,7 @@
 """进程薄入口与 HTTP 通道装配：解析命令行、启动诊断并将宿主装配进 HTTP 通道。
 
 模块（modules/*）之间只经门面交互；entries/ 只做协议转换；顶层对象的创建与注入在
-bootstrap/application/assembly.py，本文件负责常驻通道接线与进程启动。"""
+composition/assembly.py，本文件负责常驻通道接线与进程启动。"""
 
 from __future__ import annotations
 

@@ -221,9 +221,6 @@ class SettingsManager:
     def supports_provider(self, provider: str) -> bool:
         return self._preset(provider) is not None
 
-    def supports_reasoning(self) -> bool:
-        return bool(self.reasoning_options())
-
     def reasoning_options(self) -> list[tuple[str, str]]:
         from syvrio.backend.infra.llm import reasoning_values
 

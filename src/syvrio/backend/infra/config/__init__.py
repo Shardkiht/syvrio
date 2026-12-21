@@ -41,8 +41,6 @@ from .routing import default_searxng_url as default_searxng_url
 
 DEFAULTS = package_defaults()
 DEFAULT_BASE_URL = DEFAULTS["llm"]["base_url"]
-DEFAULT_MODEL = DEFAULTS["llm"]["model"]
-DEFAULT_API_KEY_ENV = DEFAULTS["llm"]["api_key_env"]
 QIANWEN_BASE_URL = "https://maas.qianwenaiapi.com/compatible-mode/v1"
 QIANWEN_API_KEY_ENV = "QIANWEN_API_KEY"
 MIN_CONTEXT_WINDOW = 50_000
@@ -55,9 +53,6 @@ def context_window_options(maximum: int | None) -> list[int]:
     ]
 
 
-DEFAULT_CONTEXT_WINDOW = DEFAULTS["chat"]["context_window"]
-DEFAULT_EMBEDDING_MODEL = DEFAULTS["retrieval"]["embedding"]["model"]
-DEFAULT_EMBEDDING_BASE_URL = DEFAULTS["retrieval"]["embedding"]["base_url"]
 SPARK_THINKING_MODES = ("auto", "disabled", "enabled")
 CONFIG_FILENAME = ENTRY_FILENAME
 RECENT_MODEL_LIMIT = 6
@@ -870,10 +865,6 @@ def update_search_routing(path: Path | None, config: Config, routing: SearchRout
             config._baseline["search_routing"] = _settings_data(pending)["search_routing"]
         config.search = pending.search
         config.fetch = pending.fetch
-
-
-def write_example_config(path: Path, vault: Path) -> None:
-    write_config(path, Config(vault=vault))
 
 
 def resolve_config_path(config_path: Path | str | None) -> Path:

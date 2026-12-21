@@ -203,7 +203,7 @@ class GatedModel(FakeModel):
 
 @pytest.fixture
 def backend(tmp_path, monkeypatch):
-    # 并发断言只计聊天与沉淀任务；模拟模型没有厂商元数据，临时 Vault 禁用定时 Git 同步。
+    # 并发断言只计聊天与沉淀任务；模拟模型没有厂商元数据。
     monkeypatch.setattr("syvrio.backend.infra.llm.catalog.model_metadata", lambda _: {})
     monkeypatch.setattr(distillation, "ask", lambda *args: distillation.Result(memories=[]))
     config = Config(

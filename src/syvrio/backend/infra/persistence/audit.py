@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Container, Iterator
+from collections.abc import Container
 
 from syvrio.backend.infra.base.time import utc_timestamp
 
@@ -135,31 +135,3 @@ def changed_memory_ids(
     if len(revisions) + deleted != distance:
         return None
     return ids
-
-
-_VISIBLE = """
-    FROM audit a
-    LEFT JOIN memories m ON m.id=json_extract(a.details,'$.memory_id')
-    LEFT JOIN topics t ON t.name=m.topic
-    WHERE coalesce(t.archived,0)=0 AND NOT EXISTS (
-        SELECT 1 FROM sessions s WHERE s.archived AND s.id IN
-        (json_extract(a.details,'$.session'),json_extract(a.details,'$.session_id')))
-"""
-
-
-def effective_memory_changes(db: sqlite3.Connection) -> Iterator[dict]:
-    rows = db.execute(f"""SELECT a.seq,m.id,a.memory_change {_VISIBLE}
-        AND a.memory_change IS NOT NULL AND m.id IS NOT NULL
-        AND NOT EXISTS(SELECT 1 FROM audit undo WHERE undo.reverts=a.seq)
-        ORDER BY a.seq""")
-    for seq, memory_id, change in rows:
-        yield {"seq": seq, "memory_id": memory_id, "change": json.loads(change)}
-
-
-def public_audit_events(db: sqlite3.Connection) -> Iterator[dict]:
-    rows = db.execute(f"SELECT a.seq,a.at,a.action,a.details,a.reverts {_VISIBLE} ORDER BY a.seq")
-    for seq, at, action, details, reverts in rows:
-        event = {"seq": seq, "at": at, "action": action, "details": json.loads(details)}
-        if reverts is not None:
-            event["reverts"] = reverts
-        yield event

@@ -31,7 +31,6 @@ KEY_ENV = "ZHIHU_ACCESS_SECRET"
 
 class _ZhihuProvider:
     name = ""
-    api_id = ""
     path = ""
     max_count = 10
     capabilities = {"search"}
@@ -77,14 +76,12 @@ class _ZhihuProvider:
 
 class ZhihuSearchProvider(_ZhihuProvider):
     name = NAME
-    api_id = NAME
     path = "/api/v1/content/zhihu_search"
     max_count = 10
 
 
 class ZhihuGlobalSearchProvider(_ZhihuProvider):
     name = GLOBAL_NAME
-    api_id = "global_search"
     path = "/api/v1/content/global_search"
     max_count = 20
 

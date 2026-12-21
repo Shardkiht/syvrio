@@ -121,14 +121,6 @@ class ConversationUseCases:
         return self._undo_requested
 
     @property
-    def undo_target_session_id(self) -> str | None:
-        return self._undo_target_session_id
-
-    @property
-    def undo_target_message_id(self) -> str | None:
-        return self._undo_target_message_id
-
-    @property
     def has_session(self) -> bool:
         return self.runtime.has_session
 
@@ -143,19 +135,6 @@ class ConversationUseCases:
     @property
     def model_label(self) -> str:
         return self.runtime.model_label
-
-    @property
-    def last_plan(self):
-        return self.runtime.last_plan
-
-    @property
-    def last_plan_session(self) -> str | None:
-        return self.runtime.last_plan_session
-
-    def plan_is_current(self) -> bool:
-        if self.runtime.last_plan_session is None:
-            return True
-        return self.runtime.last_plan_session == self.current_id
 
     def queue_snapshot(self) -> QueueSnapshot:
         with self._lock:
@@ -251,13 +230,6 @@ class ConversationUseCases:
         with self._lock:
             return self._pop_queued(0) if self._queue else None
 
-    def take_next_command(self) -> QueuedLine | None:
-        with self._lock:
-            for index, item in enumerate(self._queue):
-                if item.line.startswith("/"):
-                    return self._pop_queued(index)
-        return None
-
     def pause_after_undo(self, restored: bool) -> None:
         with self._lock:
             self._paused = restored and self.has_queued
@@ -323,11 +295,6 @@ class ConversationUseCases:
         with self._lock:
             if self.active_turn and self.active_turn.session_id is None:
                 self.active_turn.session_id = session.id
-
-    def bind_session_id(self, session_id: str) -> None:
-        with self._lock:
-            if self.active_turn and self.active_turn.session_id is None:
-                self.active_turn.session_id = session_id
 
     def bind_user_message(self, message_id: str) -> None:
         with self._lock:

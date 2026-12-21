@@ -3,7 +3,7 @@ import { NetworkError } from '../api/client';
 const UNKNOWN_ERROR = 'Unknown error';
 const NETWORK_ERROR = 'Network error. Check your connection and retry.';
 
-/** 与后端 infra.errors.ErrorCode 一一对应的错误码，仅收录前端需要按码分支的项。 */
+/** 与后端 infra.errors.ErrorCode 及 Web 网关错误码对应，仅收录前端需要按码分支的项。 */
 export const ErrorCode = {
   MEMORY_CHANGED: 'memory_changed',
   MEMORY_UNAVAILABLE: 'memory_unavailable',

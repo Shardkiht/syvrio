@@ -218,8 +218,6 @@ class AttachmentBatch:
     @staticmethod
     def copy_original(
         root: Path,
-        session_id: str,
-        message_id: str,
         record: dict,
         destination: Callable[[bytes], object],
     ) -> tuple[Attachment, os.stat_result]:
@@ -228,9 +226,7 @@ class AttachmentBatch:
         return item, item.verify(root, folder, destination)
 
     @classmethod
-    def restore(
-        cls, root: Path, session_id: str, message_id: str, records: list[dict]
-    ) -> AttachmentBatch:
+    def restore(cls, root: Path, records: list[dict]) -> AttachmentBatch:
         folder = root
         files = tuple(Attachment(**record) for record in records)
         for item in files:

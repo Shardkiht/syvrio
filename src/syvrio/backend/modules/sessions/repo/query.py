@@ -397,9 +397,7 @@ class SessionQuery:
             ).fetchone()
         if row is None:
             return None
-        return AttachmentBatch.copy_original(
-            self.attachments_dir, session_id, message_id, dict(row), destination
-        )
+        return AttachmentBatch.copy_original(self.attachments_dir, dict(row), destination)
 
     def verify_attachments(self):
         with transaction(self.paths, write=False) as db:
@@ -410,7 +408,7 @@ class SessionQuery:
             meta = dict(row)
             sid, mid = meta.pop("session_id"), meta.pop("message_id")
             try:
-                AttachmentBatch.restore(self.attachments_dir, sid, mid, [meta])
+                AttachmentBatch.restore(self.attachments_dir, [meta])
                 checked += 1
             except (OSError, ValueError, DocumentError) as exc:
                 errors.append(f"{sid}/{mid} ({meta['name']}): {exc}")

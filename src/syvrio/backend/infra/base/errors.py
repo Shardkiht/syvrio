@@ -30,8 +30,6 @@ class ErrorMessage:
         "Archive this conversation before permanently deleting it."
     )
     TOPIC_NOT_FOUND = "Topic not found."
-    TOPIC_PATH_ALREADY_EXISTS = "A topic with that path already exists."
-    TOPIC_TITLE_CANNOT_BE_EMPTY = "Topic title cannot be empty."
     BACKUP_DESTINATION_CONFLICTS_WITH_STATUS = (
         "Cannot specify both a destination directory and --status."
     )
@@ -184,7 +182,6 @@ class ErrorMessage:
     MEMORY_HAS_AN_INCOMPLETE_SESSION_SOURCE = "Memory has an incomplete session source."
     MEMORY_NOT_FOUND = "Memory not found."
     MESSAGE_CANNOT_BE_EMPTY = "Message cannot be empty."
-    METHOD_NOT_ALLOWED = "Method Not Allowed"
     MUST_INCLUDE_A_HOSTNAME = "{} must include a hostname."
     MUST_NOT_TARGET_A_PRIVATE_OR_LOCAL_ADDRESS = "{} must not target a private or local address."
     MUST_NOT_TARGET_THE_LOCAL_HOST = "{} must not target the local host."
@@ -291,7 +288,6 @@ class ErrorMessage:
         "Source does not identify a unique user message."
     )
     SOUL_TEXT_CONTAINS_NULL_BYTES = "Soul text cannot contain NUL bytes."
-    SOURCE_AND_TARGET_TOPICS_MUST_DIFFER = "Source and target topics must differ."
     STOPPED_BY_USER = "Stopped by user"
     STRICT_STRATEGY_REQUIRES_AT_LEAST_ONE_PROVIDER = (
         "strict strategy requires at least one provider"
@@ -341,10 +337,6 @@ class ErrorMessage:
     THE_PROFILE_SUMMARY_CANNOT_BE_EMPTY = "The profile summary cannot be empty."
     THE_QUERY_EMBEDDING_IS_INVALID = "The query embedding is invalid."
     THE_RELATED_PENDING_ITEMS_COULD_NOT_BE_READ = "The related pending items could not be read."
-    THE_RESIDENT_BACKEND_IS_UNAVAILABLE = "The resident backend is unavailable."
-    THE_RESIDENT_RETURNED_AN_INVALID_HEALTH_RESPONSE = (
-        "The resident returned an invalid health response."
-    )
     THE_RESPONSE_BODY_IS_NOT_A_JSON_OBJECT = "The response body is not a JSON object."
     THE_RESPONSE_DID_NOT_INCLUDE_CONTENT = "The response did not include content."
     THE_RESPONSE_IS_MISSING_THE_DATA_OBJECT = "The response is missing the data object."
@@ -415,9 +407,6 @@ class ErrorMessage:
     WAIT_FOR_ACTIVE_WORK_TO_FINISH_BEFORE_UPDATING = (
         "Wait for active work to finish before updating."
     )
-    WEB_ASSETS_ARE_NOT_BUILT_RUN_SCRIPTS_BUILD_WEB_PY = (
-        "Web assets are not built. Run scripts/build_web.py."
-    )
 
 
 class SyvrioError(Exception):
@@ -443,7 +432,6 @@ class ErrorCode:
     INVALID_ACTION = "invalid_action"
     INVALID_SESSION_ID = "invalid_session_id"
     INVALID_UPLOAD = "invalid_upload"
-    INVALID_COMMAND = "invalid_command"
     INVALID_TITLE = "invalid_title"
     EMPTY_MESSAGE = "empty_message"
     COMMAND_REQUIRED = "command_required"
@@ -477,8 +465,6 @@ class ErrorCode:
     UPDATE_ERROR = "update_error"
     UPDATE_UNAVAILABLE = "update_unavailable"
     TURN_UNAVAILABLE = "turn_unavailable"
-    BACKEND_UNAVAILABLE = "backend_unavailable"
-    DELIVERY_ERROR = "delivery_error"
     EDIT_NOT_SENT = "edit_not_sent"
     CLIENT_BUSY = "client_busy"
     SHUTTING_DOWN = "shutting_down"
@@ -490,7 +476,6 @@ class ErrorCode:
 
     DOWNLOAD_STORAGE_FULL = "download_storage_full"
     DOWNLOAD_STORAGE_ERROR = "download_storage_error"
-    ASSETS_MISSING = "assets_missing"
     ARCHIVE_FAILED = "archive_failed"
     UPLOAD_TOO_LARGE = "upload_too_large"
     HTTP_ERROR = "http_error"
