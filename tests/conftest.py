@@ -10,9 +10,12 @@ from types import SimpleNamespace
 import pytest
 
 from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig
-from syvrio.backend.modules.memory.models import Candidate, ExtractionResult
-from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.modules.memory.service.extractor import StaticExtractor
+from syvrio.backend.modules.memory import (
+    Candidate,
+    ExtractionResult,
+    MemoryService,
+    StaticExtractor,
+)
 
 
 def _pipe_loop_factory() -> asyncio.AbstractEventLoop:

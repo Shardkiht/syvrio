@@ -17,7 +17,7 @@ from syvrio.backend.infra.llm.client import ChatModelError
 from syvrio.backend.infra.observability.diagnostics import record_once
 from syvrio.backend.infra.persistence.database import DatabaseError
 from syvrio.backend.infra.persistence.documents import DocumentError
-from syvrio.backend.modules.memory.service.extractor import ExtractorError
+from syvrio.backend.modules.memory import ExtractorError
 from syvrio.backend.modules.search.models import ProviderError
 from syvrio.backend.modules.system.update_installer import UpdateError
 from syvrio.clients import ui

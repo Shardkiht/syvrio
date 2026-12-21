@@ -218,7 +218,7 @@ async def test_inference_edit_failure_preserves_draft_and_retries(
 
 
 async def test_inference_screen_filters_and_readonly_states(resident_backend):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
 
     owner, client = resident_backend
     app = ResidentChatApp(client)
@@ -267,7 +267,7 @@ async def test_inference_screen_filters_and_readonly_states(resident_backend):
 
 
 async def test_inference_screen_long_text_and_long_source_ids(resident_backend):
-    from syvrio.backend.modules.memory.models import Inference
+    from syvrio.backend.modules.memory import Inference
     from syvrio.clients.tui.screens.inferences import InferenceScreen
 
     owner, client = resident_backend
@@ -1774,7 +1774,7 @@ async def test_pending_direct_edit_opens_full_text_and_confirms_unchanged(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
     from syvrio.clients.tui.widgets import PickScreen
 
     app = ResidentChatApp(resident_backend[1])
@@ -1843,7 +1843,7 @@ async def test_resident_redelivery_preserves_next_draft_and_sends_once(
 async def test_pending_decision_keeps_tui_responsive(
     service, resident_backend, monkeypatch, action
 ):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.widgets import PickScreen
 
@@ -1921,7 +1921,7 @@ async def test_pending_reopen_waits_for_decision_and_preserves_next_draft(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.screens.pending import PendingScreen
 
@@ -1970,7 +1970,7 @@ async def test_pending_saved_decision_with_truncated_receipt_and_failed_reload(
     service, resident_backend, monkeypatch
 ):
     from syvrio.backend.entries.commands import dispatcher as commands
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
 
     _, client = resident_backend
@@ -2012,7 +2012,7 @@ async def test_pending_interactive_edit_approves_only_final_text(
 ):
     from textual.widgets import TextArea
 
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
 
     _, client = resident_backend
@@ -2077,7 +2077,7 @@ async def test_pending_interactive_edit_approves_only_final_text(
 
 
 async def test_topics_command_lists_and_drills(resident_backend, service):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
     from syvrio.clients.tui.resident import ResidentChatApp
     from syvrio.clients.tui.widgets import PickScreen
 
@@ -2127,8 +2127,8 @@ async def test_reading_diagnostics_records_state_transitions_without_content(
 async def test_switch_defers_distill_then_catches_up_in_background(resident_backend, monkeypatch):
     import asyncio
 
+    from syvrio.backend.modules.memory import MemoryDraft
     from syvrio.backend.modules.memory.background import distillation as distillation
-    from syvrio.backend.modules.memory.models import MemoryDraft
 
     owner, client = resident_backend
     entered, release = threading.Event(), threading.Event()

@@ -97,7 +97,7 @@ def test_bigram_coverage_distinguishes_hit_from_noise():
 
 def test_hybrid_gates_literal_mismatch():
     # 回归（issue #3）：keyword 虚匹配（干扰项 BM25 高名次）不得拖累 RRF 融合。
-    from syvrio.backend.modules.memory.models import SearchHit
+    from syvrio.backend.modules.memory import SearchHit
     from syvrio.backend.modules.memory.retrieval import HybridRetriever
 
     class Stub:
@@ -118,7 +118,7 @@ def test_hybrid_gates_literal_mismatch():
 
 def test_hybrid_keeps_keyword_hits_for_non_cjk_query():
     # 非 CJK 查询没有 bigram 信号，字面闸不应把精确命中过滤掉。
-    from syvrio.backend.modules.memory.models import SearchHit
+    from syvrio.backend.modules.memory import SearchHit
     from syvrio.backend.modules.memory.retrieval import HybridRetriever
 
     class Stub:

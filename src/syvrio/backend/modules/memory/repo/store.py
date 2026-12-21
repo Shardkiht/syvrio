@@ -20,9 +20,9 @@ from syvrio.backend.modules.memory.models import (
 )
 from syvrio.backend.modules.memory.models import RecallRecord as RecallRecord
 
-from ....infra.persistence import audit, evidence_versions
 from ....infra.persistence.database import DatabaseError, encode, transaction, transaction_mode
 from ....infra.persistence.files import safe_component
+from . import audit, evidence_versions
 from .snapshot import MemorySnapshot
 from .undo_store import track
 

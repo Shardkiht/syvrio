@@ -23,8 +23,8 @@ from syvrio.backend.infra.config import (
 )
 from syvrio.backend.infra.llm import LiteLLMChatModel
 from syvrio.backend.infra.llm.models import AssistantTurn
+from syvrio.backend.modules.memory import MemoryService
 from syvrio.backend.modules.memory.background import distillation
-from syvrio.backend.modules.memory.service.core import MemoryService
 from syvrio.backend.modules.search.models import (
     ProviderError,
     ProviderErrorKind,

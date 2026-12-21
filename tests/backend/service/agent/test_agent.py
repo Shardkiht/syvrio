@@ -9,10 +9,13 @@ from syvrio.backend.infra.llm import ChatModelError
 from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.chat.service.runtime import AgentRuntime
-from syvrio.backend.modules.memory.models import Candidate, ExtractionResult
-from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.modules.memory.service.extractor import StaticExtractor
-from syvrio.backend.modules.memory.service.turn_undo import TurnUndoError
+from syvrio.backend.modules.memory import (
+    Candidate,
+    ExtractionResult,
+    MemoryService,
+    StaticExtractor,
+    TurnUndoError,
+)
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 from tests.support.proposals import decision_turn
 from tests.support.storage import rows
@@ -442,7 +445,7 @@ def test_memorize_tool_writes_with_session_provenance(tmp_path):
 def test_writes_wait_for_the_model_to_review_current_evidence(service, change):
     from syvrio.backend.modules.chat.service.evidence import RecallContext
     from syvrio.backend.modules.chat.service.tools import build_tools
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
 
     sessions = SessionStore(service.paths)
     session = sessions.create()
@@ -694,7 +697,7 @@ def test_attribute_question_rewrites_with_synonyms(tmp_path, monkeypatch):
 
 def test_original_short_field_reaches_model_via_prefetch_and_recall_tool(tmp_path, monkeypatch):
     from syvrio.backend.modules.chat.models import RecallQuery
-    from syvrio.backend.modules.memory.models import SearchHit
+    from syvrio.backend.modules.memory import SearchHit
     from syvrio.backend.modules.memory.retrieval import HybridRetriever, KeywordRetriever
 
     target = "虚构人物甲"
@@ -758,7 +761,7 @@ def test_auto_recall_skips_rewrite_only_for_direct_unique_current_field(
     tmp_path, monkeypatch, question, scenario, fast
 ):
     from syvrio.backend.modules.chat.models import RecallQuery
-    from syvrio.backend.modules.memory.models import MemoryContext
+    from syvrio.backend.modules.memory import MemoryContext
     from syvrio.backend.modules.memory.retrieval import HybridRetriever, KeywordRetriever
 
     rewritten = []
@@ -918,7 +921,7 @@ def _config_with_vault(tmp_path_factory=None):
 def test_recall_tool_guides_query_with_synonyms():
     """身份类查询召回：自然问句还要带常见同义词/字段名，避免“名字”漏掉“姓名”。"""
     from syvrio.backend.modules.chat.service.tools import build_tools
-    from syvrio.backend.modules.memory.service.core import MemoryService
+    from syvrio.backend.modules.memory import MemoryService
     from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     config = _config_with_vault()
@@ -934,7 +937,7 @@ def test_recall_tool_guides_query_with_synonyms():
 
 def test_import_prompt_forbids_section_prefix():
     """身份类查询召回缺口的修复之二：导入条目不带小节前缀，超短条目正文即事实。"""
-    from syvrio.backend.modules.memory.service.extractor import IMPORT_PROMPT
+    from syvrio.backend.modules.memory import IMPORT_PROMPT
 
     assert "小节编号或标题前缀" in IMPORT_PROMPT
     assert "超短条目" in IMPORT_PROMPT
@@ -1008,9 +1011,8 @@ def test_init_vault_seeds_default_soul_in_database(tmp_path):
 
 
 def _resident_for_test(runtime, service, monkeypatch, call=None):
-    from syvrio.backend.modules.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory import BackgroundMemory, MemoryDraft
     from syvrio.backend.modules.memory.background import distillation as distillation
-    from syvrio.backend.modules.memory.models import MemoryDraft
 
     owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     runtime.on_distillation = owner.request_distillation
@@ -1783,7 +1785,7 @@ def test_startup_consolidation_excludes_archived_session(tmp_path, caplog, monke
 
 def test_chat_correct_rejects_stale_revision_before_evidence_review(service):
     from syvrio.backend.modules.chat.service.tools import build_tools
-    from syvrio.backend.modules.memory.models import MemoryCorrection
+    from syvrio.backend.modules.memory import MemoryCorrection
 
     sessions = SessionStore(service.paths)
     session = sessions.create()

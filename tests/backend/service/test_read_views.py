@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from syvrio.backend.entries.commands.reflection import DreamCommandHandler
 from syvrio.backend.modules.chat.conversation import ConversationUseCases
 from syvrio.backend.modules.chat.service.evidence import RecallContext
-from syvrio.backend.modules.memory.background import BackgroundMemory
+from syvrio.backend.modules.memory import BackgroundMemory
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 

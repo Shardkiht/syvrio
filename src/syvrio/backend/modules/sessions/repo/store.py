@@ -10,6 +10,7 @@ from typing import Any
 from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
 from syvrio.backend.infra.base.time import serialize_timestamp, timestamp_calendar_date, utc_now
 from syvrio.backend.infra.base.tokens import estimate_tokens
+from syvrio.backend.infra.jobs import delete_jobs
 from syvrio.backend.infra.persistence.attachment_objects import cleanup
 from syvrio.backend.infra.persistence.database import encode, on_commit, transaction
 from syvrio.backend.infra.persistence.errors import ConversationError
@@ -320,10 +321,7 @@ class SessionStore(SessionQuery):
             ).rowcount:
                 raise KeyError(session_id)
             if archived:
-                db.execute(
-                    "DELETE FROM jobs WHERE kind IN ('title','distillation') AND target=?",
-                    (session_id,),
-                )
+                delete_jobs(db, session_id, ("title", "distillation"))
 
     def set_pinned(self, session_id: str, pinned: bool) -> str:
         pinned_at = now_iso() if pinned else ""
@@ -342,9 +340,6 @@ class SessionStore(SessionQuery):
             if before_delete:
                 before_delete()
             db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
-            db.execute(
-                "DELETE FROM jobs WHERE kind IN ('title','distillation') AND target=?",
-                (session_id,),
-            )
+            delete_jobs(db, session_id, ("title", "distillation"))
             on_commit(lambda: cleanup(self.paths))
         return True

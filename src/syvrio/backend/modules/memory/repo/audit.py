@@ -8,7 +8,7 @@ from collections.abc import Container
 
 from syvrio.backend.infra.base.time import utc_timestamp
 
-from .database import encode
+from ....infra.persistence.database import encode
 
 # SQL NULL 表示普通审计。导入历史日志时，JSON null 本身也可以是变更内容。
 _NO_CHANGE = object()

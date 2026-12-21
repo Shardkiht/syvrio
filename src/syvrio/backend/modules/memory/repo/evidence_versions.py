@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from .database import before_commit
+from ....infra.jobs import active_evidence_commits
+from ....infra.persistence.database import before_commit, encode
 
 
 def group_changes(db: sqlite3.Connection) -> None:
@@ -41,10 +42,7 @@ def prune_unreferenced_drafts(db: sqlite3.Connection, memory_id: str) -> None:
             (memory_id,),
         ).fetchall()
     }
-    for (cut,) in db.execute(
-        "SELECT DISTINCT evidence_commit FROM jobs "
-        "WHERE evidence_commit IS NOT NULL AND state IS NOT 'completed'"
-    ).fetchall():
+    for cut in active_evidence_commits(db):
         hit = db.execute(
             "SELECT max(commit_id) FROM memory_versions WHERE memory_id=? AND commit_id<=?",
             (memory_id, cut),
@@ -99,10 +97,9 @@ def is_fact_pinned(db: sqlite3.Connection, memory_id: str) -> bool:
     """未结束任务持有固定读视图；完成行仅保留出处，放弃任务时删除其检查点。"""
     return (
         db.execute(
-            f"""WITH cuts(commit_id) AS (
-            SELECT evidence_commit FROM jobs WHERE evidence_commit IS NOT NULL AND state IS NOT 'completed')
+            f"""WITH cuts(commit_id) AS (SELECT value FROM json_each(?))
             SELECT 1 {_VISIBLE_FACTS} AND m.id=? LIMIT 1""",
-            (memory_id,),
+            (encode(active_evidence_commits(db)), memory_id),
         ).fetchone()
         is not None
     )

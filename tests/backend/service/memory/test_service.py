@@ -6,15 +6,15 @@ import pytest
 
 from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.memory.models import (
+from syvrio.backend.modules.memory import (
     Candidate,
     ExtractionResult,
     MemoryContext,
     MemoryDraft,
+    MemoryService,
     PendingItem,
+    StaticExtractor,
 )
-from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.modules.memory.service.extractor import StaticExtractor
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 from syvrio.backend.modules.system import provision_vault as initialize_vault
 from tests.support.storage import rejected, rows
@@ -155,7 +155,7 @@ def test_init_creates_vault_database(tmp_path):
 
 
 def test_undo_rejection_restores_original_candidate(tmp_path):
-    from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
+    from syvrio.backend.modules.memory import TurnJournal
 
     service = make_service(tmp_path)
     session = SessionStore(service.paths).create()

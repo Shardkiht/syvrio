@@ -9,10 +9,9 @@ import pytest
 from syvrio.backend.infra.config import ChatConfig
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.chat.service.context import ContextManager
-from syvrio.backend.modules.memory.background import BackgroundMemory
+from syvrio.backend.modules.memory import BackgroundMemory, MemoryContext, MemoryDraft, MemoryUpdate
 from syvrio.backend.modules.memory.background import context_fill as context_fill
 from syvrio.backend.modules.memory.background import distillation as distillation
-from syvrio.backend.modules.memory.models import MemoryContext, MemoryDraft, MemoryUpdate
 from syvrio.backend.modules.memory.repo.inference import source_version
 from syvrio.backend.modules.memory.repo.jobs import enqueue_context_fill, job_key, read_job
 from syvrio.backend.modules.sessions.repo.store import SessionStore
@@ -96,8 +95,8 @@ def test_distillation_checks_all_evidence_within_model_window_and_advances(servi
     from types import SimpleNamespace
 
     from syvrio.backend.infra.base.tokens import estimate_tokens
+    from syvrio.backend.modules.memory import RecallEntry
     from syvrio.backend.modules.memory.background import model as model
-    from syvrio.backend.modules.memory.models import RecallEntry
 
     owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
@@ -506,8 +505,8 @@ def test_background_ask_handles_truncation_and_empty_responses_without_max_token
 ):
     from types import SimpleNamespace
 
+    from syvrio.backend.modules.memory import Assessment
     from syvrio.backend.modules.memory.background import model as model
-    from syvrio.backend.modules.memory.models import Assessment
 
     calls = []
     responses = iter(
@@ -564,8 +563,8 @@ def test_background_ask_handles_truncation_and_empty_responses_without_max_token
 def test_background_ask_extracts_wrapped_json_and_repairs_validation_error(service, monkeypatch):
     from types import SimpleNamespace
 
+    from syvrio.backend.modules.memory import Result
     from syvrio.backend.modules.memory.background import model as model
-    from syvrio.backend.modules.memory.models import Result
 
     sent_messages = []
     responses = iter(
@@ -639,8 +638,8 @@ def test_background_schedule_toggles_and_intervals_persist_and_gate_tasks(servic
 def test_background_ask_uses_readonly_web_search_to_verify_facts(service, monkeypatch):
     from types import SimpleNamespace
 
+    from syvrio.backend.modules.memory import Result
     from syvrio.backend.modules.memory.background import model
-    from syvrio.backend.modules.memory.models import Result
 
     search_calls: list[dict] = []
 
@@ -709,8 +708,8 @@ def test_background_ask_uses_readonly_web_search_to_verify_facts(service, monkey
 def test_background_ask_degrades_gracefully_when_search_fails_or_disabled(service, monkeypatch):
     from types import SimpleNamespace
 
+    from syvrio.backend.modules.memory import Result
     from syvrio.backend.modules.memory.background import model
-    from syvrio.backend.modules.memory.models import Result
 
     class FakeRouter:
         order = ("open_websearch",)

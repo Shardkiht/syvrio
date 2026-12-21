@@ -5,11 +5,13 @@ from types import SimpleNamespace
 import pytest
 
 from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig
-from syvrio.backend.modules.memory.models import Candidate, ExtractionResult, MemoryDraft
-from syvrio.backend.modules.memory.service.core import MemoryService
-from syvrio.backend.modules.memory.service.extractor import (
+from syvrio.backend.modules.memory import (
+    Candidate,
+    ExtractionResult,
     ExtractorError,
     ImportExtractor,
+    MemoryDraft,
+    MemoryService,
     parse_import,
     split_chunks,
 )
@@ -166,7 +168,7 @@ def test_split_chunks_respects_boundaries():
 
 class _StaticResult:
     def __init__(self, memories: list[Candidate]):
-        from syvrio.backend.modules.memory.models import ExtractionResult
+        from syvrio.backend.modules.memory import ExtractionResult
 
         self.result = ExtractionResult(memories=memories)
 

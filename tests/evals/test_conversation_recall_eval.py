@@ -14,7 +14,7 @@ from evals.conversation_recall_eval import (
 from syvrio.backend.modules.chat.service.context import MEMORY_TEMPLATE
 from syvrio.backend.modules.chat.service.recall import memory_references
 from syvrio.backend.modules.chat.service.registry import ToolRegistry
-from syvrio.backend.modules.memory.models import RecallEntry
+from syvrio.backend.modules.memory import RecallEntry
 from syvrio.backend.modules.memory.retrieval import vector
 
 

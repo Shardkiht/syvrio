@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import dataclass
 from typing import Literal
 
@@ -79,3 +80,22 @@ def save_job(key: JobKey, state: dict | None) -> None:
                 encode(checkpoint),
             ),
         )
+
+
+def delete_jobs(db: sqlite3.Connection, target: str, kinds: tuple[JobKind, ...]) -> None:
+    """在调用方事务内删除某目标的若干类型任务行（会话归档、删除时清理）。"""
+    db.execute(
+        "DELETE FROM jobs WHERE kind IN (SELECT value FROM json_each(?)) AND target=?",
+        (encode(list(kinds)), target),
+    )
+
+
+def active_evidence_commits(db: sqlite3.Connection) -> list[int]:
+    """未结束任务固定的证据提交号；供事务内判断固定读视图使用。"""
+    return [
+        row[0]
+        for row in db.execute(
+            "SELECT DISTINCT evidence_commit FROM jobs "
+            "WHERE evidence_commit IS NOT NULL AND state IS NOT 'completed'"
+        )
+    ]

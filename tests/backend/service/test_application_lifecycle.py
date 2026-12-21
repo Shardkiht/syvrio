@@ -12,7 +12,7 @@ from syvrio.backend.modules.chat import conversation as conversation_module
 from syvrio.backend.modules.chat.conversation import ConversationUseCases
 from syvrio.backend.modules.chat.models import TurnCallbacks
 from syvrio.backend.modules.chat.service.runtime import AgentRuntime
-from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory import MemoryService
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.agent

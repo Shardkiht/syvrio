@@ -17,10 +17,9 @@ from syvrio.backend.infra.persistence.database import (
     database_path,
     transaction,
 )
-from syvrio.backend.modules.memory.models import JobKey, MemoryDraft
+from syvrio.backend.modules.memory import JobKey, MemoryDraft, TurnJournal, TurnUndoError
 from syvrio.backend.modules.memory.repo.jobs import read_job
 from syvrio.backend.modules.memory.repo.store import MemoryStore
-from syvrio.backend.modules.memory.service.turn_undo import TurnJournal, TurnUndoError
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 
@@ -195,7 +194,7 @@ def test_backup_copies_archived_originals_and_rejects_tampering(service, tmp_pat
 
 def test_preparation_follows_nested_savepoints(service):
     from syvrio.backend.infra.persistence.database import before_commit, on_commit
-    from syvrio.backend.infra.persistence.evidence_versions import current, group_changes
+    from syvrio.backend.modules.memory.repo.evidence_versions import current, group_changes
 
     events = []
     with transaction(service.paths) as db:
@@ -227,7 +226,7 @@ def test_preparation_follows_nested_savepoints(service):
 
 def test_failed_preparation_rolls_back_evidence_and_publication(service):
     from syvrio.backend.infra.persistence.database import before_commit, on_commit
-    from syvrio.backend.infra.persistence.evidence_versions import current
+    from syvrio.backend.modules.memory.repo.evidence_versions import current
 
     def fail(_):
         raise ValueError("reject before commit")

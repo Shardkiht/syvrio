@@ -6,8 +6,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from syvrio.backend.modules.memory.models import MemoryContext
-from syvrio.backend.modules.memory.service.extractor import ExtractorError, parse_extraction
+from syvrio.backend.modules.memory import ExtractorError, MemoryContext, parse_extraction
 
 pytestmark = pytest.mark.memory
 

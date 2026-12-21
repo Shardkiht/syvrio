@@ -6,12 +6,11 @@ from threading import Event
 
 import pytest
 
-from syvrio.backend.infra.persistence import audit
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.memory.models import MemoryDraft, RecallRecord
+from syvrio.backend.modules.memory import MemoryDraft, RecallRecord, TurnJournal
+from syvrio.backend.modules.memory.repo import audit
 from syvrio.backend.modules.memory.repo.snapshot import MemorySnapshot
 from syvrio.backend.modules.memory.repo.store import MemoryStore
-from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.memory
@@ -182,7 +181,7 @@ def test_private_rollback_and_older_pinned_reader(tmp_path):
 
 
 def test_unpaired_compensation_cannot_cover_an_unlogged_write(tmp_path):
-    from syvrio.backend.infra.persistence.audit import revert_memory_change
+    from syvrio.backend.modules.memory.repo.audit import revert_memory_change
 
     store = MemoryStore(tmp_path)
     store.append("test/a", "one")

@@ -13,7 +13,7 @@ from syvrio.backend.infra.config import (
     default_config_path,
     default_vault_path,
 )
-from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory import MemoryService
 from syvrio.clients.tui.widgets import ASSISTANT_NAME
 
 

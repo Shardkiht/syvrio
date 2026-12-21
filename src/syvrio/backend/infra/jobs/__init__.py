@@ -7,6 +7,8 @@ from .scheduler import PeriodicTask
 from .store import (
     JobKey,
     JobKind,
+    active_evidence_commits,
+    delete_jobs,
     job_key,
     list_jobs,
     pending_job_targets,
@@ -19,6 +21,8 @@ __all__ = [
     "JobKind",
     "PeriodicTask",
     "ResidentActivity",
+    "active_evidence_commits",
+    "delete_jobs",
     "job_key",
     "list_jobs",
     "pending_job_targets",
