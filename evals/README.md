@@ -111,7 +111,7 @@ uv run python -m evals.web_search_eval --compare evals/web_search_baseline.json
 | 那台车要做常规保养，定在哪天来着？ | 第 8 条，从 7 调到 10 时新增的唯一命中 |
 | 体检结果有点问题，医生给了哪些建议来着？ | 前 10 条无命中 |
 
-另用 12 条合成记忆验证了聊天工具、共享后端、CLI 和 MCP。四个入口省略条数时都返回 10 条，显式指定 3 或 12 时也都返回指定条数。聊天工具的回归用例可通过 `uv run pytest -q tests/test_agent.py::test_recall_tool_default_and_explicit_limits` 复查。
+另用 12 条合成记忆验证了聊天工具、共享后端、CLI 和 MCP。四个入口省略条数时都返回 10 条，显式指定 3 或 12 时也都返回指定条数。聊天工具的回归用例可通过 `uv run pytest -q tests/backend/service/agent/test_agent.py::test_recall_tool_default_and_explicit_limits` 复查。
 
 ### 记忆解析与带条件的召回
 

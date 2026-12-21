@@ -106,6 +106,26 @@
 - **WSL 下放在 Linux 原生目录**：Pytest 会频繁创建临时 SQLite 数据库与目录。将源码仓库和 `.venv` 放在 Linux 原生文件系统（而非 `/mnt/c/...`）可大幅降低 I/O 延迟。
 - **保留缓存目录**：`.cache/pytest`、`.cache/ruff`、`.cache/uv` 和 `web/node_modules` 能避免重复编译、重算和重新下载，日常不要随意清理。
 
+## 常用回归入口
+
+按改动范围选取；跨客户端与落盘并发改动再补跑以下用例，真实厂商联调另行记录。
+
+```sh
+uv run --frozen pytest -q tests/backend/service/test_application_conversation.py tests/backend/test_resident_clients.py tests/backend/test_web_api.py tests/backend/service/agent/test_agent.py
+uv run --frozen pytest -q tests/backend/service/memory/test_background_memory.py tests/backend/service/memory/test_reflection.py
+uv run --frozen pytest -q tests/backend/service/memory/test_store.py tests/backend/service/memory/test_queue.py tests/backend/service/memory/test_service.py
+uv run python -m evals.memory_eval
+uv run python -m evals.recall_gold_eval
+uv run python -m evals.conversation_recall_eval --method hybrid
+uv run python -m evals.retrieval_eval --keyword
+cd web
+corepack pnpm lint
+corepack pnpm test
+corepack pnpm build
+```
+
+跨客户端回归覆盖本机 TCP 通信、队列顺序、断线重放、TUI 输入恢复和 Vault 后端所有权。涉及并发或落盘的改动，还需核对失败后文件、游标、审计与跨会话来源引用。开发环境的手动和自动化验收共用该环境运行中的后端、Vault 和 Runtime。
+
 ## 推荐的验证节奏
 
 | 阶段 | 建议执行的检查 |
