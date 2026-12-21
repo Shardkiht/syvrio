@@ -75,9 +75,8 @@ def validate_paths(paths: SyvrioPaths) -> None:
         for parent in (runtime, *runtime.parents)
     ):
         raise ValueError("Runtime cannot be placed inside a Git working tree")
-    for directory in (paths.attachments_dir, paths.vault_dir / "export"):
-        if not same_storage_path(directory.resolve(), directory):
-            raise ValueError("Vault storage directories cannot be redirected.")
+    if not same_storage_path(paths.attachments_dir.resolve(), paths.attachments_dir):
+        raise ValueError("Vault storage directories cannot be redirected.")
     for directory in (
         paths.cache_dir,
         paths.state_dir,

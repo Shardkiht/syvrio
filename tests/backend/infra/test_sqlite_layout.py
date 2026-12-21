@@ -109,7 +109,7 @@ def test_runtime_validation_checks_the_resolved_child(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="模拟 Windows 解析不存在子目录时返回的扩展盘符路径")
-@pytest.mark.parametrize("member", ["runtime-lock", "attachments", "export", "database"])
+@pytest.mark.parametrize("member", ["runtime-lock", "attachments", "database"])
 def test_storage_accepts_extended_name_for_missing_windows_child(tmp_path, monkeypatch, member):
     from syvrio.backend.infra.persistence.database import database_path, transaction
 
@@ -117,7 +117,6 @@ def test_storage_accepts_extended_name_for_missing_windows_child(tmp_path, monke
     missing = {
         "runtime-lock": paths.lock_dir,
         "attachments": paths.attachments_dir,
-        "export": paths.vault_dir / "export",
         "database": database_path(paths),
     }[member]
     resolve = Path.resolve
