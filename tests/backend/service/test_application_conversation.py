@@ -20,7 +20,7 @@ from syvrio.backend.modules.chat.models import TurnCallbacks
 from syvrio.backend.modules.chat.service.context import ContextManager
 from syvrio.backend.modules.chat.service.runtime import AgentRuntime
 from syvrio.backend.modules.chat.turns import ConversationTurn, TurnRegistry
-from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory import MemoryService
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.agent

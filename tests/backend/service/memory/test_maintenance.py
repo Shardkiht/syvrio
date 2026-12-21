@@ -6,18 +6,18 @@ from types import SimpleNamespace
 import pytest
 
 from syvrio.backend.infra.persistence.database import transaction, transaction_mode
-from syvrio.backend.modules.memory.background import BackgroundMemory
-from syvrio.backend.modules.memory.background import maintenance as scanner
-from syvrio.backend.modules.memory.models import (
+from syvrio.backend.modules.memory import (
+    BackgroundMemory,
     Entry,
     MemoryContext,
     MemoryCorrection,
     MemoryDraft,
     ReviewDecision,
+    TurnJournal,
 )
+from syvrio.backend.modules.memory.background import maintenance as scanner
 from syvrio.backend.modules.memory.repo.jobs import list_jobs
 from syvrio.backend.modules.memory.repo.maintenance_review import ReviewConflict
-from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 

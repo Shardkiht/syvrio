@@ -51,7 +51,7 @@ def test_navigation_snapshots_are_detached_and_follow_archive_moves(tmp_path):
 def test_title_job_survives_restart_and_uses_first_valid_exchange(service, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.modules.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory import BackgroundMemory
     from syvrio.backend.modules.memory.background import titles as titles
     from syvrio.backend.modules.memory.repo.jobs import job_key
 
@@ -104,7 +104,7 @@ def test_title_job_survives_restart_and_uses_first_valid_exchange(service, monke
 def test_generated_title_only_reads_title_evidence(service, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.modules.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory import BackgroundMemory
     from syvrio.backend.modules.memory.background import titles as titles
     from syvrio.backend.modules.memory.repo.jobs import job_key
 
@@ -223,7 +223,7 @@ def test_fast_reasoning_effort_follows_declared_levels_without_guessing(service,
 def test_missing_title_credentials_leave_history_readable(service, monkeypatch):
     from threading import Event
 
-    from syvrio.backend.modules.memory.background import BackgroundMemory
+    from syvrio.backend.modules.memory import BackgroundMemory
     from syvrio.backend.modules.memory.background import titles as titles
     from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
 

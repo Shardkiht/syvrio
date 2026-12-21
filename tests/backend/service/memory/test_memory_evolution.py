@@ -6,8 +6,12 @@ import pytest
 from typer.testing import CliRunner
 
 from syvrio.backend.infra.persistence import now_iso
-from syvrio.backend.modules.memory.models import MemoryContext, MemoryDraft
-from syvrio.backend.modules.memory.service.temporal import matches_context, resolve_relative
+from syvrio.backend.modules.memory import (
+    MemoryContext,
+    MemoryDraft,
+    matches_context,
+    resolve_relative,
+)
 from syvrio.cli.commands import app
 from tests.support.storage import rows
 
@@ -127,7 +131,7 @@ def test_context_range_and_missing_metadata(service):
 
 
 def test_filtered_recall_filters_before_limit(service):
-    from syvrio.backend.modules.memory.models import SearchHit
+    from syvrio.backend.modules.memory import SearchHit
 
     first = service.note("合成展览旧记录")
     second = service.add(

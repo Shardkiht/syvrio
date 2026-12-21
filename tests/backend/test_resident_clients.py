@@ -19,8 +19,7 @@ from syvrio.backend.entries.mcp.server import build_server
 from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.infra.system.endpoint import client_paths, publish
 from syvrio.backend.infra.system.lease import discover
-from syvrio.backend.modules.memory.models import MemoryDraft
-from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory import MemoryDraft, MemoryService
 from syvrio.clients.tui.resident import ResidentChatApp
 from tests.support.resident_api import create_app
 

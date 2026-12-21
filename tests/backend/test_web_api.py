@@ -28,10 +28,9 @@ from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.infra.persistence.locking import LockTimeout
 from syvrio.backend.modules.chat.service import turn_runner as agent_turn_runner
+from syvrio.backend.modules.memory import MemoryDraft, MemoryService
 from syvrio.backend.modules.memory.background import distillation as distillation
-from syvrio.backend.modules.memory.models import MemoryDraft
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
-from syvrio.backend.modules.memory.service.core import MemoryService
 from tests.support.proposals import decision_turn
 from tests.support.resident_api import create_app
 from tests.support.storage import rows
@@ -331,7 +330,7 @@ def test_manual_memory_browser_and_source_comparison(client, backend):
 
 
 def test_paginated_inbox_and_inferences_endpoints(client, backend):
-    from syvrio.backend.modules.memory.models import PendingItem
+    from syvrio.backend.modules.memory import PendingItem
 
     service = backend._service
     fact_a = service.note("Synthetic base fact A.", topic="test/base")
@@ -1599,9 +1598,9 @@ def test_an_unrelated_running_turn_does_not_block_archive(backend):
 def test_archive_interlocks_with_model_call_and_discards_archived_work(
     client, backend, monkeypatch, lane
 ):
+    from syvrio.backend.modules.memory import MemoryContext
     from syvrio.backend.modules.memory.background import context_fill as context_fill
     from syvrio.backend.modules.memory.background import titles as titles
-    from syvrio.backend.modules.memory.models import MemoryContext
     from syvrio.backend.modules.memory.repo.inference import source_version
     from syvrio.backend.modules.memory.repo.jobs import enqueue_context_fill
 

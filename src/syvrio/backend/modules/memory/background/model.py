@@ -22,7 +22,6 @@ from syvrio.backend.infra.llm.structured import (
     RequestBudget,
     ask_structured,
     encode_payload,
-    fast_reasoning_effort,
     fitting_parts,
 )
 from syvrio.backend.modules.memory.models import (
@@ -63,7 +62,6 @@ __all__ = [
     "ask",
     "build_verification_search",
     "encode_payload",
-    "fast_reasoning_effort",
     "fitting_parts",
     "source_calendar",
     "verification_scope",

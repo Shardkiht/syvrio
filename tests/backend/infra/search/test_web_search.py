@@ -19,7 +19,7 @@ from syvrio.backend.infra.config import (
 from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.modules.chat.service.network_tools import SEARCH_NOTICE
 from syvrio.backend.modules.chat.service.tools import build_tools
-from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory import MemoryService
 from syvrio.backend.modules.search.models import (
     FetchQuery,
     FetchResult,

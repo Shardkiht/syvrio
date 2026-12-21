@@ -9,12 +9,17 @@ import pytest
 
 from syvrio.backend.infra.config import Config
 from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
-from syvrio.backend.infra.persistence import evidence_versions
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.chat import AgentRuntime
-from syvrio.backend.modules.memory import MemoryCorrection, MemoryDraft, MemoryService
+from syvrio.backend.modules.memory import (
+    IMPORT_PROMPT,
+    MemoryCorrection,
+    MemoryDraft,
+    MemoryService,
+)
 from syvrio.backend.modules.memory.background import distillation
-from syvrio.backend.modules.memory.prompts import DISTILL_PROMPT, IMPORT_PROMPT, SYSTEM_PROMPT
+from syvrio.backend.modules.memory.prompts import DISTILL_PROMPT, SYSTEM_PROMPT
+from syvrio.backend.modules.memory.repo import evidence_versions
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.memory

@@ -6,8 +6,8 @@ from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.modules.memory.models import Entry, Inference
 
-from ....infra.persistence import evidence_versions
 from ....infra.persistence.database import transaction
+from . import evidence_versions
 from .undo_store import image, track
 
 

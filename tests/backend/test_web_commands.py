@@ -38,8 +38,7 @@ from syvrio.backend.infra.llm.models import AssistantTurn, ModelOption, Settings
 from syvrio.backend.infra.llm.settings import SettingsManager
 from syvrio.backend.modules.chat.conversation import SAFE_COMMANDS
 from syvrio.backend.modules.chat.service.context import ContextManager
-from syvrio.backend.modules.memory.models import PendingItem
-from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory import MemoryService, PendingItem
 from tests.support.resident_api import create_app
 
 pytestmark = pytest.mark.web
@@ -415,7 +414,7 @@ def test_pending_review_preserves_full_text_and_requires_confirmation(client, ba
 
 
 def test_review_covers_candidates_and_inferences_beyond_twenty(client, backend):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
 
     service = backend._app_service.memory.service
     source = service.add(MemoryDraft(text="Synthetic evidence", topic="review"))
@@ -434,7 +433,7 @@ def test_review_covers_candidates_and_inferences_beyond_twenty(client, backend):
 
 @pytest.mark.parametrize("kind", ["pending", "inferences"])
 def test_review_receipt_failure_preserves_decision_for_retry(client, backend, monkeypatch, kind):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
 
     memory = backend._app_service.memory
     service = memory.service
@@ -504,7 +503,7 @@ def test_inference_command_edit_keeps_full_text_and_requires_confirmation(client
 
 
 def test_review_actions_reject_extra_text_except_when_editing(client, backend):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
 
     service = backend._app_service.memory.service
     candidate = service.create_pending(

@@ -18,7 +18,7 @@ from syvrio.backend.infra.llm.catalog import effective_context_window
 from syvrio.backend.infra.llm.providers import PRESETS
 from syvrio.backend.infra.llm.settings import SettingsManager
 from syvrio.backend.infra.persistence.settings import read_setting, write_setting
-from syvrio.backend.modules.memory.service.core import MemoryService
+from syvrio.backend.modules.memory import MemoryService
 
 pytestmark = pytest.mark.config
 

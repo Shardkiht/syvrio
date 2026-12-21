@@ -8,9 +8,9 @@ from math import log1p
 from syvrio.backend.modules.memory.models import MAX_CANDIDATES, Assessment, Shortlist
 
 from ....infra.observability.diagnostics import record_event
-from ....infra.persistence import audit
 from ....infra.persistence.database import transaction
 from ..prompts import MAINTENANCE_PROMPT as PROMPT
+from ..repo import audit
 from ..repo.jobs import (
     defer_maintenance,
     finish_maintenance_recheck,

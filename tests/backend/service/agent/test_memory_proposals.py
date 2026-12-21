@@ -105,7 +105,7 @@ def test_resolve_memory_proposals_tool_is_removed_and_new_message_resets_gate(se
 def test_same_session_correct_updates_in_place_without_draft_history_and_skips_extra_recall(
     service,
 ):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
 
     sessions = SessionStore(service.paths)
     session = sessions.create()
@@ -153,7 +153,7 @@ def test_same_session_correct_updates_in_place_without_draft_history_and_skips_e
 
 
 def test_cross_session_correct_creates_superseding_entry_and_deprecates_original(service):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
 
     sessions = SessionStore(service.paths)
     first = sessions.create()

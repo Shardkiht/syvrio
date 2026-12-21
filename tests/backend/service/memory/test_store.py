@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.memory.models import MemoryContext, MemoryUpdate
+from syvrio.backend.modules.memory import MemoryContext, MemoryUpdate
 from syvrio.backend.modules.memory.repo.store import MemoryStore, slugify
 
 pytestmark = pytest.mark.memory

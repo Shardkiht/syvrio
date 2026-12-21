@@ -10,7 +10,7 @@ import pytest
 from syvrio.backend.infra.config import Config, EmbeddingConfig, RetrievalConfig
 from syvrio.backend.infra.persistence.cache_database import cache_transaction
 from syvrio.backend.infra.persistence.database import database_path, transaction
-from syvrio.backend.modules.memory.models import SearchHit
+from syvrio.backend.modules.memory import SearchHit
 from syvrio.backend.modules.memory.repo.store import MemoryStore
 from syvrio.backend.modules.memory.retrieval import (
     HybridRetriever,
@@ -186,7 +186,7 @@ def test_concurrent_queries_share_one_complete_vector_index(tmp_path):
 
 @pytest.mark.parametrize("mode", ["keyword", "vector", "hybrid"])
 def test_concurrent_correction_does_not_drop_a_recalled_fact(service, mode, monkeypatch):
-    from syvrio.backend.modules.memory.models import MemoryDraft
+    from syvrio.backend.modules.memory import MemoryDraft
 
     old = service.note("常喝拿铁咖啡", topic="preferences")
     keyword = KeywordRetriever(service.store)
@@ -804,7 +804,7 @@ def test_api_endpoint_change_rebuilds_persisted_vectors_for_same_model(
 
 
 def test_vector_cache_is_outside_vault_dir(tmp_path):
-    from syvrio.backend.modules.memory.service.core import MemoryService
+    from syvrio.backend.modules.memory import MemoryService
 
     config = Config(vault=tmp_path / "vault", retrieval=RetrievalConfig(method="keyword"))
     service = MemoryService(config)
