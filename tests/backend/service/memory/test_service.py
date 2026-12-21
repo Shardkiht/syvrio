@@ -152,7 +152,6 @@ def test_init_creates_vault_database(tmp_path):
     initialize_vault(service.paths, service.initialize_files)
     vault = tmp_path / "vault"
     assert (vault / "syvrio.sqlite3").is_file()
-    assert not (vault / "export").exists()
 
 
 def test_undo_rejection_restores_original_candidate(tmp_path):

@@ -72,11 +72,7 @@ def _extract_snapshot_zip(archive: Path, staging: Path) -> Path:
 
 
 def _clear_restore_ephemeral_tables(db: sqlite3.Connection) -> None:
-    for table in ("git_sync", "backup_state"):
-        if db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
-        ).fetchone():
-            db.execute(f"DELETE FROM {table}")
+    db.execute("DELETE FROM backup_state")
     db.execute("DELETE FROM file_cleanup")
 
 
