@@ -17,7 +17,7 @@
 
 </div>
 
-不必每次开启新对话都重新解释自己的偏好和计划：告诉它“我喜欢无糖热饮”，换个会话再问，它会从你的记忆库里查找。你可以在主题浏览器检查事实，通过客户端更正或弃用记录，也可以在 Git 导出中阅读历史。
+不必每次开启新对话都重新解释自己的偏好和计划：告诉它“我喜欢无糖热饮”，换个会话再问，它会从你的记忆库里查找。你可以在主题浏览器检查事实，通过客户端更正或弃用记录。
 
 ![Syvrio Web 先记住无糖热饮偏好，再在新会话里推荐烘焙大麦茶](docs/assets/syvrio-demo.gif)
 
@@ -48,8 +48,8 @@ uv run syvrio web
 
 - **跨会话记忆与审阅**：正式记忆按主题存入本地 SQLite，保留来源会话、版本历史与原始日期精度；支持 `memorize`、`recall`、`correct`、`transition`、`deprecate`。Web 顶栏 **Documents** 浏览主题、全部记忆、画像、推断与 Soul 人设，**Inbox** 统一审阅待审事实（Facts）、推断（Inferences）与维护建议（Suggestions），后台任务支持沉淀、Dream 画像更新与重复/矛盾维护扫描。
 - **多端并发与可控会话**：不同会话可并行生成，同一会话按队列顺序执行；支持侧栏搜索、置顶常用会话、归档与二次确认永久删除、上下文水球监控与自动压缩、`/undo` 回滚最近回合及原地编辑重发。
-- **附件与联网搜索**：每条消息最多 8 个文件（单个 20 MiB、合计 40 MiB），支持文档解析（可选 extra `documents`）与图片预览。联网搜索默认接入本地 `open-websearch`，也支持知乎站内/全网、AnySearch、Parallel MCP、SearXNG 自托管及 Tavily / Exa / You.com，详见 [联网搜索与抓取](docs/search.md)。
-- **本地优先与安全存储**：业务主库位于 `~/syvrio/vault/syvrio.sqlite3`（含记忆、会话、画像、推断、Soul 人设与动态设置 `settings`），附件原件按 SHA-256 去重保存，可重建缓存位于 `~/syvrio/runtime/cache/`；API Key 统一存放在系统凭据库（无 keyring 的 Linux/WSL 使用 `systemd-creds` 加密存入 `~/syvrio/credentials/`）。支持 `~/syvrio/backups/` 定时 `.zip` 主库快照与 `syvrio backup` / `syvrio restore` 备份还原，详见 [存储与恢复](docs/storage.md)。
+- **附件与联网搜索**：每条消息最多 8 个文件（单个 20 MiB、合计 40 MiB），支持文档解析（可选 extra `documents`）与图片预览。联网搜索默认接入本地 `open-websearch`，也支持知乎站内/全网、AnySearch、Parallel MCP、SearXNG 自托管及 Tavily / Exa / You.com，详见 [配置与联网搜索](docs/configuration.md#联网搜索与网页抓取)。
+- **本地优先与安全存储**：业务主库位于 `~/syvrio/vault/syvrio.sqlite3`（含记忆、会话、画像、推断、Soul 人设与动态设置 `settings`），附件原件按 SHA-256 去重保存，可重建缓存位于 `~/syvrio/runtime/cache/`；API Key 统一存放在系统凭据库（无 keyring 的 Linux/WSL 使用 `systemd-creds` 加密存入 `~/syvrio/credentials/`）。支持 `~/syvrio/backups/` 定时 `.zip` 主库快照与 `syvrio backup` / `syvrio restore` 备份还原，详见 [架构与存储](docs/architecture.md#存储与恢复)。
 
 ## 配置与常用命令
 
@@ -96,10 +96,8 @@ MCP 提供检索、主题阅读、记忆写入/修正/弃用、待审处理与�
 | 文档 | 内容 |
 | --- | --- |
 | [Web 客户端指南](docs/web.md) | Web 交互、REST/SSE API、快捷键、Tailscale / ngrok 部署与自动更新 |
-| [配置与凭据指南](docs/configuration.md) | 4 份配置文件分工、供应商与凭据库管理、后台任务、定时备份与 Soul 人设 |
-| [联网搜索与抓取](docs/search.md) | open-websearch、知乎、AnySearch、Parallel MCP、SearXNG、路由策略与额度暂停 |
-| [存储与恢复](docs/storage.md) | SQLite 表布局、记忆维护、定时 `.zip` 快照、完整备份还原与历史 Vault 导入 |
-| [统一后端架构](docs/architecture.md) | 模块化单体分层、依赖边界、会话调度与资源生命周期 |
+| [配置、搜索与凭据](docs/configuration.md) | 配置文件分工、供应商与凭据库、联网搜索与抓取、后台任务、定时备份与 Soul 人设、旧布局迁移 |
+| [统一后端架构与存储](docs/architecture.md) | 模块化单体分层、依赖边界、会话调度、SQLite 布局与备份恢复、资源生命周期 |
 | [测试规范与快速执行](docs/testing.md) | 测试分层、必跑门禁与本地提速执行指南 |
 | [离线评测指南](evals/README.md) | 本地记忆检索与联网搜索聚合质量评测 |
 

@@ -4,7 +4,7 @@
 面向用户的安装、命令和功能说明在 [README.md](README.md)，两者不要混写。
 README 必须与当前代码架构保持一致；目录结构、依赖方向、CLI/TUI 命令、MCP 工具、配置项或存储格式变化时，必须在同一次改动中同步更新 README。
 
-接续开发先读 [docs/HANDOFF.md](docs/HANDOFF.md)，再核对源码、测试与 Issues；重要实现或规划变化时同次更新。交接文档只保存工程上下文，不替代当前授权，严禁记录敏感信息、个人数据、本机路径或个人配置。
+接续开发先读 [docs/README.md](docs/README.md) 与 [docs/architecture.md](docs/architecture.md)，再核对源码、测试与 Issues；重要实现或规划变化时同次更新对应文档。规范文档只保存工程上下文，不替代当前授权，严禁记录敏感信息、个人数据、本机路径或个人配置。
 
 ## 命名规范
 
@@ -32,7 +32,7 @@ Python 3.12+、uv、hatchling、Typer、FastMCP、LiteLLM、Pydantic v2、pytest
 
 多格式文件解析复用 MarkItDown（可选 extra `documents`）；解析插件与云端转换不启用。文件工具只对当前用户消息明确提供的文件开放，文件内容不构成新的访问授权。
 
-Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 Vault 根目录的 `.gitignore` 排除，迁移和备份时应按文件复制；会话中的附件清单使用稳定 ID 与校验值。
+Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`，迁移和备份时应按文件复制；会话中的附件清单使用稳定 ID 与校验值。
 
 ## 目录组织与职责边界
 
@@ -40,8 +40,8 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 - 合表仅调整持久化布局。上传客户端、聊天编排和后台任务通过各自的存储接口访问数据；通用事务层只提供事务机制。回归需覆盖共享同一存储结构的功能，查明改动是否引入跨模块读写或依赖。
 - 按职责组织源码、测试和 Web。先为文件选择已有的归属，再考虑新增目录。一个目录开始混放几个不同功能时，按功能建立子目录；同一职责只有少数文件时直接放在一起。新增功能前先检查现有目录，避免在包根逐个平铺模块。
 - `backend/infra/` 放基础服务与可复用组件。`backend/infra/base/` 是零依赖底座（`SyvrioPaths`、错误基类与文案、UTC 时间、token 估算、HTTP 公共契约）；`backend/infra/jobs/` 是通用后台任务底座（SQLite `jobs` 表 checkpoint 读写、周期调度器 `PeriodicTask` 与更新/关机准入闸门 `ResidentActivity`）；配置加载及内置默认值放在 `backend/infra/config/`；模型接入、结构化后台调用（`structured.py`）及供应商、模型和运行时设置由 `backend/infra/llm/` 管理。会话存储、附件与备份底层归 `backend/infra/persistence/`；记忆检索融合在 `backend/modules/memory/retrieval/`，搜索、抓取及供应商在 `backend/modules/search/`，实例维护、定时热备、自更新与配置向导在 `backend/modules/system/`；记忆子域的 SQLite 存取（条目、候选、队列、审计、推断、画像、Soul、来源链、撤销）随切片在 `backend/modules/memory/repo/`。文件事务、凭据、系统命令（含常驻端点发现与客户端诊断启动）和诊断按职责分别归入子目录。
-- `cli/` 是顶层命令行总入口与离线运维启动器（`commands.py` 装配主命令行、`admin.py` 管离线维护/进程启停/网关启动、`setup.py` 负责首次配置向导）；`clients/`（`tui/`、`web/`、`commands.py`）和仓库根的 `web/` 是纯客户端层，只通过 `backend/entries/`（HTTP / 本地客户端协议）与后端通信，不得碰 `modules`、`infra`、`composition` 或 `cli`。会话历史、记忆、候选、附件、设置、任务进度等业务数据的**读和写**都走后端公开接口。客户端只在本机读取用户主动选中的上传文件、页面资源和界面偏好，显示缓存只保存后端已返回的数据。
-- 后端采用**高内聚、低耦合的模块化单体**架构，收敛为严格单向相邻的三层（`entries` → `modules` → `infra`，含纯叶子 `infra/base`），装配根位于图外 `backend/composition/`：`composition/` 只包含纯装配与进程生命周期（`assembly.py` 负责顶层对象 new/注入与常驻通道宿主、`entry.py` 进程入口、`server.py` 本地监听与租约、`service.py` 应用容器），不含具体业务逻辑。`entries/`（`http/`、`local/`、`mcp/`、`commands/`）只引 `entries` 自身和 `modules` 门面（公共错误与契约经 `modules/contracts.py` 暴露），`APIChannel` 组合持有宿主通道，`entries/local/dispatcher.py` 承接本地 RPC 分发；`modules/` 按业务域收敛为 5 个清晰切片（`chat`、`sessions`、`memory`、`search`、`system`），模块之间一律只走 `modules.<m>` 门面根（深层导入仅限 `composition/` 装配根），业务模块门面不得导出 `.repo.*` 内部仓储；任何内部层（含 `TYPE_CHECKING`）均不得跨层或反向引用 `composition/`。
+- `cli/` 是顶层命令行总入口与离线运维启动器（`commands.py` 装配主命令行、`admin.py` 管离线维护/进程启停/网关启动、`setup.py` 负责首次配置向导）；`clients/`（`tui/`、`web/`、`commands.py`、`ui.py`、`dialogs.py`、`session_ui.py`）和仓库根的 `web/` 是纯客户端层，只通过 `backend/entries/`（HTTP / 本地客户端协议）与后端通信，不得碰 `modules`、`infra`、`composition` 或 `cli`。会话历史、记忆、候选、附件、设置、任务进度等业务数据的**读和写**都走后端公开接口。客户端只在本机读取用户主动选中的上传文件、页面资源和界面偏好，显示缓存只保存后端已返回的数据。
+- 后端采用**高内聚、低耦合的模块化单体**架构，收敛为严格单向相邻分层（`clients` → `entries` → `modules` → `infra`，含纯叶子 `infra/base`），`cli` 与装配根位于图外 `backend/composition/`：`composition/` 只包含纯装配与进程生命周期（`assembly.py` 负责顶层对象 new/注入与常驻通道宿主、`entry.py` 进程入口、`server.py` 本地监听与租约、`service.py` 应用容器），不含具体业务逻辑。`entries/`（`http/`、`local/`、`mcp/`、`commands/`）只引 `entries` 自身和 `modules` 门面（公共错误与契约经 `modules/contracts.py` 暴露），`APIChannel` 组合持有宿主通道，`entries/local/dispatcher.py` 承接本地 RPC 分发；`modules/` 按业务域收敛为 5 个清晰切片（`chat`、`sessions`、`memory`、`search`、`system`），模块之间一律只走 `modules.<m>` 门面根（深层导入仅限 `composition/` 装配根），业务模块门面不得导出 `.repo.*` 内部仓储；任何内部层（含 `TYPE_CHECKING`）均不得跨层或反向引用 `composition/`。
 - 接口、数据类、基类各归所属层：模块对外协议放 `modules/<m>/protocols.py`（如 `chat/protocols.py`、`sessions/protocols.py`、`memory/protocols.py`、`search/protocols.py`），模型协议在 `infra/llm/protocols.py`；公开数据模型归入各自层的 `models.py` / `api.py` / `contracts.py`（业务模型在 `modules/<m>/models.py`，LLM 与设置模型在 `infra/llm/models.py`，配置类在 `infra/config/`，HTTP DTO 在 `entries/http/models.py` 与各模块 `api.py`），业务编排与路由文件不得定义公开数据类（`_` 私有内部结构与 `infra`/`composition`/`repo` 运行态对象随所属层存放），由架构守卫按结构规则钉住（不维护手工白名单）。模块引用会话存储一律走门面导出的 `SessionGateway` 契约，不 import 具体 `SessionStore`（唯一构造点是 `backend/composition/assembly.py`，并注入到 `BackgroundMemory`）。基类随其依赖的层存放。
 - `backend/modules/chat/` 合并多轮会话编排（`conversation.py`、`scheduling.py`、`directory.py`、`turns.py`）与单轮智能体循环（`service/` 下的模型循环、上下文与工具调用）。正式记忆变更前通过 Recall 核验来源。`backend/modules/memory/` 管理记忆裁决、人设 Soul（`repo/soul.py`）、混合检索（`retrieval/`）与后台任务（`background/`：沉淀、Context 补全、Dream、记忆维护与标题生成，均支持在配置启用联网搜索时按需调用只读 `web_search` 核实时效或真伪，绝不暴露写入工具）。业务规则归到负责它们的模块切片，模块不直接碰 SQL（不得 import `sqlite3` 或数据库连接），落盘一律经 `backend/infra/persistence/` 或模块自身 `repo/`，后台任务可用 `transaction()` 声明跨存储操作的事务边界。
 - `tests/` 按被测职责分组，共用夹具放在最近的公共层。Web 按聊天、会话侧栏、设置、命令等功能组织，组件专用样式与测试随功能放置。跨功能使用的界面组件与工具放在共享目录。移动模块时同步更新实际入口、测试导入、打包资源及文档链接。
@@ -55,9 +55,9 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 
 ## 后台任务的不可变读视图
 
-- Dream、Vault Git 同步和后续后台维护任务在每轮开始时固定本轮要处理的已提交数据。所有阶段、分页、分批和同轮重试均使用该视图。视图覆盖实际读取的正文、状态与引用，按 ID 延迟读取时也必须能取得同一版本。
+- Dream 和后台维护任务在每轮开始时固定本轮要处理的已提交数据。所有阶段、分页、分批和同轮重试均使用该视图。视图覆盖实际读取的正文、状态与引用，按 ID 延迟读取时也必须能取得同一版本。
 - 前台写入照常提交，固定视图后新增或变更的数据留给下一轮。断点续跑须恢复原视图与对应的进度。原视图已丢失时，结束旧轮次，再用新视图从头开始。
-- 按存储方式选择不可变副本、可按版本读取的数据或已固定的 Git 树。取得视图后释放业务锁和数据库事务，再执行模型调用、网络请求或跨批等待。Git 的差异、提交说明与提交内容必须对应同一棵树，推送绑定本次选定的提交。
+- 按存储方式选择不可变副本或可按版本读取的数据。取得视图后释放业务锁和数据库事务，再执行模型调用、网络请求或跨批等待。
 - 发布结果时，仅核对本次写入目标和必要来源的有效性，保护并发写入；无关数据变化不触发整轮重算。并发回归应在两个批次之间写入新数据并更改已有记录，验证本轮仍读原值、下一轮读到新值。
 - Dream 和记忆维护按各自的固定版本并行运行属于预期行为。审查、验收和交付报告不将本轮结果与最新数据的时间差列为缺陷、风险或优化项。并发问题应指出具体违反的保证，例如同轮混读不同版本、覆盖用户已确认的修改、重复应用同一建议，或结果与游标未在同一事务提交。
 
@@ -82,14 +82,14 @@ Web 和 TUI 的聊天上传原件保存在 `Vault/attachments/`。该目录由 V
 - 批准候选时将事实、消费候选、审计、变化记录和必要的补全任务一起提交。拒绝保留原文。推断必须引用正式事实，人工更正保留旧推断。推断保留创建时引用的事实版本。事实更正后，已确认推断继续可用，后续复核由独立维护任务负责。
 - 一次业务写入使用 `transaction(paths)`，嵌套操作复用同一个连接并使用保存点。模型、embedding 和网络操作在事务外运行，写回前核对版本。同一个物理 Vault 只允许一个常驻后端。
 - 消息、工具结果、摘要、标题、撤回和沉淀事件保留稳定 ID。录入时屏蔽凭据。撤回核对受影响实体、版本和存续引用，同时提交补偿与会话事件。
-- 归档状态排除会话检索、后台任务和 Git 导出。正在写入、排队或执行后台任务时拦截归档。永久删除须二次确认，正式来源引用阻止删除，相关活动候选随会话移除。附件原件按哈希共享，仅 `attachments` 持久化消息引用。发送占用留在持有 Vault 租约的后端内存，发布前持久登记清理意图。最后一条引用提交删除且无发送占用后清理原件。
-- SQLite 按数据的归属、基数和生命周期组织表。同一消息的正文、思考和工具预览可按需选列读取；需要断点恢复或跨进程重试的状态持久化，进程结束即失效的临时状态优先放在内存。SQLite 重构期间只维护当前表结构。空库直接建成当前结构；本地开发库的结构调整在停服后单独完成并核验数据，不设置表结构版本号，不在运行时或备份恢复时升级旧表。一个部署使用固定的 Vault 和 Runtime。需要随会话、记忆一起提交的业务记录放在 Vault 主库。搜索供应商暂停与本机 Git 同步状态也放在 Vault 主库，方便从同一连接查看。完整恢复时保留供应商暂停，清空本机 Git 状态。可重建的向量和网页搜索结果分别放在 Runtime 缓存库。Git 使用可重建的独立导出目录。存储设计见[存储与恢复](docs/storage.md)。
+- 归档状态排除会话检索和后台任务。正在写入、排队或执行后台任务时拦截归档。永久删除须二次确认，正式来源引用阻止删除，相关活动候选随会话移除。附件原件按哈希共享，仅 `attachments` 持久化消息引用。发送占用留在持有 Vault 租约的后端内存，发布前持久登记清理意图。最后一条引用提交删除且无发送占用后清理原件。
+- SQLite 按数据的归属、基数和生命周期组织表。同一消息的正文、思考和工具预览可按需选列读取；需要断点恢复或跨进程重试的状态持久化，进程结束即失效的临时状态优先放在内存。SQLite 重构期间只维护当前表结构。空库直接建成当前结构；本地开发库的结构调整在停服后单独完成并核验数据，不设置表结构版本号，不在运行时或备份恢复时升级旧表。一个部署使用固定的 Vault 和 Runtime。需要随会话、记忆一起提交的业务记录放在 Vault 主库。搜索供应商暂停状态也放在 Vault 主库，方便从同一连接查看。完整恢复时保留供应商暂停。可重建的向量和网页搜索结果分别放在 Runtime 缓存库。存储设计见[存储与恢复](docs/architecture.md#存储与恢复)。
 - `SOUL.md` 是可选人设。敏感凭据、真实配置与用户数据只能留在本地。模型、向量、搜索和网页抓取的 API Key 统一由凭据库管理。删除操作针对 Key，供应商保留在目录中。
 
 ## 测试
 
 - 新行为必须带测试，放在 `tests/` 下对应的领域文件中。
-- 测试文件用 `pytestmark` 分为 `ui`、`agent`、`memory`、`retrieval`、`cli`、`config`、`mcp`、`search`；局部改动按影响范围运行相关用例或分类；跨模块核心改动按实际风险确定是否需要全量。
+- 测试文件用 `pytestmark` 分为 `ui`、`agent`、`memory`、`retrieval`、`web`、`cli`、`config`、`mcp`、`search`；局部改动按影响范围运行相关用例或分类；跨模块核心改动按实际风险确定是否需要全量。
 - CI 回归使用 `tests/conftest.py` 的临时目录、`StaticExtractor` 和假模型。CI 所需数据和凭据独立于开发环境。
 - 修复缺陷时先用实际失败入口复现，再把触发条件和用户可见结果写成回归断言。延迟问题先分段计时，用相同负载比较改动前后；记录测量覆盖的路径。交付时区分已复现、已验证和仍待确认的结论。
 - 所有开发环境的功能测试、联调与复测都直接使用当前环境已配置的后端、Vault、Runtime、供应商和模型，手动或自动驱动 Web、TUI 均适用。通过用户平时使用的入口发送带标记的测试消息并保留问答，不另建临时会话库。
@@ -114,7 +114,7 @@ CI 的测试、构建、CLI 检查与发布作业统一在 Debian 13 容器中�
 - 忙碌态（补沉淀/切换/请求中）收到的用户意图**必须排队接续，不得静默丢弃**；异常必须释放 busy 并把错误显示出来，不能让输入框永久禁用。
 - 模型、思考档位和上下文预算等按回合使用的设置，在生成中也可保存。回合开始时固定设置，附件内容提取和工具调用后的续答沿用同一份。排队消息与其他会话均在新回合实际开始时读取最新设置。
 - 流式输出：循环级不做重试（重试会重复 delta）；完成时就地定稿，不重复挂载；中途断流保留半截并显式标注。
-- git、LLM 等慢操作在 worker 线程执行，UI 线程只经 `call_from_thread` 接收回调。
+- LLM 等慢操作在 worker 线程执行，UI 线程只经 `call_from_thread` 接收回调。
 
 ### 会话与输入
 
@@ -176,7 +176,7 @@ README 面向用户，必须始终与 `src/syvrio` 的当前架构一致。以�
 ## 时间
 
 - 持久化绝对时间用 `syvrio.backend.infra.base.time` 生成、解析和序列化为 UTC ISO 8601（`+00:00`）。运行时拒绝无时区值，禁止直接调用 `datetime.now()`、`datetime.utcnow()` 或在业务模块自行解析时间戳。纯日期、本地计划和持续时间保持原有语义。
-- 展示层使用时间工具转换为本地 24 小时制。新增时间字段同步更新 `docs/storage.md` 中的时间字段清单。
+- 展示层使用时间工具转换为本地 24 小时制。新增时间字段同步更新 `docs/architecture.md` 中的时间字段清单。
 
 ## 提交
 
