@@ -51,8 +51,6 @@ def _tool_results(
     calls: list[ToolCall],
     on_progress: Callable[[str], None] | None,
     cancel: Event | None,
-    *,
-    user_text: str | None = None,
 ) -> Iterator[tuple[ToolCall, ToolOutcome]]:
     def ready(call: ToolCall) -> bool:
         if on_progress is not None and not (cancel and cancel.is_set()):
@@ -84,9 +82,9 @@ def _tool_results(
                 yield call, wait()
 
 
-def _journaled_tool_results(journal, tools, calls, on_progress, cancel, text):
+def _journaled_tool_results(journal, tools, calls, on_progress, cancel):
     with journal.capture():
-        yield from _tool_results(tools, calls, on_progress, cancel, user_text=text)
+        yield from _tool_results(tools, calls, on_progress, cancel)
 
 
 def _message_from_record(record: dict) -> dict:
@@ -462,9 +460,7 @@ def run_turn(
         needs_wrap_up = True
         started = time.monotonic()
         latency.event("tools.started", tool_count=len(turn.tool_calls))
-        results = _journaled_tool_results(
-            journal, tools, turn.tool_calls, on_progress, cancel, text
-        )
+        results = _journaled_tool_results(journal, tools, turn.tool_calls, on_progress, cancel)
         for index, (call, outcome) in enumerate(results, 1):
             latency.event(
                 "tool.finished", tool_index=index, ok=outcome.ok, elapsed_ms=outcome.duration_ms

@@ -104,7 +104,6 @@ def record_to_message(
     record: dict,
     *,
     attachments_dir: Path | None = None,
-    session_id: str = "",
     include_image_stubs: bool = False,
 ) -> dict | None:
     record_type = record.get("type")
@@ -114,9 +113,7 @@ def record_to_message(
         if role == "user":
             images = _image_attachments(record)
             if images and attachments_dir is not None:
-                batch = AttachmentBatch.restore(
-                    attachments_dir, session_id, str(record.get("id", "")), images
-                )
+                batch = AttachmentBatch.restore(attachments_dir, images)
                 content = batch.model_content(str(content))
             elif images and include_image_stubs:
                 content = _image_stub_content(str(content), images)
@@ -157,7 +154,6 @@ def records_to_messages(
     records: list[dict],
     *,
     attachments_dir: Path | None = None,
-    session_id: str = "",
     include_image_stubs: bool = False,
 ) -> list[dict]:
     messages: list[dict] = []
@@ -179,7 +175,6 @@ def records_to_messages(
         message = record_to_message(
             record,
             attachments_dir=attachments_dir,
-            session_id=session_id,
             include_image_stubs=include_image_stubs,
         )
         if message is None:
@@ -402,9 +397,7 @@ class ContextManager:
         elif active_plan is None and history and self.attachments_dir is not None:
             # 历史未触发压缩时，将未压缩窗口内的历史图片原件还原为 image_url 随对话发给模型；
             # 若原件缺失/损坏或当前模型不支持看图，直接失败不做降级。
-            history_messages = records_to_messages(
-                history, attachments_dir=self.attachments_dir, session_id=session.id
-            )
+            history_messages = records_to_messages(history, attachments_dir=self.attachments_dir)
 
         summary = _context_block(
             "system",

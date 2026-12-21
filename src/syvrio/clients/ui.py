@@ -22,7 +22,6 @@ from syvrio.backend.entries.local.contracts import ProgressCallback, UpdateProgr
 ACCENT = "#8FAECB"
 ACCENT_DIM = "#46586B"
 MUTED = "#808080"
-SUCCESS = "#d0d0d0"
 
 console = Console(
     theme=Theme(

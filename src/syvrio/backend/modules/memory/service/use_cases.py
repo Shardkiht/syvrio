@@ -223,7 +223,6 @@ class MemoryUseCases:
                 try:
                     result = self.service.import_text(
                         chunk,
-                        source=f"import:{file}#chunk:{index}",
                         dry_run=not apply,
                         extractor=extractor,
                     )

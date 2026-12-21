@@ -378,7 +378,6 @@ class MemoryService:
         self,
         text: str,
         *,
-        source: str = "import",
         dry_run: bool = False,
         extractor=None,
     ) -> MemorizeResult:

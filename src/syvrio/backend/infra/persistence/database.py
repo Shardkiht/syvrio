@@ -223,17 +223,6 @@ def on_commit(callback):
     unit.committed.append(callback)
 
 
-@contextmanager
-def committed_read(paths: SyvrioPaths) -> Iterator[sqlite3.Connection]:
-    """为对外发布读取已提交快照，屏蔽调用方尚未提交的写入。"""
-    token = _current.set(None)
-    try:
-        with transaction(paths, write=False) as db:
-            yield db
-    finally:
-        _current.reset(token)
-
-
 def after_commit(callback: Callable[[], None]) -> None:
     """没有活动事务时立即发布，嵌套事务回滚时随之丢弃。"""
     if transaction_mode() is None:
