@@ -16,8 +16,8 @@ class TurnInsertion:
         self._pending: InsertionRequest | None = None
 
     @contextmanager
-    def model_request(self) -> Iterator[None]:
-        """只在生成期间预留插入机会，执行一批工具时始终关闭插入窗口。"""
+    def accepting(self) -> Iterator[None]:
+        """覆盖模型生成和工具批次执行期间，允许暂存一条补充消息。"""
         with self._lock:
             self._accepting = True
         try:

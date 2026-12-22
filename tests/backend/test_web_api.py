@@ -1133,7 +1133,6 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
                 "turn_id": backend.active_turn_id(),
                 "session_id": backend._conversation.current_id,
             }
-            pending = None
             if reserve_before_tools:
                 pending = pool.submit(
                     client.post, "/api/chat/insert", json={**payload, "message": "a supplement"}
@@ -1142,36 +1141,278 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
                 assert not pending.done()
             model.release.set()
             assert tool_entered.wait(5)
-            rejected = client.post(
-                "/api/chat/insert", json={**payload, "message": "must not interrupt the tool"}
-            )
-            assert rejected.status_code == 409
-            assert rejected.json()["error"]["code"] == "insertion_unavailable"
-            if pending is not None:
+            if reserve_before_tools:
+                # 同一批只能暂存一条：已在生成期间占位，工具期间第二条仍被拒绝。
+                rejected = client.post(
+                    "/api/chat/insert", json={**payload, "message": "must not interrupt the tool"}
+                )
+                assert rejected.status_code == 409
+                assert rejected.json()["error"]["code"] == "insertion_unavailable"
                 assert not pending.done()
+            else:
+                # 工具执行期间插入会被暂存，等整批工具结果写完才返回。
+                pending = pool.submit(
+                    client.post, "/api/chat/insert", json={**payload, "message": "a supplement"}
+                )
+                assert offer_reached.wait(5)
+                assert not pending.done()
+                assert backend._conversation.current.user_texts() == ["original"]
         finally:
             model.release.set()
             release_tool.set()
-        if pending is not None:
-            assert pending.result(timeout=5).status_code == 204
+        assert pending.result(timeout=5).status_code == 204
         events = stream.result(timeout=5)
-    if reserve_before_tools:
-        assert types(events).index("tool_end") < types(events).index("message_inserted")
-        assert model.followup[-2]["role"] == "tool"
-        assert model.followup[-1]["role"] == "user"
-        assert model.followup[-1]["content"].endswith("\na supplement")
-        assert backend._conversation.current.user_texts() == ["original", "a supplement"]
-        inserted = next(item for item in events if item["type"] == "message_inserted")
-        sid, mid = inserted["session_id"], inserted["message_id"]
-        draft = client.get(f"/api/sessions/{sid}/messages/{mid}/draft").json()
-        assert draft["text"] == "original\n\na supplement"
-        undo = client.post("/api/commands", json={"line": "/undo"}).json()
-        assert undo["data"]["restored"] == "original\n\na supplement"
-        assert backend._conversation.current.user_texts() == []
-    else:
-        assert "message_inserted" not in types(events)
-        assert model.followup[-1]["role"] == "tool"
-        assert backend._conversation.current.user_texts() == ["original"]
+    assert types(events).index("tool_end") < types(events).index("message_inserted")
+    assert model.followup[-2]["role"] == "tool"
+    assert model.followup[-1]["role"] == "user"
+    assert model.followup[-1]["content"].endswith("\na supplement")
+    assert backend._conversation.current.user_texts() == ["original", "a supplement"]
+    inserted = next(item for item in events if item["type"] == "message_inserted")
+    sid, mid = inserted["session_id"], inserted["message_id"]
+    draft = client.get(f"/api/sessions/{sid}/messages/{mid}/draft").json()
+    assert draft["text"] == "original\n\na supplement"
+    undo = client.post("/api/commands", json={"line": "/undo"}).json()
+    assert undo["data"]["restored"] == "original\n\na supplement"
+    assert backend._conversation.current.user_texts() == []
+
+
+def test_web_insert_between_tools_waits_for_the_whole_batch(client, backend, monkeypatch):
+    class Model(FakeModel):
+        def __init__(self):
+            super().__init__([])
+            self.followup = []
+
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            self.calls += 1
+            if self.calls == 1:
+                return AssistantTurn(
+                    tool_calls=[
+                        ToolCall("call-1", "recall", {"query": "first"}),
+                        ToolCall("call-2", "recall", {"query": "second"}),
+                    ]
+                )
+            self.followup = [dict(message) for message in messages]
+            return AssistantTurn(content="Follow-up complete.")
+
+    model = backend._runtime.model = Model()
+    offer_reached = threading.Event()
+    second_entered = threading.Event()
+    release_second = threading.Event()
+    original_offer = backend._conversation.insert_message
+    original_results = agent_turn_runner._tool_results
+
+    def offer(*args):
+        result = original_offer(*args)
+        if result is not None:
+            offer_reached.set()
+        return result
+
+    def gated_results(*args, **kwargs):
+        results = original_results(*args, **kwargs)
+        yield next(results)
+        second_entered.set()
+        assert release_second.wait(5)
+        yield from results
+
+    monkeypatch.setattr(backend._conversation, "insert_message", offer)
+    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_results)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        stream = pool.submit(collect, client, "original")
+        try:
+            assert second_entered.wait(5)
+            payload = {
+                "turn_id": backend.active_turn_id(),
+                "session_id": backend._conversation.current_id,
+            }
+            pending = pool.submit(
+                client.post, "/api/chat/insert", json={**payload, "message": "between tools"}
+            )
+            assert offer_reached.wait(5)
+            assert not pending.done()
+            assert backend._conversation.current.user_texts() == ["original"]
+        finally:
+            release_second.set()
+        assert pending.result(timeout=5).status_code == 204
+        events = stream.result(timeout=5)
+    order = types(events)
+    tool_ends = [index for index, kind in enumerate(order) if kind == "tool_end"]
+    assert len(tool_ends) == 2
+    assert order.index("message_inserted") > max(tool_ends)
+    assert [message["role"] for message in model.followup[-3:]] == ["tool", "tool", "user"]
+    assert model.followup[-1]["content"].endswith("\nbetween tools")
+    assert backend._conversation.current.user_texts() == ["original", "between tools"]
+
+
+def test_web_insert_during_last_allowed_tool_batch_replaces_wrap_up(client, backend, monkeypatch):
+    backend._runtime.config.max_tool_steps = 1
+
+    class Model(FakeModel):
+        def __init__(self):
+            super().__init__([])
+            self.followup = []
+
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            self.calls += 1
+            if self.calls == 1:
+                return AssistantTurn(tool_calls=[ToolCall("call-1", "recall", {"query": "sample"})])
+            self.followup = [dict(message) for message in messages]
+            return AssistantTurn(content="Follow-up complete.")
+
+    model = backend._runtime.model = Model()
+    offer_reached = threading.Event()
+    tool_entered = threading.Event()
+    release_tool = threading.Event()
+    original_offer = backend._conversation.insert_message
+    original_results = agent_turn_runner._tool_results
+
+    def offer(*args):
+        result = original_offer(*args)
+        if result is not None:
+            offer_reached.set()
+        return result
+
+    def gated_tools(*args, **kwargs):
+        tool_entered.set()
+        assert release_tool.wait(5)
+        return original_results(*args, **kwargs)
+
+    monkeypatch.setattr(backend._conversation, "insert_message", offer)
+    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_tools)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        stream = pool.submit(collect, client, "original")
+        try:
+            assert tool_entered.wait(5)
+            payload = {
+                "turn_id": backend.active_turn_id(),
+                "session_id": backend._conversation.current_id,
+            }
+            pending = pool.submit(
+                client.post,
+                "/api/chat/insert",
+                json={**payload, "message": "last step supplement"},
+            )
+            assert offer_reached.wait(5)
+            assert not pending.done()
+        finally:
+            release_tool.set()
+        assert pending.result(timeout=5).status_code == 204
+        events = stream.result(timeout=5)
+    assert "message_inserted" in types(events)
+    assert model.followup[-2]["role"] == "tool"
+    assert model.followup[-1]["role"] == "user"
+    assert model.followup[-1]["content"].endswith("\nlast step supplement")
+    assert not any(message.get("_tool_wrap_up") for message in model.followup)
+    assert not any(
+        "已达到工具调用上限" in str(message.get("content", "")) for message in model.followup
+    )
+    assert not any(
+        event["type"] == "event" and "Tool-step limit" in event.get("text", "") for event in events
+    )
+
+
+def test_web_insert_during_tools_rejected_after_cancel(client, backend, monkeypatch):
+    class Model(FakeModel):
+        def __init__(self):
+            super().__init__([])
+            self.followup = []
+
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            self.calls += 1
+            if self.calls == 1:
+                return AssistantTurn(tool_calls=[ToolCall("call-1", "recall", {"query": "sample"})])
+            self.followup = [dict(message) for message in messages]
+            return AssistantTurn(content="Follow-up complete.")
+
+    backend._runtime.model = Model()
+    tool_entered = threading.Event()
+    release_tool = threading.Event()
+    original_results = agent_turn_runner._tool_results
+
+    def gated_tools(*args, **kwargs):
+        tool_entered.set()
+        assert release_tool.wait(5)
+        return original_results(*args, **kwargs)
+
+    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_tools)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        stream = pool.submit(collect, client, "original")
+        try:
+            assert tool_entered.wait(5)
+            turn_id = backend.active_turn_id()
+            sid = backend._conversation.current_id
+            cancelled = client.post("/api/chat/cancel", json={"turn_id": turn_id})
+            assert cancelled.status_code == 200
+            assert cancelled.json()["cancelled"] is True
+            rejected = client.post(
+                "/api/chat/insert",
+                json={"turn_id": turn_id, "session_id": sid, "message": "too late"},
+            )
+            assert rejected.status_code == 409
+            assert rejected.json()["error"]["code"] == "insertion_unavailable"
+        finally:
+            release_tool.set()
+        events = stream.result(timeout=5)
+    assert "message_inserted" not in types(events)
+    assert backend._conversation.current.user_texts() == ["original"]
+
+
+def test_web_insert_during_tools_rejected_when_context_does_not_fit(client, backend, monkeypatch):
+    class Model(FakeModel):
+        def __init__(self):
+            super().__init__([])
+            self.followup = []
+
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            self.calls += 1
+            if self.calls == 1:
+                return AssistantTurn(tool_calls=[ToolCall("call-1", "recall", {"query": "sample"})])
+            self.followup = [dict(message) for message in messages]
+            return AssistantTurn(content="Follow-up complete.")
+
+    model = backend._runtime.model = Model()
+    offer_reached = threading.Event()
+    tool_entered = threading.Event()
+    release_tool = threading.Event()
+    original_offer = backend._conversation.insert_message
+    original_results = agent_turn_runner._tool_results
+
+    def offer(*args):
+        result = original_offer(*args)
+        if result is not None:
+            offer_reached.set()
+        return result
+
+    def gated_tools(*args, **kwargs):
+        tool_entered.set()
+        assert release_tool.wait(5)
+        return original_results(*args, **kwargs)
+
+    monkeypatch.setattr(backend._conversation, "insert_message", offer)
+    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_tools)
+    monkeypatch.setattr(backend._runtime.context, "fits_input", lambda *args, **kwargs: False)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        stream = pool.submit(collect, client, "original")
+        try:
+            assert tool_entered.wait(5)
+            payload = {
+                "turn_id": backend.active_turn_id(),
+                "session_id": backend._conversation.current_id,
+            }
+            pending = pool.submit(
+                client.post, "/api/chat/insert", json={**payload, "message": "does not fit"}
+            )
+            assert offer_reached.wait(5)
+            assert not pending.done()
+        finally:
+            release_tool.set()
+        rejected = pending.result(timeout=5)
+        assert rejected.status_code == 409
+        assert rejected.json()["error"]["code"] == "insertion_unavailable"
+        assert rejected.json()["error"]["message"] == "The message was not inserted."
+        events = stream.result(timeout=5)
+    assert "message_inserted" not in types(events)
+    assert model.followup[-1]["role"] == "tool"
+    assert backend._conversation.current.user_texts() == ["original"]
 
 
 def test_web_undo_during_generation_returns_saved_text_and_waits_for_rollback(client, backend):

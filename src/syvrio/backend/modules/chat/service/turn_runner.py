@@ -441,11 +441,8 @@ def run_turn(
 
     while steps < config.max_tool_steps:
         progress("Waiting for model")
-        if insertion is None:
+        with insertion.accepting() if insertion is not None else nullcontext():
             turn = request_model(tools.schemas())
-        else:
-            with insertion.model_request():
-                turn = request_model(tools.schemas())
         usage.add(turn.usage)
         steps += 1
         record = append_assistant(runtime.sessions, session, turn, on_thinking)
@@ -460,32 +457,34 @@ def run_turn(
         needs_wrap_up = True
         started = time.monotonic()
         latency.event("tools.started", tool_count=len(turn.tool_calls))
-        results = _journaled_tool_results(journal, tools, turn.tool_calls, on_progress, cancel)
-        for index, (call, outcome) in enumerate(results, 1):
-            latency.event(
-                "tool.finished", tool_index=index, ok=outcome.ok, elapsed_ms=outcome.duration_ms
-            )
-            saved = runtime.sessions.append(
-                session,
-                {
-                    "type": "tool",
-                    "id": new_message_id(),
-                    "tool_call_id": call.id,
-                    "name": call.name,
-                    "ok": outcome.ok,
-                    "duration_ms": outcome.duration_ms,
-                    "content": outcome.content,
-                    **({"turn_undo_recorded": True} if journal.has_effects() else {}),
-                },
-            )
-            plan.messages.append(_message_from_record(saved))
-            # 紧接着结果状态发送对应文本，界面即可将二者配对，
-            # 无需解析消息正文。
-            if on_tool is not None:
-                on_tool(outcome.ok)
-            emit(outcome.display)
+        with insertion.accepting() if insertion is not None else nullcontext():
+            results = _journaled_tool_results(journal, tools, turn.tool_calls, on_progress, cancel)
+            for index, (call, outcome) in enumerate(results, 1):
+                latency.event(
+                    "tool.finished", tool_index=index, ok=outcome.ok, elapsed_ms=outcome.duration_ms
+                )
+                saved = runtime.sessions.append(
+                    session,
+                    {
+                        "type": "tool",
+                        "id": new_message_id(),
+                        "tool_call_id": call.id,
+                        "name": call.name,
+                        "ok": outcome.ok,
+                        "duration_ms": outcome.duration_ms,
+                        "content": outcome.content,
+                        **({"turn_undo_recorded": True} if journal.has_effects() else {}),
+                    },
+                )
+                plan.messages.append(_message_from_record(saved))
+                # 紧接着结果状态发送对应文本，界面即可将二者配对，
+                # 无需解析消息正文。
+                if on_tool is not None:
+                    on_tool(outcome.ok)
+                emit(outcome.display)
         latency.event("tools.finished", elapsed_ms=elapsed_ms(started))
-        apply_insertion()
+        if apply_insertion():
+            needs_wrap_up = False
 
     if not completed:
         progress("Generating final answer")
