@@ -634,8 +634,7 @@ export function SettingsPanel({
             <SearchSection active={section === 'search'} />
 
             {section === 'shortcuts' && (
-              <section className="settings-section" aria-labelledby="settings-shortcuts-title">
-                <h2 className="settings-section-title" id="settings-shortcuts-title">{t('Keyboard shortcuts')}</h2>
+              <section className="settings-section" aria-label={t('Keyboard shortcuts')}>
                 <ShortcutsSection overrides={shortcutOverrides} onChange={onShortcutsChange ?? (() => {})} />
               </section>
             )}

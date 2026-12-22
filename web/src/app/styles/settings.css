@@ -482,25 +482,38 @@
   justify-content: space-between;
   gap: var(--space-4);
 }
+.shortcut-description {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.shortcut-description > span:first-child { min-width: 0; }
 .shortcut-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-2);
+  flex: none;
+  gap: var(--space-2);
 }
 .shortcut-button,
 .shortcut-capture {
   min-height: 28px;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
+  padding: 2px var(--space-2);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text);
+  background: transparent;
+  color: var(--muted);
   font-size: var(--text-base);
   line-height: var(--leading-snug);
 }
-.shortcut-button:hover:not(:disabled) { background: var(--panel-2); }
+.shortcut-button:hover:not(:disabled),
+.shortcut-button:focus-visible {
+  border-color: var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+}
 .shortcut-button:disabled { opacity: .55; cursor: default; }
 .shortcut-capture {
   border-color: var(--accent);
@@ -508,7 +521,10 @@
   color: var(--accent);
   font-family: var(--font-mono);
 }
-.shortcut-status { font-size: var(--text-xs); color: var(--muted); }
+.shortcut-status { display: block; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--muted); }
+@media (max-width: 767px) {
+  .shortcut-description { align-items: flex-start; }
+}
 .shortcut-status[data-kind="error"] { color: var(--danger); }
 .shortcut-status[data-kind="success"] { color: var(--ok); }
 

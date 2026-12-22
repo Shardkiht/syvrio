@@ -134,7 +134,6 @@ const ZH: Record<string, string> = {
   Generating: '正在生成',
   yes: '是',
   no: '否',
-
   unknown: '未知',
   'Single client': '单客户端',
   'yes — one Vault writer at a time': '是 — 同一时间仅一个 Vault 写入者',
@@ -186,8 +185,6 @@ const ZH: Record<string, string> = {
   'the settings panel': '设置面板',
   'the session sidebar': '会话侧栏',
   'Open the command palette': '打开命令面板',
-  'Firefox reserves Ctrl+Shift+P for a private window; Alt+P works everywhere.':
-    'Firefox 将 Ctrl+Shift+P 用于隐私窗口；Alt+P 在各浏览器都可用。',
   'Toggle the session sidebar (TUI: Ctrl+B)': '展开或收起会话侧栏（TUI：Ctrl+B）',
   'Start a new chat': '开始新会话',
   'Also available via /new or the New chat button.':
@@ -213,18 +210,6 @@ const ZH: Record<string, string> = {
   'Send, or run the highlighted command': '发送，或运行高亮的命令',
   'Shift+Enter': 'Shift+Enter',
   'New line in the composer': '在输入框中换行',
-  'Ctrl+P / Ctrl+Q': 'Ctrl+P / Ctrl+Q',
-  'Not hijacked: browser Print / quit': '不拦截：浏览器打印 / 退出',
-  'Use Alt+P for commands or Alt+S for model choices.':
-    '使用 Alt+P 打开命令面板，或 Alt+S 打开模型选择。',
-  'Ctrl+P': 'Ctrl+P',
-  'Not hijacked: browser Print': '不拦截：浏览器打印',
-  'Use Alt+P for commands or Alt+S for providers from model choices.':
-    '使用 Alt+P 打开命令面板，或在模型选择中按 Alt+S 打开供应商。',
-  'Ctrl+Q (TUI: quit)': 'Ctrl+Q（TUI：退出）',
-  'Not hijacked: browser quit': '不拦截：浏览器退出',
-  'Use /exit to return to the entry view; it never stops the Web server.':
-    '使用 /exit 返回入口视图，不会停止 Web 服务。',
   'C / R / E': 'C / R / E',
 };
 

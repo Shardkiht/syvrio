@@ -57,26 +57,11 @@ export interface ShortcutHelp {
   note?: string;
 }
 
-/** 网页端留给浏览器自行处理的按键。 */
-export const RESERVED_KEYS: ShortcutHelp[] = [
-  {
-    keys: 'Ctrl+P',
-    description: 'Not hijacked: browser Print',
-    note: 'Use Alt+P for commands or Alt+S for providers from model choices.',
-  },
-  {
-    keys: 'Ctrl+Q (TUI: quit)',
-    description: 'Not hijacked: browser quit',
-    note: 'Use /exit to return to the entry view; it never stops the Web server.',
-  },
-];
-
 export const SHORTCUT_HELP: ShortcutHelp[] = [
   {
     action: 'palette',
     keys: 'Ctrl+Shift+P / Alt+P',
     description: 'Open the command palette',
-    note: 'Firefox reserves Ctrl+Shift+P for a private window; Alt+P works everywhere.',
   },
   { action: 'sidebar', keys: 'Ctrl+B / Alt+B', description: 'Toggle the session sidebar (TUI: Ctrl+B)' },
   {
@@ -105,7 +90,6 @@ export const SHORTCUT_HELP: ShortcutHelp[] = [
   { keys: 'Tab', description: 'Complete the highlighted command' },
   { keys: 'Enter', description: 'Send, or run the highlighted command' },
   { keys: 'Shift+Enter', description: 'New line in the composer' },
-  ...RESERVED_KEYS,
 ];
 
 /** 解析组合键并返回规范形式；非法、无 Ctrl/Alt 修饰或浏览器保留键返回 null。 */
