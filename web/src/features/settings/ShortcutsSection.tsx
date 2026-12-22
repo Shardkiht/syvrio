@@ -103,16 +103,8 @@ export function ShortcutsSection({
         )}
       </div>
       <dl className="settings-keys">
-        {SHORTCUT_HELP.map(({ action, keys, description, note }) => {
-          if (!action) {
-            return (
-              <div key={keys} className="settings-key-row">
-                <dt><kbd>{keys}</kbd></dt>
-                <dd>{t(description)}{note && <small>{t(note)}</small>}</dd>
-              </div>
-            );
-          }
-          const custom = overrides[action];
+        {SHORTCUT_HELP.map(({ action, keys, description }) => {
+          const custom = action ? overrides[action] : undefined;
           const isRecording = recording === action;
           const rowStatus = status?.action === action ? status : null;
           return (
@@ -122,45 +114,48 @@ export function ShortcutsSection({
                 {custom && <small>{t('Default: {keys}', { keys })}</small>}
               </dt>
               <dd>
-                {t(description)}
-                {note && <small>{t(note)}</small>}
-                <div className="shortcut-controls">
-                  {isRecording ? (
-                    <button
-                      type="button"
-                      className="shortcut-capture"
-                      autoFocus
-                      aria-label={t('Press a shortcut for {description}', { description: t(description) })}
-                      onKeyDown={event => record(event, action)}
-                      onBlur={() => setRecording(current => current === action ? null : current)}
-                    >
-                      {t('Press a shortcut… (Esc to cancel)')}
-                    </button>
-                  ) : (
-                    <>
-                      <button type="button" className="shortcut-button" disabled={busy} onClick={() => {
-                        setStatus(null);
-                        setRecording(action);
-                      }}>
-                        {t('Change')}
-                      </button>
-                      {custom && (
-                        <button type="button" className="shortcut-button" disabled={busy} onClick={() => resetAction(action)}>
-                          {t('Reset')}
+                <div className="shortcut-description">
+                  <span>{t(description)}</span>
+                  {action && (
+                    <span className="shortcut-controls">
+                      {isRecording ? (
+                        <button
+                          type="button"
+                          className="shortcut-capture"
+                          autoFocus
+                          aria-label={t('Press a shortcut for {description}', { description: t(description) })}
+                          onKeyDown={event => record(event, action)}
+                          onBlur={() => setRecording(current => current === action ? null : current)}
+                        >
+                          {t('Press a shortcut… (Esc to cancel)')}
                         </button>
+                      ) : (
+                        <>
+                          <button type="button" className="shortcut-button" disabled={busy} onClick={() => {
+                            setStatus(null);
+                            setRecording(action);
+                          }}>
+                            {t('Change')}
+                          </button>
+                          {custom && (
+                            <button type="button" className="shortcut-button" disabled={busy} onClick={() => resetAction(action)}>
+                              {t('Reset')}
+                            </button>
+                          )}
+                        </>
                       )}
-                    </>
-                  )}
-                  {rowStatus && (
-                    <span
-                      className="shortcut-status"
-                      data-kind={rowStatus.kind}
-                      role={rowStatus.kind === 'error' ? 'alert' : 'status'}
-                    >
-                      {rowStatus.text}
                     </span>
                   )}
                 </div>
+                {rowStatus && (
+                  <span
+                    className="shortcut-status"
+                    data-kind={rowStatus.kind}
+                    role={rowStatus.kind === 'error' ? 'alert' : 'status'}
+                  >
+                    {rowStatus.text}
+                  </span>
+                )}
               </dd>
             </div>
           );
