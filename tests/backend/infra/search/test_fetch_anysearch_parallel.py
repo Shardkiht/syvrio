@@ -29,6 +29,25 @@ def rest(handler, key=""):
     )
 
 
+class StubClient:
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+        self.closed = False
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        self.closed = True
+
+    async def call_tool(self, name, arguments, **kwargs):
+        self.calls.append((name, arguments, kwargs))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
 @pytest.mark.parametrize("key", ["", "fake-key"])
 def test_anysearch_extract_auth_html_and_truncation(key):
     def handler(request):
@@ -98,25 +117,6 @@ def test_anysearch_empty_or_malformed(body):
     with pytest.raises(ProviderError) as caught:
         rest(lambda r: httpx.Response(200, content=body)).fetch(FetchQuery(URL))
     assert caught.value.kind == ProviderErrorKind.BAD_RESPONSE
-
-
-class StubClient:
-    def __init__(self, result):
-        self.result = result
-        self.calls = []
-        self.closed = False
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        self.closed = True
-
-    async def call_tool(self, name, arguments, **kwargs):
-        self.calls.append((name, arguments, kwargs))
-        if isinstance(self.result, Exception):
-            raise self.result
-        return self.result
 
 
 @pytest.mark.parametrize("structured,key", [(True, "fake-key"), (False, "")])

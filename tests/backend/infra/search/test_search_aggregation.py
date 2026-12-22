@@ -44,12 +44,25 @@ def test_single_provider_preserves_adapter_order_and_stable_url_dedup():
             row("a", "two"),
             row("a", "duplicate", "https://example.com/shared"),
             row("a", "three"),
+            # 不同 URL 即使标题和摘要相同也不算内容重复。
+            SearchResult("same", "https://a.example/one", "same"),
+            SearchResult("same", "https://b.example/two", "same"),
         ],
     )
-    outcome = SearchRouter({"a": provider}).search(SearchQuery("q", limit=3))
+    outcome = SearchRouter({"a": provider}).search(SearchQuery("q", limit=5))
 
-    assert [item.title for item in outcome.results] == ["a one", "a two", "a three"]
+    assert [item.title for item in outcome.results] == [
+        "a one",
+        "a two",
+        "a three",
+        "same",
+        "same",
+    ]
     assert outcome.results[0].url == "https://example.com/shared"
+    assert [item.url for item in outcome.results[-2:]] == [
+        "https://a.example/one",
+        "https://b.example/two",
+    ]
     assert len(provider.calls) == 1
 
 
@@ -92,27 +105,22 @@ def test_dedup_shortfall_falls_back_and_keeps_first_interleaved_position():
     assert not third.calls
 
 
-def test_same_title_and_snippet_on_distinct_urls_are_not_content_deduped():
-    first = SearchResult("same", "https://a.example/one", "same")
-    second = SearchResult("same", "https://b.example/two", "same")
-    provider = FakeProvider("a", [first, second])
-
-    outcome = SearchRouter({"a": provider}).search(SearchQuery("q", limit=2))
-
-    assert [item.url for item in outcome.results] == [first.url, second.url]
-
-
-def test_request_budget_stops_before_next_provider_and_reports_current_results():
+def test_budget_exhaustion_reports_current_results_and_compare_incomplete():
     first = FakeProvider("a", [row("a", "one")])
     second = FakeProvider("b", [row("b", "one")])
     router = SearchRouter({"a": first, "b": second}, max_requests=1)
 
     outcome = router.search(SearchQuery("q", limit=2))
-
     assert [item.provider for item in outcome.results] == ["a"]
     assert not second.calls
     assert any(item.kind == "budget_exhausted" for item in outcome.failed)
     assert "请求次数上限" in outcome.hint
+
+    compared = router.search(SearchQuery("q", limit=2, strategy="compare"))
+    assert compared.verification == "incomplete"
+    assert not second.calls
+    assert "交叉验证未完成" in compared.hint
+    assert "请求次数上限" in compared.hint
 
 
 def test_compare_gets_two_nonempty_providers_but_same_url_is_not_independent():
@@ -129,20 +137,7 @@ def test_compare_gets_two_nonempty_providers_but_same_url_is_not_independent():
     assert "同一页面被多家返回不构成独立证据" in outcome.hint
 
 
-def test_compare_budget_reports_incomplete_without_calling_second_provider():
-    first = FakeProvider("a", [row("a", "one"), row("a", "two")])
-    second = FakeProvider("b", [row("b", "one")])
-    router = SearchRouter({"a": first, "b": second}, max_requests=1)
-
-    outcome = router.search(SearchQuery("q", limit=2, strategy="compare"))
-
-    assert outcome.verification == "incomplete"
-    assert not second.calls
-    assert "交叉验证未完成" in outcome.hint
-    assert "请求次数上限" in outcome.hint
-
-
-def test_router_passes_objective_and_skips_variants_for_natural_provider():
+def test_router_passes_objective_and_skips_variants_only_for_natural_provider_with_objective():
     natural = FakeProvider("exa", [])
     router = SearchRouter({"exa": natural}, order=["exa"])
 
@@ -160,14 +155,13 @@ def test_router_passes_objective_and_skips_variants_for_natural_provider():
     assert natural.calls[0].objective == "Who is Tibo and what is his role?"
     assert natural.calls[0].context_terms == ("Codex", "OpenAI")
 
-
-def test_router_natural_provider_without_objective_keeps_variants():
-    natural = FakeProvider("exa", [])
-    router = SearchRouter({"exa": natural}, order=["exa"])
-
+    # 没有 objective 时，自然语言供应商也保留上下文变体。
     router.search(SearchQuery("tibo", context_terms=("Codex", "OpenAI")))
-
-    assert [item.query for item in natural.calls] == ["tibo", "tibo Codex", "tibo OpenAI"]
+    assert [item.query for item in natural.calls[1:]] == [
+        "tibo",
+        "tibo Codex",
+        "tibo OpenAI",
+    ]
 
 
 def test_router_auto_fallback_keeps_variants_for_keyword_provider():
@@ -222,31 +216,23 @@ def test_router_compare_splits_objective_and_keyword_queries():
 
     assert outcome.verification == "complete"
     assert len(natural.calls) == 1
-    assert natural.calls[0].query == "tibo"
-    assert natural.calls[0].objective == "Who is Tibo?"
+    assert (natural.calls[0].query, natural.calls[0].objective) == ("tibo", "Who is Tibo?")
     assert len(keyword.calls) == 1
-    assert keyword.calls[0].query == "tibo"
-    assert keyword.calls[0].objective == "Who is Tibo?"
+    assert (keyword.calls[0].query, keyword.calls[0].objective) == ("tibo", "Who is Tibo?")
 
 
-def test_cache_key_separates_objective(tmp_path):
-    provider = FakeProvider("a", [row("a", "hit")])
+def test_cache_key_separates_objective_and_invalidates_v9_ranked_cache(tmp_path):
+    provider = FakeProvider("a", [row("a", "fresh")])
     cache = SearchCache(vault_paths(tmp_path / "vault"), ttl=60)
     router = SearchRouter({"a": provider}, cache=cache)
 
     first = router.search(SearchQuery("q", objective="question one"))
     second = router.search(SearchQuery("q", objective="question two"))
     third = router.search(SearchQuery("q", objective="question one"))
-
     assert not first.cached and not second.cached
     assert third.cached
     assert len(provider.calls) == 2
 
-
-def test_v9_ranked_cache_is_invalidated(tmp_path):
-    provider = FakeProvider("a", [row("a", "fresh")])
-    cache = SearchCache(vault_paths(tmp_path / "vault"), ttl=60)
-    router = SearchRouter({"a": provider}, cache=cache)
     legacy_raw = "\x1f".join(
         [
             "search-v9",
@@ -276,8 +262,7 @@ def test_v9_ranked_cache_is_invalidated(tmp_path):
     )
 
     outcome = router.search(SearchQuery("q", limit=1))
-
     assert outcome.cached is False
     assert [item.title for item in outcome.results] == ["a fresh"]
-    assert len(provider.calls) == 1
+    assert len(provider.calls) == 3
     assert router.search(SearchQuery("q", limit=1)).cached is True
