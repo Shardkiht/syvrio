@@ -48,6 +48,9 @@ class SearchQuery:
     # 会话上下文里的补充关键词（人物全名、项目、产品），用于短名称消歧；
     # 只参与派生查询变体和相关性判断，不改变原始 query 的语义。
     context_terms: tuple[str, ...] = ()
+    # 可选的完整自然语言问题或检索目标；自然语言型供应商优先使用它，
+    # 关键词型供应商仍只使用 query。
+    objective: str = ""
     # 单次请求超时上限（秒）；由 router 按剩余预算下发，None 表示用 provider 默认。
     timeout: float | None = None
     # LLM 推荐的有序 Provider 列表；空表示使用配置顺序。
@@ -105,6 +108,8 @@ class ProviderSpec:
     kind: str = "cloud"
     # 供接口客户端展示的名称；留空时沿用 label。
     title: str = ""
+    # 输入风格：keyword 只用 query；natural 优先使用 objective；dual 同时发送 objective 与 query。
+    query_style: Literal["keyword", "natural", "dual"] = "keyword"
 
 
 @dataclass(frozen=True)

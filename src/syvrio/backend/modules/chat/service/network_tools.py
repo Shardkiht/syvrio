@@ -14,7 +14,9 @@ from syvrio.backend.modules.search import (
     SEARCH_DESCRIPTION,
     SEARCH_ENGINE_DESCRIPTION,
     SEARCH_ENGINES,
+    SEARCH_OBJECTIVE_DESCRIPTION,
     SEARCH_PROVIDERS_DESCRIPTION,
+    SEARCH_QUERY_DESCRIPTION,
     SEARCH_QUOTA_GUIDANCE,
     SEARCH_STRATEGY_DESCRIPTION,
     FetchRouter,
@@ -94,7 +96,11 @@ def register_network_tools(
                 parameters={
                     "type": "object",
                     "properties": {
-                        "query": {"type": "string", "description": "搜索关键词或自然语言问题"},
+                        "query": {"type": "string", "description": SEARCH_QUERY_DESCRIPTION},
+                        "objective": {
+                            "type": "string",
+                            "description": SEARCH_OBJECTIVE_DESCRIPTION,
+                        },
                         "limit": {
                             "type": "integer",
                             "minimum": 1,

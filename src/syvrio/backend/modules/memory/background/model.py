@@ -34,7 +34,9 @@ from syvrio.backend.modules.memory.models import (
 )
 from syvrio.backend.modules.search import (
     SEARCH_DESCRIPTION,
+    SEARCH_OBJECTIVE_DESCRIPTION,
     SEARCH_PROVIDERS_DESCRIPTION,
+    SEARCH_QUERY_DESCRIPTION,
     SEARCH_QUOTA_GUIDANCE,
     SEARCH_STRATEGY_DESCRIPTION,
     build_search_router,
@@ -112,7 +114,11 @@ def build_verification_search(
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": "简洁、具体的核实关键词。",
+                            "description": SEARCH_QUERY_DESCRIPTION,
+                        },
+                        "objective": {
+                            "type": "string",
+                            "description": SEARCH_OBJECTIVE_DESCRIPTION,
                         },
                         "strategy": {
                             "type": "string",

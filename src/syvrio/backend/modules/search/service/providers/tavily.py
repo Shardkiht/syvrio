@@ -50,7 +50,7 @@ class TavilySearchProvider:
 
     def search(self, query: SearchQuery) -> list[SearchResult]:
         body = {
-            "query": query.query,
+            "query": query.objective.strip() or query.query,
             "search_depth": self._depth,
             "max_results": max(1, min(query.limit, 20)),
             "include_answer": False,

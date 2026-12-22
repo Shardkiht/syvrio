@@ -109,9 +109,9 @@ _FRESHNESS_WORDS = (
 )
 
 
-def _freshness_query(text: str) -> bool:
+def _freshness_query(text: str, objective: str = "") -> bool:
     """只用于缓存寿命，不参与结果筛选或排序。"""
-    lowered = text.lower()
+    lowered = f"{text}\n{objective}".lower()
     return any(word in lowered for word in _FRESHNESS_WORDS)
 
 
@@ -255,6 +255,7 @@ class SearchRouter:
         text = query.query.strip()
         if not text:
             raise ValueError(ErrorMessage.SEARCH_QUERY_CANNOT_BE_EMPTY)
+        objective = query.objective.strip()
         limit = max(1, min(query.limit or self.max_results, 15))
         strategy = (query.strategy or "auto").strip().lower()
         if strategy not in SEARCH_STRATEGIES:
@@ -345,6 +346,11 @@ class SearchRouter:
             if provider is None:
                 failures.append(SearchFailure(name, "unavailable", "未注册的搜索 provider"))
                 continue
+            spec = PROVIDERS.get(name)
+            query_style = spec.query_style if spec is not None else "keyword"
+            # 自然语言型供应商已有完整 objective 时不再用上下文派生重复请求；
+            # 未被使用的变体留给后续仍支持变体的供应商。
+            use_variants = not (query_style == "natural" and objective)
             if query.engines:
                 slots = (query.engines,)
             elif "engines" in provider.capabilities:
@@ -352,7 +358,8 @@ class SearchRouter:
             else:
                 slots = ((),)
             for index, slot in enumerate(slots):
-                for phrase in [text, *variants] if index == 0 else [text]:
+                phrases = [text, *variants] if index == 0 and use_variants else [text]
+                for phrase in phrases:
                     attempts.append(
                         SearchAttempt(
                             name,
@@ -363,11 +370,14 @@ class SearchRouter:
                                 lang=query.lang,
                                 freshness=query.freshness,
                                 engines=slot,
+                                context_terms=query.context_terms,
+                                objective=objective,
                             ),
                             index,
                         )
                     )
-            variants = []
+            if use_variants:
+                variants = []
 
         run = SearchRun(
             attempts,
@@ -412,7 +422,7 @@ class SearchRouter:
             attempted=run.attempted,
             strategy=strategy,
             contributors=contributors,
-            freshness=_freshness_query(text),
+            freshness=_freshness_query(text, objective),
         )
         if strategy == "compare":
             return self._with_compare_hint(outcome, contributors, failures)
@@ -605,10 +615,12 @@ class SearchRouter:
         # 序列与预算、Provider 选择策略都参与键；任一变化即视为新查询。
         engine_strategy = "explicit" if query.engines else "auto"
         context_sig = "\x1e".join(term.strip() for term in query.context_terms if term.strip())
+        objective = query.objective.strip()
         raw = "\x1f".join(
             [
-                "search-v10",
+                "search-v11",
                 text,
+                hashlib.sha256(objective.encode("utf-8")).hexdigest(),
                 str(limit),
                 lang or "",
                 freshness or "",

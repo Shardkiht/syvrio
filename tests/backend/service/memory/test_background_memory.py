@@ -667,6 +667,8 @@ def test_background_ask_uses_readonly_web_search_to_verify_facts(service, monkey
         if len(llm_calls) == 1:
             assert "tools" in kwargs
             assert {t["function"]["name"] for t in kwargs["tools"]} == {"web_search"}
+            schema = kwargs["tools"][0]["function"]["parameters"]["properties"]
+            assert "objective" in schema
             tool_call = SimpleNamespace(
                 id="call_verify_1",
                 function=SimpleNamespace(

@@ -88,6 +88,19 @@ def test_anysearch_key_uses_bearer():
     assert seen["auth"] == "Bearer sk-placeholder"
 
 
+def test_anysearch_keyword_provider_ignores_objective():
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return _response({"code": 0, "data": {"results": []}})
+
+    _anysearch(handler).search(
+        SearchQuery("Java 17 Spring Boot", objective="Which Java version is required?")
+    )
+    assert seen["body"]["query"] == "Java 17 Spring Boot"
+
+
 @pytest.mark.parametrize(
     ("status", "kind"),
     [
@@ -205,6 +218,38 @@ def test_parallel_anonymous_and_key_modes_share_one_path():
     )
     keyed.search(SearchQuery("q"))
     assert record["headers"] == {"Authorization": "Bearer sk-placeholder"}
+
+
+def test_parallel_dual_uses_objective_for_objective_and_query_for_search_queries():
+    payload = _structured([{"url": "https://example.com/a", "title": "A", "excerpts": ["one"]}])
+    provider, record = _parallel(payload)
+
+    provider.search(
+        SearchQuery(
+            "java 17",
+            objective="  Which Java version does Spring Boot 3.5 require?  ",
+            context_terms=("Spring Boot", "Java"),
+        )
+    )
+
+    assert record["arguments"] == {
+        "objective": (
+            "Which Java version does Spring Boot 3.5 require? — context: Spring Boot, Java"
+        ),
+        "search_queries": ["java 17"],
+    }
+
+
+def test_parallel_dual_blank_objective_falls_back_to_query():
+    payload = _structured([{"url": "https://example.com/a", "title": "A", "excerpts": ["one"]}])
+    provider, record = _parallel(payload)
+
+    provider.search(SearchQuery("java 17", objective="   ", context_terms=("Spring",)))
+
+    assert record["arguments"] == {
+        "objective": "java 17 — context: Spring",
+        "search_queries": ["java 17"],
+    }
 
 
 def test_parallel_structured_mapping_preserves_all_excerpts():

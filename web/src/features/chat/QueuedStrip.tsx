@@ -165,7 +165,9 @@ export function QueuedStrip({
                     </div>
                   </div>
                 ) : (
-                  <span className="queued-text" title={item.text}>{item.text}</span>
+                  <span className="queued-text" title={item.text || (item.hasAttachments ? 'Attachment' : '')}>
+                    {item.text || (item.hasAttachments ? 'Attachment' : '')}
+                  </span>
                 )}
                 {itemError && <div className="queued-error" role="alert">{itemError}</div>}
               </div>

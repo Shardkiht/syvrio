@@ -236,8 +236,9 @@ class AttachmentBatch:
     def model_content(self, text: str) -> str | list[dict]:
         docs = self.documents()
         if docs:
-            text += "\n\n附件文档（使用 read_file 查看）：\n" + "\n".join(docs)
-        parts = [{"type": "text", "text": text}]
+            header = "附件文档（使用 read_file 查看）：\n" + "\n".join(docs)
+            text = f"{text}\n\n{header}" if text else header
+        parts: list[dict] = [{"type": "text", "text": text}] if text else []
         for item in self.files:
             if item.media_type.startswith("image/"):
                 data = base64.b64encode(item.path(self.root, self.folder).read_bytes()).decode(

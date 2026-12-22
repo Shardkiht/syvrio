@@ -20,6 +20,10 @@ from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.modules.chat.service.network_tools import SEARCH_NOTICE
 from syvrio.backend.modules.chat.service.tools import build_tools
 from syvrio.backend.modules.memory import MemoryService
+from syvrio.backend.modules.search import (
+    SEARCH_OBJECTIVE_DESCRIPTION,
+    SEARCH_QUERY_DESCRIPTION,
+)
 from syvrio.backend.modules.search.models import (
     FetchQuery,
     FetchResult,
@@ -527,6 +531,19 @@ def test_http_provider_maps_real_schema():
     assert results[0].snippet == "摘要"
     assert results[0].published is None
     assert results[0].provider == "open_websearch"
+
+
+def test_open_websearch_keyword_provider_ignores_objective():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=envelope([]))
+
+    mock_provider(handler).search(
+        SearchQuery("keyword query", objective="What is the natural language question?")
+    )
+    assert bodies[0]["query"] == "keyword query"
 
 
 def test_search_sends_configured_and_per_query_engines():
@@ -1399,6 +1416,36 @@ def test_agent_search_tool_returns_notice_and_results(tmp_path):
     assert "1 results" in outcome.display
 
 
+def test_agent_search_tool_passes_objective_and_describes_schema(tmp_path):
+    provider = FakeProvider([SearchResult("标题", "https://example.com", "摘要")])
+    router = SearchRouter({"fake": provider}, order=["fake"])
+    config = Config(
+        vault=tmp_path / "vault",
+        llm=LLMConfig(),
+        chat=ChatConfig(),
+        search=SearchConfig(enabled=True),
+    )
+    service = MemoryService(config)
+    service.initialize_files()
+    session = SessionStore(config.vault).create()
+    tools = build_tools(service, session, config=service.config, search_router=router)
+
+    properties = tools._tools["search"].parameters["properties"]
+    assert properties["query"]["description"] == SEARCH_QUERY_DESCRIPTION
+    assert properties["objective"] == {
+        "type": "string",
+        "description": SEARCH_OBJECTIVE_DESCRIPTION,
+    }
+
+    outcome = tools.execute("search", {"query": "查询", "objective": "  完整自然语言问题  "})
+    assert outcome.ok is True
+    assert provider.queries[-1].objective == "完整自然语言问题"
+
+    empty = tools.execute("search", {"query": "查询", "objective": None})
+    assert empty.ok is True
+    assert provider.queries[-1].objective == ""
+
+
 def test_agent_search_tool_passes_search_engine(tmp_path):
     provider = EngineProvider([SearchResult("标题", "https://example.com", "摘要")])
     router = SearchRouter({"fake": provider}, order=["fake"])
@@ -1632,6 +1679,7 @@ async def test_mcp_exposes_search_when_enabled(resident_backend, monkeypatch):
         schema = next(tool.input_schema for tool in tools if tool.name == "search")
         assert set(schema["properties"]) == {
             "query",
+            "objective",
             "limit",
             "context",
             "search_engine",
@@ -1644,6 +1692,10 @@ async def test_mcp_exposes_search_when_enabled(resident_backend, monkeypatch):
         assert provider.queries[-1].engines == ("baidu",)
         await client.call_tool("search", {"query": "智谱 GLM", "search_engine": ["baidu", "bing"]})
         assert provider.queries[-1].engines == ("baidu", "bing")
+        await client.call_tool(
+            "search", {"query": "智谱 GLM", "objective": "  GLM 最新版本是什么？  "}
+        )
+        assert provider.queries[-1].objective == "GLM 最新版本是什么？"
 
 
 async def test_mcp_search_guidance_uses_enabled_providers(resident_backend, monkeypatch):
@@ -1671,6 +1723,7 @@ async def test_mcp_search_guidance_uses_enabled_providers(resident_backend, monk
         assert "英文补查用 tavily" in description
         assert "只选供应商时保留 auto" in description
         assert "排除不支持它的供应商" in description
+        assert SEARCH_OBJECTIVE_DESCRIPTION in description
         for name in ("anysearch",):
             assert name not in description
 
@@ -1945,6 +1998,20 @@ def test_freshness_query_success_cache_is_short(tmp_path):
     outcome = router.search(SearchQuery("最新 ok 新闻"))
     assert outcome.results and not outcome.cached
     assert provider.calls == 3
+
+
+def test_freshness_query_checks_objective(tmp_path):
+    now = [1000.0]
+    provider = FakeProvider([SearchResult("ok", "https://example.com", "")])
+    cache = SearchCache(vault_paths(tmp_path / "vault"), ttl=86400, clock=lambda: now[0])
+    router = SearchRouter({"fake": provider}, order=["fake"], cache=cache)
+
+    router.search(SearchQuery("ok 查询", objective="最新进展"))
+    now[0] += 700
+    outcome = router.search(SearchQuery("ok 查询", objective="最新进展"))
+
+    assert outcome.results and not outcome.cached
+    assert provider.calls == 2
 
 
 def test_cache_key_distinguishes_context_strategy_and_fallback(tmp_path):

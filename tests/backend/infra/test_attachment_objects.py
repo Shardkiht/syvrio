@@ -229,3 +229,25 @@ def test_original_path_rejects_a_redirected_object(tmp_path):
 
     with pytest.raises(DocumentError, match="Redirected attachment object"):
         original_path(root, digest)
+
+
+def test_model_content_with_empty_text_omits_blank_prompt(tmp_path):
+    """纯附件/纯图片消息不注入占位文本，也不带多余空 text 段或前导空行。"""
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (1, 1), color=(255, 0, 0)).save(buf, format="PNG")
+    store = SessionStore(tmp_path)
+    img_batch = AttachmentBatch.stage(
+        store.attachments_dir, [("shot.png", BytesIO(buf.getvalue()))]
+    )
+    img_parts = img_batch.model_content("")
+    assert isinstance(img_parts, list)
+    assert len(img_parts) == 2
+    assert img_parts[0] == {"type": "text", "text": "shot.png"}
+    assert img_parts[1]["type"] == "image_url"
+
+    doc_batch = AttachmentBatch.stage(store.attachments_dir, [("notes.txt", BytesIO(b"hello"))])
+    doc_text = doc_batch.model_content("")
+    assert isinstance(doc_text, str)
+    assert doc_text.startswith("附件文档（使用 read_file 查看）：\n1. notes.txt")

@@ -33,6 +33,7 @@
 - 动态设置 `llm` 可选填 `temperature`（如 `0.3`）。不设时不发送该字段，沿用厂商默认值；`0` 是有效的显式值。不支持自定义温度的模型请留空；星火 MaaS 固定使用厂商采样参数。
 - **千问 AI 平台**：按量付费入口在 **Settings → Providers → 千问 AI 平台**，保存凭据后到 **Model** 刷新目录并选择模型；终端可用 `syvrio setup`。千问 AI 平台与阿里云百炼分别保存凭据。
 - **商汤 SenseNova**：使用独立的 `SENSENOVA_API_KEY`，默认 OpenAI 兼容地址为 `https://token.sensenova.cn/v1`，复用统一 OpenAI 兼容客户端。
+- **AMD Radeon Cloud**：使用独立的 `AMD_API_KEY`，默认 OpenAI 兼容地址为 `https://developer.amd.com.cn/radeon/api/v1`，复用统一 OpenAI 兼容客户端。
 - 思考档位（`/think`）优先读取模型目录为当前模型公布的档位，缺失时使用协议预设。
 
 ## 凭据管理
@@ -55,6 +56,8 @@
 ## 联网搜索与网页抓取
 
 `search` 工具默认通过本地 [open-websearch](https://github.com/Aas-ee/open-webSearch) daemon 查询公开网页，不需要 API Key；联网搜索开关、搜索供应商顺序和网页抓取（`fetch_web`）顺序均存放在主库 `settings` 表的 `search_routing` 中，可在 Web **Settings → Search**（Routing + Keys & quota）可视化管理，或在终端用 `syvrio setup` 调整。静态服务参数（如 `base_url`、`searxng_base_url`、默认引擎、超时与预算）位于 `~/syvrio/config/search.toml`。
+
+聊天工具、MCP 与后台核实工具共用 `query` 与可选的 `objective` 参数：`query` 是精炼关键词，`objective` 是完整自然语言问题或检索目标（复杂问题或需要语义检索时填写）。关键词型供应商（open-websearch、AnySearch、SearXNG、知乎）只用 `query`；自然语言型（Exa、Tavily、You.com）在提供 `objective` 时将其作为上游 `query`；Parallel MCP 同时发送 `objective`（未提供时退回 `query`）与 `search_queries=[query]`。带 `objective` 的自然语言型供应商不再用 `context` 派生额外查询变体，缓存键同时区分 `objective`。
 
 ### open-websearch（默认本地搜索与抓取）
 

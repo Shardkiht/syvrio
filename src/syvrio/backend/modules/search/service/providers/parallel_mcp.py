@@ -48,7 +48,7 @@ class ParallelMcpProvider:
     def search(self, query: SearchQuery) -> list[SearchResult]:
         timeout = max(0.05, min(self._timeout, query.timeout or self._timeout))
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
-        objective = query.query
+        objective = query.objective.strip() or query.query
         if query.context_terms:
             objective += " — context: " + ", ".join(query.context_terms[:5])
         arguments = {

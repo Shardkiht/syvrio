@@ -111,6 +111,7 @@ class LLMConfig:
             "spark",
             "qianwen",
             "sensenova",
+            "amd",
         ):
             return model if model.startswith("openai/") else f"openai/{model}"
         if model.startswith(f"{provider}/"):

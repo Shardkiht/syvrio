@@ -45,6 +45,10 @@ def test_litellm_model_names():
         LLMConfig(provider="siliconflow", model="deepseek-ai/DeepSeek-V3").litellm_model()
         == "openai/deepseek-ai/DeepSeek-V3"
     )
+    assert (
+        LLMConfig(provider="amd", model="DeepSeek-V4.1-Flash").litellm_model()
+        == "openai/DeepSeek-V4.1-Flash"
+    )
     assert LLMConfig(provider="openai", model="gpt-4o-mini").litellm_model() == "openai/gpt-4o-mini"
     assert (
         LLMConfig(
@@ -106,6 +110,43 @@ def test_sensenova_uses_shared_openai_compatible_path(
             "model": "openai/sensenova-6.7-flash-lite",
             "messages": [{"role": "user", "content": "test"}],
             "api_key": "synthetic-sensenova",
+            "timeout": llm.timeout,
+            "num_retries": llm.num_retries,
+            "api_base": preset.base_url,
+        }
+    ]
+
+
+def test_amd_uses_shared_openai_compatible_path(tmp_path, monkeypatch, isolate_llm_credentials):
+    from types import SimpleNamespace
+
+    from syvrio.backend.infra.llm import client
+
+    preset = next(item for item in PRESETS if item.key == "amd")
+    assert preset.label == "AMD Radeon Cloud"
+    assert preset.base_url == "https://developer.amd.com.cn/radeon/api/v1"
+    assert preset.api_key_env == "AMD_API_KEY"
+    assert provider_label("amd") == "AMD Radeon Cloud"
+    isolate_llm_credentials[preset.api_key_env] = "synthetic-amd"
+    llm = LLMConfig(
+        provider=preset.key,
+        base_url=preset.base_url,
+        model="DeepSeek-V4.1-Flash",
+        api_key_env=preset.api_key_env,
+    )
+    path = tmp_path / "service.toml"
+    write_config(path, Config(vault=tmp_path / "vault", llm=llm))
+    assert load_config(path).llm == llm
+
+    calls = []
+    fake = SimpleNamespace(completion=lambda **kwargs: calls.append(kwargs) or "response")
+    monkeypatch.setattr(client, "_litellm", lambda: fake)
+    assert client.complete(llm, [{"role": "user", "content": "test"}]) == "response"
+    assert calls == [
+        {
+            "model": "openai/DeepSeek-V4.1-Flash",
+            "messages": [{"role": "user", "content": "test"}],
+            "api_key": "synthetic-amd",
             "timeout": llm.timeout,
             "num_retries": llm.num_retries,
             "api_base": preset.base_url,
@@ -613,7 +654,7 @@ def test_model_key_uses_only_credentials(monkeypatch, isolate_llm_credentials):
 
 def test_provider_presets_cover_domestic_providers():
     keys = {preset.key for preset in PRESETS}
-    assert {"deepseek", "siliconflow", "dashscope", "sensenova", "custom"} <= keys
+    assert {"deepseek", "siliconflow", "dashscope", "sensenova", "amd", "custom"} <= keys
 
 
 def test_litellm_metadata_exposes_context_and_reasoning():

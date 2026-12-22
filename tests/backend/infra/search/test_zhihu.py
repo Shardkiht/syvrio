@@ -30,6 +30,26 @@ def factory(handler):
         (ZhihuGlobalSearchProvider, "/api/v1/content/global_search", 20),
     ],
 )
+def test_zhihu_keyword_provider_ignores_objective(provider_cls, path, limit):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"Code": 0, "Data": {"Items": []}})
+
+    provider = provider_cls(KEY, client_factory=factory(handler))
+    provider.search(SearchQuery("中文 query", objective="一个完整的自然语言问题？", limit=100))
+    assert seen[0].url.path == path
+    assert dict(seen[0].url.params) == {"Query": "中文 query", "Count": str(limit)}
+
+
+@pytest.mark.parametrize(
+    ("provider_cls", "path", "limit"),
+    [
+        (ZhihuSearchProvider, "/api/v1/content/zhihu_search", 10),
+        (ZhihuGlobalSearchProvider, "/api/v1/content/global_search", 20),
+    ],
+)
 def test_search_request_and_response(provider_cls, path, limit):
     seen = []
 

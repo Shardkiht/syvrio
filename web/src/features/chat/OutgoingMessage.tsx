@@ -26,7 +26,7 @@ export function OutgoingMessage({ item, retry, discard }: {
           <i /><i /><i />
         </span>
       )}
-      <div className="bubble">{item.text}</div>
+      {Boolean(item.text) && <div className="bubble">{item.text}</div>}
     </div>
     {item.attachments.length > 0 && <ul className="message-attachments" aria-label="Message attachments">
       {item.attachments.map((file, index) => {

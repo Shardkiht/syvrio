@@ -30,6 +30,12 @@ PRESETS: tuple[ProviderPreset, ...] = (
         "SENSENOVA_API_KEY",
     ),
     ProviderPreset(
+        "amd",
+        "AMD Radeon Cloud",
+        "https://developer.amd.com.cn/radeon/api/v1",
+        "AMD_API_KEY",
+    ),
+    ProviderPreset(
         "spark",
         "讯飞星火 Spark（MaaS）",
         "https://maas-api.cn-huabei-1.xf-yun.com/v2",
@@ -49,6 +55,7 @@ PROVIDER_LABELS = {
     "dashscope": "百炼",
     "qianwen": "千问 AI 平台",
     "sensenova": "商汤 SenseNova",
+    "amd": "AMD Radeon Cloud",
     "spark": "讯飞星火",
     "openai": "OpenAI",
     "openrouter": "OpenRouter",

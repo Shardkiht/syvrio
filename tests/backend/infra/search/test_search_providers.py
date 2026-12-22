@@ -237,6 +237,29 @@ def test_tavily_missing_results_is_empty():
     assert provider.search(SearchQuery("q")) == []
 
 
+@pytest.mark.parametrize(
+    ("provider_cls", "payload"),
+    [
+        (TavilySearchProvider, {"results": []}),
+        (ExaSearchProvider, {"results": []}),
+        (YouSearchProvider, {"results": {"web": []}}),
+    ],
+)
+def test_natural_providers_prefer_objective_and_fall_back_to_query(provider_cls, payload):
+    sent, requests = capture(lambda request: httpx.Response(200, json=payload))
+    provider = make(provider_cls, sent)
+
+    provider.search(SearchQuery("short keywords", objective="  完整自然语言问题  "))
+    provider.search(SearchQuery("short keywords"))
+    provider.search(SearchQuery("short keywords", objective="   "))
+
+    assert [json.loads(item.content)["query"] for item in requests] == [
+        "完整自然语言问题",
+        "short keywords",
+        "short keywords",
+    ]
+
+
 # ---------- 卡 06：Exa Search（固定 auto） ----------
 
 
