@@ -672,6 +672,49 @@ def test_image_only_message_has_no_synthetic_text(client, backend):
     assert empty.status_code == 422 and empty.json()["error"]["code"] == "invalid_request"
 
 
+def test_document_upload_parses_before_the_turn_and_rejects_unreadable_files(
+    client, backend, monkeypatch
+):
+    from syvrio.backend.modules.chat.service import file_tools
+
+    class Model(FakeModel):
+        def chat(self, messages, tools, **kwargs):
+            if messages[-1]["role"] == "tool":
+                assert "synthetic document body" in messages[-1]["content"]
+                return AssistantTurn(content="Read the document.")
+            return AssistantTurn(
+                tool_calls=[ToolCall("read", "read_file", {"path": "1. notes.txt"})]
+            )
+
+    backend._runtime.model = Model([])
+    # 上传阶段已经完成抽取；本轮 read_file 只能命中 Runtime 缓存。
+    monkeypatch.setattr(
+        file_tools,
+        "read_document",
+        lambda *args, **kwargs: pytest.fail("reparsed an uploaded document"),
+    )
+    response = client.post(
+        "/api/chat/attachments",
+        data={"message": "Summarize this file"},
+        files=[("files", ("notes.txt", b"synthetic document body"))],
+    )
+    events = parse_sse(response.text)
+    assert response.status_code == 200 and events[-1]["type"] == "done", response.text
+    assert events[-1]["text"] == "Read the document."
+
+    rejected = client.post(
+        "/api/chat/attachments",
+        data={"message": "Read this"},
+        files=[("files", ("broken.txt", b"\xff"))],
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "invalid_upload"
+    assert "broken.txt" in rejected.json()["error"]["message"]
+    incoming = backend._service.paths.attachments_dir / ".incoming"
+    if incoming.exists():
+        assert not list(incoming.iterdir())
+
+
 def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_path, monkeypatch):
     import errno
     from shutil import copytree

@@ -52,8 +52,8 @@ Dream 和记忆维护分别从固定的已提交证据版本读取，同轮不�
 | 后台与检索 | `jobs` 保存沉淀、Dream、Context 补全与记忆维护的检查点；`profile` 保存已发布画像，`soul` 保存自定义助手人设。Dream 在排队时将 `revisions` 中 `evidence` 的提交号保存为 `evidence_commit`，两阶段均按该提交号读取事实、主题归档状态和推断版本。每批在短事务内一起提交结果与游标，重启后按同一版本恢复。模型请求发送前扣减预算，已发出但未提交结果的批次恢复时会重试。`revisions` 跟踪索引依赖的数据版本。 |
 | 搜索供应商暂停 | 主库的 `provider_pauses` 按 `provider` 保存供应商返回的暂停原因（`reason`）和可选恢复时间（`resume_at`）。搜索和网页抓取都只读检查当前暂停状态，手动恢复时删除该供应商的记录。 |
 | 定时备份状态 | 主库的 `backup_state` 记录最近一次快照时间、调度窗口与错误退避状态。恢复到新部署时清空此表。 |
-| 可重建缓存 | `Runtime/cache/vectors.sqlite3` 保存按模型、记忆 ID 和输入摘要核验的向量。`Runtime/cache/web-search.sqlite3` 保存有有效期的网页搜索结果。停服后可单独清理其中一个缓存库及其同名 WAL 附属文件，下次使用时会重新生成。 |
-| 附件 | `attachments` 每条引用保存会话、消息、文件名、大小、类型和哈希。相同原件共用 `attachments/objects/<前两位>/<sha256>`。发送中的引用计数留在常驻后端内存；发布前将哈希登记到 `file_cleanup`，用于失败和重启后的清理。 |
+| 可重建缓存 | `Runtime/cache/vectors.sqlite3` 保存按模型、记忆 ID 和输入摘要核验的向量。`Runtime/cache/web-search.sqlite3` 保存有有效期的网页搜索结果。`Runtime/cache/documents.sqlite3` 保存按原件 SHA-256、扩展名和解析版本核验的文档抽取文本（已脱敏）。停服后可单独清理其中一个缓存库及其同名 WAL 附属文件，下次使用时会重新生成。 |
+| 附件 | `attachments` 每条引用保存会话、消息、文件名、大小、类型和哈希。相同原件共用 `attachments/objects/<前两位>/<sha256>`。发送中的引用计数留在常驻后端内存；发布前将哈希登记到 `file_cleanup`，用于失败和重启后的清理。上传的文档附件在暂存校验后立即抽取文本并写入 `documents` 缓存，`read_file` 与 `import_file` 直接复用；无法读取的文档在发送前返回上传错误并清理暂存。 |
 
 需要 SQLite 3.38 或更新版本。可运行 `python -c "import sqlite3; print(sqlite3.sqlite_version)"` 核对当前 Python 实际链接的版本。数据库启用外键、WAL 与 FULL 同步。常驻后端保留一个空闲连接，各次读写仍使用独立事务。同一线程和任务内的嵌套写入使用保存点，外层成功后才发布。批准候选、按消息沉淀、发布画像和撤回编辑均需要在提交前核对对象状态。模型推理和向量计算可以在读快照之后进行，迟到结果须复核。归档保留原始数据，正式事实仍引用会话时拦截永久删除。绝对时刻用 UTC，来源消息的本地日期和事实的年、月、日精度独立保存。
 

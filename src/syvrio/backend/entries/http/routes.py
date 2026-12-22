@@ -291,7 +291,7 @@ def create_api(
     register_agent_routes(
         app,
         directory=owner.directory,
-        attachments_dir=owner.service.paths.attachments_dir,
+        paths=owner.service.paths,
     )
 
     register_search_routes(

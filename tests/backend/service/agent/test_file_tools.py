@@ -88,3 +88,57 @@ def test_tool_registration_is_scoped_to_current_turn(service, tmp_path):
     )
     assert tools._tools["import_file"].mutating
     assert not tools.execute("read_file", {"path": str(tmp_path / "not-granted.txt")}).ok
+
+
+def test_uploaded_document_is_read_from_the_upload_parse_without_reopening(service, monkeypatch):
+    from dataclasses import asdict
+    from io import BytesIO
+
+    from syvrio.backend.infra.persistence.attachments import AttachmentBatch
+
+    service.initialize_files()
+    store = SessionStore(service.paths)
+    session = store.create()
+    batch = AttachmentBatch.stage(
+        service.paths.attachments_dir,
+        [("notes.txt", BytesIO("合成正文，密码是 SYNTHETIC-ONLY-12345".encode()))],
+    )
+    batch.parse_documents(service.paths)
+    with batch.sending(service.paths):
+        store.append(
+            session,
+            {
+                "type": "message",
+                "role": "user",
+                "content": "看这个附件",
+                "attachments": [asdict(batch.files[0])],
+            },
+        )
+    documents = batch.documents()
+    assert not next(iter(documents.values())).suffix
+    monkeypatch.setattr(
+        "syvrio.backend.modules.chat.service.file_tools.read_document",
+        lambda *args, **kwargs: pytest.fail("reopened an uploaded document"),
+    )
+    result = file_handlers(service, documents)["read_file"]({"path": "1. notes.txt"})
+    assert "合成正文" in result["text"] and "SYNTHETIC-ONLY-12345" not in result["text"]
+
+
+def test_local_document_parse_is_cached_until_the_file_changes(service, tmp_path, monkeypatch):
+    from syvrio.backend.modules.chat.service import file_tools
+
+    path = tmp_path / "synthetic.txt"
+    path.write_text("第一版合成笔记", encoding="utf-8")
+    first = file_handlers(service, [path])["read_file"]({"path": str(path)})
+    assert first["text"] == "第一版合成笔记"
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            file_tools,
+            "read_document",
+            lambda *args, **kwargs: pytest.fail("reparsed an unchanged document"),
+        )
+        again = file_handlers(service, [path])["read_file"]({"path": str(path)})
+        assert again["text"] == first["text"]
+    path.write_text("第二版合成笔记", encoding="utf-8")
+    changed = file_handlers(service, [path])["read_file"]({"path": str(path)})
+    assert changed["text"] == "第二版合成笔记"

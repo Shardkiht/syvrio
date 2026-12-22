@@ -17,9 +17,12 @@ from uuid import uuid4
 
 from PIL import Image
 
+from ..base.paths import SyvrioPaths
+from ..security.secrets import redact_secrets
 from .attachment_objects import original_path, protect_upload, publish
 from .attachment_policy import ATTACHMENT_POLICY, IMAGE_TYPES
-from .documents import DocumentError
+from .document_cache import cached_document_text, document_suffix, store_document_text
+from .documents import DocumentError, read_document
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 
@@ -206,6 +209,21 @@ class AttachmentBatch:
         for item in self.files:
             (self.folder / item.filename).unlink(missing_ok=True)
         self.folder.rmdir()
+
+    def parse_documents(self, paths: SyvrioPaths) -> None:
+        """上传后立即抽取文档附件文本并写入 Runtime 缓存，后续读取直接复用。"""
+        for item in self.files:
+            if item.media_type.startswith("image/"):
+                continue
+            path = item.path(self.root, self.folder)
+            suffix = document_suffix(path, item.name)
+            if cached_document_text(paths, digest=item.sha256, suffix=suffix) is not None:
+                continue
+            try:
+                text = redact_secrets(read_document(path, filename=item.name))
+            except DocumentError as exc:
+                raise DocumentError(f"{item.name}: {exc}") from exc
+            store_document_text(paths, digest=item.sha256, suffix=suffix, text=text)
 
     def documents(self) -> dict[str, Path]:
         # 用位置区分显示名称相同的两个上传文件。
