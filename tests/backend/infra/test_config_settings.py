@@ -372,6 +372,38 @@ def test_provider_key_lifecycle_ignores_environment(tmp_path, monkeypatch, isola
     assert not settings.remove_provider_key("spark").ok
 
 
+def test_amd_provider_options_key_and_endpoint_roundtrip(tmp_path, isolate_llm_credentials):
+    service, runtime, settings = build(tmp_path)
+    service.config_path = settings.config_path = _entry_for(tmp_path, service)
+
+    option = next(row for row in settings.provider_options() if row.key == "amd")
+    assert option.label == "AMD Radeon Cloud"
+    assert option.configured is False and option.current is False
+    assert settings.provider_endpoint("amd") == "https://developer.amd.com.cn/radeon/api/v1"
+
+    assert settings.set_provider_key("amd", "synthetic-amd").ok
+    assert isolate_llm_credentials["AMD_API_KEY"] == "synthetic-amd"
+    option = next(row for row in settings.provider_options() if row.key == "amd")
+    assert option.configured is True and option.can_remove_key is True
+
+    endpoint = "https://amd.example.invalid/v1"
+    assert settings.set_provider_endpoint("amd", endpoint).ok
+    assert settings.provider_endpoint("amd") == endpoint
+    assert service.config.llm.provider == "deepseek"
+
+    applied = settings.apply_model("amd", "DeepSeek-V4.1-Flash")
+    assert applied.ok
+    assert service.config.llm.provider == "amd"
+    assert service.config.llm.base_url == endpoint
+    assert service.config.llm.api_key_env == "AMD_API_KEY"
+    assert service.config.llm.litellm_model() == "openai/DeepSeek-V4.1-Flash"
+    assert runtime.reloads == 1
+    saved = load_config(service.config_path).llm
+    assert saved.provider == "amd"
+    assert saved.base_url == endpoint
+    assert saved.api_key_env == "AMD_API_KEY"
+
+
 def test_apply_model_reloads_runtime_and_persists(tmp_path):
     service, runtime, settings = build(tmp_path)
     service.config_path = settings.config_path = _entry_for(tmp_path, service)
