@@ -488,8 +488,14 @@ describe('settings panel', () => {
     fireEvent.click(screen.getByTestId('settings-tab-about'));
     const about = screen.getByTestId('settings-about');
     expect(about.textContent).toContain('0.4.0.dev0');
+    expect(about.textContent).toContain('Shardkiht');
+    expect(about.textContent).toContain('MIT');
+    expect(about.textContent).toContain('deepseek-flash');
+    expect(about.textContent).toContain('12 MB');
     expect(about.textContent).not.toContain('Alt+S');
     expect(about.textContent).not.toMatch(/sk-/);
+    expect(within(about).getByRole('link', { name: 'Shardkiht' }).getAttribute('href')).toBe('https://github.com/Shardkiht');
+    expect(within(about).getByRole('link', { name: 'github.com/Shardkiht/syvrio' }).getAttribute('href')).toBe('https://github.com/Shardkiht/syvrio');
     fireEvent.click(screen.getByRole('button', { name: 'Shortcuts' }));
     const shortcuts = within(screen.getByRole('region', { name: 'Keyboard shortcuts' }));
     for (const { keys } of SHORTCUT_HELP) expect(shortcuts.getByText(keys)).toBeTruthy();
