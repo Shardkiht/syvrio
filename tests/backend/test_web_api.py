@@ -1456,6 +1456,20 @@ def test_undo_during_tool_write_reverts_the_completed_write_and_stops_the_next(
 # 会话删除
 
 
+def test_shortcut_settings_persist_through_vault_and_validate_conflicts(client):
+    assert client.get("/api/settings/shortcuts").json() == {"overrides": {}}
+    saved = client.put(
+        "/api/settings/shortcuts", json={"overrides": {"sidebar": "alt + shift + b"}}
+    )
+    assert saved.status_code == 200
+    assert saved.json() == {"overrides": {"sidebar": "Alt+Shift+B"}}
+    assert client.get("/api/settings/shortcuts").json() == {"overrides": {"sidebar": "Alt+Shift+B"}}
+    conflict = client.put("/api/settings/shortcuts", json={"overrides": {"newChat": "Alt+M"}})
+    assert conflict.status_code == 422
+    assert conflict.json()["error"]["code"] == "invalid_request"
+    assert client.put("/api/settings/shortcuts", json={"overrides": {}}).json() == {"overrides": {}}
+
+
 def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first_page(
     client, backend, monkeypatch
 ):

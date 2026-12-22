@@ -31,7 +31,12 @@ from syvrio.backend.modules.contracts import (
 from syvrio.backend.modules.memory import register_memory_routes
 from syvrio.backend.modules.search import register_search_routes
 from syvrio.backend.modules.sessions import register_sessions_routes
-from syvrio.backend.modules.system import register_update_routes
+from syvrio.backend.modules.system import (
+    ShortcutSettingsError,
+    load_shortcuts,
+    register_update_routes,
+    save_shortcuts,
+)
 
 from .api_channel import APIChannel
 from .http import error_response, guard_hosts
@@ -45,6 +50,8 @@ from .models import (
     ModelSearchResponse,
     ProviderActionRequest,
     ProviderListResponse,
+    ShortcutSettingsRequest,
+    ShortcutSettingsResponse,
 )
 from .views import ClientViews
 
@@ -240,6 +247,18 @@ def create_api(
     @app.post("/api/settings/providers/{provider}", response_model=ActionResponse, tags=["web"])
     async def provider_action(provider: str, body: ProviderActionRequest):
         return await asyncio.to_thread(owner.provider_action, provider, body)
+
+    @app.get("/api/settings/shortcuts", response_model=ShortcutSettingsResponse, tags=["web"])
+    def shortcut_settings():
+        return ShortcutSettingsResponse(overrides=load_shortcuts(owner.service.paths))
+
+    @app.put("/api/settings/shortcuts", response_model=ShortcutSettingsResponse, tags=["web"])
+    def update_shortcut_settings(body: ShortcutSettingsRequest):
+        try:
+            overrides = save_shortcuts(owner.service.paths, body.overrides)
+        except ShortcutSettingsError as exc:
+            raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc
+        return ShortcutSettingsResponse(overrides=overrides)
 
     @app.get("/api/commands", response_model=CommandCatalogResponse, tags=["web"])
     async def commands():

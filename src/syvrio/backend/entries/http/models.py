@@ -123,6 +123,14 @@ class ActionResponse(BaseModel):
     refresh_health: bool = False
 
 
+class ShortcutSettingsResponse(BaseModel):
+    overrides: dict[str, str] = Field(default_factory=dict)
+
+
+class ShortcutSettingsRequest(BaseModel):
+    overrides: dict[str, str] = Field(default_factory=dict)
+
+
 class ToolCallInfo(BaseModel):
     id: str = ""
     name: str
