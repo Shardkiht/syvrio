@@ -49,7 +49,10 @@ class YouSearchProvider:
         self._api_key = api_key
 
     def search(self, query: SearchQuery) -> list[SearchResult]:
-        body = {"query": query.query, "count": max(1, min(query.limit, 100))}
+        body = {
+            "query": query.objective.strip() or query.query,
+            "count": max(1, min(query.limit, 100)),
+        }
         headers = {"X-API-Key": self._api_key}
         response = self._client.post_json(
             "/v1/search",

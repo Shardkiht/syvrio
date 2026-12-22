@@ -44,7 +44,7 @@ class ExaSearchProvider:
     def search(self, query: SearchQuery) -> list[SearchResult]:
         # 产品决策固定 type=auto：不实现 Lite/Deep 模式切换，也不隐式请求正文。
         body = {
-            "query": query.query,
+            "query": query.objective.strip() or query.query,
             "type": "auto",
             "numResults": max(1, min(query.limit, 100)),
         }

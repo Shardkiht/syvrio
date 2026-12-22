@@ -12,29 +12,48 @@ SEARXNG = "searxng"
 
 PROVIDERS = {
     OPEN_WEBSEARCH: ProviderSpec(
-        "open-websearch（免费，无需 Key）", title="open-websearch", kind="local"
+        "open-websearch（免费，无需 Key）",
+        title="open-websearch",
+        kind="local",
+        query_style="keyword",
     ),
     "anysearch": ProviderSpec(
         "AnySearch（匿名可用，可选 Key）",
         "ANYSEARCH_API_KEY",
         optional_key=True,
         title="AnySearch",
+        query_style="keyword",
     ),
     "parallel_mcp": ProviderSpec(
         "Parallel MCP（匿名可用，可选 Key）",
         "PARALLEL_API_KEY",
         optional_key=True,
         title="Parallel MCP",
+        query_style="dual",
     ),
     "searxng": ProviderSpec(
-        "自托管 SearXNG（无需 Key）", fetch=False, kind="self_hosted", title="SearXNG"
+        "自托管 SearXNG（无需 Key）",
+        fetch=False,
+        kind="self_hosted",
+        title="SearXNG",
+        query_style="keyword",
     ),
-    "tavily": ProviderSpec("Tavily", "TAVILY_API_KEY", title="Tavily"),
-    "exa": ProviderSpec("Exa", "EXA_API_KEY", title="Exa"),
-    "you": ProviderSpec("You.com", "YDC_API_KEY", title="You.com"),
-    "zhihu": ProviderSpec("知乎站内搜索", "ZHIHU_ACCESS_SECRET", fetch=False, title="Zhihu"),
+    "tavily": ProviderSpec("Tavily", "TAVILY_API_KEY", title="Tavily", query_style="natural"),
+    "exa": ProviderSpec("Exa", "EXA_API_KEY", title="Exa", query_style="natural"),
+    "you": ProviderSpec("You.com", "YDC_API_KEY", title="You.com", query_style="natural"),
+    "zhihu": ProviderSpec(
+        "知乎站内搜索",
+        "ZHIHU_ACCESS_SECRET",
+        fetch=False,
+        title="Zhihu",
+        query_style="keyword",
+    ),
     "zhihu_global": ProviderSpec(
-        "知乎全网搜索", "ZHIHU_ACCESS_SECRET", fetch=False, title="Zhihu Global"
+        "知乎全网搜索",
+        "ZHIHU_ACCESS_SECRET",
+        fetch=False,
+        title="Zhihu Global",
+        query_style="keyword",
     ),
 }
 # 云端供应商：有凭据条目，才纳入 Key 管理、额度展示与实耗统计。

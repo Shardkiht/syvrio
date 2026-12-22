@@ -28,6 +28,7 @@ from syvrio.backend.modules.search import (
     SEARCH_CONTEXT_DESCRIPTION,
     SEARCH_DESCRIPTION,
     SEARCH_ENGINE_DESCRIPTION,
+    SEARCH_OBJECTIVE_DESCRIPTION,
     SEARCH_PROVIDERS_DESCRIPTION,
     SEARCH_QUOTA_GUIDANCE,
     SEARCH_STRATEGY_DESCRIPTION,
@@ -143,6 +144,7 @@ class ResidentOperations:
                     f"strategy：{SEARCH_STRATEGY_DESCRIPTION}",
                     f"search_engine：{SEARCH_ENGINE_DESCRIPTION}",
                     f"context：{SEARCH_CONTEXT_DESCRIPTION}",
+                    f"objective：{SEARCH_OBJECTIVE_DESCRIPTION}",
                 )
             )
             if enabled

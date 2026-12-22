@@ -35,6 +35,19 @@ def _json(payload: dict, status: int = 200) -> httpx.Response:
     return httpx.Response(status, json=payload)
 
 
+def test_searxng_keyword_provider_ignores_objective():
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["params"] = dict(request.url.params)
+        return _json({"results": []})
+
+    _provider(handler).search(
+        SearchQuery("Spring Boot", objective="Which Java version is required?")
+    )
+    assert seen["params"]["q"] == "Spring Boot"
+
+
 def test_success_maps_fields_and_keeps_provider_separate_from_engine():
     seen: dict = {}
 

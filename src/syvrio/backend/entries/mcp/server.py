@@ -155,6 +155,7 @@ def build_server(client: ResidentClient | None = None) -> FastMCP:
             context: list[str] | None = None,
             providers: list[str] | None = None,
             strategy: str = "auto",
+            objective: str = "",
         ) -> dict:
             return svc.call(
                 "tool_search",
@@ -164,6 +165,7 @@ def build_server(client: ResidentClient | None = None) -> FastMCP:
                 context=context,
                 providers=providers,
                 strategy=strategy,
+                objective=objective,
             )
 
     return mcp

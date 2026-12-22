@@ -213,6 +213,7 @@ def test_tool_schema_exposes_enabled_providers(tmp_path):
     properties = spec.parameters["properties"]
     assert set(properties) == {
         "query",
+        "objective",
         "providers",
         "search_engine",
         "strategy",

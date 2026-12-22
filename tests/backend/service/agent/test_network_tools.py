@@ -49,3 +49,48 @@ def test_model_and_tool_display_receive_quota_notice(service, tool, fallback):
         item["function"] for item in registry.schemas() if item["function"]["name"] == tool
     )
     assert "quota_exhausted" in schema["description"]
+
+
+def test_network_search_tool_accepts_and_forwards_objective(service):
+    from syvrio.backend.modules.search import (
+        SEARCH_OBJECTIVE_DESCRIPTION,
+        SEARCH_QUERY_DESCRIPTION,
+    )
+    from syvrio.backend.modules.search.models import SearchQuery
+
+    captured: list[SearchQuery] = []
+
+    class Provider:
+        capabilities = {"search"}
+
+        def search(self, query: SearchQuery):
+            captured.append(query)
+            return [SearchResult("Synthetic report", "https://example.com", "Synthetic report")]
+
+    registry = ToolRegistry()
+    register_network_tools(
+        registry,
+        service.config.search,
+        service.config.fetch,
+        service.paths,
+        5,
+        SearchRouter({"open_websearch": Provider()}),
+        FetchRouter({}),
+    )
+    schema = next(
+        item["function"] for item in registry.schemas() if item["function"]["name"] == "search"
+    )
+    properties = schema["parameters"]["properties"]
+    assert properties["query"]["description"] == SEARCH_QUERY_DESCRIPTION
+    assert properties["objective"] == {
+        "type": "string",
+        "description": SEARCH_OBJECTIVE_DESCRIPTION,
+    }
+
+    outcome = registry.execute("search", {"query": "Synthetic report", "objective": " 完整问题 "})
+    assert outcome.ok is True
+    assert captured[-1].objective == "完整问题"
+
+    empty = registry.execute("search", {"query": "Synthetic report", "objective": None})
+    assert empty.ok is True
+    assert captured[-1].objective == ""
