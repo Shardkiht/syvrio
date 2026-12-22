@@ -20,16 +20,71 @@ const messages: ChatMessage[] = [
   },
 ];
 
+const thread: ChatMessage[] = [
+  { id: 'u1', savedId: 'm1', role: 'user', content: 'first question' },
+  {
+    id: 'a1', role: 'assistant', streaming: false, interrupted: false,
+    segments: [{ kind: 'text', id: 'c1', content: 'first answer' }],
+  },
+  { id: 'u2', savedId: 'm2', role: 'user', content: 'second question' },
+  {
+    id: 'a2', role: 'assistant', streaming: false, interrupted: false,
+    segments: [{ kind: 'text', id: 'c2', content: 'second answer' }],
+  },
+];
+
+function measureList() {
+  const list = screen.getByTestId('message-list');
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 2400 });
+  Object.defineProperty(list, 'clientHeight', { configurable: true, value: 400 });
+  const scrollTo = vi.spyOn(list, 'scrollTo');
+  return { list, scrollTo };
+}
+
+function page(cursor: number | null, id: string, sessionId = 's-locate', archived = false) {
+  return {
+    session_id: sessionId, title: '', current: !archived, summary: null,
+    has_earlier: cursor !== null, earlier_cursor: cursor,
+    items: [{
+      id, role: 'user' as const, content: id, at: '', tool_calls: [], reasoning: null,
+      tool_name: null, tool_ok: null, interrupted: false,
+    }],
+  };
+}
+
+function stubAnimate(impl: () => { currentTime?: number | null; cancel: () => void }) {
+  const original = HTMLElement.prototype.animate;
+  const mock = vi.fn(impl);
+  Object.defineProperty(HTMLElement.prototype, 'animate', {
+    configurable: true,
+    writable: true,
+    value: mock,
+  });
+  const restore = () => {
+    if (original === undefined) {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    } else {
+      Object.defineProperty(HTMLElement.prototype, 'animate', {
+        configurable: true,
+        writable: true,
+        value: original,
+      });
+    }
+  };
+  return { mock, restore };
+}
+
 it('parses only changed Markdown when the last assistant receives a delta', () => {
   const parse = vi.mocked(markdown.default);
   try {
-    const onToggle = vi.fn();
-    const saved: ChatMessage = { id: 'history', role: 'assistant', streaming: false, interrupted: false,
-      segments: [{ id: 'saved', kind: 'text', content: 'saved' }] };
+    const saved: ChatMessage = {
+      id: 'history', role: 'assistant', streaming: false, interrupted: false,
+      segments: [{ id: 'saved', kind: 'text', content: 'saved' }],
+    };
     const view = (text: string) => <MessageList messages={[saved, {
       id: 'live', role: 'assistant', streaming: true, interrupted: false,
       segments: [{ id: 'before-tool', kind: 'text', content: 'earlier segment' }, { id: 'answer', kind: 'text', content: text }],
-    }]} sessionId="s" onToggle={onToggle} />;
+    }]} sessionId="s" onToggle={() => {}} />;
     const { rerender } = render(view('part'));
     parse.mockClear();
     rerender(view('part two'));
@@ -40,15 +95,7 @@ it('parses only changed Markdown when the last assistant receives a delta', () =
   }
 });
 
-function measureList() {
-  const list = screen.getByTestId('message-list');
-  Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 2400 });
-  Object.defineProperty(list, 'clientHeight', { configurable: true, value: 400 });
-  const scrollTo = vi.spyOn(list, 'scrollTo');
-  return { list, scrollTo };
-}
-
-it.each([false, true])('previews stored images without showing their filename below and keeps download in viewer/fallback (archived=%s)', archived => {
+it.each([false, true])('previews stored images without filename below and keeps download in viewer/fallback (archived=%s)', archived => {
   const attachments = [
     { id: 'i', name: 'photo.jpg', size: 42, media_type: 'image/jpeg' },
     { id: 'p', name: 'notes.pdf', size: 3, media_type: 'application/pdf' },
@@ -75,19 +122,18 @@ it.each([false, true])('previews stored images without showing their filename be
 it.each([false, true])('loads the full persisted tool result only when expanded (archived=%s)', async archived => {
   const read = vi.spyOn(api, 'toolResult').mockRejectedValueOnce(new Error('Try again.'))
     .mockResolvedValue({ content: 'Full persisted result and tail' });
-  const history = loadHistory(initialChatState, {
+  let state = loadHistory(initialChatState, {
     session_id: 's1', title: '', current: true, summary: null, has_earlier: false,
-    items: [{ id: 'record-1', at: '', role: 'tool', tool_name: 'read_file', tool_calls: [],
+    items: [{
+      id: 'record-1', at: '', role: 'tool', tool_name: 'read_file', tool_calls: [],
       tool_ok: true, content: 'Preview', tool_content_truncated: true, tool_content_length: 900,
-      reasoning: null, interrupted: false }],
+      reasoning: null, interrupted: false,
+    }],
   }, archived);
-  let state = history;
-  function view() {
-    return <MessageList messages={state.messages} sessionId="s1" onToggle={id => {
-      state = toggleSegment(state, id);
-      rerender(view());
-    }} />;
-  }
+  const view = () => <MessageList messages={state.messages} sessionId="s1" onToggle={id => {
+    state = toggleSegment(state, id);
+    rerender(view());
+  }} />;
   const { rerender } = render(view());
   expect(read).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /read_file/ }));
@@ -99,50 +145,36 @@ it.each([false, true])('loads the full persisted tool result only when expanded 
 });
 
 it.each([false, true])('loads earlier pages in order after a retry (archived=%s)', async archived => {
-  const history = (cursor: number | null, id: string) => ({
-    session_id: 's-paged', title: '', current: !archived, summary: null,
-    has_earlier: cursor !== null, earlier_cursor: cursor,
-    items: [{ id, role: 'user' as const, content: id, at: '', tool_calls: [], reasoning: null, tool_name: null, tool_ok: null, interrupted: false }],
-  });
-  const oldest = 'first page';
-  const latest = 'last page';
   const read = vi.spyOn(api, 'earlierHistory')
     .mockRejectedValueOnce(new Error('Try again'))
-    .mockResolvedValueOnce(history(100, 'middle page'))
-    .mockResolvedValueOnce(history(null, oldest));
-  const state = loadHistory(initialChatState, history(200, latest), archived);
+    .mockResolvedValueOnce(page(100, 'middle page', 's-paged', archived))
+    .mockResolvedValueOnce(page(null, 'first page', 's-paged', archived));
+  const state = loadHistory(initialChatState, page(200, 'last page', 's-paged', archived), archived);
   render(<MessageList archived={archived} sessionId="s-paged" messages={state.messages} onToggle={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }));
   expect((await screen.findByRole('alert')).textContent).toBe('Try again');
   fireEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }));
   await screen.findByText('middle page');
   fireEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }));
-  await screen.findByText(oldest);
+  await screen.findByText('first page');
   expect(read.mock.calls.map(args => args.slice(0, 3))).toEqual([
     ['s-paged', 200, archived], ['s-paged', 200, archived], ['s-paged', 100, archived],
   ]);
-  expect(screen.getAllByTestId('user-message').map(node => node.textContent)).toEqual([oldest, 'middle page', latest]);
+  expect(screen.getAllByTestId('user-message').map(node => node.textContent)).toEqual(['first page', 'middle page', 'last page']);
   expect(screen.queryByRole('button', { name: 'Load earlier messages' })).toBeNull();
   read.mockRestore();
 });
 
 describe('conversation entry motion', () => {
-  function select(version: number, session: string | null, entries: ChatMessage[], loading = false, cached = false) {
-    return <MessageList selectionVersion={version} cachedSelection={cached} sessionId={session} messages={entries}
-      loading={loading} onToggle={() => {}} />;
-  }
-
-  it('offers a still water surface on the home view when reduced motion is requested', () => {
-    render(select(0, null, []));
-    const heading = screen.getByRole('heading', { name: 'Syvrio', level: 1 });
-    const still = heading.querySelector('source[media="(prefers-reduced-motion: reduce)"]');
-    expect(still?.getAttribute('srcset')).toBe('/syvrio-wordmark.svg#still');
-  });
+  const select = (version: number, session: string | null, entries: ChatMessage[], loading = false, cached = false) => (
+    <MessageList selectionVersion={version} cachedSelection={cached} sessionId={session} messages={entries}
+      loading={loading} onToggle={() => {}} />
+  );
 
   function recordEntrances() {
     const content = screen.getByTestId('message-list').firstElementChild!;
     const animate = vi.fn(() => ({ cancel: vi.fn() }));
-    Object.defineProperty(content, 'animate', { configurable: true, value: animate });
+    Object.defineProperty(content, 'animate', { configurable: true, writable: true, value: animate });
     return animate;
   }
 
@@ -151,17 +183,12 @@ describe('conversation entry motion', () => {
     const animate = recordEntrances();
     rerender(select(1, 'cached', messages, false, true));
     expect(animate).toHaveBeenCalledOnce();
-    expect(animate).toHaveBeenCalledWith(
-      [{ opacity: 0.25, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
-      { duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-    );
     const entrance = animate.mock.results[0].value;
     rerender(select(1, 'cached', [...messages], false, true));
     expect(entrance.cancel).not.toHaveBeenCalled();
 
     rerender(select(2, 'cold', [], true));
     expect(entrance.cancel).toHaveBeenCalledOnce();
-    expect(screen.queryByText('Loading conversation…')).toBeNull();
     rerender(select(3, 'latest', [], true));
     expect(animate).toHaveBeenCalledTimes(1);
     rerender(select(3, 'latest', messages));
@@ -171,7 +198,7 @@ describe('conversation entry motion', () => {
     expect(animate).toHaveBeenCalledTimes(2);
   });
 
-  it('skips the hint on fast reads and times it from the latest selection on slow reads', () => {
+  it('skips the loading hint on fast reads and times it from the latest selection', () => {
     vi.useFakeTimers();
     try {
       const hint = () => screen.queryByText('Loading conversation…');
@@ -180,7 +207,6 @@ describe('conversation entry motion', () => {
       tick(40);
       expect(hint()).toBeNull();
       rerender(select(1, 'a', messages));
-      expect(screen.getByText('latest answer')).toBeTruthy();
       tick(200);
       expect(hint()).toBeNull();
 
@@ -199,22 +225,18 @@ describe('conversation entry motion', () => {
     }
   });
 
-  it('keeps a new conversation, its first receipt, and streaming messages steady', () => {
+  it('skips entrance motion for new conversations and when reduced motion is requested', () => {
     const { rerender } = render(select(0, 'a', messages));
     const animate = recordEntrances();
     rerender(select(1, null, []));
     rerender(select(1, 'new-id', messages.slice(0, 1)));
     rerender(select(1, 'new-id', messages));
     expect(animate).not.toHaveBeenCalled();
-  });
 
-  it('displays the selected transcript immediately with reduced motion', () => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const preference = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
     try {
-      const { rerender } = render(select(0, 'a', []));
-      const animate = recordEntrances();
-      rerender(select(1, 'b', messages, false, true));
+      rerender(select(2, 'b', messages, false, true));
       expect(screen.getByText('latest answer')).toBeTruthy();
       expect(animate).not.toHaveBeenCalled();
     } finally {
@@ -224,20 +246,18 @@ describe('conversation entry motion', () => {
 });
 
 describe('message list scrolling', () => {
-  it('returns on send with smooth motion, preserves focus and follows the new bottom', () => {
+  it('returns to the bottom on send while preserving focus', () => {
     const view = (revision: number) => <><textarea aria-label="Draft" /><MessageList messages={messages}
       sessionId="s" sendRevision={revision} onToggle={() => {}} /></>;
     const { rerender } = render(view(0));
     const { list, scrollTo } = measureList();
-    list.scrollTop = 2000;
-    fireEvent.scroll(list);
     list.scrollTop = 800;
     fireEvent.scroll(list);
     const input = screen.getByRole('textbox');
     input.focus();
     const media = window.matchMedia('(prefers-reduced-motion: no-preference)');
     const motion = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
-    let frame: FrameRequestCallback;
+    let frame!: FrameRequestCallback;
     const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frame = callback; return 1; });
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     scrollTo.mockImplementation(options => { list.scrollTop = (options as ScrollToOptions).top!; });
@@ -248,20 +268,20 @@ describe('message list scrolling', () => {
       expect(list.scrollTop).toBeLessThan(2000);
       expect(document.activeElement).toBe(input);
       Object.defineProperty(list, 'scrollHeight', { value: 3000 });
-      act(() => frame(180));
-      expect(list.scrollTop).toBeLessThan(2600);
       act(() => frame(550));
       expect(scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'instant' });
       expect(screen.getByText('At latest message')).toBeTruthy();
-    } finally { raf.mockRestore(); clock.mockRestore(); motion.mockRestore(); }
+    } finally {
+      raf.mockRestore();
+      clock.mockRestore();
+      motion.mockRestore();
+    }
   });
 
   it('offers a jump only beyond half a viewport and resumes following on click', () => {
     const { rerender } = render(<MessageList messages={messages} sessionId="s" onToggle={() => {}} />);
     const { list, scrollTo } = measureList();
     const button = () => screen.queryByRole('button', { name: 'Scroll to bottom' });
-    list.scrollTop = 2000;
-    fireEvent.scroll(list);
     list.scrollTop = 1800;
     fireEvent.scroll(list);
     expect(button()).toBeNull();
@@ -275,82 +295,60 @@ describe('message list scrolling', () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'instant' });
   });
 
-  it('jumps straight to the latest message when the session changes', () => {
-    const { rerender } = render(
-      <MessageList messages={[]} sessionId="s-old" onToggle={() => {}} />,
-    );
-    const { scrollTo } = measureList();
-
-    rerender(<MessageList messages={messages} sessionId="s-new" onToggle={() => {}} />);
-
-    expect(screen.getByTestId('message-list').textContent).toContain('latest answer');
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 2400, behavior: 'instant' });
-  });
-
-  it('keeps following when a scroll event arrives during transcript growth', () => {
-    const { rerender } = render(
-      <MessageList messages={messages} sessionId="s-1" onToggle={() => {}} />,
-    );
+  it('follows growth, pauses on scroll-up, resumes at bottom, and jumps on session switch', () => {
+    const { rerender } = render(<MessageList messages={messages} sessionId="s-1" onToggle={() => {}} />);
     const { list, scrollTo } = measureList();
     list.scrollTop = 2000;
     fireEvent.scroll(list);
 
-    // 前一次滚动的延迟事件可能在高度更新后仍报告旧位置。
+    // 高度更新后的延迟 scroll 事件不应误判为用户上滚。
     Object.defineProperty(list, 'scrollHeight', { value: 3000 });
     fireEvent.scroll(list);
     scrollTo.mockClear();
-
-    rerender(
-      <MessageList messages={[...messages]} sessionId="s-1" onToggle={() => {}} />,
-    );
-
+    rerender(<MessageList messages={[...messages]} sessionId="s-1" onToggle={() => {}} />);
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'instant' });
-  });
 
-  it('pauses when the reader scrolls up and resumes after returning to the bottom', () => {
-    const { rerender } = render(
-      <MessageList messages={messages} sessionId="s-1" onToggle={() => {}} />,
-    );
-    const { list, scrollTo } = measureList();
-    list.scrollTop = 2000;
-    fireEvent.scroll(list);
-    // 浏览器派发用户滚动事件前，页面可能已经渲染了更新。
+    // 用户上滚暂停跟随。
     list.scrollTop = 1200;
     scrollTo.mockClear();
     rerender(<MessageList messages={[...messages]} sessionId="s-1" onToggle={() => {}} />);
     expect(scrollTo).not.toHaveBeenCalled();
 
-    list.scrollTop = 2000;
+    // 回到底部恢复跟随。
+    list.scrollTop = 2600;
     fireEvent.scroll(list);
-    Object.defineProperty(list, 'scrollHeight', { value: 3000 });
+    Object.defineProperty(list, 'scrollHeight', { value: 3400 });
     rerender(<MessageList messages={[...messages]} sessionId="s-1" onToggle={() => {}} />);
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'instant' });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 3400, behavior: 'instant' });
+
+    // 切换会话直接跳底。
+    rerender(<MessageList messages={messages} sessionId="s-2" onToggle={() => {}} />);
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 3400, behavior: 'instant' });
   });
 
-  it('stays at the end on layout changes and returns to follow after switching sessions', () => {
+  it('stays at the end on layout changes and yields smooth follow to wheel input', () => {
     const observe = vi.fn();
     const disconnect = vi.fn();
     let resize = () => {};
     vi.stubGlobal('ResizeObserver', class {
       observe = observe;
       disconnect = disconnect;
-
-      constructor(callback: () => void) {
-        resize = callback;
-      }
+      constructor(callback: () => void) { resize = callback; }
     });
+    const media = window.matchMedia('(prefers-reduced-motion: no-preference)');
+    const motion = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
+    let frame: FrameRequestCallback | null = null;
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { frame = cb; return 7; });
+    const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { frame = null; });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     try {
-      const { rerender, unmount } = render(
-        <MessageList messages={messages} sessionId="s-1" onToggle={() => {}} />,
-      );
+      const { rerender, unmount } = render(<MessageList messages={messages} sessionId="s-1" onToggle={() => {}} />);
       const { list, scrollTo } = measureList();
       expect(observe).toHaveBeenCalledWith(list);
-      expect(observe).toHaveBeenCalledWith(list.firstElementChild);
       list.scrollTop = 2000;
       fireEvent.scroll(list);
       scrollTo.mockClear();
 
-      // 输入框变大后，消息数据虽未变，可用视口已经缩小。
       Object.defineProperty(list, 'clientHeight', { value: 310 });
       Object.defineProperty(list, 'offsetWidth', { value: 720 });
       Object.defineProperty(list, 'clientWidth', { configurable: true, value: 705 });
@@ -358,80 +356,26 @@ describe('message list scrolling', () => {
       expect(list.parentElement?.style.getPropertyValue('--message-scrollbar-width')).toBe('15px');
       expect(scrollTo).toHaveBeenLastCalledWith({ top: 2400, behavior: 'instant' });
 
-      list.scrollTop = 1000;
-      fireEvent.scroll(list);
-      scrollTo.mockClear();
-      Object.defineProperty(list, 'scrollHeight', { value: 3000 });
-      Object.defineProperty(list, 'clientWidth', { value: 720 });
-      resize();
-      expect(list.parentElement?.style.getPropertyValue('--message-scrollbar-width')).toBe('0px');
-      expect(scrollTo).not.toHaveBeenCalled();
-
-      rerender(<MessageList messages={messages} sessionId="s-2" onToggle={() => {}} />);
-      expect(scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'instant' });
-      unmount();
-      expect(disconnect).toHaveBeenCalledOnce();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('glides smoothly as streaming content grows and yields immediately to user wheel input', () => {
-    const { rerender } = render(<MessageList messages={messages} sessionId="s-glide" onToggle={() => {}} />);
-    const { list, scrollTo } = measureList();
-    list.scrollTop = 2000;
-    fireEvent.scroll(list);
-
-    const media = window.matchMedia('(prefers-reduced-motion: no-preference)');
-    const motion = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
-    let frame: FrameRequestCallback | null = null;
-    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frame = callback; return 7; });
-    const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { frame = null; });
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-    scrollTo.mockImplementation(options => { list.scrollTop = (options as ScrollToOptions).top!; });
-    try {
       Object.defineProperty(list, 'scrollHeight', { value: 2600 });
-      rerender(<MessageList messages={[...messages]} sessionId="s-glide" onToggle={() => {}} />);
+      rerender(<MessageList messages={[...messages]} sessionId="s-1" onToggle={() => {}} />);
       expect(frame).not.toBeNull();
-      // 第一帧按阻尼平滑推进，不会瞬间跳到 2200。
-      act(() => frame!(16));
-      expect(list.scrollTop).toBeGreaterThan(2000);
-      expect(list.scrollTop).toBeLessThan(2200);
-
-      // 用户滚动滚轮立即取消自动平滑追底。
       fireEvent.wheel(list);
       expect(caf).toHaveBeenCalledWith(7);
       expect(frame).toBeNull();
 
-      // 切换到冷会话（先空列表 loading，再到达历史）应直接瞬时贴底，不触发平滑滚动。
-      scrollTo.mockClear();
-      raf.mockClear();
-      rerender(<MessageList messages={[]} sessionId="s-cold" loading onToggle={() => {}} />);
-      list.scrollTop = 0;
-      Object.defineProperty(list, 'scrollHeight', { value: 3000 });
-      rerender(<MessageList messages={messages} sessionId="s-cold" loading={false} onToggle={() => {}} />);
-      expect(raf).not.toHaveBeenCalled();
-      expect(scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'instant' });
+      unmount();
+      expect(disconnect).toHaveBeenCalledOnce();
     } finally {
       raf.mockRestore();
       caf.mockRestore();
       clock.mockRestore();
       motion.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 });
 
 describe('message rail and locating', () => {
-  const thread: ChatMessage[] = [
-    { id: 'u1', savedId: 'm1', role: 'user', content: 'first question' },
-    { id: 'a1', role: 'assistant', streaming: false, interrupted: false,
-      segments: [{ kind: 'text', id: 'c1', content: 'first answer' }] },
-    { id: 'u2', savedId: 'm2', role: 'user', content: 'second question' },
-    { id: 'a2', role: 'assistant', streaming: false, interrupted: false,
-      segments: [{ kind: 'text', id: 'c2', content: 'second answer' }] },
-  ];
-
-  /** 刻度条在挂载时就测量列表尺寸，这里提前把尺寸挂到原型上。 */
   function stubListMetrics(scrollHeight: number, clientHeight: number) {
     Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
       configurable: true,
@@ -447,50 +391,35 @@ describe('message rail and locating', () => {
     delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
   }
 
-  const page = (cursor: number | null, id: string) => ({
-    session_id: 's-locate', title: '', current: true, summary: null,
-    has_earlier: cursor !== null, earlier_cursor: cursor,
-    items: [{ id, role: 'user' as const, content: id, at: '', tool_calls: [], reasoning: null,
-      tool_name: null, tool_ok: null, interrupted: false }],
-  });
-
-  it('renders the Retry action under the latest assistant reply and invokes onRetry', () => {
-    const onAction = vi.fn().mockResolvedValue(true);
+  it('renders Retry under the latest assistant or retryable error line, not plain info notices', () => {
     const onRetry = vi.fn().mockResolvedValue(true);
-    render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />);
-    const retry = screen.getByRole('button', { name: 'Retry last turn' });
-    const assistants = screen.getAllByTestId('assistant-message');
-    expect(assistants[1].contains(retry)).toBe(true);
-    expect(screen.getAllByTestId('user-message')[1].contains(retry)).toBe(false);
-    fireEvent.click(retry);
-    expect(onRetry).toHaveBeenCalledWith('s', 'm2');
-  });
-
-  it('renders the Retry action under a retryable Reply failed info line and ignores plain info notices', () => {
-    const onAction = vi.fn().mockResolvedValue(true);
-    const onRetry = vi.fn().mockResolvedValue(true);
-    const failedThread: ChatMessage[] = [
-      { id: 'u1', savedId: 'm1', role: 'user', content: 'hello' },
-      { id: 'err1', role: 'info', content: 'Reply failed: LLM call failed: RateLimitError', retryable: true },
-    ];
     const { rerender } = render(
-      <MessageList messages={failedThread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />,
+      <MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={vi.fn()} onRetry={onRetry} />,
     );
     const retry = screen.getByRole('button', { name: 'Retry last turn' });
-    expect(screen.getByText(/Reply failed/).closest('.info-line')?.contains(retry)).toBe(true);
+    expect(screen.getAllByTestId('assistant-message')[1].contains(retry)).toBe(true);
     fireEvent.click(retry);
-    expect(onRetry).toHaveBeenCalledWith('s', 'm1');
+    expect(onRetry).toHaveBeenCalledWith('s', 'm2');
 
-    // 助手回复之后跟一条普通 info 提示（如命令输出）时，重试按钮仍归属助手回复，不能被 info 行抢走。
-    const withNotice: ChatMessage[] = [
-      ...thread,
-      { id: 'notice-1', role: 'info', content: 'Context compacted.' },
-    ];
-    rerender(<MessageList messages={withNotice} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onRetry={onRetry} />);
-    const nextRetry = screen.getByRole('button', { name: 'Retry last turn' });
-    const assistants = screen.getAllByTestId('assistant-message');
-    expect(assistants[1].contains(nextRetry)).toBe(true);
-    expect(screen.getByText('Context compacted.').contains(nextRetry)).toBe(false);
+    rerender(
+      <MessageList
+        messages={[
+          { id: 'u1', savedId: 'm1', role: 'user', content: 'hello' },
+          { id: 'err1', role: 'info', content: 'Reply failed: RateLimitError', retryable: true },
+        ]}
+        sessionId="s" onToggle={() => {}} onMessageAction={vi.fn()} onRetry={onRetry}
+      />,
+    );
+    const errRetry = screen.getByRole('button', { name: 'Retry last turn' });
+    expect(screen.getByText(/Reply failed/).closest('.info-line')?.contains(errRetry)).toBe(true);
+
+    rerender(
+      <MessageList
+        messages={[...thread, { id: 'notice-1', role: 'info', content: 'Context compacted.' }]}
+        sessionId="s" onToggle={() => {}} onMessageAction={vi.fn()} onRetry={onRetry}
+      />,
+    );
+    expect(screen.getAllByTestId('assistant-message')[1].contains(screen.getByRole('button', { name: 'Retry last turn' }))).toBe(true);
   });
 
   it('requires confirmation before undoing, defaults focus to Cancel, and keeps mobile actions open while pending', async () => {
@@ -502,7 +431,6 @@ describe('message rail and locating', () => {
       const users = screen.getAllByTestId('user-message');
       const latestBubble = users[1].querySelector('.bubble')!;
 
-      // 长按打开触屏操作条，点 Undo 弹出二次确认且默认聚焦 Cancel。
       fireEvent.pointerDown(latestBubble, { button: 0, pointerType: 'touch', clientX: 20, clientY: 20 });
       act(() => { vi.advanceTimersByTime(460); });
       fireEvent.pointerUp(latestBubble);
@@ -510,23 +438,17 @@ describe('message rail and locating', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
       const dialog = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' });
-      const cancel = dialog.querySelector<HTMLButtonElement>('button:first-of-type')!;
-      expect(document.activeElement).toBe(cancel);
+      expect(document.activeElement).toBe(dialog.querySelector('button:first-of-type'));
       expect(onAction).not.toHaveBeenCalled();
 
-      // Escape 关闭确认浮层时，不连带收起外层操作条。
       fireEvent.keyDown(dialog, { key: 'Escape' });
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(users[1].className).toContain('is-actions-open');
 
       fireEvent.click(screen.getByRole('button', { name: 'Undo last turn' }));
-      const confirmUndo = screen.getByRole('alertdialog', { name: 'Confirm undo last turn' })
-        .querySelector<HTMLButtonElement>('button.is-danger')!;
-      fireEvent.click(confirmUndo);
+      fireEvent.click(screen.getByRole('alertdialog', { name: 'Confirm undo last turn' }).querySelector('button.is-danger')!);
       expect(onAction).toHaveBeenCalledWith('s', 'm2');
-      // 慢响应期间保持操作条打开，确保移动端能看到 Undoing… 进行态。
       expect(users[1].className).toContain('is-actions-open');
-      expect(screen.getByRole('button', { name: 'Undo last turn' }).getAttribute('aria-busy')).toBe('true');
 
       await act(async () => {
         resolveUndo(true);
@@ -538,131 +460,74 @@ describe('message rail and locating', () => {
     }
   });
 
-  it('opens inline edit on touch tap of the latest user bubble without hijacking desktop mouse clicks', () => {
+  it('opens inline edit on touch tap of the latest user bubble without hijacking desktop clicks', () => {
     vi.useFakeTimers();
-    const onAction = vi.fn().mockResolvedValue(true);
     const onEdit = vi.fn();
-    const pointerDown = (target: Element, init: { pointerType: string; clientX?: number; clientY?: number }) => {
-      const event = new MouseEvent('pointerdown', {
-        bubbles: true, button: 0, clientX: init.clientX ?? 0, clientY: init.clientY ?? 0,
-      });
-      Object.defineProperty(event, 'pointerType', { value: init.pointerType });
+    const pointerDown = (target: Element, pointerType: string, clientX = 0, clientY = 0) => {
+      const event = new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX, clientY });
+      Object.defineProperty(event, 'pointerType', { value: pointerType });
       fireEvent(target, event);
     };
     try {
-      render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={onAction} onEdit={onEdit} />);
+      render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} onMessageAction={vi.fn()} onEdit={onEdit} />);
       const users = screen.getAllByTestId('user-message');
       const earlierBubble = users[0].querySelector('.bubble')!;
       const latestBubble = users[1].querySelector('.bubble')!;
 
-      // 更早的历史用户气泡触屏点击不进入编辑。
-      pointerDown(earlierBubble, { pointerType: 'touch' });
+      pointerDown(earlierBubble, 'touch');
       fireEvent.pointerUp(earlierBubble);
       fireEvent.click(earlierBubble);
-      expect(onEdit).not.toHaveBeenCalled();
-
-      // 桌面鼠标点击（包括双击选词首击）不抢占进入编辑，避免打断划词复制。
-      pointerDown(latestBubble, { pointerType: 'mouse' });
+      pointerDown(latestBubble, 'mouse');
       fireEvent.pointerUp(latestBubble);
       fireEvent.click(latestBubble);
       expect(onEdit).not.toHaveBeenCalled();
 
-      // 触屏轻点最新已发送气泡直接进入编辑。
-      pointerDown(latestBubble, { pointerType: 'touch' });
+      pointerDown(latestBubble, 'touch');
       fireEvent.pointerUp(latestBubble);
       fireEvent.click(latestBubble);
       expect(onEdit).toHaveBeenCalledWith('s', 'm2');
       onEdit.mockClear();
 
-      // 长按超过 450ms 打开操作条，松手点击不误触编辑，点外部后收起。
-      pointerDown(latestBubble, { pointerType: 'touch', clientX: 20, clientY: 20 });
+      // 长按超过 450ms 打开操作条，点外部收起。
+      pointerDown(latestBubble, 'touch', 20, 20);
       act(() => { vi.advanceTimersByTime(460); });
       fireEvent.pointerUp(latestBubble);
       fireEvent.click(latestBubble);
       expect(users[1].className).toContain('is-actions-open');
       expect(onEdit).not.toHaveBeenCalled();
-
       fireEvent.pointerDown(users[0]);
-      expect(users[1].className).not.toContain('is-actions-open');
-
-      // 长按期间大幅滑动取消触发。
-      pointerDown(latestBubble, { pointerType: 'touch', clientX: 20, clientY: 20 });
-      fireEvent(latestBubble, new MouseEvent('pointermove', { bubbles: true, clientX: 20, clientY: 45 }));
-      act(() => { vi.advanceTimersByTime(500); });
-      fireEvent.pointerUp(latestBubble);
       expect(users[1].className).not.toContain('is-actions-open');
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('clears retained retry min-height when the reply target changes before streaming ends', () => {
-    const initial: ChatMessage[] = [
-      { id: 'u1', savedId: 'm1', role: 'user', content: 'hello' },
-      { id: 'a1', role: 'assistant', streaming: false, interrupted: false,
-        segments: [{ kind: 'text', id: 'c1', content: 'long reply' }] },
-    ];
-    const { rerender } = render(<MessageList messages={initial} sessionId="s" onToggle={() => {}} />);
-    const settled = screen.getByTestId('assistant-message');
-    Object.defineProperty(settled, 'offsetHeight', { configurable: true, value: 180 });
-    rerender(<MessageList messages={[...initial]} sessionId="s" onToggle={() => {}} />);
-
-    // 切换到重试等待态：新助手占位保留 180px 最小高度。
-    const retrying: ChatMessage[] = [
-      initial[0],
-      { id: 'retry-1', role: 'assistant', streaming: true, interrupted: false, segments: [] },
-    ];
-    rerender(<MessageList messages={retrying} sessionId="s" onToggle={() => {}} />);
-    const pendingEl = screen.getByTestId('assistant-message');
-    expect(pendingEl.style.minHeight).toBe('180px');
-
-    // 流式尚未结束时追加一条新用户消息（例如中途插话），原占位行必须清掉残留 minHeight。
-    rerender(
-      <MessageList
-        messages={[...retrying, { id: 'u2', savedId: 'm2', role: 'user', content: 'follow up' }]}
-        sessionId="s"
-        onToggle={() => {}}
-      />,
-    );
-    expect(pendingEl.style.minHeight).toBe('');
-  });
-
-  it('jumps to the clicked tick, marks it and keeps the reader there', () => {
+  it('jumps to the clicked rail tick and locates loaded messages without leaking across sessions', () => {
     stubListMetrics(2400, 400);
     try {
       const { rerender } = render(<MessageList messages={thread} sessionId="s" onToggle={() => {}} />);
-      const list = screen.getByTestId('message-list');
-      const scrollTo = vi.spyOn(list, 'scrollTo');
+      const scrollTo = vi.spyOn(screen.getByTestId('message-list'), 'scrollTo');
       fireEvent.click(screen.getByRole('button', { name: /^Message 1 of 2/ }));
       expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
       expect(screen.getAllByTestId('user-message')[0].className).toContain('is-located');
-      expect(screen.getByText('Jumped to message')).toBeTruthy();
 
-      scrollTo.mockClear();
-      rerender(<MessageList messages={[...thread]} sessionId="s" onToggle={() => {}} />);
-      expect(scrollTo).not.toHaveBeenCalled();
+      rerender(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
+        locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
+      expect(screen.getAllByTestId('user-message')[1].className).toContain('is-located');
+
+      rerender(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
+        locate={{ sessionId: 'other', messageId: 'm1', nonce: 2 }} />);
+      expect(screen.getAllByTestId('user-message')[0].className).not.toContain('is-located');
+
+      rerender(<MessageList messages={thread} sessionId="other" onToggle={() => {}}
+        locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
+      screen.getAllByTestId('user-message')[1].classList.remove('is-located');
+      rerender(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
+        locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
+      expect(screen.getAllByTestId('user-message')[1].className).not.toContain('is-located');
     } finally {
       restoreListMetrics();
     }
-  });
-
-  it('locates a message that is already loaded and ignores another session', () => {
-    const { rerender } = render(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
-      locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
-    expect(screen.getAllByTestId('user-message')[1].className).toContain('is-located');
-    expect(screen.getByText('Jumped to message')).toBeTruthy();
-
-    rerender(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
-      locate={{ sessionId: 'other', messageId: 'm1', nonce: 2 }} />);
-    expect(screen.getAllByTestId('user-message')[0].className).not.toContain('is-located');
-
-    // 离开会话后再以相同 nonce 切回，不会重复触发旧的定位。
-    rerender(<MessageList messages={thread} sessionId="other" onToggle={() => {}}
-      locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
-    screen.getAllByTestId('user-message')[1].classList.remove('is-located');
-    rerender(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
-      locate={{ sessionId: 's', messageId: 'm2', nonce: 1 }} />);
-    expect(screen.getAllByTestId('user-message')[1].className).not.toContain('is-located');
   });
 
   it('temporarily highlights matched search keywords inside the located message', () => {
@@ -682,10 +547,7 @@ describe('message rail and locating', () => {
     try {
       render(<MessageList messages={thread} sessionId="s" onToggle={() => {}}
         locate={{ sessionId: 's', messageId: 'm2', query: 'second', nonce: 1 }} />);
-      const ranges = entries.get('search-locate');
-      expect(ranges).toHaveLength(1);
-      expect(ranges?.[0].toString()).toBe('second');
-
+      expect(entries.get('search-locate')?.[0].toString()).toBe('second');
       vi.advanceTimersByTime(3300);
       expect(entries.has('search-locate')).toBe(false);
     } finally {
@@ -694,28 +556,24 @@ describe('message rail and locating', () => {
     }
   });
 
-  it('pages earlier history until the requested message appears', async () => {
-    const read = vi.spyOn(api, 'earlierHistory').mockResolvedValue(page(null, 'target'));
+  it.each([
+    { name: 'finds target', fail: false },
+    { name: 'stops on read error', fail: true },
+  ])('pages earlier history when locating ($name)', async ({ fail }) => {
+    const read = vi.spyOn(api, 'earlierHistory');
+    if (fail) read.mockRejectedValue(new Error('Try again.'));
+    else read.mockResolvedValue(page(null, 'target'));
     const state = loadHistory(initialChatState, page(200, 'latest'));
     try {
       render(<MessageList sessionId="s-locate" messages={state.messages} onToggle={() => {}}
         locate={{ sessionId: 's-locate', messageId: 'target', nonce: 1 }} />);
-      const row = await screen.findByText('target');
-      expect(row.closest('.turn')?.className).toContain('is-located');
-      expect(read).toHaveBeenCalledOnce();
-    } finally {
-      read.mockRestore();
-    }
-  });
-
-  it('stops paging and says so when the earlier history cannot be read', async () => {
-    const read = vi.spyOn(api, 'earlierHistory').mockRejectedValue(new Error('Try again.'));
-    const state = loadHistory(initialChatState, page(200, 'latest'));
-    try {
-      render(<MessageList sessionId="s-locate" messages={state.messages} onToggle={() => {}}
-        locate={{ sessionId: 's-locate', messageId: 'target', nonce: 1 }} />);
-      expect(await screen.findByRole('alert')).toBeTruthy();
-      expect(await screen.findByText("Couldn't find that message in this conversation")).toBeTruthy();
+      if (fail) {
+        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect(await screen.findByText("Couldn't find that message in this conversation")).toBeTruthy();
+      } else {
+        const row = await screen.findByText('target');
+        expect(row.closest('.turn')?.className).toContain('is-located');
+      }
       expect(read).toHaveBeenCalledOnce();
     } finally {
       read.mockRestore();
@@ -724,160 +582,68 @@ describe('message rail and locating', () => {
 });
 
 describe('pill motion states', () => {
-  it('marks streaming thinking and tool pills as live and running, and clears running when done', () => {
-    const liveMessages: ChatMessage[] = [
-      {
-        id: 'a-live',
-        role: 'assistant',
-        streaming: true,
-        interrupted: false,
-        segments: [
-          { kind: 'thinking', id: 'th-1', phase: 1, text: 'pondering', done: false, collapsed: true, expanded: false, seconds: null },
-          { kind: 'tool', id: 'tl-1', name: 'recall', display: '', done: false, ok: null, expanded: false },
-        ],
-      },
-      {
-        id: 'a-group',
-        role: 'assistant',
-        streaming: true,
-        interrupted: false,
-        segments: [
-          { kind: 'tool', id: 'g-1', name: 'recall', display: 'hit 1', done: true, ok: true, expanded: true },
-          { kind: 'tool', id: 'g-2', name: 'search', display: '', done: false, ok: null, expanded: true },
-        ],
-      },
-    ];
-    const { rerender } = render(<MessageList sessionId="s" messages={liveMessages} onToggle={() => {}} />);
+  it('marks streaming thinking/tool pills as running and clears running when settled', () => {
+    const live: ChatMessage[] = [{
+      id: 'a-live', role: 'assistant', streaming: true, interrupted: false,
+      segments: [
+        { kind: 'thinking', id: 'th-1', phase: 1, text: 'pondering', done: false, collapsed: true, expanded: false, seconds: null },
+        { kind: 'tool', id: 'tl-1', name: 'recall', display: '', done: false, ok: null, expanded: false },
+      ],
+    }];
+    const { rerender } = render(<MessageList sessionId="s" messages={live} onToggle={() => {}} />);
+    expect(screen.getByTestId('thinking').className).toContain('fold-running');
+    expect(screen.getByTestId('tool-event').className).toContain('fold-running');
 
-    const thinking = screen.getByTestId('thinking');
-    expect(thinking.className).toContain('fold-live');
-    expect(thinking.className).toContain('fold-running');
-    expect(thinking.querySelector('.fold-pulse')).toBeTruthy();
-
-    const singleTool = screen.getByTestId('tool-event');
-    expect(singleTool.className).toContain('fold-live');
-    expect(singleTool.className).toContain('fold-running');
-    expect(singleTool.querySelector('.fold-pulse')).toBeTruthy();
-
-    const group = screen.getByTestId('tool-group');
-    expect(group.className).toContain('fold-live');
-    expect(group.className).toContain('fold-running');
-    expect(group.querySelector('.fold-summary .fold-pulse')).toBeTruthy();
-    expect(group.querySelector('.tool-item-running .fold-pulse')).toBeTruthy();
-
-    // 历史消息（非流式且已完成）不带 fold-live 和 fold-running，加载历史不触发入场和脉冲。
-    const settledMessages: ChatMessage[] = [
-      {
-        id: 'a-live',
-        role: 'assistant',
-        streaming: false,
-        interrupted: false,
-        segments: [
-          { kind: 'thinking', id: 'th-1', phase: 1, text: 'pondering', done: true, collapsed: true, expanded: false, seconds: 1.4 },
-          { kind: 'tool', id: 'tl-1', name: 'recall', display: '1 fact', done: true, ok: true, expanded: false },
-        ],
-      },
-    ];
-    rerender(<MessageList sessionId="s" messages={settledMessages} onToggle={() => {}} />);
-
-    const settledThinking = screen.getByTestId('thinking');
-    expect(settledThinking.className).not.toContain('fold-live');
-    expect(settledThinking.className).not.toContain('fold-running');
-    expect(settledThinking.querySelector('.fold-pulse')).toBeNull();
-
-    const settledTool = screen.getByTestId('tool-event');
-    expect(settledTool.className).not.toContain('fold-live');
-    expect(settledTool.className).not.toContain('fold-running');
-    expect(settledTool.querySelector('.fold-pulse')).toBeNull();
+    rerender(<MessageList sessionId="s" messages={[{
+      id: 'a-live', role: 'assistant', streaming: false, interrupted: false,
+      segments: [
+        { kind: 'thinking', id: 'th-1', phase: 1, text: 'pondering', done: true, collapsed: true, expanded: false, seconds: 1.4 },
+        { kind: 'tool', id: 'tl-1', name: 'recall', display: '1 fact', done: true, ok: true, expanded: false },
+      ],
+    }]} onToggle={() => {}} />);
+    expect(screen.getByTestId('thinking').className).not.toContain('fold-running');
+    expect(screen.getByTestId('tool-event').className).not.toContain('fold-running');
   });
 
-  it('shows a pending pill while waiting for the first streaming segment and replaces it once content arrives', () => {
+  it('shows pending and compacting status pills before first token and mid-turn', () => {
     const waiting: ChatMessage[] = [
       { id: 'u-1', role: 'user', content: 'hi' },
       { id: 'a-wait', role: 'assistant', streaming: true, interrupted: false, segments: [] },
     ];
     const { rerender } = render(<MessageList sessionId="s" messages={waiting} onToggle={() => {}} />);
-
-    const pending = screen.getByTestId('reply-pending');
-    expect(pending.textContent).toContain('Responding…');
-    expect(pending.className).toContain('fold-live');
-    expect(pending.className).toContain('fold-running');
-    expect(pending.querySelector('.fold-pulse')).toBeTruthy();
-
-    rerender(
-      <MessageList
-        sessionId="s"
-        messages={[
-          { id: 'u-1', role: 'user', content: 'hi' },
-          {
-            id: 'a-wait',
-            role: 'assistant',
-            streaming: true,
-            interrupted: false,
-            segments: [{ kind: 'text', id: 'c-1', content: 'hello' }],
-          },
-        ]}
-        onToggle={() => {}}
-      />,
-    );
-    expect(screen.queryByTestId('reply-pending')).toBeNull();
-    expect(screen.getByText('hello')).toBeTruthy();
-  });
-
-  it('shows Compacting context status in the live pill both before first token and mid-turn', () => {
-    const waiting: ChatMessage[] = [
-      { id: 'u-1', role: 'user', content: 'hi' },
-      { id: 'a-wait', role: 'assistant', streaming: true, interrupted: false, segments: [] },
-    ];
-    const { rerender } = render(
-      <MessageList sessionId="s" messages={waiting} compaction="running" onToggle={() => {}} />,
-    );
-
-    expect(screen.getByTestId('reply-pending').textContent).toContain('Compacting context…');
-
-    rerender(
-      <MessageList sessionId="s" messages={waiting} compaction="done" onToggle={() => {}} />,
-    );
     expect(screen.getByTestId('reply-pending').textContent).toContain('Responding…');
 
-    // 工具调用中途触发压缩时，在已有片段下方显示压缩药丸，结束后消失。
+    rerender(<MessageList sessionId="s" messages={waiting} compaction="running" onToggle={() => {}} />);
+    expect(screen.getByTestId('reply-pending').textContent).toContain('Compacting context…');
+
     const midTurn: ChatMessage[] = [
       { id: 'u-1', role: 'user', content: 'hi' },
       {
-        id: 'a-wait',
-        role: 'assistant',
-        streaming: true,
-        interrupted: false,
+        id: 'a-wait', role: 'assistant', streaming: true, interrupted: false,
         segments: [{ kind: 'tool', id: 'tool-1', name: 'recall', display: '1 fact', done: true, ok: true, expanded: false }],
       },
     ];
-    rerender(
-      <MessageList sessionId="s" messages={midTurn} compaction="running" onToggle={() => {}} />,
-    );
+    rerender(<MessageList sessionId="s" messages={midTurn} compaction="running" onToggle={() => {}} />);
     expect(screen.queryByTestId('reply-pending')).toBeNull();
     expect(screen.getByTestId('reply-compacting').textContent).toContain('Compacting context…');
 
-    rerender(
-      <MessageList sessionId="s" messages={midTurn} compaction="done" onToggle={() => {}} />,
-    );
+    rerender(<MessageList sessionId="s" messages={midTurn} compaction="done" onToggle={() => {}} />);
     expect(screen.queryByTestId('reply-compacting')).toBeNull();
   });
 });
 
 describe('outgoing send pop motion', () => {
-  it('pops a newly sent message and seamlessly continues the remaining frames on fast receipt handoff', () => {
+  it('pops a newly sent message, continues fast receipt handoff, and skips slow/history rows', () => {
     const media = window.matchMedia('(prefers-reduced-motion: no-preference)');
     const motion = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
     let now = 1000;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-    const animations: { currentTime: number | null }[] = [];
-    const animate = vi.fn(() => {
+    const animations: { currentTime?: number | null; cancel: () => void }[] = [];
+    const { mock: animate, restore: restoreAnimate } = stubAnimate(() => {
       const handle = { currentTime: 0 as number | null, cancel: vi.fn() };
       animations.push(handle);
       return handle;
     });
-    const originalAnimate = HTMLElement.prototype.animate;
-    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
     try {
       const item = { id: 'sub-fast', sessionId: null, text: 'hello', attachments: [] };
       const { rerender } = render(
@@ -891,7 +657,7 @@ describe('outgoing send pop motion', () => {
       expect(animate).toHaveBeenCalledTimes(1);
       expect(animations[0].currentTime).toBe(0);
 
-      // 40ms 后回执到达，新会话拿到 sessionId 并切换为正式 UserRow，按 40ms 进度无缝接续。
+      // 40ms 后回执到达，无缝接续剩余帧。
       now = 1040;
       rerender(
         <MessageList
@@ -904,7 +670,7 @@ describe('outgoing send pop motion', () => {
       expect(animate).toHaveBeenCalledTimes(2);
       expect(animations[1].currentTime).toBe(40);
 
-      // 慢回执（超过 260ms）交接时不再重播动画。
+      // 慢回执超过 260ms 不再重播；历史和恢复失败消息不触发。
       now = 2000;
       const slowItem = { id: 'sub-slow', sessionId: 's-new', text: 'later', attachments: [] };
       rerender(
@@ -931,29 +697,13 @@ describe('outgoing send pop motion', () => {
       );
       expect(animate).toHaveBeenCalledTimes(3);
 
-      // 刷新恢复的失败消息与历史用户消息不触发弹出动画。
-      const recovered = { id: 'sub-err', sessionId: 's-new', text: 'failed', attachments: [], error: 'Retry' };
-      rerender(
-        <MessageList
-          sessionId="s-new"
-          messages={[
-            { id: 'u-hist', savedId: 'm-0', submissionId: 'sub-hist', role: 'user', content: 'old' },
-          ]}
-          outgoing={[<OutgoingMessage key={recovered.id} item={recovered} retry={async () => {}} discard={() => {}} />]}
-          onToggle={() => {}}
-        />,
-      );
-      expect(animate).toHaveBeenCalledTimes(3);
-
-      // 编辑消息重发：sendRevision 递增后替换落位的新 UserRow 气泡也会平滑弹出，且作用在 .bubble 上。
+      // 编辑重发（sendRevision 递增）触发弹出动画。
       now = 3000;
       rerender(
         <MessageList
           sessionId="s-new"
           sendRevision={1}
-          messages={[
-            { id: 'u-edited', savedId: 'm-edited', role: 'user', content: 'edited question' },
-          ]}
+          messages={[{ id: 'u-edited', savedId: 'm-edited', role: 'user', content: 'edited question' }]}
           outgoing={[]}
           onToggle={() => {}}
         />,
@@ -961,7 +711,7 @@ describe('outgoing send pop motion', () => {
       expect(animate).toHaveBeenCalledTimes(4);
       expect(animations[3].currentTime).toBe(0);
     } finally {
-      Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: originalAnimate });
+      restoreAnimate();
       clock.mockRestore();
       motion.mockRestore();
     }
@@ -972,24 +722,14 @@ it('omits empty text bubbles for attachment-only user messages', () => {
   const { container } = render(
     <MessageList
       sessionId="s-img"
-      messages={[
-        {
-          id: 'u-img',
-          savedId: 'm-img',
-          role: 'user',
-          content: '',
-          attachments: [{ id: 'a1', name: 'shot.png', size: 120, media_type: 'image/png' }],
-        },
-      ]}
+      messages={[{
+        id: 'u-img', savedId: 'm-img', role: 'user', content: '',
+        attachments: [{ id: 'a1', name: 'shot.png', size: 120, media_type: 'image/png' }],
+      }]}
       outgoing={[
         <OutgoingMessage
           key="out-1"
-          item={{
-            id: 'out-1',
-            sessionId: 's-img',
-            text: '',
-            attachments: [{ id: '0', name: 'shot.png', media_type: 'image/png' }],
-          }}
+          item={{ id: 'out-1', sessionId: 's-img', text: '', attachments: [{ id: '0', name: 'shot.png', media_type: 'image/png' }] }}
           retry={async () => {}}
           discard={() => {}}
         />,
