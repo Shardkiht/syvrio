@@ -35,19 +35,6 @@ def _json(payload: dict, status: int = 200) -> httpx.Response:
     return httpx.Response(status, json=payload)
 
 
-def test_searxng_keyword_provider_ignores_objective():
-    seen: dict = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["params"] = dict(request.url.params)
-        return _json({"results": []})
-
-    _provider(handler).search(
-        SearchQuery("Spring Boot", objective="Which Java version is required?")
-    )
-    assert seen["params"]["q"] == "Spring Boot"
-
-
 def test_success_maps_fields_and_keeps_provider_separate_from_engine():
     seen: dict = {}
 
@@ -76,8 +63,15 @@ def test_success_maps_fields_and_keeps_provider_separate_from_engine():
         )
 
     results = _provider(handler).search(
-        SearchQuery("Spring Boot", limit=5, lang="zh-CN", freshness="week")
+        SearchQuery(
+            "Spring Boot",
+            objective="Which Java version is required?",
+            limit=5,
+            lang="zh-CN",
+            freshness="week",
+        )
     )
+    # 关键词供应商忽略 objective，只发关键词。
     assert seen["params"]["q"] == "Spring Boot"
     assert seen["params"]["format"] == "json"
     assert seen["params"]["language"] == "zh-CN"
@@ -94,11 +88,9 @@ def test_success_maps_fields_and_keeps_provider_separate_from_engine():
     assert results[1].provider == "searxng"
 
 
-def test_empty_results_are_normal_not_error():
+def test_empty_and_invalid_records_are_filtered_and_deduplicated():
     assert _provider(lambda request: _json({"results": []})).search(SearchQuery("nothing")) == []
 
-
-def test_invalid_records_are_filtered_and_title_falls_back_to_url():
     payload = {
         "results": [
             {"title": "", "url": "https://example.com/no-title", "content": "ok"},
@@ -111,39 +103,23 @@ def test_invalid_records_are_filtered_and_title_falls_back_to_url():
                 "url": "https://example.com/long",
                 "content": "c" * 800,
             },
+            {
+                "title": "dup",
+                "url": "https://www.example.com/no-title/?utm_source=bing",
+                "content": "d",
+            },
+            {"title": "other", "url": "https://example.com/long?page=2", "content": "e"},
         ]
     }
     results = _provider(lambda request: _json(payload)).search(SearchQuery("q"))
     assert [item.url for item in results] == [
         "https://example.com/no-title",
         "https://example.com/long",
+        "https://example.com/long?page=2",
     ]
     assert results[0].title == "https://example.com/no-title"
     assert results[1].title == "t" * 400
     assert results[1].snippet == "c" * 800
-
-
-def test_internal_duplicate_urls_are_merged_with_shared_normalization():
-    payload = {
-        "results": [
-            {
-                "title": "first",
-                "url": "https://www.example.com/page/?utm_source=bing",
-                "content": "a",
-            },
-            {
-                "title": "second",
-                "url": "https://example.com/page?utm_medium=social",
-                "content": "b",
-            },
-            {"title": "other", "url": "https://example.com/page?page=2", "content": "c"},
-        ]
-    }
-    results = _provider(lambda request: _json(payload)).search(SearchQuery("q"))
-    assert [item.url for item in results] == [
-        "https://www.example.com/page/?utm_source=bing",
-        "https://example.com/page?page=2",
-    ]
 
 
 @pytest.mark.parametrize(
@@ -199,19 +175,20 @@ def test_http_error_classification(status, kind):
     assert caught.value.kind is kind
 
 
-def test_timeout_and_connection_errors_are_classified():
-    def slow(request):
-        raise httpx.ReadTimeout("slow", request=request)
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (httpx.ReadTimeout, ProviderErrorKind.TIMEOUT),
+        (httpx.ConnectError, ProviderErrorKind.NETWORK),
+    ],
+)
+def test_transport_errors_are_classified(error, kind):
+    def failing(request):
+        raise error("boom", request=request)
 
-    def refused(request):
-        raise httpx.ConnectError("refused", request=request)
-
-    with pytest.raises(ProviderError) as timeout:
-        _provider(slow).search(SearchQuery("q"))
-    assert timeout.value.kind is ProviderErrorKind.TIMEOUT
-    with pytest.raises(ProviderError) as network:
-        _provider(refused).search(SearchQuery("q"))
-    assert network.value.kind is ProviderErrorKind.NETWORK
+    with pytest.raises(ProviderError) as caught:
+        _provider(failing).search(SearchQuery("q"))
+    assert caught.value.kind is kind
 
 
 def test_non_json_and_oversized_responses_fail_loudly():
@@ -230,7 +207,7 @@ def test_non_json_and_oversized_responses_fail_loudly():
     assert "MiB" in oversized.value.detail
 
 
-def test_partial_engine_failures_are_kept_as_diagnostics():
+def test_partial_engine_failures_and_all_unresponsive_handling():
     payload = {
         "results": [{"title": "ok", "url": "https://example.com/a", "content": "x"}],
         "unresponsive_engines": [
@@ -245,11 +222,9 @@ def test_partial_engine_failures_are_kept_as_diagnostics():
         ("duckduckgo", "rate_limit"),
     ]
 
-
-def test_all_engines_unresponsive_with_no_results_is_an_error():
-    payload = {"results": [], "unresponsive_engines": [["bing", "timeout"]]}
+    empty = {"results": [], "unresponsive_engines": [["bing", "timeout"]]}
     with pytest.raises(ProviderError) as caught:
-        _provider(lambda request: _json(payload)).search(SearchQuery("q"))
+        _provider(lambda request: _json(empty)).search(SearchQuery("q"))
     assert caught.value.kind is ProviderErrorKind.TIMEOUT
     assert "bing" in caught.value.detail
 

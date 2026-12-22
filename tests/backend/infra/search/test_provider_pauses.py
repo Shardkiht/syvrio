@@ -9,8 +9,11 @@ from contextlib import closing
 import httpx
 import pytest
 
+from syvrio.backend.infra import config as config_module
+from syvrio.backend.infra.observability import diagnostics
 from syvrio.backend.infra.persistence.database import database_path, transaction
 from syvrio.backend.infra.persistence.paths import vault_paths
+from syvrio.backend.modules.chat.service.tools import build_tools
 from syvrio.backend.modules.search.models import (
     FetchResult,
     ProviderError,
@@ -18,9 +21,14 @@ from syvrio.backend.modules.search.models import (
     SearchQuery,
     SearchResult,
 )
+from syvrio.backend.modules.search.repo.cache import SearchCache
 from syvrio.backend.modules.search.repo.pauses import ProviderPauses
+from syvrio.backend.modules.search.service import fetch_router as fetch_module
+from syvrio.backend.modules.search.service import router as search_module
 from syvrio.backend.modules.search.service.fetch_router import FetchRouter
-from syvrio.backend.modules.search.service.router import SearchRouter
+from syvrio.backend.modules.search.service.providers.anysearch import AnySearchProvider
+from syvrio.backend.modules.search.service.router import SearchRouter, build_search_router
+from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.search
 
@@ -32,27 +40,21 @@ def public_test_dns(monkeypatch):
     )
 
 
-class _SearchProvider:
-    def __init__(self, name: str, results=None, error: Exception | None = None):
+class _Provider:
+    """同时可作搜索与抓取供应商，按配置的 error/results 返回。"""
+
+    def __init__(self, name: str, *, capabilities=("search",), results=None, error=None):
         self.name = name
-        self.capabilities = {"search"}
+        self.capabilities = set(capabilities)
         self.results = list(results or [])
         self.error = error
-        self.calls: list[SearchQuery] = []
+        self.calls: list = []
 
     def search(self, query):
         self.calls.append(query)
         if self.error is not None:
             raise self.error
         return list(self.results)
-
-
-class _FetchProvider:
-    def __init__(self, name: str, error: Exception | None = None):
-        self.name = name
-        self.capabilities = {"fetch"}
-        self.error = error
-        self.calls: list[str] = []
 
     def fetch(self, query):
         self.calls.append(query.url)
@@ -63,12 +65,7 @@ class _FetchProvider:
 
 @pytest.mark.parametrize("name", ["exa", "tavily"])
 def test_normal_agent_fetch_uses_independent_config(service, monkeypatch, name):
-    from syvrio.backend.infra import config as config_module
-    from syvrio.backend.modules.chat.service.tools import build_tools
-    from syvrio.backend.modules.search.service import fetch_router as module
-    from syvrio.backend.modules.sessions.repo.store import SessionStore
-
-    provider = _FetchProvider(name)
+    provider = _Provider(name, capabilities=("fetch",))
     monkeypatch.setattr(config_module, "stored_key", lambda _: "synthetic-key")
     seen = []
 
@@ -76,7 +73,7 @@ def test_normal_agent_fetch_uses_independent_config(service, monkeypatch, name):
         seen.append((provider_name, timeout))
         return provider
 
-    monkeypatch.setattr(module, "_build_external_fetch_provider", build)
+    monkeypatch.setattr(fetch_module, "_build_external_fetch_provider", build)
     service.config.search.enabled = True
     service.config.search.providers = ["open_websearch"]
     service.config.search.timeout = 3
@@ -90,17 +87,13 @@ def test_normal_agent_fetch_uses_independent_config(service, monkeypatch, name):
 
 
 def test_search_and_fetch_share_credential_reads_only_within_registration(service, monkeypatch):
-    from syvrio.backend.infra import config
-    from syvrio.backend.modules.chat.service.tools import build_tools
-    from syvrio.backend.modules.sessions.repo.store import SessionStore
-
     names = []
 
     def read(name):
         names.append(name)
         return "synthetic-value"
 
-    monkeypatch.setattr(config, "stored_key", read)
+    monkeypatch.setattr(config_module, "stored_key", read)
     service.config.search.enabled = True
     service.config.search.providers = service.config.fetch.providers = ["exa", "tavily"]
     session = SessionStore(service.config.vault).create()
@@ -112,12 +105,7 @@ def test_search_and_fetch_share_credential_reads_only_within_registration(servic
 
 
 def test_build_tools_official_pause_shared_across_search_fetch(service, monkeypatch):
-    from syvrio.backend.modules.chat.service.tools import build_tools
-    from syvrio.backend.modules.search.service import fetch_router as fetch_module
-    from syvrio.backend.modules.search.service import router as search_module
-    from syvrio.backend.modules.sessions.repo.store import SessionStore
-
-    search = _SearchProvider(
+    search = _Provider(
         "exa",
         error=ProviderError(
             "exa",
@@ -127,10 +115,10 @@ def test_build_tools_official_pause_shared_across_search_fetch(service, monkeypa
             pause_reason="NO_MORE_CREDITS",
         ),
     )
-    fallback = _SearchProvider(
-        "fallback", [SearchResult("Synthetic entity", "https://example.com", "")]
+    fallback = _Provider(
+        "fallback", results=[SearchResult("Synthetic entity", "https://example.com", "")]
     )
-    fetch = _FetchProvider("exa")
+    fetch = _Provider("exa", capabilities=("fetch",))
     monkeypatch.setattr(
         search_module,
         "build_registry",
@@ -145,8 +133,6 @@ def test_build_tools_official_pause_shared_across_search_fetch(service, monkeypa
     assert len(search.calls) == 1 and len(fallback.calls) == 1
     assert not tools.execute("fetch_web", {"url": "https://example.com"}).ok
     assert not fetch.calls
-    from syvrio.backend.modules.search.service.router import build_search_router
-
     rebuilt = build_search_router(service.config.search, service.config.vault)
     outcome = rebuilt.search(SearchQuery("Synthetic entity", providers=("exa",), strategy="strict"))
     assert not outcome.results and outcome.failed[0].kind == "quota"
@@ -156,10 +142,10 @@ def test_build_tools_official_pause_shared_across_search_fetch(service, monkeypa
 def test_success_and_transient_failures_do_not_write_usage(tmp_path):
     paths = vault_paths(tmp_path / "vault")
     pauses = ProviderPauses(paths)
-    provider = _SearchProvider(
-        "demo", [SearchResult("Synthetic entity", "https://example.com", "")]
+    provider = _Provider(
+        "demo", results=[SearchResult("Synthetic entity", "https://example.com", "")]
     )
-    fetch = _FetchProvider("demo")
+    fetch = _Provider("demo", capabilities=("fetch",))
     search_router = SearchRouter({"demo": provider}, provider_pauses=pauses)
     fetch_router = FetchRouter({"demo": fetch}, provider_pauses=pauses)
     with transaction(paths):
@@ -220,10 +206,6 @@ def test_pause_and_resume_rollback_with_vault_transaction(tmp_path):
     [("anysearch", "anysearch"), ("synthetic-unlisted-provider", "unknown")],
 )
 def test_quota_reported_on_fallback_and_skip_but_not_cache_hit(tmp_path, name, logged_name):
-    from syvrio.backend.infra.observability import diagnostics
-    from syvrio.backend.modules.search.repo.cache import SearchCache
-    from syvrio.backend.modules.search.service.providers.anysearch import AnySearchProvider
-
     paths = vault_paths(tmp_path / "vault")
     pauses = ProviderPauses(paths)
     private = "synthetic-credential-sentinel"
@@ -236,8 +218,8 @@ def test_quota_reported_on_fallback_and_skip_but_not_cache_hit(tmp_path, name, l
     provider = AnySearchProvider(
         client_factory=lambda: httpx.Client(transport=httpx.MockTransport(upstream))
     )
-    fallback = _SearchProvider(
-        "backup", [SearchResult("Synthetic entity", "https://example.com/a", "")]
+    fallback = _Provider(
+        "backup", results=[SearchResult("Synthetic entity", "https://example.com/a", "")]
     )
     router = SearchRouter(
         {name: provider, "backup": fallback}, cache=SearchCache(paths, 60), provider_pauses=pauses
@@ -277,7 +259,7 @@ def test_quota_reported_on_fallback_and_skip_but_not_cache_hit(tmp_path, name, l
 def test_quota_without_reset_information_skips_remaining_engines_for_this_search(tmp_path):
     paths = vault_paths(tmp_path / "vault")
     pauses = ProviderPauses(paths)
-    provider = _SearchProvider("demo", error=ProviderError("demo", "quota", "HTTP 402"))
+    provider = _Provider("demo", error=ProviderError("demo", "quota", "HTTP 402"))
     provider.capabilities.add("engines")
     router = SearchRouter(
         {"demo": provider},
@@ -296,13 +278,13 @@ def test_quota_without_reset_information_skips_remaining_engines_for_this_search
 
 def test_fetch_official_pause_blocks_future_search(tmp_path):
     error = ProviderError("exa", "quota", "NO_MORE_CREDITS", pause_reason="NO_MORE_CREDITS")
-    fetch = _FetchProvider("exa", error=error)
+    fetch = _Provider("exa", capabilities=("fetch",), error=error)
     paths = vault_paths(tmp_path / "vault")
     router = FetchRouter({"exa": fetch}, provider_pauses=ProviderPauses(paths))
     with pytest.raises(ProviderError) as error:
         router.fetch("https://example.com/a")
     assert error.value.quota_exhausted == ["exa"]
-    search = _SearchProvider("exa")
+    search = _Provider("exa")
     other = SearchRouter({"exa": search}, provider_pauses=ProviderPauses(paths))
     result = other.search(SearchQuery("synthetic"))
     assert not search.calls

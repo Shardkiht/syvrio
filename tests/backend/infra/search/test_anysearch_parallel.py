@@ -34,7 +34,50 @@ def _response(payload: dict, status: int = 200) -> httpx.Response:
     return httpx.Response(status, json=payload)
 
 
-def test_anysearch_anonymous_keeps_query_and_maps_results():
+class FakeClient:
+    def __init__(self, result=None, error=None, record: dict | None = None):
+        self.result = result
+        self.error = error
+        self.record = record if record is not None else {}
+
+    async def __aenter__(self):
+        self.record["entered"] = True
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self.record["closed"] = True
+
+    async def call_tool(self, name, arguments, timeout=None, raise_on_error=True):
+        self.record.update(name=name, arguments=arguments, timeout=timeout)
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+def _parallel(result=None, error=None, record: dict | None = None):
+    record = record if record is not None else {}
+    provider = ParallelMcpProvider(
+        client_factory=lambda headers, timeout: (
+            record.update(headers=headers, client_timeout=timeout)
+            or FakeClient(result, error, record)
+        )
+    )
+    return provider, record
+
+
+def _structured(results: list[dict]) -> SimpleNamespace:
+    return SimpleNamespace(
+        is_error=False,
+        structured_content={"results": results},
+        content=[],
+    )
+
+
+# ---------- AnySearch ----------
+
+
+@pytest.mark.parametrize("api_key", ["", "sk-placeholder"])
+def test_anysearch_anonymous_and_key_modes_keep_query_and_map_results(api_key):
     seen: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -58,8 +101,8 @@ def test_anysearch_anonymous_keeps_query_and_maps_results():
             }
         )
 
-    results = _anysearch(handler).search(SearchQuery("Java 17 Spring Boot", limit=5))
-    assert seen["auth"] is None
+    results = _anysearch(handler, api_key).search(SearchQuery("Java 17 Spring Boot", limit=5))
+    assert seen["auth"] == (f"Bearer {api_key}" if api_key else None)
     assert seen["body"] == {
         "query": "Java 17 Spring Boot",
         "max_results": 5,
@@ -75,17 +118,6 @@ def test_anysearch_anonymous_keeps_query_and_maps_results():
             "anysearch",
         )
     ]
-
-
-def test_anysearch_key_uses_bearer():
-    seen: dict = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["auth"] = request.headers.get("authorization")
-        return _response({"code": 0, "data": {"results": []}})
-
-    assert _anysearch(handler, "sk-placeholder").search(SearchQuery("q")) == []
-    assert seen["auth"] == "Bearer sk-placeholder"
 
 
 def test_anysearch_keyword_provider_ignores_objective():
@@ -155,51 +187,11 @@ def test_anysearch_preserves_long_snippet():
     assert "未找到" not in outcome.hint
 
 
-class FakeClient:
-    def __init__(self, result=None, error=None, record: dict | None = None):
-        self.result = result
-        self.error = error
-        self.record = record if record is not None else {}
-
-    async def __aenter__(self):
-        self.record["entered"] = True
-        return self
-
-    async def __aexit__(self, exc_type, exc, tb):
-        self.record["closed"] = True
-
-    async def call_tool(self, name, arguments, timeout=None, raise_on_error=True):
-        self.record.update(name=name, arguments=arguments, timeout=timeout)
-        if self.error is not None:
-            raise self.error
-        return self.result
-
-
-def _parallel(result=None, error=None, record: dict | None = None):
-    record = record if record is not None else {}
-    provider = ParallelMcpProvider(
-        client_factory=lambda headers, timeout: (
-            record.update(headers=headers, client_timeout=timeout)
-            or FakeClient(result, error, record)
-        )
-    )
-    return provider, record
-
-
-def _structured(results: list[dict]) -> SimpleNamespace:
-    return SimpleNamespace(
-        is_error=False,
-        structured_content={"results": results},
-        content=[],
-    )
+# ---------- Parallel MCP ----------
 
 
 def test_parallel_anonymous_and_key_modes_share_one_path():
-    payload = _structured(
-        [
-            {"url": "https://example.com/a", "title": "A", "excerpts": ["one"]},
-        ]
-    )
+    payload = _structured([{"url": "https://example.com/a", "title": "A", "excerpts": ["one"]}])
     provider, record = _parallel(payload)
     assert provider.search(SearchQuery("Java 17"))[0].provider == "parallel_mcp"
     assert record["headers"] == {}
@@ -220,34 +212,27 @@ def test_parallel_anonymous_and_key_modes_share_one_path():
     assert record["headers"] == {"Authorization": "Bearer sk-placeholder"}
 
 
-def test_parallel_dual_uses_objective_for_objective_and_query_for_search_queries():
-    payload = _structured([{"url": "https://example.com/a", "title": "A", "excerpts": ["one"]}])
-    provider, record = _parallel(payload)
-
-    provider.search(
-        SearchQuery(
-            "java 17",
-            objective="  Which Java version does Spring Boot 3.5 require?  ",
-            context_terms=("Spring Boot", "Java"),
-        )
-    )
-
-    assert record["arguments"] == {
-        "objective": (
-            "Which Java version does Spring Boot 3.5 require? — context: Spring Boot, Java"
+@pytest.mark.parametrize(
+    ("objective", "context", "expected"),
+    [
+        (
+            "  Which Java version does Spring Boot 3.5 require?  ",
+            ("Spring Boot", "Java"),
+            "Which Java version does Spring Boot 3.5 require? — context: Spring Boot, Java",
         ),
-        "search_queries": ["java 17"],
-    }
-
-
-def test_parallel_dual_blank_objective_falls_back_to_query():
+        ("   ", ("Spring",), "java 17 — context: Spring"),
+    ],
+)
+def test_parallel_dual_uses_objective_for_objective_and_query_for_search_queries(
+    objective, context, expected
+):
     payload = _structured([{"url": "https://example.com/a", "title": "A", "excerpts": ["one"]}])
     provider, record = _parallel(payload)
 
-    provider.search(SearchQuery("java 17", objective="   ", context_terms=("Spring",)))
+    provider.search(SearchQuery("java 17", objective=objective, context_terms=context))
 
     assert record["arguments"] == {
-        "objective": "java 17 — context: Spring",
+        "objective": expected,
         "search_queries": ["java 17"],
     }
 
@@ -385,6 +370,9 @@ def test_parallel_uses_real_fastmcp_protocol_in_memory():
     results = provider.search(SearchQuery("synthetic query"))
     assert results[0].title == "MCP result"
     assert "synthetic query" in results[0].snippet
+
+
+# ---------- 注册与路由 ----------
 
 
 def test_optional_providers_register_without_keys(monkeypatch):

@@ -128,26 +128,25 @@ def test_removing_an_optional_key_keeps_the_provider_routed(tmp_path, name):
 @pytest.mark.parametrize("name", REQUIRED)
 def test_removing_a_required_key_drops_the_provider_from_routing(tmp_path, name):
     rig = Rig(tmp_path / name, ALL_KEYS, search=local_search(providers=[name]), fetch=(name,))
-
     update = rig.service.remove_key(name)
-
     assert CLOUD[name] not in rig.keys
     # 搜索至少留一家，由默认路由接上；抓取允许为空。
     assert (update.view.search_providers, update.view.fetch_providers) == (["open_websearch"], [])
     assert rig.saved == [SearchRouting(True, ["open_websearch"], [])]
     assert update.warm_daemon is False
 
-
-def test_removing_a_required_key_offers_to_warm_the_daemon_it_restores(tmp_path):
-    rig = Rig(
-        tmp_path,
+    # auto_start 开启时，默认路由让 open-websearch 第一次进入路由，应提示预热。
+    warm = Rig(
+        tmp_path / f"{name}-warm",
         ALL_KEYS,
-        search=local_search(providers=["tavily"], auto_start=True),
+        search=local_search(providers=[name], auto_start=True),
         fetch=(),
     )
-    update = rig.service.remove_key("tavily")
-    # 默认路由让 open-websearch 第一次进入路由，且配置允许自动启动。
-    assert (update.warm_daemon, rig.saved) == (True, [SearchRouting(True, ["open_websearch"], [])])
+    warm_update = warm.service.remove_key(name)
+    assert (warm_update.warm_daemon, warm.saved) == (
+        True,
+        [SearchRouting(True, ["open_websearch"], [])],
+    )
 
 
 def test_removing_a_key_keeps_search_disabled(tmp_path):
@@ -178,7 +177,7 @@ def test_removing_a_key_falls_back_to_the_default_routing_when_the_rest_is_unusa
     assert rig.saved == [SearchRouting(True, ["open_websearch"], ["open_websearch"])]
 
 
-def test_removing_the_key_of_an_unrouted_provider_only_touches_the_credential_store(tmp_path):
+def test_removing_an_unrouted_or_absent_key_only_touches_the_credential_store(tmp_path):
     rig = Rig(tmp_path, ALL_KEYS)
     update = rig.service.remove_key("exa")
     assert "EXA_API_KEY" not in rig.keys
@@ -188,11 +187,9 @@ def test_removing_the_key_of_an_unrouted_provider_only_touches_the_credential_st
     )
     assert (update.warm_daemon, rig.saved) == (False, [])
 
-
-def test_removing_an_absent_key_rewrites_nothing(tmp_path):
-    rig = Rig(tmp_path)
-    update = rig.service.remove_key("tavily")
-    assert (update.warm_daemon, rig.saved) == (False, [])
+    absent = Rig(tmp_path / "absent")
+    update = absent.service.remove_key("tavily")
+    assert (update.warm_daemon, absent.saved) == (False, [])
 
 
 @pytest.mark.parametrize("name", ["open_websearch", "searxng", "nope"])
@@ -214,7 +211,7 @@ def test_failed_key_delete_reports_the_fault_and_changes_nothing_else(tmp_path):
     assert rig.saved == []
 
 
-# ---------- 暂停恢复 ----------
+# ---------- 暂停恢复与额度刷新 ----------
 
 
 def test_resume_clears_the_pause_of_a_routed_provider(tmp_path):
@@ -227,13 +224,11 @@ def test_resume_clears_the_pause_of_a_routed_provider(tmp_path):
     assert rig.saved == []
 
 
-def test_resume_rejects_an_unknown_provider(tmp_path):
+@pytest.mark.parametrize("method", ["resume", "refresh_quota"])
+def test_unknown_provider_is_rejected(tmp_path, method):
     with pytest.raises(SearchSettingsError) as info:
-        Rig(tmp_path).service.resume("nope")
+        getattr(Rig(tmp_path).service, method)("nope")
     assert (info.value.reason, info.value.provider) == ("unknown_provider", "nope")
-
-
-# ---------- 额度刷新 ----------
 
 
 def test_reading_the_view_never_calls_an_official_quota_source(tmp_path):
@@ -256,12 +251,6 @@ def test_refresh_quota_calls_only_a_registered_official_source(tmp_path):
     # 没有登记官方接口的供应商：只回缓存，不访问上游。
     item = rig.service.refresh_quota("exa")
     assert (item.quota_supported, item.quota, source.calls) == (False, None, 1)
-
-
-def test_refresh_quota_rejects_an_unknown_provider(tmp_path):
-    with pytest.raises(SearchSettingsError) as info:
-        Rig(tmp_path).service.refresh_quota("nope")
-    assert (info.value.reason, info.value.provider) == ("unknown_provider", "nope")
 
 
 def test_refresh_quota_reports_an_upstream_fault_and_keeps_the_last_snapshot(tmp_path):

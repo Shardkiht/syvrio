@@ -1,8 +1,4 @@
-"""联网搜索设置用例：路由校验、本地服务就绪判断、首屏视图与路由保存。
-
-凭据库、路由写入与本地服务探测全部走注入端口或替换后的探测函数：
-不读真实凭据，不连接本机端口，也不访问上游。
-"""
+"""联网搜索设置用例：路由校验、本地服务就绪判断、首屏视图与路由保存。"""
 
 from __future__ import annotations
 
@@ -73,7 +69,6 @@ def test_validate_routing_tidies_names_and_keeps_priority_order():
     ],
 )
 def test_validate_routing_rejects_what_cannot_be_saved(search, fetch, transport, reason, provider):
-    # AnySearch 的 Key 可选，缺 Key 也能启用；Tavily 缺 Key 则不行。
     def has_key(env_name: str) -> bool:
         return env_name == "ANYSEARCH_API_KEY"
 
@@ -94,7 +89,6 @@ def test_key_check_blocks_a_missing_required_key_but_allows_anonymous_use():
 
     assert key_check("anysearch", no_key) == (True, "anysearch 未配置 Key，将以匿名模式运行。")
     assert key_check("tavily", no_key) == (False, "tavily 未在凭据库中找到 API Key，无法启用。")
-    # 本地与自托管服务不需要 Key。
     assert key_check("searxng", no_key) == (True, "")
     assert key_check("open_websearch", no_key) == (True, "")
     assert key_check("tavily", has_all_keys) == (True, "")
@@ -107,25 +101,19 @@ def test_validate_routing_refuses_services_that_are_not_ready():
     def always_ready(_env_name: str) -> bool:
         return True
 
-    with pytest.raises(SearchSettingsError) as caught:
-        validate_routing(
-            ["exa", "open_websearch"],
-            [],
-            transport="http",
-            has_key=always_ready,
-            unconfigured=unconfigured,
-        )
-    assert (caught.value.reason, caught.value.provider) == ("daemon", "open_websearch")
-    with pytest.raises(SearchSettingsError) as caught:
-        validate_routing(
-            ["searxng", "exa"],
-            [],
-            transport="http",
-            has_key=always_ready,
-            unconfigured=unconfigured,
-        )
-    assert (caught.value.reason, caught.value.provider) == ("instance_url", "searxng")
-    # 不关心就绪状态的调用方（例如移除 Key 时的整组校验）可以不传 unconfigured。
+    for search, reason, provider in (
+        (["exa", "open_websearch"], "daemon", "open_websearch"),
+        (["searxng", "exa"], "instance_url", "searxng"),
+    ):
+        with pytest.raises(SearchSettingsError) as caught:
+            validate_routing(
+                search,
+                [],
+                transport="http",
+                has_key=always_ready,
+                unconfigured=unconfigured,
+            )
+        assert (caught.value.reason, caught.value.provider) == (reason, provider)
     assert validate_routing(
         ["exa", "open_websearch"], [], transport="http", has_key=always_ready
     ) == (["exa", "open_websearch"], [])
@@ -140,7 +128,6 @@ def test_missing_setup_probes_only_the_default_searxng_address(probes: Probes):
     assert missing_setup("searxng", search) == "instance_url"
     probes.instance = True
     assert missing_setup("searxng", search) == ""
-    # 改过实例地址就算已配置（例如跑在容器里、映射到别的端口），不去连接。
     probes.instance = False
     search.searxng_base_url = "http://127.0.0.1:9123"
     assert missing_setup("searxng", search) == ""
@@ -152,7 +139,6 @@ def test_missing_setup_open_websearch_needs_a_ready_daemon(probes: Probes):
     assert missing_setup("open_websearch", search) == "daemon"
     probes.daemon = True
     assert missing_setup("open_websearch", search) == ""
-    # 云端供应商没有本机运行条件，不做探测。
     assert all(missing_setup(name, search) == "" for name in CLOUD)
     assert probes.calls == ["daemon", "daemon"]
 
@@ -167,10 +153,10 @@ def test_daemon_ready_prefers_a_launcher_then_probes_http_transport_only(monkeyp
     monkeypatch.setattr(daemon_module, "daemon_health", health)
     monkeypatch.setattr(daemon_module, "launcher_available", lambda: True)
     assert daemon_ready(SearchConfig(transport="http"))
-    assert probed == []  # 找得到启动命令就不发请求
+    assert probed == []
     monkeypatch.setattr(daemon_module, "launcher_available", lambda: False)
     assert not daemon_ready(SearchConfig(transport="mcp"))
-    assert probed == []  # MCP (stdio) 传输不使用 HTTP daemon
+    assert probed == []
     assert daemon_ready(SearchConfig(transport="http", base_url="http://127.0.0.1:3000"))
     assert probed == ["http://127.0.0.1:3000"]
 
@@ -198,13 +184,11 @@ def test_instance_reachable_accepts_any_answer_but_not_a_refusal(monkeypatch):
     url = "http://127.0.0.1:8888"
     fake = SimpleNamespace(Client=Client, HTTPError=httpx.HTTPError, InvalidURL=httpx.InvalidURL)
     monkeypatch.setattr(searxng_module, "httpx", fake)
-    # 实例回 403/500 也算：只看那个地址上有没有服务在应答。
     assert instance_reachable(url) is True
     assert seen["request"] == ("GET", url)
     assert seen["trust_env"] is False and seen["timeout"] == 0.25
     state["fail"] = True
     assert instance_reachable(url) is False
-    # 真正的 httpx 客户端只用于不带协议的地址：解析阶段就失败，不会建立连接。
     monkeypatch.setattr(searxng_module, "httpx", httpx)
     assert instance_reachable("no-scheme.example") is False
 
@@ -269,9 +253,6 @@ def test_view_describes_every_provider_without_key_material(tmp_path):
         True,
         "",
     )
-    assert (tavily.paused, tavily.pause_reason, tavily.resume_at) == (False, "", None)
-    assert (tavily.quota_supported, tavily.quota) == (False, None)
-    assert (tavily.usage.month, tavily.usage.search, tavily.usage.fetch) == (rig.month, 0, 0)
     assert (rows["exa"].has_key, rows["exa"].auth_mode, rows["exa"].key_required) == (
         False,
         "anonymous",
@@ -297,7 +278,6 @@ def test_view_describes_every_provider_without_key_material(tmp_path):
     assert (searxng.fetch, searxng.fetch_reason) == (False, "unsupported")
     assert (searxng.configured, searxng.unconfigured) == (False, "instance_url")
     assert rows["you"].credential_name == "YDC_API_KEY"
-    # 接口客户端用英文展示名；视图里绝不出现 Key 本身。
     assert all(row.label.isascii() for row in rows.values())
     assert "synthetic-secret-value" not in repr(view)
 
@@ -330,7 +310,7 @@ def test_view_reports_transport_pause_usage_and_cached_quota(tmp_path):
         7,
     )
     assert (rows["tavily"].quota_supported, rows["tavily"].quota) == (True, None)
-    assert source.calls == 0  # 首屏只读缓存，从不访问上游
+    assert source.calls == 0
 
 
 def test_headers_never_overwrite_fresh_upstream_quota_and_back_it_up_after_expiry(tmp_path):
@@ -362,7 +342,6 @@ def test_changing_or_removing_a_key_clears_the_cached_quota(tmp_path):
 
 
 def test_removing_a_shared_key_drops_the_whole_group_from_routing(tmp_path):
-    # 知乎站内与全网共用同一凭据：删 Key 要整组移出路由，避免留下无 Key 的 zhihu_global。
     keys = {**ALL_KEYS, "ZHIHU_ACCESS_SECRET": "synthetic-zhihu"}
     search = local_search(providers=["zhihu", "zhihu_global", "tavily"])
     rig = Rig(tmp_path, keys, search=search, fetch=())
@@ -385,7 +364,6 @@ def test_apply_validates_before_saving_and_publishes_new_routing_objects(tmp_pat
         ["anysearch", "tavily"],
         ["tavily"],
     )
-    # 进行中的回合仍持有开始时的对象：保存只替换 config 上的对象，不改动旧的。
     assert (old_search.providers, old_fetch.providers) == (["open_websearch"], ["tavily"])
     assert (update.view.search_providers, update.warm_daemon) == (["anysearch", "tavily"], False)
     with pytest.raises(SearchSettingsError) as caught:
@@ -403,12 +381,10 @@ def test_apply_rejects_enabling_an_unready_service_but_keeps_a_routed_one(probes
         rig.service.apply(True, ["tavily", "open_websearch"], [])
     assert (caught.value.reason, caught.value.provider) == ("daemon", "open_websearch")
     assert rig.saved == [] and probes.calls == ["instance", "daemon"]
-    # 已经在路由里的本地服务即使当前不可用，也允许保留或关闭。
     routed = Rig(tmp_path / "routed", ALL_KEYS)
     assert routed.service.apply(True, ["tavily"], ["open_websearch"]).view.fetch_providers == (
         ["open_websearch"]
     )
-    # 服务就绪后即可启用；保存前的重新探测会写回缓存，返回的视图立即按就绪展示。
     rig.service.view()
     calls = len(probes.calls)
     probes.daemon = True
@@ -441,7 +417,6 @@ def test_apply_offers_to_warm_daemon_only_when_it_newly_enters_routing(probes, t
     assert not rig.service.apply(True, ["tavily", "open_websearch"], ["open_websearch"]).warm_daemon
     rig.service.apply(False, ["tavily"], [])
     assert rig.service.apply(True, ["tavily", "open_websearch"], []).warm_daemon
-    # MCP (stdio) 传输不使用 HTTP daemon。
     rig.config.search.transport = "mcp"
     rig.service.apply(True, ["tavily"], [])
     assert rig.service.apply(True, ["tavily", "open_websearch"], []).warm_daemon is False

@@ -10,13 +10,14 @@ import json
 import httpx
 import pytest
 
-from syvrio.backend.infra.config import SearchConfig
+from syvrio.backend.infra.config import FetchConfig, SearchConfig
 from syvrio.backend.modules.search.models import (
     FetchQuery,
     ProviderError,
     ProviderErrorKind,
     SearchQuery,
 )
+from syvrio.backend.modules.search.service.fetch_router import build_fetch_registry
 from syvrio.backend.modules.search.service.http_client import JsonApiClient
 from syvrio.backend.modules.search.service.providers.exa import ExaFetchProvider, ExaSearchProvider
 from syvrio.backend.modules.search.service.providers.tavily import (
@@ -29,6 +30,7 @@ from syvrio.backend.modules.search.service.router import build_registry
 pytestmark = pytest.mark.search
 
 KEY = "test-key-placeholder"
+URL = "https://example.com/a"
 
 
 def mock_factory(handler) -> httpx.Client:
@@ -53,45 +55,31 @@ def capture(handler):
 # ---------- 卡 02：registry 最小扩展 ----------
 
 
-def test_registry_without_new_providers_keeps_old_behavior(monkeypatch):
-    config = SearchConfig()
-    registry = build_registry(config)
-    assert set(registry) == {"open_websearch"}
+def test_registry_gates_providers_by_key_and_ignores_unknown_names(isolate_llm_credentials):
+    assert set(build_registry(SearchConfig())) == {"open_websearch"}
+    assert set(build_registry(SearchConfig(providers=["open_websearch", "not_a_provider"]))) == {
+        "open_websearch"
+    }
 
+    # 环境变量不是凭据来源：未在凭据库登记时跳过外部供应商。
+    config = SearchConfig(providers=["open_websearch", "tavily"])
+    assert set(build_registry(config)) == {"open_websearch"}
 
-def test_registry_skips_external_provider_without_api_key(monkeypatch):
-    monkeypatch.setenv("TAVILY_API_KEY", KEY)
-    config = SearchConfig()
-    config.providers = ["open_websearch", "tavily"]
-    registry = build_registry(config)
-    assert set(registry) == {"open_websearch"}
-
-
-def test_registry_registers_external_provider_with_api_key(isolate_llm_credentials):
     isolate_llm_credentials["TAVILY_API_KEY"] = KEY
-    config = SearchConfig()
-    config.providers = ["tavily"]
-    registry = build_registry(config)
+    registry = build_registry(SearchConfig(providers=["tavily"]))
     assert set(registry) == {"tavily"}
     assert registry["tavily"].name == "tavily"
-
-
-def test_registry_ignores_unknown_provider_names(monkeypatch):
-    config = SearchConfig()
-    config.providers = ["open_websearch", "not_a_provider"]
-    assert set(build_registry(config)) == {"open_websearch"}
 
 
 # ---------- 卡 03：共用 HTTP 客户端 ----------
 
 
-def _client_with_status(status: int) -> JsonApiClient:
+def _client(handler, **kwargs) -> JsonApiClient:
     return JsonApiClient(
         "probe",
         "https://api.example.com",
-        client_factory=lambda: mock_factory(
-            lambda request: httpx.Response(status, json={"secret": "x"})
-        ),
+        client_factory=lambda: mock_factory(handler),
+        **kwargs,
     )
 
 
@@ -112,9 +100,10 @@ def _client_with_status(status: int) -> JsonApiClient:
         (418, ProviderErrorKind.BAD_RESPONSE),
     ],
 )
-def test_status_codes_map_to_failure_kinds(status, kind):
+def test_status_codes_map_to_failure_kinds_without_leaking_body(status, kind):
+    client = _client(lambda request: httpx.Response(status, json={"secret": "x"}))
     with pytest.raises(ProviderError) as caught:
-        _client_with_status(status).post_json("/x", {}, {})
+        client.post_json("/x", {}, {})
     assert caught.value.kind == kind
     # 不把上游响应体带进异常（可能包含不该进会话的内容）。
     assert "secret" not in caught.value.detail
@@ -122,47 +111,35 @@ def test_status_codes_map_to_failure_kinds(status, kind):
 
 @pytest.mark.parametrize("status", [200, 201, 204])
 def test_2xx_status_returned_as_success(status):
-    response = _client_with_status(status).post_json("/x", {}, {})
+    response = _client(lambda request: httpx.Response(status, json={})).post_json("/x", {}, {})
     assert response.status_code == status
 
 
 def test_api_key_never_appears_in_error_details():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={})
-
-    client = JsonApiClient(
-        "probe", "https://api.example.com", client_factory=lambda: mock_factory(handler)
-    )
+    client = _client(lambda request: httpx.Response(401, json={}))
     with pytest.raises(ProviderError) as caught:
         client.post_json("/x", {}, {"Authorization": f"Bearer {KEY}"})
-    assert KEY not in str(caught.value)
-    assert KEY not in caught.value.detail
+    assert KEY not in str(caught.value) and KEY not in caught.value.detail
 
 
-def test_network_and_timeout_errors_are_distinguished():
-    def failing_factory():
-        return mock_factory(lambda request: (_ for _ in ()).throw(httpx.ConnectError("boom")))
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (httpx.ConnectError, ProviderErrorKind.NETWORK),
+        (httpx.ReadTimeout, ProviderErrorKind.TIMEOUT),
+    ],
+)
+def test_network_and_timeout_errors_are_distinguished(error, kind):
+    def handler(request):
+        raise error("boom", request=request)
 
-    client = JsonApiClient("probe", "https://api.example.com", client_factory=failing_factory)
     with pytest.raises(ProviderError) as caught:
-        client.post_json("/x", {}, {})
-    assert caught.value.kind == ProviderErrorKind.NETWORK
-
-    def timeout_factory():
-        return mock_factory(lambda request: (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
-
-    client = JsonApiClient("probe", "https://api.example.com", client_factory=timeout_factory)
-    with pytest.raises(ProviderError) as caught:
-        client.post_json("/x", {}, {})
-    assert caught.value.kind == ProviderErrorKind.TIMEOUT
+        _client(handler).post_json("/x", {}, {})
+    assert caught.value.kind == kind
 
 
 def test_malformed_json_is_bad_response():
-    client = JsonApiClient(
-        "probe",
-        "https://api.example.com",
-        client_factory=lambda: mock_factory(lambda request: httpx.Response(200, text="not-json")),
-    )
+    client = _client(lambda request: httpx.Response(200, text="not-json"))
     with pytest.raises(ProviderError) as caught:
         client.parse_json(client.post_json("/x", {}, {}))
     assert caught.value.kind == ProviderErrorKind.BAD_RESPONSE
@@ -186,7 +163,7 @@ def test_tavily_request_shape_and_result_mapping():
                 "results": [
                     {
                         "title": "Tibo latest updates",
-                        "url": "https://example.com/a",
+                        "url": URL,
                         "content": "announcement body",
                         "score": 0.9,
                         "published_date": "2026-10-29",
@@ -198,7 +175,7 @@ def test_tavily_request_shape_and_result_mapping():
     )
     provider = make(TavilySearchProvider, sent)
     results = provider.search(SearchQuery("Tibo latest updates", limit=10))
-    assert [item.url for item in results] == ["https://example.com/a", "https://example.com/b"]
+    assert [item.url for item in results] == [URL, "https://example.com/b"]
     assert results[0].snippet == "announcement body"
     assert results[0].published == "2026-10-29"
     assert results[0].provider == "tavily"
@@ -217,24 +194,19 @@ def test_tavily_request_shape_and_result_mapping():
     assert requests[0].headers["authorization"] == f"Bearer {KEY}"
 
 
-def test_tavily_402_and_429_map_to_quota_and_rate_limit():
-    sent, _ = capture(lambda request: httpx.Response(402, json={}))
-    provider = make(TavilySearchProvider, sent)
-    with pytest.raises(ProviderError) as caught:
-        provider.search(SearchQuery("q"))
-    assert caught.value.kind == ProviderErrorKind.QUOTA
-
-    sent, _ = capture(lambda request: httpx.Response(429, json={}))
-    provider = make(TavilySearchProvider, sent)
-    with pytest.raises(ProviderError) as caught:
-        provider.search(SearchQuery("q"))
-    assert caught.value.kind == ProviderErrorKind.RATE_LIMIT
-
-
-def test_tavily_missing_results_is_empty():
-    sent, _ = capture(lambda request: httpx.Response(200, json={"response_time": 0.1}))
-    provider = make(TavilySearchProvider, sent)
-    assert provider.search(SearchQuery("q")) == []
+@pytest.mark.parametrize(
+    ("provider_cls", "payload"),
+    [
+        (TavilySearchProvider, {"response_time": 0.1}),
+        (TavilySearchProvider, {"results": []}),
+        (ExaSearchProvider, {"results": []}),
+        (YouSearchProvider, {"results": {}}),
+        (YouSearchProvider, {"results": {"web": []}}),
+    ],
+)
+def test_search_missing_results_is_empty(provider_cls, payload):
+    sent, _ = capture(lambda request: httpx.Response(200, json=payload))
+    assert make(provider_cls, sent).search(SearchQuery("q")) == []
 
 
 @pytest.mark.parametrize(
@@ -272,7 +244,7 @@ def test_exa_fixed_auto_request_and_snippet_fallback():
                 "results": [
                     {
                         "title": "Exa result",
-                        "url": "https://example.com/a",
+                        "url": URL,
                         "publishedDate": "2026-10-01",
                         "summary": "总结内容",
                     },
@@ -296,26 +268,10 @@ def test_exa_fixed_auto_request_and_snippet_fallback():
         "",
     ]
     assert results[0].published == "2026-10-01"
+    # 隐式正文抓取是额外计费项：请求体里不允许出现 contents/livecrawl 类参数。
     body = json.loads(requests[0].content)
     assert body == {"query": "Tibo latest updates", "type": "auto", "numResults": 10}
     assert requests[0].headers["x-api-key"] == KEY
-
-
-def test_exa_does_not_send_contents_or_crawl_parameters():
-    sent, requests = capture(lambda request: httpx.Response(200, json={"results": []}))
-    provider = make(ExaSearchProvider, sent)
-    provider.search(SearchQuery("q"))
-    body = json.loads(requests[0].content)
-    # 隐式正文抓取是额外计费项：请求体里不允许出现 contents/livecrawl 类参数。
-    assert set(body) == {"query", "type", "numResults"}
-
-
-def test_exa_403_maps_to_auth():
-    sent, _ = capture(lambda request: httpx.Response(403, json={}))
-    provider = make(ExaSearchProvider, sent)
-    with pytest.raises(ProviderError) as caught:
-        provider.search(SearchQuery("q"))
-    assert caught.value.kind == ProviderErrorKind.AUTH
 
 
 # ---------- 卡 07：You.com Search ----------
@@ -330,7 +286,7 @@ def test_you_request_header_and_web_mapping():
                     "web": [
                         {
                             "title": "Tibo news",
-                            "url": "https://example.com/a",
+                            "url": URL,
                             "description": "full description",
                         },
                         {
@@ -353,28 +309,11 @@ def test_you_request_header_and_web_mapping():
     request = requests[0]
     assert request.headers["x-api-key"] == KEY
     assert "authorization" not in request.headers
-    body = json.loads(request.content)
     # 不发送 livecrawl/extraction_mode 等会产生抓取计费的参数。
-    assert body == {"query": "Tibo latest news", "count": 10}
+    assert json.loads(request.content) == {"query": "Tibo latest news", "count": 10}
 
 
-def test_you_missing_web_section_is_empty():
-    sent, _ = capture(lambda request: httpx.Response(200, json={"results": {}}))
-    provider = make(YouSearchProvider, sent)
-    assert provider.search(SearchQuery("q")) == []
-
-
-def test_you_401_maps_to_auth():
-    sent, _ = capture(
-        lambda request: httpx.Response(401, json={"message": "Missing Authentication Token"})
-    )
-    provider = make(YouSearchProvider, sent)
-    with pytest.raises(ProviderError) as caught:
-        provider.search(SearchQuery("q"))
-    assert caught.value.kind == ProviderErrorKind.AUTH
-
-
-# ---------- 卡 10A：Tavily Extract ----------
+# ---------- 卡 10A/B/C：Fetch 适配 ----------
 
 
 def test_tavily_fetch_request_and_mapping():
@@ -382,78 +321,119 @@ def test_tavily_fetch_request_and_mapping():
         lambda request: httpx.Response(
             200,
             json={
-                "results": [{"url": "https://example.com/a", "raw_content": "正文内容" * 10}],
+                "results": [{"url": URL, "raw_content": "正文内容" * 10}],
                 "failed_results": [],
             },
         )
     )
     provider = make(TavilyFetchProvider, sent)
-    result = provider.fetch(FetchQuery("https://example.com/a", 4000))
+    result = provider.fetch(FetchQuery(URL, 4000))
 
     request = requests[0]
     assert request.url.path == "/extract"
     assert request.headers["authorization"] == f"Bearer {KEY}"
-    assert json.loads(request.content) == {"urls": ["https://example.com/a"]}
-    assert result.url == "https://example.com/a"
-    assert result.final_url == "https://example.com/a"
-    assert result.content == "正文内容" * 10
-    assert result.truncated is False
-
-
-def test_tavily_fetch_truncates_to_max_chars():
-    sent, _ = capture(
-        lambda request: httpx.Response(
-            200,
-            json={"results": [{"url": "https://example.com/a", "raw_content": "x" * 500}]},
-        )
+    assert json.loads(request.content) == {"urls": [URL]}
+    assert (result.url, result.final_url, result.content, result.truncated) == (
+        URL,
+        URL,
+        "正文内容" * 10,
+        False,
     )
-    provider = make(TavilyFetchProvider, sent)
-    result = provider.fetch(FetchQuery("https://example.com/a", 100))
-    assert result.content == "x" * 100
-    assert result.truncated is True
 
 
-def test_tavily_fetch_empty_results_reports_failed_reason():
+def test_tavily_fetch_empty_results_reports_failed_reason_without_key():
     sent, _ = capture(
         lambda request: httpx.Response(
             200,
             json={
                 "results": [],
-                "failed_results": [{"url": "https://example.com/a", "error": "blocked"}],
+                "failed_results": [{"url": URL, "error": "blocked"}],
             },
         )
     )
     provider = make(TavilyFetchProvider, sent)
     with pytest.raises(ProviderError) as caught:
-        provider.fetch(FetchQuery("https://example.com/a", 4000))
+        provider.fetch(FetchQuery(URL, 4000))
     assert caught.value.kind == ProviderErrorKind.BAD_RESPONSE
-    assert "blocked" in caught.value.detail
-    assert KEY not in caught.value.detail
+    assert "blocked" in caught.value.detail and KEY not in caught.value.detail
 
 
-def test_tavily_fetch_missing_raw_content_is_error():
-    sent, _ = capture(
+def test_exa_fetch_request_and_mapping():
+    sent, requests = capture(
         lambda request: httpx.Response(
-            200, json={"results": [{"url": "https://example.com/a", "raw_content": ""}]}
+            200,
+            json={
+                "results": [{"title": "Example Page", "url": URL, "text": "正文内容" * 10}],
+                "statuses": [{"id": URL, "status": "success"}],
+            },
         )
     )
-    provider = make(TavilyFetchProvider, sent)
-    with pytest.raises(ProviderError, match="未返回正文"):
-        provider.fetch(FetchQuery("https://example.com/a", 4000))
+    provider = make(ExaFetchProvider, sent)
+    result = provider.fetch(FetchQuery(URL, 4000))
+
+    request = requests[0]
+    assert request.url.path == "/contents"
+    assert request.headers["x-api-key"] == KEY
+    # 不请求 summary/highlights/livecrawl 等付费附加项。
+    assert json.loads(request.content) == {"urls": [URL], "text": True}
+    assert result.title == "Example Page"
+    assert result.final_url == URL
+    assert result.content == "正文内容" * 10
+    assert result.truncated is False
 
 
-def test_tavily_fetch_429_maps_to_rate_limit():
-    sent, _ = capture(lambda request: httpx.Response(429, json={}))
-    provider = make(TavilyFetchProvider, sent)
+def test_you_fetch_request_and_mapping():
+    sent, requests = capture(
+        lambda request: httpx.Response(
+            200,
+            json=[{"url": URL, "title": "Example Page", "markdown": "正文内容" * 10}],
+        )
+    )
+    provider = make(YouFetchProvider, sent)
+    result = provider.fetch(FetchQuery(URL, 4000))
+
+    request = requests[0]
+    assert request.url.path == "/v1/contents"
+    assert request.headers["x-api-key"] == KEY
+    # 不启用 livecrawl，也不请求 html 格式。
+    assert json.loads(request.content) == {"urls": [URL], "formats": ["markdown"]}
+    assert result.title == "Example Page"
+    assert result.final_url == URL
+    assert result.content == "正文内容" * 10
+    assert result.truncated is False
+
+
+@pytest.mark.parametrize(
+    ("provider_cls", "response"),
+    [
+        (TavilyFetchProvider, lambda text: {"results": [{"url": URL, "raw_content": text}]}),
+        (ExaFetchProvider, lambda text: {"results": [{"url": URL, "text": text}]}),
+        (YouFetchProvider, lambda text: [{"url": URL, "markdown": text}]),
+    ],
+)
+def test_fetch_truncates_to_max_chars(provider_cls, response):
+    sent, _ = capture(lambda request: httpx.Response(200, json=response("x" * 500)))
+    result = make(provider_cls, sent).fetch(FetchQuery(URL, 100))
+    assert result.content == "x" * 100 and result.truncated is True
+
+
+@pytest.mark.parametrize(
+    ("provider_cls", "response"),
+    [
+        (TavilyFetchProvider, {"results": [{"url": URL, "raw_content": ""}]}),
+        (ExaFetchProvider, {"results": []}),
+        (ExaFetchProvider, {"results": [{"url": URL, "text": ""}]}),
+        (YouFetchProvider, [{"url": URL, "markdown": ""}]),
+    ],
+)
+def test_fetch_missing_content_is_error(provider_cls, response):
+    sent, _ = capture(lambda request: httpx.Response(200, json=response))
     with pytest.raises(ProviderError) as caught:
-        provider.fetch(FetchQuery("https://example.com/a", 4000))
-    assert caught.value.kind == ProviderErrorKind.RATE_LIMIT
+        make(provider_cls, sent).fetch(FetchQuery(URL, 4000))
+    assert caught.value.kind == ProviderErrorKind.BAD_RESPONSE
 
 
-def test_fetch_registry_registers_tavily_with_api_key(isolate_llm_credentials):
-    from syvrio.backend.infra.config import FetchConfig
-    from syvrio.backend.modules.search.service.fetch_router import build_fetch_registry
-
+def test_fetch_registry_registers_tavily_only_with_api_key(isolate_llm_credentials):
     isolate_llm_credentials["TAVILY_API_KEY"] = KEY
     registry = build_fetch_registry(FetchConfig(providers=["tavily"]), SearchConfig())
     assert "tavily" in registry
@@ -462,156 +442,3 @@ def test_fetch_registry_registers_tavily_with_api_key(isolate_llm_credentials):
     del isolate_llm_credentials["TAVILY_API_KEY"]
     registry = build_fetch_registry(FetchConfig(providers=["tavily"]), SearchConfig())
     assert "tavily" not in registry
-
-
-# ---------- 卡 10B：Exa Contents ----------
-
-
-def test_exa_fetch_request_and_mapping():
-    sent, requests = capture(
-        lambda request: httpx.Response(
-            200,
-            json={
-                "results": [
-                    {
-                        "title": "Example Page",
-                        "url": "https://example.com/a",
-                        "text": "正文内容" * 10,
-                    }
-                ],
-                "statuses": [{"id": "https://example.com/a", "status": "success"}],
-            },
-        )
-    )
-    provider = make(ExaFetchProvider, sent)
-    result = provider.fetch(FetchQuery("https://example.com/a", 4000))
-
-    request = requests[0]
-    assert request.url.path == "/contents"
-    assert request.headers["x-api-key"] == KEY
-    body = json.loads(request.content)
-    assert body == {"urls": ["https://example.com/a"], "text": True}
-    assert result.title == "Example Page"
-    assert result.final_url == "https://example.com/a"
-    assert result.content == "正文内容" * 10
-    assert result.truncated is False
-
-
-def test_exa_fetch_does_not_request_paid_extras():
-    sent, requests = capture(
-        lambda request: httpx.Response(
-            200, json={"results": [{"url": "https://example.com/a", "text": "t"}]}
-        )
-    )
-    provider = make(ExaFetchProvider, sent)
-    provider.fetch(FetchQuery("https://example.com/a", 4000))
-    body = json.loads(requests[0].content)
-    assert "summary" not in body and "highlights" not in body and "livecrawl" not in body
-
-
-def test_exa_fetch_truncates_to_max_chars():
-    sent, _ = capture(
-        lambda request: httpx.Response(
-            200, json={"results": [{"url": "https://example.com/a", "text": "x" * 500}]}
-        )
-    )
-    provider = make(ExaFetchProvider, sent)
-    result = provider.fetch(FetchQuery("https://example.com/a", 100))
-    assert result.content == "x" * 100 and result.truncated is True
-
-
-def test_exa_fetch_empty_results_is_error():
-    sent, _ = capture(lambda request: httpx.Response(200, json={"results": []}))
-    provider = make(ExaFetchProvider, sent)
-    with pytest.raises(ProviderError, match="结果为空"):
-        provider.fetch(FetchQuery("https://example.com/a", 4000))
-
-
-def test_exa_fetch_missing_text_is_error():
-    sent, _ = capture(
-        lambda request: httpx.Response(
-            200, json={"results": [{"url": "https://example.com/a", "text": ""}]}
-        )
-    )
-    provider = make(ExaFetchProvider, sent)
-    with pytest.raises(ProviderError, match="The response did not include content"):
-        provider.fetch(FetchQuery("https://example.com/a", 4000))
-
-
-def test_exa_fetch_403_maps_to_auth():
-    sent, _ = capture(lambda request: httpx.Response(403, json={}))
-    provider = make(ExaFetchProvider, sent)
-    with pytest.raises(ProviderError) as caught:
-        provider.fetch(FetchQuery("https://example.com/a", 4000))
-    assert caught.value.kind == ProviderErrorKind.AUTH
-
-
-# ---------- 卡 10C：You.com Contents ----------
-
-
-def test_you_fetch_request_and_mapping():
-    sent, requests = capture(
-        lambda request: httpx.Response(
-            200,
-            json=[
-                {
-                    "url": "https://example.com/a",
-                    "title": "Example Page",
-                    "markdown": "正文内容" * 10,
-                }
-            ],
-        )
-    )
-    provider = make(YouFetchProvider, sent)
-    result = provider.fetch(FetchQuery("https://example.com/a", 4000))
-
-    request = requests[0]
-    assert request.url.path == "/v1/contents"
-    assert request.headers["x-api-key"] == KEY
-    body = json.loads(request.content)
-    assert body == {"urls": ["https://example.com/a"], "formats": ["markdown"]}
-    assert result.title == "Example Page"
-    assert result.final_url == "https://example.com/a"
-    assert result.content == "正文内容" * 10
-    assert result.truncated is False
-
-
-def test_you_fetch_does_not_enable_livecrawl():
-    sent, requests = capture(
-        lambda request: httpx.Response(
-            200, json=[{"url": "https://example.com/a", "markdown": "t"}]
-        )
-    )
-    provider = make(YouFetchProvider, sent)
-    provider.fetch(FetchQuery("https://example.com/a", 4000))
-    body = json.loads(requests[0].content)
-    assert "livecrawl" not in body and "html" not in body["formats"]
-
-
-def test_you_fetch_truncates_to_max_chars():
-    sent, _ = capture(
-        lambda request: httpx.Response(
-            200, json=[{"url": "https://example.com/a", "markdown": "x" * 500}]
-        )
-    )
-    provider = make(YouFetchProvider, sent)
-    result = provider.fetch(FetchQuery("https://example.com/a", 100))
-    assert result.content == "x" * 100 and result.truncated is True
-
-
-def test_you_fetch_missing_markdown_is_error():
-    sent, _ = capture(
-        lambda request: httpx.Response(200, json=[{"url": "https://example.com/a", "markdown": ""}])
-    )
-    provider = make(YouFetchProvider, sent)
-    with pytest.raises(ProviderError, match="The response did not include content"):
-        provider.fetch(FetchQuery("https://example.com/a", 4000))
-
-
-def test_you_fetch_401_and_403_map_to_auth():
-    for status in (401, 403):
-        sent, _ = capture(lambda request, status=status: httpx.Response(status, json={}))
-        provider = make(YouFetchProvider, sent)
-        with pytest.raises(ProviderError) as caught:
-            provider.fetch(FetchQuery("https://example.com/a", 4000))
-        assert caught.value.kind == ProviderErrorKind.AUTH

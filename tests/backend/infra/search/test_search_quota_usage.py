@@ -140,7 +140,7 @@ def test_parse_rate_headers_returns_none_when_nothing_is_usable(headers):
 # ---------- 快照缓存 ----------
 
 
-def test_header_snapshots_outlive_the_cache_ttl_until_overwritten():
+def test_header_snapshots_outlive_cache_ttl_until_overwritten_or_reset():
     clock = [NOW]
     quotas = QuotaSnapshots(clock=lambda: clock[0])
     quotas.note_headers("tavily", {"x-ratelimit-limit": "1000", "x-ratelimit-remaining": "900"})
@@ -151,10 +151,7 @@ def test_header_snapshots_outlive_the_cache_ttl_until_overwritten():
     quotas.note_headers("tavily", {"x-ratelimit-limit": "1000", "x-ratelimit-remaining": "17"})
     assert quotas.current("tavily").remaining == 17
 
-
-def test_header_snapshots_expire_once_the_known_reset_time_passes():
-    clock = [NOW]
-    quotas = QuotaSnapshots(clock=lambda: clock[0])
+    clock[0] = NOW
     quotas.note_headers("tavily", {"ratelimit-limit": "100;w=60", "ratelimit-reset": "30"})
     clock[0] = NOW + 29
     assert quotas.current("tavily") is not None
@@ -183,18 +180,18 @@ def test_note_headers_never_raises_on_unreadable_input():
     assert quotas.current("exa") is None
 
 
-def test_refreshing_an_unsupported_provider_only_returns_the_cache():
+def test_official_sources_and_unsupported_refresh():
+    assert [source.name for source in official_quota_sources(lambda _name: "")] == [
+        "tavily",
+        "you",
+        "zhihu",
+    ]
     quotas = QuotaSnapshots(clock=lambda: NOW)
     source = Source("tavily", QuotaSnapshot("tavily", 1000, 896, None, "", "upstream", NOW))
     quotas.register(source)
     quotas.note_headers("exa", {"x-ratelimit-remaining": "3"})
     assert quotas.refresh("exa") == (False, quotas.current("exa"))
     assert (quotas.supports("exa"), quotas.supports("tavily"), source.calls) == (False, True, 0)
-
-
-def test_only_providers_with_a_verified_official_endpoint_are_registered():
-    sources = official_quota_sources(lambda _name: "")
-    assert [source.name for source in sources] == ["tavily", "you", "zhihu"]
 
 
 # ---------- JSON 客户端 ----------
@@ -277,12 +274,21 @@ def test_get_json_turns_transport_faults_into_provider_errors(offline):
     assert offline == []
 
 
-# ---------- Tavily 官方用量接口 ----------
+# ---------- Tavily / You.com 官方额度接口 ----------
 
 
 def quota_for(handler, keys=("TAVILY_API_KEY",)) -> TavilyQuota:
     known = {name: "synthetic-tavily" for name in keys}
     return TavilyQuota(
+        lambda name: known.get(name, ""),
+        client_factory=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
+        clock=lambda: NOW,
+    )
+
+
+def you_quota_for(handler, keys=("YDC_API_KEY",)) -> YouQuota:
+    known = {name: "synthetic-you" for name in keys}
+    return YouQuota(
         lambda name: known.get(name, ""),
         client_factory=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
         clock=lambda: NOW,
@@ -336,19 +342,6 @@ def test_tavily_quota_reads_whatever_the_payload_offers(offline, payload, expect
     assert (snapshot.provider, snapshot.source, snapshot.at) == ("tavily", "upstream", NOW)
 
 
-def test_tavily_quota_without_a_key_never_calls_upstream():
-    calls = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request)
-        return httpx.Response(200, json={})
-
-    with pytest.raises(ProviderError) as info:
-        quota_for(handler, keys=()).quota()
-    assert info.value.kind is ProviderErrorKind.AUTH
-    assert calls == []
-
-
 @pytest.mark.parametrize(
     ("status", "kind", "pause"),
     [
@@ -364,18 +357,6 @@ def test_tavily_quota_maps_upstream_errors(offline, status, kind, pause):
         client.quota()
     assert info.value.kind is kind
     assert info.value.pause_reason == pause
-
-
-# ---------- You.com 官方账单余额 ----------
-
-
-def you_quota_for(handler, keys=("YDC_API_KEY",)) -> YouQuota:
-    known = {name: "synthetic-you" for name in keys}
-    return YouQuota(
-        lambda name: known.get(name, ""),
-        client_factory=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
-        clock=lambda: NOW,
-    )
 
 
 def test_you_quota_reads_the_account_balance(offline):
@@ -417,19 +398,6 @@ def test_you_quota_reads_whatever_the_payload_offers(offline, payload, expected)
     assert (snapshot.provider, snapshot.source, snapshot.at) == ("you", "upstream", NOW)
 
 
-def test_you_quota_without_a_key_never_calls_upstream():
-    calls = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request)
-        return httpx.Response(200, json={})
-
-    with pytest.raises(ProviderError) as info:
-        you_quota_for(handler, keys=()).quota()
-    assert info.value.kind is ProviderErrorKind.AUTH
-    assert calls == []
-
-
 @pytest.mark.parametrize(
     ("status", "kind"),
     [
@@ -443,6 +411,20 @@ def test_you_quota_maps_upstream_errors(offline, status, kind):
     with pytest.raises(ProviderError) as info:
         client.quota()
     assert info.value.kind is kind
+
+
+@pytest.mark.parametrize("factory", [quota_for, you_quota_for])
+def test_quota_without_a_key_never_calls_upstream(factory):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    with pytest.raises(ProviderError) as info:
+        factory(handler, keys=()).quota()
+    assert info.value.kind is ProviderErrorKind.AUTH
+    assert calls == []
 
 
 # ---------- 本机实耗 ----------
