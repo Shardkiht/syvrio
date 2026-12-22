@@ -14,6 +14,7 @@ it('renders cached history immediately, validates its version in the switch, and
   vi.spyOn(api, 'health').mockResolvedValue({ provider: 'test', model: 'model', status: 'ok',
     version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null, single_client: false });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'shortcutSettings').mockResolvedValue({ overrides: {} });
   vi.spyOn(api, 'contextUsage').mockResolvedValue({ session_id: null, used: 0, limit: 50000, compact_threshold: .8 });
   let bound: string | null = null;
   vi.spyOn(client, 'queueState').mockImplementation(async () => ({ session_id: bound, revision: 0,
@@ -235,6 +236,7 @@ it('focuses the composer when switching or starting a session on desktop, but no
   vi.spyOn(api, 'health').mockResolvedValue({ provider: 'test', model: 'model', status: 'ok',
     version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null, single_client: false });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'shortcutSettings').mockResolvedValue({ overrides: {} });
   vi.spyOn(api, 'contextUsage').mockResolvedValue({ session_id: null, used: 0, limit: 50000, compact_threshold: .8 });
   vi.spyOn(client, 'queueState').mockResolvedValue({ session_id: null, revision: 0, waiting: [], paused: false, active: null });
   vi.spyOn(api, 'switchSession').mockImplementation(async id => switchResponse(sessionHistory(id, 'History ' + id)));
