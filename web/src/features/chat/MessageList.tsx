@@ -262,7 +262,7 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
       data-message-id={message.savedId ?? message.id}
       data-submission-id={message.submissionId}
     >
-      {editor ?? (
+      {editor ?? ((Boolean(message.content) || !message.attachments?.length) ? (
         <div
           className={`bubble${canTapEdit ? ' bubble-editable' : ''}`}
           onPointerDown={hasActions ? onBubblePointerDown : undefined}
@@ -274,7 +274,7 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
         >
           {message.content}
         </div>
-      )}
+      ) : null)}
       {!editor && sessionId && !!message.attachments?.length && (
         <ul className="message-attachments" aria-label="Message attachments">
           {message.attachments.map(file => {

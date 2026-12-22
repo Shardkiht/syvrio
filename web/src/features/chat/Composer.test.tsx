@@ -156,7 +156,7 @@ it('previews draft images locally and releases their URLs when removed or sent',
     fireEvent.click(screen.getByRole('button', { name: 'Remove two.gif' }));
     expect(revoke).toHaveBeenCalledWith('blob:two.gif');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(onSend).toHaveBeenCalledWith('Analyze the attached files.', [png, note]);
+    expect(onSend).toHaveBeenCalledWith('', [png, note]);
     expect(revoke).toHaveBeenCalledWith('blob:one.png');
   } finally {
     vi.unstubAllGlobals();
@@ -205,7 +205,7 @@ it('uses the plus button to pick and send multiple attachments', async () => {
   fireEvent.click(screen.getByRole('button', { name: `Remove ${extra.name}` }));
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-  expect(onSend).toHaveBeenCalledWith('Analyze the attached files.', files);
+  expect(onSend).toHaveBeenCalledWith('', files);
 });
 
 /**
@@ -284,7 +284,7 @@ it('applies the backend policy to selection and keeps previous files on an inval
     expect((await screen.findByRole('alert')).textContent).toMatch(expected);
   }
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-  expect(send).toHaveBeenCalledWith('Analyze the attached files.', [first, second]);
+  expect(send).toHaveBeenCalledWith('', [first, second]);
 });
 
 describe('Composer model and thinking controls', () => {

@@ -878,7 +878,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   } : undefined;
   const send = useCallback((text: string, files: readonly File[] = []): Promise<void> => {
     const trimmed = text.trim();
-    if (!trimmed) return Promise.resolve();
+    if (!trimmed && !files.length) return Promise.resolve();
     if (isCommandLine(trimmed)) return runCommand(trimmed).then(() => {});
     return sendDelivery(chatRef.current.sessionId, trimmed, files, queueSubmission);
   }, [queueSubmission, runCommand, sendDelivery]);

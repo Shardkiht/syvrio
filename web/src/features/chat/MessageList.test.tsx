@@ -967,3 +967,36 @@ describe('outgoing send pop motion', () => {
     }
   });
 });
+
+it('omits empty text bubbles for attachment-only user messages', () => {
+  const { container } = render(
+    <MessageList
+      sessionId="s-img"
+      messages={[
+        {
+          id: 'u-img',
+          savedId: 'm-img',
+          role: 'user',
+          content: '',
+          attachments: [{ id: 'a1', name: 'shot.png', size: 120, media_type: 'image/png' }],
+        },
+      ]}
+      outgoing={[
+        <OutgoingMessage
+          key="out-1"
+          item={{
+            id: 'out-1',
+            sessionId: 's-img',
+            text: '',
+            attachments: [{ id: '0', name: 'shot.png', media_type: 'image/png' }],
+          }}
+          retry={async () => {}}
+          discard={() => {}}
+        />,
+      ]}
+      onToggle={() => {}}
+    />,
+  );
+  expect(container.querySelectorAll('.bubble')).toHaveLength(0);
+  expect(container.querySelectorAll('.message-attachments')).toHaveLength(2);
+});

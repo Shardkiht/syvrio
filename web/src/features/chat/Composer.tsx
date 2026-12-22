@@ -202,8 +202,8 @@ export const Composer = memo(function Composer({
 
   const submit = () => {
     if (deferredSend.current || comparingFiles.current) return;
-    const text = value.trim() || (files.length ? 'Analyze the attached files.' : '');
-    if (!text) return;
+    const text = value.trim();
+    if (!text && !files.length) return;
     if (isCommandLine(text)) {
       const matches = suggestionsFor(text, catalog);
       if (text === '/' || (matches.length && !matches.some(row => row.key === text.slice(1).toLowerCase()))) {
@@ -211,7 +211,7 @@ export const Composer = memo(function Composer({
         return;
       }
     }
-    if (text === inserting) return;
+    if (text && text === inserting) return;
     if (checkingSelection && !canOpenDuringSelection(text)) {
       if (!onSendAfterSelection || isCommandLine(text)) return;
       deferredSend.current = true;
@@ -317,7 +317,7 @@ export const Composer = memo(function Composer({
       || (busy
         ? (commandDraft
           ? (checkingSelection && !canOpenDuringSelection(value))
-          : (checkingSelection || inserting === value.trim()))
+          : (checkingSelection || (Boolean(value.trim()) && inserting === value.trim())))
         : (checkingSelection && !canOpenDuringSelection(value) && (!onSendAfterSelection || commandDraft))));
   const primaryLabel = showStop
     ? (stopping ? 'Stopping' : 'Stop')

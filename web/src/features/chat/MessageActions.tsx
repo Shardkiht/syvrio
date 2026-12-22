@@ -249,7 +249,7 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
         <button
           type="button"
           className="message-editor-primary"
-          disabled={busy || !text || text.startsWith('/')}
+          disabled={busy || (!text && !draft.attachments.length) || text.startsWith('/')}
           aria-busy={busy}
           onClick={onRetry}
         >
