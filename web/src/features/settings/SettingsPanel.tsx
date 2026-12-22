@@ -129,8 +129,27 @@ const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
   { key: 'providers', label: 'Providers', description: 'API keys and endpoints' },
   { key: 'search', label: 'Search', description: 'Web search and fetch routing' },
   { key: 'shortcuts', label: 'Shortcuts', description: 'Keyboard shortcuts' },
-  { key: 'about', label: 'About', description: 'Version and status' },
+  { key: 'about', label: 'About', description: 'Project and runtime information' },
 ];
+
+const ABOUT = {
+  author: 'Shardkiht',
+  authorUrl: 'https://github.com/Shardkiht',
+  repositoryUrl: 'https://github.com/Shardkiht/syvrio',
+  license: 'MIT',
+};
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    const value = bytes / (1024 * 1024);
+    return `${Number.isInteger(value) ? value : value.toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    const value = bytes / 1024;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)} KB`;
+  }
+  return `${bytes} B`;
+}
 
 const THEMES: { key: ThemeMode; label: string }[] = [
   { key: 'auto', label: 'System' },
@@ -457,7 +476,6 @@ export function SettingsPanel({
             {section === 'model' && (
               <div className="settings-section settings-model-section" data-testid="settings-model">
                 <div className="settings-section-title">{t('Model')}</div>
-
                 <div className="model-controls">
                   <div className="model-control-row" ref={thinkingSectionRef} data-testid="settings-thinking">
                     <div className="model-control-head">
@@ -623,19 +641,78 @@ export function SettingsPanel({
             )}
 
             {section === 'about' && (
-              <div className="settings-section" data-testid="settings-about">
-                <div className="settings-section-title">{t('About')}</div>
-                <dl className="settings-facts">
-                  <dt>{t('Version')}</dt><dd><SoftwareUpdate version={health?.version} staticReady={health?.static_ready} onChanged={onChanged}
-                    checkOnOpen={selectedSection === null && initialSection === 'about'} /></dd>
-                  <dt>{t('Provider')}</dt><dd>{health?.provider ?? t('unknown')}</dd>
-                  <dt>{t('Model')}</dt><dd>{health?.model ?? t('unknown')}</dd>
-                  <dt>{t('Generating')}</dt><dd>{health?.busy ? t('yes') : t('no')}</dd>
-                  <dt>{t('Single client')}</dt>
-                  <dd>{health?.single_client ? t('yes — one Vault writer at a time') : t('no')}</dd>
-                  <dt>{t('Static assets')}</dt>
-                  <dd>{health?.static_ready ? t('built') : t('not built (run scripts/build_web.py)')}</dd>
-                </dl>
+              <div className="settings-section settings-about" data-testid="settings-about">
+                <div className="settings-about-hero">
+                  <div className="settings-about-identity">
+                    <img className="settings-about-logo" src="/syvrio.svg" alt="" aria-hidden="true" width={44} height={44} />
+                    <div>
+                      <div className="settings-about-name">Syvrio</div>
+                      <p className="settings-about-description">{t('Local-first personal AI agent with persistent memory')}</p>
+                    </div>
+                  </div>
+                  <span className="settings-about-status" data-state={health?.status === 'ok' ? 'ok' : 'other'}>
+                    {health?.status === 'ok' ? t('Service healthy') : (health?.status ? t(health.status) : t('unknown'))}
+                  </span>
+                </div>
+
+                <div className="settings-about-grid">
+                  <section className="settings-about-card settings-about-card-wide">
+                    <h3>{t('Application')}</h3>
+                    <dl className="settings-facts">
+                      <dt>{t('Version')}</dt>
+                      <dd><SoftwareUpdate version={health?.version} staticReady={health?.static_ready} onChanged={onChanged}
+                        checkOnOpen={selectedSection === null && initialSection === 'about'} /></dd>
+                      <dt>{t('Author')}</dt>
+                      <dd><a className="settings-about-link" href={ABOUT.authorUrl} target="_blank" rel="noreferrer">{ABOUT.author}</a></dd>
+                      <dt>{t('License')}</dt>
+                      <dd><a className="settings-about-link" href={`${ABOUT.repositoryUrl}/blob/main/LICENSE`} target="_blank" rel="noreferrer">{ABOUT.license}</a></dd>
+                      <dt>{t('Repository')}</dt>
+                      <dd><a className="settings-about-link" href={ABOUT.repositoryUrl} target="_blank" rel="noreferrer">github.com/Shardkiht/syvrio</a></dd>
+                    </dl>
+                  </section>
+
+                  <section className="settings-about-card">
+                    <h3>{t('Current model')}</h3>
+                    <dl className="settings-facts">
+                      <dt>{t('Provider')}</dt>
+                      <dd>{health?.provider ?? t('unknown')}</dd>
+                      <dt>{t('Model')}</dt>
+                      <dd>{health?.model ?? t('unknown')}</dd>
+                      <dt>{t('Reasoning')}</dt>
+                      <dd>{health?.thinking_effort ? t(health.thinking_effort) : t('default')}</dd>
+                    </dl>
+                  </section>
+
+                  <section className="settings-about-card">
+                    <h3>{t('Attachments')}</h3>
+                    <dl className="settings-facts">
+                      <dt>{t('Max files')}</dt>
+                      <dd>{health?.attachment_policy?.max_files ?? t('unknown')}</dd>
+                      <dt>{t('Max file size')}</dt>
+                      <dd>{health?.attachment_policy ? formatBytes(health.attachment_policy.max_file_bytes) : t('unknown')}</dd>
+                      <dt>{t('Max batch size')}</dt>
+                      <dd>{health?.attachment_policy ? formatBytes(health.attachment_policy.max_batch_bytes) : t('unknown')}</dd>
+                    </dl>
+                  </section>
+
+                  <section className="settings-about-card settings-about-card-wide">
+                    <h3>{t('Runtime')}</h3>
+                    <dl className="settings-facts settings-about-facts-compact">
+                      <dt>{t('Generating')}</dt>
+                      <dd>{health?.busy ? t('yes') : t('no')}</dd>
+                      <dt>{t('Active turn')}</dt>
+                      <dd>{health?.active_turn_id != null ? `#${health.active_turn_id}` : t('none')}</dd>
+                      <dt>{t('Pending review')}</dt>
+                      <dd>{health?.pending_count ?? 0}</dd>
+                      <dt>{t('Dream')}</dt>
+                      <dd>{health?.dream_state ? t(health.dream_state) : t('idle')}</dd>
+                      <dt>{t('Maintenance')}</dt>
+                      <dd>{health?.maintenance_state ? t(health.maintenance_state) : t('idle')}</dd>
+                      <dt>{t('Single client')}</dt>
+                      <dd>{health?.single_client ? t('yes — one Vault writer at a time') : t('no')}</dd>
+                    </dl>
+                  </section>
+                </div>
               </div>
             )}
 
