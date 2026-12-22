@@ -10,7 +10,7 @@ from syvrio.backend.infra.base.paths import SyvrioPaths
 
 from .separate_database import SeparateDatabase
 
-CacheName = Literal["vectors", "web-search", "keyword-tokens"]
+CacheName = Literal["vectors", "web-search", "keyword-tokens", "documents"]
 # SQLite 的 application_id 存 4 字节有符号整数，用 ASCII 助记符按大端拼出，便于在文件头里直接认出归属。
 _CACHE_SCHEMAS = {
     "vectors": SeparateDatabase(
@@ -37,6 +37,15 @@ _CACHE_SCHEMAS = {
             """CREATE TABLE IF NOT EXISTS keyword_tokens(
             memory_id TEXT PRIMARY KEY, tokenizer_version TEXT NOT NULL,
             text_digest TEXT NOT NULL, tokens TEXT NOT NULL)""",
+        ),
+    ),
+    "documents": SeparateDatabase(
+        int.from_bytes(b"SYDC", "big"),
+        "cache",
+        (
+            """CREATE TABLE IF NOT EXISTS document_text(
+            sha256 TEXT NOT NULL, suffix TEXT NOT NULL, parser_version TEXT NOT NULL,
+            text TEXT NOT NULL, PRIMARY KEY(sha256, suffix, parser_version))""",
         ),
     ),
 }

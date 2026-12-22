@@ -9,6 +9,12 @@ from syvrio.backend.modules.memory import Candidate, MemoryService, split_chunks
 from syvrio.backend.modules.sessions import Session
 
 from ....infra.config import LLMConfig
+from ....infra.persistence.document_cache import (
+    cached_document_text,
+    document_suffix,
+    file_digest,
+    store_document_text,
+)
 from ....infra.persistence.documents import SUPPORTED_SUFFIXES, read_document
 from ....infra.security.secrets import redact_secrets
 from .evidence import RecallContext
@@ -49,7 +55,14 @@ def file_handlers(
                 ErrorMessage.ONLY_FILE_PATHS_EXPLICITLY_PROVIDED_IN_THIS_USER_MESSAGE_ARE
             )
         if name not in cache:
-            cache[name] = redact_secrets(read_document(allowed[name], filename=name))
+            path = allowed[name]
+            # 上传时已抽取的附件直接命中 Runtime 缓存；本地路径首次读取后再写入。
+            digest, suffix = file_digest(path), document_suffix(path, name)
+            text = cached_document_text(service.paths, digest=digest, suffix=suffix)
+            if text is None:
+                text = redact_secrets(read_document(path, filename=name))
+                store_document_text(service.paths, digest=digest, suffix=suffix, text=text)
+            cache[name] = text
         return name, cache[name]
 
     def outcome(payload: dict, label: str) -> dict:

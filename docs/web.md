@@ -104,7 +104,7 @@ uv run python scripts/build_web.py --wheel dist/*.whl  # 校验实际 wheel 内�
 | GET | `/api/chat/queue` | 查询本会话的活动回合、队列、暂停状态和修订号，以及正在回复的会话 ID 列表 `replying_session_ids` |
 | DELETE | `/api/chat/queue/{turn_id}` | 移除尚未开始的排队消息 |
 | GET | `/api/chat/turns/{turn_id}?after=<seq>` | 订阅回合更新，从指定序号后重放已发出的事件 |
-| POST | `/api/chat/attachments` | 发送带附件的消息；同样支持 `?receipt=1`。使用 multipart 表单，可重复提交 `files`，可选字段为 `message` 和 `session_id` |
+| POST | `/api/chat/attachments` | 发送带附件的消息；同样支持 `?receipt=1`。使用 multipart 表单，可重复提交 `files`，可选字段为 `message` 和 `session_id`。文档附件在前端收到响应前完成文本抽取，无法读取时返回 422 `invalid_upload` 并提示文件名 |
 | GET | `/api/sessions/{id}/messages/{message_id}/attachments/{attachment_id}` | 下载该消息对应的本地原件。`preview=true` 可内联显示 PNG、JPEG、WebP 和 GIF，可与 `archived=true` 同用。文件缺失或校验失败时返回 404 |
 | POST | `/api/chat/insert` | 提交 `turn_id`、`session_id` 和 `message`；回合加入补充消息后返回 204，时机不可用返回 409 |
 | POST | `/api/chat/cancel` | 按 `turn_id` 取消当前请求 |

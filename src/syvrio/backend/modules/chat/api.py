@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Query, Request
@@ -15,6 +14,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 
 from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
 from syvrio.backend.infra.base.http_contracts import APIError, view_key
+from syvrio.backend.infra.base.paths import SyvrioPaths
 
 from ...infra.persistence.attachment_policy import ATTACHMENT_POLICY
 from ...infra.persistence.attachments import AttachmentBatch
@@ -56,9 +56,9 @@ def register_agent_routes(
     app: FastAPI,
     *,
     directory: AgentRouteDirectory,
-    attachments_dir: Path,
+    paths: SyvrioPaths,
 ) -> None:
-    """注册对话与回合调度端点；由装配方注入会话目录与附件暂存目录。"""
+    """注册对话与回合调度端点；由装配方注入会话目录、附件目录与 Runtime 缓存。"""
 
     def channel(request: Request) -> AgentRouteChannel:
         return directory.channel(view_key(request))
@@ -129,13 +129,18 @@ def register_agent_routes(
                 session_id=session_id,
                 submission_id=submission_id,
             )
+            batch = None
             try:
                 batch = await asyncio.to_thread(
                     AttachmentBatch.stage,
-                    attachments_dir,
+                    paths.attachments_dir,
                     [(item.filename or "", item.file) for item in uploads],
                 )
+                # 上传时即完成文档抽取；无法读取的文件在消息发送前直接返回 422。
+                await asyncio.to_thread(batch.parse_documents, paths)
             except DocumentError as exc:
+                if batch is not None:
+                    batch.discard()
                 raise APIError(ErrorCode.INVALID_UPLOAD, str(exc), 422) from exc
         finally:
             await form.close()
