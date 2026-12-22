@@ -91,7 +91,7 @@
   color: var(--text);
 }
 .model-control-note {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .model-context-inline {
@@ -101,15 +101,15 @@
   gap: var(--space-2) var(--space-3);
 }
 .model-controls .setting-choice {
-  min-height: 28px;
+  min-height: 30px;
   padding: var(--space-1) var(--space-3);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
 }
 .model-controls .context-custom-controls input,
 .model-controls .context-custom-controls button {
-  min-height: 28px;
+  min-height: 30px;
   padding: var(--space-0) var(--space-3);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
 }
 .model-controls .context-custom-controls input { width: 88px; }
 .model-catalog { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
@@ -139,7 +139,7 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--text-base);
+  font-size: var(--text-md);
 }
 .model-search input::placeholder { color: var(--muted); }
 .model-toolbar .icon-button { position: relative; flex: none; align-self: center; border-radius: var(--radius-sm); }
@@ -231,19 +231,19 @@
 }
 .model-group-count {
   color: var(--muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
 }
-.model-scope-head .model-filter-toggle { margin-inline-start: auto; }
+.model-scope-head .model-filter-toggle { margin-inline-start: auto; font-size: var(--text-md); }
 .model-group + .model-scope-head {
   margin-top: var(--space-2);
   padding-top: var(--space-6);
   border-top: 2px solid color-mix(in srgb, var(--muted) 35%, var(--border-strong));
 }
 .model-group-label {
-  font-size: var(--text-xs);
+  font-size: var(--text-base);
   font-weight: 600;
-  letter-spacing: var(--tracking-wide);
+  letter-spacing: 0;
   color: var(--muted);
 }
 .model-group-items {
@@ -269,6 +269,7 @@
   text-align: start;
 }
 /* 等宽两列里长模型名单行省略，完整名称留在 title 与无障碍名称中。 */
+.model-choice { font-size: var(--text-base); }
 .model-choice span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setting-choice span { min-width: 0; overflow-wrap: anywhere; }
 .model-choice svg, .setting-choice svg { flex: none; }

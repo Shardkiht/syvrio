@@ -114,7 +114,6 @@ export function ProvidersSection({ onChanged }: {
 
   return (
     <div className="settings-section" data-testid="providers-section">
-      <div className="settings-section-title">Providers</div>
       <p className="settings-hint">
         API keys are saved in the system credential store.
       </p>
