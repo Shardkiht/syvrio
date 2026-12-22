@@ -3,8 +3,11 @@ import {
   KEY_BINDINGS,
   RESERVED_KEYS,
   SHORTCUT_HELP,
+  comboFromEvent,
   isComposing,
   matchShortcut,
+  normalizeCombo,
+  shortcutConflict,
   type ShortcutKeyEvent,
 } from './shortcuts';
 
@@ -50,6 +53,34 @@ describe('browser-safe shortcut mapping', () => {
     expect(matchShortcut(key({ key: 'b', metaKey: true }))).toBe('sidebar');
     expect(KEY_BINDINGS[0].action).toBe('palette');
     expect(KEY_BINDINGS[0].shift).toBe(true);
+  });
+});
+
+describe('custom shortcut overrides', () => {
+  it('normalizes printable combos and rejects reserved or modifier-only values', () => {
+    expect(normalizeCombo('alt + shift + b')).toBe('Alt+Shift+B');
+    expect(normalizeCombo('Cmd+K')).toBe('Ctrl+K');
+    expect(normalizeCombo('Shift+B')).toBeNull();
+    expect(normalizeCombo('Ctrl+P')).toBeNull();
+    expect(normalizeCombo('Ctrl+Q')).toBeNull();
+    expect(normalizeCombo('Alt+F13')).toBeNull();
+  });
+
+  it('replaces all defaults for an overridden action and matches the new combo', () => {
+    const overrides = { sidebar: 'Alt+Shift+B' };
+    expect(matchShortcut(key({ key: 'B', altKey: true, shiftKey: true }), overrides)).toBe('sidebar');
+    expect(matchShortcut(key({ key: 'b', ctrlKey: true }), overrides)).toBeNull();
+    expect(matchShortcut(key({ key: 'b', altKey: true }), overrides)).toBeNull();
+    expect(matchShortcut(key({ key: 'n', altKey: true }), overrides)).toBe('newChat');
+  });
+
+  it('records keyboard events and detects conflicts with other actions', () => {
+    const combo = comboFromEvent(key({ key: 'k', ctrlKey: true, altKey: true }));
+    expect(combo).toBe('Ctrl+Alt+K');
+    expect(comboFromEvent(key({ key: 'k' }))).toBeNull();
+    expect(comboFromEvent(key({ key: 'Escape' }))).toBeNull();
+    expect(shortcutConflict({}, 'newChat', 'Alt+M')).toBe('model');
+    expect(shortcutConflict({ sidebar: 'Alt+X' }, 'newChat', 'Alt+B')).toBeNull();
   });
 });
 

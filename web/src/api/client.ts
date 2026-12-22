@@ -42,6 +42,7 @@ import type {
   UpdateCheck,
   UpdateStatus,
 } from '../types';
+import type { ShortcutOverrides, ShortcutSettingsResponse } from '../shared/shortcuts';
 
 export class ApiError extends Error {
   constructor(message: string, readonly code?: string, readonly status?: number) { super(message); }
@@ -284,6 +285,14 @@ export const api = {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(body),
+    }),
+
+  // 网页端快捷键覆盖项保存在 Vault settings；空对象表示全部使用默认键位。
+  shortcutSettings: (signal?: AbortSignal) =>
+    jsonRequest<ShortcutSettingsResponse>('/api/settings/shortcuts', { signal, cache: 'no-store' }),
+  updateShortcutSettings: (overrides: ShortcutOverrides) =>
+    jsonRequest<ShortcutSettingsResponse>('/api/settings/shortcuts', {
+      method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ overrides }),
     }),
 
   // 联网搜索设置：只在进入面板时读取一次，额度刷新必须由用户显式触发。

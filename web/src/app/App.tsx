@@ -18,7 +18,7 @@ import { api } from '../api/client';
 import type { SessionInfo } from '../types';
 import { panelFor, readPanelTitle } from '../features/commands/commands';
 import { useChat } from '../features/chat/useChat';
-import { isComposing, matchShortcut } from '../shared/shortcuts';
+import { isComposing, matchShortcut, type ShortcutOverrides } from '../shared/shortcuts';
 import { applyTheme, readTheme, watchSystemTheme, type ThemeMode } from '../shared/theme';
 
 // 这些面板只在用户主动打开时才需要：按需加载，首屏不必下载它们的代码与样式。
@@ -197,6 +197,14 @@ export default function App() {
   const title = currentSession?.title || 'New chat';
   const titleEditor = useSessionTitleEdits(renameSession);
   const [titlePreviews, setTitlePreviews] = useState<Record<string, string>>({});
+  const [shortcutOverrides, setShortcutOverrides] = useState<ShortcutOverrides>({});
+  useEffect(() => {
+    let active = true;
+    void api.shortcutSettings()
+      .then(result => { if (active) setShortcutOverrides(result.overrides ?? {}); })
+      .catch(() => { /* 读取失败时沿用默认键位，设置面板仍可重新保存。 */ });
+    return () => { active = false; };
+  }, []);
   // 搜索命中后请求列表定位到具体消息；nonce 让同一条命中重复点击也能再次定位。
   const [locate, setLocate] = useState<{ sessionId: string; messageId: string; query?: string; nonce: number } | null>(null);
   const firstMessage = chat.messages.find(message => message.role === 'user')?.content ?? outgoing[0]?.text;
@@ -408,7 +416,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isComposing(event)) return;
-      const action = matchShortcut(event);
+      const action = matchShortcut(event, shortcutOverrides);
       if (!action) return;
       if (action === 'escape') {
         if (handleEscape()) {
@@ -432,7 +440,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chat.busy, handleEscape, modalOpen, openDialog, runCommand, startNewSession, stop, toggleSidebar]);
+  }, [chat.busy, handleEscape, modalOpen, openDialog, runCommand, shortcutOverrides, startNewSession, stop, toggleSidebar]);
 
   return (
     <ModelCatalogCacheProvider>
@@ -685,6 +693,8 @@ export default function App() {
                 initialNotice={typeof dialog.section === 'object' ? dialog.section.notice : undefined}
                 theme={theme}
                 onTheme={setTheme}
+                shortcutOverrides={shortcutOverrides}
+                onShortcutsChange={setShortcutOverrides}
                 onClose={closeDialog}
                 onChanged={() => { void refreshHealth(); }}
               />
