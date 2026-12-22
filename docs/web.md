@@ -196,10 +196,10 @@ Web 空闲时每 10 秒检查队列状态，有排队或正在回复时每秒检
 | 分区 | 数据来源 | 说明 |
 | --- | --- | --- |
 | Model | `GET /api/settings/models?q=…`、`/model <provider>/<model>`、`/think`、`/context` | 顶部集成 **Reasoning**（优先读取模型目录公布的档位，缺失时采用预设；`default` 表示使用供应商默认设置）与 **Context**（最小和默认值 50,000 tokens，可选 50K / 100K / 200K / 400K / 600K 或自定义值）。下方可按名称搜索所有已配置厂商的对话模型：未输入搜索词且未按类型筛选时，**Recent** 优先展示最近使用的最多 5 个模型，与 **All models** 以分割线分隔；默认隐藏供应商明确标记的向量、重排、语音合成、转写等专用模型，可用搜索栏内的筛选与刷新按钮切换完整目录、按模型类型筛选或重新拉取目录 |
-| Appearance | 浏览器 `localStorage` | 默认跟随系统 / 浏览器明暗主题，也可固定亮色或暗色；只保存在当前浏览器 |
+| Appearance | 浏览器 `localStorage` | 默认跟随系统 / 浏览器明暗主题，也可固定亮色或暗色；下方提供界面语言切换（当前支持 English / 中文）。未手动选择时跟随浏览器语言（中文浏览器用中文，其余回退英文），手动选择后写入当前浏览器的 `syvrio.language` 并同步 `<html lang>` |
 | Providers | `GET /api/settings/providers`、`POST /api/settings/providers/{provider}` | 支持按名称、标识或端点搜索供应商，在对应卡片中管理 API Key 和 Base URL。配置凭据后，到 Model 搜索并选择模型 |
 | Search | `GET /api/search/settings`、`PATCH /api/search/routing`、`POST /api/search/routing/reset`、凭据与额度接口 | 含 **Routing**（启停搜索与抓取供应商、拖拽或按键调整优先级并保存）与 **Keys & quota**（管理云端搜索供应商 API Key、查看配额与当月用量） |
-| Shortcuts | `web/src/shared/shortcuts.ts` | 网页快捷键、浏览器保留键及替代组合键 |
+| Shortcuts | `GET`/`PUT /api/settings/shortcuts`、`web/src/shared/shortcuts.ts` | 网页默认快捷键、浏览器保留键及替代组合键；可在当前分区按动作录制覆盖键位或恢复默认，覆盖项写入主库 `settings` 表的 `shortcuts.web`，只保存覆盖值 |
 | About | `/api/health` | 版本、当前 provider/model、是否生成中、单客户端锁与静态资源状态 |
 
 确认 **Remove API key** 后，后端从凭据库删除该 Key，供应商卡片可重新添加凭据。当前模型使用的 Key 会提示先切换模型。
@@ -239,7 +239,7 @@ TUI 快捷键见 `src/syvrio/clients/tui/resident.py`（`Ctrl+P` 在模型面板
 | `← / →` | 相同 | 推断弹窗切换状态筛选 |
 | `Ctrl+S` | `Ctrl+S` / `⌘S` | 审核或重命名弹窗保存 |
 
-`KEY_BINDINGS` 定义全局快捷键。`RESERVED_KEYS` 记录交由浏览器处理的 `Ctrl+Q` 和 `Ctrl+P`。可在 **Settings → Shortcuts** 查看替代组合键。
+`KEY_BINDINGS` 与 `DEFAULT_SHORTCUTS` 定义默认全局快捷键。`RESERVED_KEYS` 记录交由浏览器处理的 `Ctrl+Q` 和 `Ctrl+P`。可在 **Settings → Shortcuts** 查看替代组合键，并通过 **Change** / **Reset** 自定义可覆盖动作（命令面板、新会话、模型选择、设置面板、侧栏）。覆盖键位按 `shortcuts.web` 保存在主库 `settings` 表并随 Vault 备份恢复；只接受 `Ctrl`/`Alt` 加字母、数字或 `F1`–`F12`，拒绝浏览器保留键（`Ctrl+P`、`Ctrl+Q`）和与其他动作的冲突，值等于默认键位时恢复默认。
 
 ## 跨客户端会话与并发
 

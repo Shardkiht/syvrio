@@ -3,8 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { CommandDialog, moveOption } from '../commands/CommandUI';
 import { api } from '../../api/client';
 import { thinkingOptions } from '../commands/commands';
-import { SHORTCUT_HELP } from '../../shared/shortcuts';
+import type { ShortcutOverrides } from '../../shared/shortcuts';
+import { ShortcutsSection } from './ShortcutsSection';
 import type { ThemeMode } from '../../shared/theme';
+import { LANGUAGES, setLanguage, useLanguage, useT } from '../../shared/i18n';
 import type { CommandResponse, HealthResponse, ModelSearchResponse, ModelType } from '../../types';
 import { useModelCatalog } from './useModelCatalog';
 import { FeedbackMessage } from '../../shared/ActionFeedback';
@@ -25,6 +27,7 @@ const MODEL_TYPES: { value: ModelType; label: string; chatView?: boolean }[] = [
 ];
 
 function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange: (value: ModelType | '') => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -62,11 +65,11 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
         type="button"
         className="model-type-trigger"
         data-filtered={Boolean(value)}
-        aria-label="Model type"
+        aria-label={t('Model type')}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? 'settings-model-type-menu' : undefined}
-        title={selected ? `Model type: ${selected.label}` : 'Filter by model type'}
+        title={selected ? `${t('Model type')}: ${t(selected.label)}` : t('Filter by model type')}
         onClick={() => setOpen(current => !current)}
         onKeyDown={event => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -83,7 +86,7 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
           ref={menu}
           className="model-type-menu"
           role="menu"
-          aria-label="Model type"
+          aria-label={t('Model type')}
           onKeyDown={event => {
             const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
             if (event.key === 'Escape') {
@@ -107,7 +110,7 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
               aria-checked={item.value === value}
               onClick={() => { onChange(item.value); close(); }}
             >
-              <span>{item.label}</span>
+              <span>{t(item.label)}</span>
               {item.value === value && <CheckIcon size={16} />}
             </button>
           ))}
@@ -189,6 +192,8 @@ export function SettingsPanel({
   onChanged,
   initialSection = 'model',
   initialNotice = '',
+  shortcutOverrides = {},
+  onShortcutsChange,
 }: {
   health: HealthResponse | null;
   theme: ThemeMode;
@@ -197,7 +202,11 @@ export function SettingsPanel({
   onChanged: () => void;
   initialSection?: InitialSection;
   initialNotice?: string;
+  shortcutOverrides?: ShortcutOverrides;
+  onShortcutsChange?: (overrides: ShortcutOverrides) => void;
 }) {
+  const t = useT();
+  const language = useLanguage();
   const [selectedSection, setSection] = useState<SectionKey | null>(null);
   const resolvedInitial: SectionKey = initialSection === 'thinking' || initialSection === 'context' ? 'model' : initialSection;
   const section = selectedSection ?? resolvedInitial;
@@ -343,14 +352,14 @@ export function SettingsPanel({
   };
   const refreshButton = (
     <button ref={refreshControl} type="button" className="model-refresh icon-button"
-      aria-label="Refresh model list" title="Refresh model list" aria-busy={refreshing}
+      aria-label={t('Refresh model list')} title={t('Refresh model list')} aria-busy={refreshing}
       disabled={busy} aria-disabled={busy || refreshing} onClick={() => void catalog.refresh()}>
       <RefreshIcon size={20} />
     </button>
   );
 
   return (
-    <CommandDialog title="Settings" className="settings-dialog" overlayClass="fixed-panel-overlay"
+    <CommandDialog title={t('Settings')} className="settings-dialog" overlayClass="fixed-panel-overlay"
       testId="settings-overlay" onClose={onClose} onKeyDown={event => {
         if (section === 'model' && event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 's') {
           event.preventDefault();
@@ -363,13 +372,13 @@ export function SettingsPanel({
         }
       }}>
         <div className="settings-head">
-          <h2 className="confirm-title">Settings</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close settings" title="Close settings">
+          <h2 className="confirm-title">{t('Settings')}</h2>
+          <button type="button" className="icon-button" onClick={onClose} aria-label={t('Close settings')} title={t('Close settings')}>
             <span aria-hidden="true">×</span>
           </button>
         </div>
         <div className="settings-layout">
-          <nav className="settings-nav" aria-label="Settings sections">
+          <nav className="settings-nav" aria-label={t('Settings sections')}>
             {SECTIONS.map((item) => (
               <button
                 key={item.key}
@@ -385,16 +394,16 @@ export function SettingsPanel({
                   }
                 }}
               >
-                {item.label}
+                {t(item.label)}
               </button>
             ))}
           </nav>
           <div className="settings-content">
             {section === 'appearance' && (
               <div className="settings-section" data-testid="settings-appearance">
-                <div className="settings-section-title">Colour theme</div>
-                <p className="settings-hint">System follows your device. Changes apply to this browser.</p>
-                <div className="setting-options" role="radiogroup" aria-label="Colour theme"
+                <div className="settings-section-title">{t('Colour theme')}</div>
+                <p className="settings-hint">{t('System follows your device. Changes apply to this browser.')}</p>
+                <div className="setting-options" role="radiogroup" aria-label={t('Colour theme')}
                   onKeyDown={(event) => {
                     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
                     if (!step) return;
@@ -417,27 +426,48 @@ export function SettingsPanel({
                       onClick={() => onTheme(item.key)}
                     >
                       <span className={`theme-swatch theme-swatch-${item.key}`} aria-hidden="true" />
-                      <span>{item.label}</span>
+                      <span>{t(item.label)}</span>
                       {theme === item.key && <CheckIcon size={14} />}
                     </button>
                   ))}
+                </div>
+                <div className="settings-appearance-language">
+                  <div className="settings-section-title">{t('Language')}</div>
+                  <p className="settings-hint">
+                    {t('Interface language. Follows the browser until you choose one.')}
+                  </p>
+                  <div className="setting-options" role="group" aria-label={t('Language')}>
+                    {LANGUAGES.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className="setting-choice"
+                        aria-pressed={language === item.key}
+                        data-testid={`language-${item.key}`}
+                        onClick={() => setLanguage(item.key)}
+                      >
+                        {language === item.key && <CheckIcon size={14} />}
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
             {section === 'model' && (
               <div className="settings-section settings-model-section" data-testid="settings-model">
-                <div className="settings-section-title">Model</div>
+                <div className="settings-section-title">{t('Model')}</div>
 
                 <div className="model-controls">
                   <div className="model-control-row" ref={thinkingSectionRef} data-testid="settings-thinking">
                     <div className="model-control-head">
-                      <span className="model-control-label">Reasoning</span>
+                      <span className="model-control-label">{t('Reasoning')}</span>
                       {think?.options.includes('') && (
-                        <span className="model-control-note">“default” uses the provider setting.</span>
+                        <span className="model-control-note">{t('“default” uses the provider setting.')}</span>
                       )}
                     </div>
-                    <div className="setting-options" role="group" aria-label="Reasoning effort">
-                      {!think?.options.length && <span className="model-control-note">This model exposes no reasoning options.</span>}
+                    <div className="setting-options" role="group" aria-label={t('Reasoning effort')}>
+                      {!think?.options.length && <span className="model-control-note">{t('This model exposes no reasoning options.')}</span>}
                       {think?.options.map((value) => (
                         <button
                           key={value || 'default'}
@@ -455,7 +485,7 @@ export function SettingsPanel({
                           }}
                         >
                           {think.current === value && <CheckIcon size={14} />}
-                          <span>{value || 'default'}</span>
+                          <span>{t(value || 'default')}</span>
                         </button>
                       ))}
                     </div>
@@ -463,12 +493,12 @@ export function SettingsPanel({
 
                   <div className="model-control-row" ref={contextSectionRef} data-testid="settings-context">
                     <div className="model-control-head">
-                      <span className="model-control-label">Context</span>
-                      <span className="model-control-note">Min {minimumContext.toLocaleString()} tokens</span>
+                      <span className="model-control-label">{t('Context')}</span>
+                      <span className="model-control-note">{t('Min {count} tokens', { count: minimumContext.toLocaleString() })}</span>
                     </div>
                     <div className="model-context-inline">
                       {context && context.options.length > 0 && (
-                        <div className="setting-options" role="group" aria-label="Context window presets">
+                        <div className="setting-options" role="group" aria-label={t('Context window presets')}>
                           {context.options.map((value) => (
                             <button
                               key={value}
@@ -489,17 +519,19 @@ export function SettingsPanel({
                         event.preventDefault();
                         if (!busy && validCustomContext) applyContext(customContextValue);
                       }}>
-                        <label className="sr-only" htmlFor="custom-context-window">Custom budget</label>
+                        <label className="sr-only" htmlFor="custom-context-window">{t('Custom budget')}</label>
                         <div className="context-custom-controls">
                           <input id="custom-context-window" type="number" min={minimumContext} step={1} inputMode="numeric"
-                            placeholder="Custom" disabled={busy} value={customContext}
+                            placeholder={t('Custom')} disabled={busy} value={customContext}
                             onChange={(event) => setCustomContext(event.target.value)} />
-                          <button type="submit" disabled={busy || !validCustomContext}>Apply</button>
+                          <button type="submit" disabled={busy || !validCustomContext}>{t('Apply')}</button>
                         </div>
                       </form>
                     </div>
                     {context && !context.options.includes(context.current) && (
-                      <span className="model-control-note">Current: {context.current.toLocaleString()} tokens</span>
+                      <span className="model-control-note">
+                        {t('Current: {count} tokens', { count: context.current.toLocaleString() })}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -510,9 +542,9 @@ export function SettingsPanel({
                       <SearchIcon size={19} />
                       <input
                         type="search"
-                        aria-label="Search models by name"
+                        aria-label={t('Search models by name')}
                         aria-controls="settings-model-list"
-                        placeholder="Search models"
+                        placeholder={t('Search models')}
                         autoComplete="off"
                         maxLength={512}
                         spellCheck={false}
@@ -526,11 +558,11 @@ export function SettingsPanel({
                   <FeedbackMessage feedback={catalog.feedback} />
                   {catalog.error && <p className="provider-error" role="alert">{catalog.error}</p>}
                   <div className="model-choices" id="settings-model-list" data-testid="settings-models">
-                    {loadingModel && !refreshing && !results && <div className="empty" role="status">Searching models…</div>}
+                    {loadingModel && !refreshing && !results && <div className="empty" role="status">{t('Searching models…')}</div>}
                     {recentModels.length > 0 && (
                       <div className="model-group" data-testid="settings-models-recent">
                         <div className="model-group-head">
-                          <span className="model-group-label">Recent</span>
+                          <span className="model-group-label">{t('Recent')}</span>
                           <span className="model-group-count">{recentModels.length}</span>
                         </div>
                         <div className="model-group-items">
@@ -541,16 +573,16 @@ export function SettingsPanel({
                     {/* 范围开关跟随列表标题：搜索行只留搜索、类型和刷新，列表为空时仍可点开全部模型。 */}
                     {results && (
                       <div className="model-group-head model-scope-head">
-                        <span className="model-group-label">{query || modelType ? 'Matches' : 'All models'}</span>
+                        <span className="model-group-label">{query || modelType ? t('Matches') : t('All models')}</span>
                         <span className="model-group-count">{otherModels.length}</span>
                         <button
                           type="button"
                           className="model-filter-toggle"
                           aria-controls="settings-model-list"
-                          aria-label={showAllModels ? 'Show chat models' : 'Show all models'}
+                          aria-label={showAllModels ? t('Show chat models') : t('Show all models')}
                           onClick={toggleModelScope}
                         >
-                          {showAllModels ? 'Show chat' : 'Show all'}
+                          {showAllModels ? t('Show chat') : t('Show all')}
                         </button>
                       </div>
                     )}
@@ -561,11 +593,13 @@ export function SettingsPanel({
                     </div>
                     {!loadingModel && results && results.items.length === 0 && (
                       <div className="empty" role="status">
-                        {query || modelType ? 'No matching models.' : 'No models available.'}
+                        {query || modelType ? t('No matching models.') : t('No models available.')}
                       </div>
                     )}
                     {results && results.unavailable_providers.length > 0 && catalog.feedback?.kind !== 'warning' && (
-                      <p className="settings-hint">Model catalog unavailable for {results.unavailable_providers.join(', ')}.</p>
+                      <p className="settings-hint">
+                        {t('Model catalog unavailable for {providers}.', { providers: results.unavailable_providers.join(', ') })}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -583,31 +617,24 @@ export function SettingsPanel({
 
             {section === 'shortcuts' && (
               <section className="settings-section" aria-labelledby="settings-shortcuts-title">
-                <h2 className="settings-section-title" id="settings-shortcuts-title">Keyboard shortcuts</h2>
-                <dl className="settings-keys">
-                  {SHORTCUT_HELP.map(({ keys, description, note }) => (
-                    <div key={keys} className="settings-key-row">
-                      <dt><kbd>{keys}</kbd></dt>
-                      <dd>{description}{note && <small>{note}</small>}</dd>
-                    </div>
-                  ))}
-                </dl>
+                <h2 className="settings-section-title" id="settings-shortcuts-title">{t('Keyboard shortcuts')}</h2>
+                <ShortcutsSection overrides={shortcutOverrides} onChange={onShortcutsChange ?? (() => {})} />
               </section>
             )}
 
             {section === 'about' && (
               <div className="settings-section" data-testid="settings-about">
-                <div className="settings-section-title">About</div>
+                <div className="settings-section-title">{t('About')}</div>
                 <dl className="settings-facts">
-                  <dt>Version</dt><dd><SoftwareUpdate version={health?.version} staticReady={health?.static_ready} onChanged={onChanged}
+                  <dt>{t('Version')}</dt><dd><SoftwareUpdate version={health?.version} staticReady={health?.static_ready} onChanged={onChanged}
                     checkOnOpen={selectedSection === null && initialSection === 'about'} /></dd>
-                  <dt>Provider</dt><dd>{health?.provider ?? 'unknown'}</dd>
-                  <dt>Model</dt><dd>{health?.model ?? 'unknown'}</dd>
-                  <dt>Generating</dt><dd>{health?.busy ? 'yes' : 'no'}</dd>
-                  <dt>Single client</dt>
-                  <dd>{health?.single_client ? 'yes — one Vault writer at a time' : 'no'}</dd>
-                  <dt>Static assets</dt>
-                  <dd>{health?.static_ready ? 'built' : 'not built (run scripts/build_web.py)'}</dd>
+                  <dt>{t('Provider')}</dt><dd>{health?.provider ?? t('unknown')}</dd>
+                  <dt>{t('Model')}</dt><dd>{health?.model ?? t('unknown')}</dd>
+                  <dt>{t('Generating')}</dt><dd>{health?.busy ? t('yes') : t('no')}</dd>
+                  <dt>{t('Single client')}</dt>
+                  <dd>{health?.single_client ? t('yes — one Vault writer at a time') : t('no')}</dd>
+                  <dt>{t('Static assets')}</dt>
+                  <dd>{health?.static_ready ? t('built') : t('not built (run scripts/build_web.py)')}</dd>
                 </dl>
               </div>
             )}

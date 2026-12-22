@@ -1,6 +1,7 @@
 import { testAttachmentPolicy } from '../../test/attachmentPolicy';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../../shared/i18n';
 import { SettingsPanel } from './SettingsPanel';
 import { api } from '../../api/client';
 import { SHORTCUT_HELP } from '../../shared/shortcuts';
@@ -23,8 +24,16 @@ const commandResult = (patch: Partial<CommandResponse>): CommandResponse => ({
 /** 提供四个只读命令及供应商操作，并记录每一条命令。 */
 function installFetch(initialBudget = 100000) {
   const lines: string[] = [];
+  let shortcutOverrides: Record<string, string> = {};
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
+    if (url === '/api/settings/shortcuts') {
+      if (method === 'PUT') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { overrides?: Record<string, string> };
+        shortcutOverrides = body.overrides ?? {};
+      }
+      return json({ overrides: shortcutOverrides });
+    }
     if (url.startsWith('/api/settings/models?')) {
       const params = new URLSearchParams(url.split('?')[1]);
       const query = params.get('q') ?? '';
@@ -88,7 +97,7 @@ function mockRefreshSpin(button: HTMLElement) {
   return spin;
 }
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); setLanguage('en'); localStorage.removeItem('syvrio.language'); });
 
 describe('settings panel', () => {
   it('searches and refreshes the filtered catalog without submitting typed model IDs', async () => {
@@ -484,6 +493,64 @@ describe('settings panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Shortcuts' }));
     const shortcuts = within(screen.getByRole('region', { name: 'Keyboard shortcuts' }));
     for (const { keys } of SHORTCUT_HELP) expect(shortcuts.getByText(keys)).toBeTruthy();
+  });
+
+  it('switches interface language between English and Chinese from Appearance', async () => {
+    installFetch();
+    render(
+      <SettingsPanel
+        health={HEALTH}
+        theme="auto"
+        onTheme={() => {}}
+        onClose={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
+    const appearance = screen.getByTestId('settings-appearance');
+    expect(within(appearance).getByText('Language')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('language-zh'));
+    expect(screen.getByRole('button', { name: '外观' })).toBeTruthy();
+    expect(within(appearance).getByText('颜色主题')).toBeTruthy();
+    expect(within(appearance).getByText('语言')).toBeTruthy();
+    expect(document.documentElement.lang).toBe('zh-CN');
+    expect(window.localStorage.getItem('syvrio.language')).toBe('zh');
+    fireEvent.click(screen.getByTestId('language-en'));
+    expect(screen.getByRole('button', { name: 'Appearance' })).toBeTruthy();
+    expect(within(appearance).getByText('Language')).toBeTruthy();
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('records a custom shortcut, reports a conflict, and resets to defaults', async () => {
+    installFetch();
+    const onShortcutsChange = vi.fn();
+    render(
+      <SettingsPanel
+        health={HEALTH}
+        theme="auto"
+        onTheme={() => {}}
+        onClose={() => {}}
+        onChanged={() => {}}
+        shortcutOverrides={{}}
+        onShortcutsChange={onShortcutsChange}
+      />,
+    );
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    fireEvent.click(screen.getByRole('button', { name: 'Shortcuts' }));
+    const paletteRow = within(screen.getByText('Open the command palette').closest('.settings-key-row') as HTMLElement);
+    fireEvent.click(paletteRow.getByRole('button', { name: 'Change' }));
+    const capture = screen.getByRole('button', { name: 'Press a shortcut for Open the command palette' });
+    fireEvent.keyDown(capture, { key: 'k', ctrlKey: true, altKey: true });
+    await waitFor(() => expect(onShortcutsChange).toHaveBeenCalledWith({ palette: 'Ctrl+Alt+K' }));
+    expect(screen.getByText('Shortcuts saved.')).toBeTruthy();
+
+    const newChatRow = within(screen.getByText('Start a new chat').closest('.settings-key-row') as HTMLElement);
+    fireEvent.click(newChatRow.getByRole('button', { name: 'Change' }));
+    const newChatCapture = screen.getByRole('button', { name: 'Press a shortcut for Start a new chat' });
+    fireEvent.keyDown(newChatCapture, { key: 'm', altKey: true });
+    expect(await screen.findByText('Alt+M is already used by model choices.')).toBeTruthy();
+    expect(onShortcutsChange).toHaveBeenCalledTimes(1);
   });
 
   it('groups up to 6 recent models first in recency order and keeps remaining models below', async () => {
