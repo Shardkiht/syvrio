@@ -222,6 +222,7 @@
 .archive-controls .archive-purge { color: var(--danger); }
 .archive-controls strong { overflow-wrap: anywhere; }
 .archive-panel footer { margin-top: auto; }
+.archive-panel > .pending-header strong { font-size: 22px; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 
 /* 触屏设备在任何宽度下都可能没有悬停，包括平板和触屏笔记本。 */
 @media (hover: none) {

@@ -11,7 +11,7 @@
 }
 .bg-panel-head h2 {
   margin: 0;
-  font-size: var(--text-xl);
+  font-size: 22px;
   line-height: var(--leading-tight);
   font-weight: 600;
   letter-spacing: var(--tracking-tight);
@@ -58,7 +58,7 @@
   align-items: center;
   gap: var(--space-3);
 }
-.bg-card-head h3 { margin: 0; font-size: var(--text-lg); line-height: var(--leading-tight); font-weight: 600; }
+.bg-card-head h3 { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: 600; }
 .bg-badge {
   padding: 2px 9px;
   border-radius: var(--radius-full);

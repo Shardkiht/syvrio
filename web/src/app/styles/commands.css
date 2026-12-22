@@ -137,6 +137,16 @@
 
 .confirm-dialog, .command-panel { width: min(420px, 100%); padding: var(--space-7); gap: var(--space-5); }
 .confirm-title { font-weight: 600; }
+.command-panel > .confirm-title,
+.confirm-dialog > .confirm-title,
+.pending-header .confirm-title {
+  font-size: 22px;
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+}
+.pending-embedded .pending-header .confirm-title,
+.documents-tab-view .pending-header .confirm-title,
+.document-subview .pending-header .confirm-title { font-size: var(--text-xl); }
 .command-panel.command-result { width: min(560px, 100%); }
 .command-result-body {
   min-height: 0;
@@ -181,6 +191,7 @@
 
 .dream-panel .confirm-actions { flex-wrap: wrap; }
 .dream-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.dream-heading strong { font-size: 22px; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 @media (prefers-reduced-motion: no-preference) {
   .dream-refresh[aria-busy="true"] svg { animation: dream-spin .85s linear infinite; }
 }
@@ -299,7 +310,7 @@
   align-items: center;
 }
 .inbox-dialog > .pending-header .confirm-title {
-  font-size: var(--text-xl);
+  font-size: 22px;
   line-height: var(--leading-tight);
 }
 .inbox-title-row {

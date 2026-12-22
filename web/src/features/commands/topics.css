@@ -135,7 +135,7 @@
 
 .topics-head h2 {
   margin: 0;
-  font-size: var(--text-xl);
+  font-size: 22px;
   line-height: var(--leading-tight);
   font-weight: 600;
   letter-spacing: var(--tracking-tight);
@@ -148,8 +148,8 @@
 .topics-title,
 .topics-reader-title,
 .topics-back { display: flex; align-items: center; gap: var(--space-3); }
-/* 详情页标题（topic 名称、All memories、Soul）清晰拉开层级。 */
-.topics-view h2 { font-size: var(--text-2xl); line-height: var(--leading-tight); font-weight: 600; overflow-wrap: anywhere; }
+/* 详情页标题（topic 名称、All memories、Soul）作为二级分区标题。 */
+.topics-view h2 { font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: 600; overflow-wrap: anywhere; }
 .topics-count { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .topics-total-badge {
   padding: 2px 9px;
@@ -235,7 +235,7 @@
   padding: var(--space-3) var(--space-3) var(--space-1);
   color: var(--muted);
   overflow-wrap: anywhere;
-  font-size: var(--text-base);
+  font-size: var(--text-lg);
   line-height: var(--leading-snug);
   font-weight: 600;
 }

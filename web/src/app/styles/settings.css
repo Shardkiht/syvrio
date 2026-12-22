@@ -17,7 +17,7 @@
   flex: none;
   padding: var(--space-7) var(--space-7) var(--space-2) var(--space-8);
 }
-.settings-head .confirm-title { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
+.settings-head .confirm-title { margin: 0; font-size: 22px; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 .settings-head .icon-button { font-size: var(--text-3xl); line-height: var(--leading-none); }
 
 .settings-layout { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -37,11 +37,13 @@
   background: none;
   color: var(--muted);
   line-height: var(--leading-snug);
-  font-size: var(--text-base);
+  font-size: var(--text-lg);
   font-weight: 500;
 }
 .settings-nav button:hover { background: var(--panel-2); color: var(--text); }
 .settings-nav button.active { background: var(--accent-soft); color: var(--accent); }
+/* Settings 内部的二级页签比外层导航小一档。 */
+.settings-content .tab-bar [role="tab"] { font-size: var(--text-base); }
 
 .settings-content {
   flex: 1;
@@ -54,7 +56,7 @@
   padding: 18px var(--space-8) 12px;
 }
 .settings-section { display: flex; flex-direction: column; gap: var(--space-7); }
-.settings-section-title { margin: 0; font-size: var(--text-lg); line-height: var(--leading-tight); font-weight: 600; letter-spacing: var(--tracking-tight); }
+.settings-section-title { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: 600; letter-spacing: var(--tracking-tight); }
 .settings-section-title + .settings-section-title { margin-top: var(--space-5); }
 .settings-section-title + .settings-hint { margin-top: -7px; }
 .settings-model-section { gap: var(--space-5); }
