@@ -14,11 +14,12 @@
 .result-header h2 {
   margin: 0;
   color: var(--text);
-  font-size: var(--text-xl);
+  font-size: 22px;
   font-weight: 600;
   line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
+.document-subview .result-header h2 { font-size: var(--text-xl); }
 .result-symbol {
   display: inline-grid;
   place-items: center;
@@ -47,7 +48,7 @@
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
   color: var(--muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 .result-group dl { margin: var(--space-1) 0 0; }

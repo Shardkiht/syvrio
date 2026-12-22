@@ -116,6 +116,7 @@
 .maintenance-card:has(.confirm-popover) { content-visibility: visible; }
 .maintenance-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .maintenance-card h3, .maintenance-card p { margin: 0; }
+.maintenance-card h3 { font-size: var(--text-lg); line-height: var(--leading-tight); font-weight: 600; }
 .maintenance-card label { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .maintenance-card .source-fact { padding: var(--space-4); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .maintenance-card .source-fact p { margin-block: var(--space-2); white-space: pre-wrap; }
