@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from io import BytesIO
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from syvrio.backend.composition.entry import create_api_channel as WebBackend
 from syvrio.backend.infra.base.http_contracts import APIError as WebError
@@ -46,10 +51,8 @@ def test_session_page_only_checks_its_own_title_jobs(service, monkeypatch):
     ids = []
     for i in range(3):
         session = channel._sessions.create()
-        channel._sessions.append(
-            session, {"type": "message", "id": "u", "role": "user", "content": str(i)}
-        )
-        channel._sessions.append(session, {"type": "assistant", "id": "a", "content": "answer"})
+        channel._sessions.append(session, user_msg(str(i)))
+        channel._sessions.append(session, assistant_msg("answer"))
         channel._background.request_title(session.id)
         ids.append(session.id)
     looked_up = []
@@ -61,11 +64,9 @@ def test_session_page_only_checks_its_own_title_jobs(service, monkeypatch):
 
     monkeypatch.setattr(channel._background, "pending_titles", page_lookup)
     page = channel.list_sessions(limit=1, offset=1)
-    assert len(page.items) == 1
-    assert looked_up == [page.items[0].id]
+    assert len(page.items) == 1 and looked_up == [page.items[0].id]
     assert page.items[0].id in ids and page.items[0].title_pending
-    assert not channel.list_sessions(limit=1, archived=True).items
-    assert len(looked_up) == 1
+    assert not channel.list_sessions(limit=1, archived=True).items and len(looked_up) == 1
 
 
 def test_session_page_observes_title_completion(service, monkeypatch):
@@ -74,23 +75,18 @@ def test_session_page_observes_title_completion(service, monkeypatch):
     service.initialize_files()
     channel = WebBackend(service=service)
     session = channel._sessions.create()
-    channel._sessions.append(
-        session, {"type": "message", "role": "user", "id": "u", "content": "q"}
-    )
-    channel._sessions.append(session, {"type": "assistant", "id": "a", "content": "answer"})
+    channel._sessions.append(session, user_msg("q"))
+    channel._sessions.append(session, assistant_msg("answer"))
     channel._background.request_title(session.id)
     lookup = channel._background.pending_titles
     monkeypatch.setattr(titles, "generate", lambda *_: "Finished")
 
     def finish_during_list(ids):
         with ThreadPoolExecutor(1) as worker:
-            result = worker.submit(
-                channel._background._step_job,
-                "title",
-                job_key(service.paths, "title", session.id),
-                threading.Event(),
-            )
-            assert result.result(timeout=5)
+            key = job_key(service.paths, "title", session.id)
+            assert worker.submit(
+                channel._background._step_job, "title", key, threading.Event()
+            ).result(timeout=5)
         return lookup(ids)
 
     with monkeypatch.context() as context:
@@ -200,6 +196,110 @@ class GatedModel(FakeModel):
         return AssistantTurn(content="partial done")
 
 
+class RecallOnceModel(FakeModel):
+    """首轮触发指定工具调用并可选阻塞，次轮记录收到的历史并返回完成。"""
+
+    def __init__(self, tool_calls=None, *, gate=False):
+        super().__init__([])
+        self.tool_calls = tool_calls or [ToolCall("call-1", "recall", {"query": "sample"})]
+        self.entered = threading.Event() if gate else None
+        self.release = threading.Event() if gate else None
+        self.followup = []
+
+    def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+        self.calls += 1
+        if self.calls == 1:
+            if self.entered is not None:
+                self.entered.set()
+                assert self.release.wait(5)
+            return AssistantTurn(tool_calls=self.tool_calls)
+        self.followup = [dict(message) for message in messages]
+        return AssistantTurn(content="Follow-up complete.")
+
+
+def png_bytes(color="blue") -> bytes:
+    buf = BytesIO()
+    Image.new("RGB", (2, 2), color=color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def parse_sse(text: str) -> list[dict]:
+    return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+
+
+def saved_message_id(events: list[dict]) -> str:
+    return next(event["message_id"] for event in events if event["type"] == "message_saved")
+
+
+def new_client(
+    backend, *, base_url=BASE_URL, raise_server_exceptions: bool = True, **kwargs
+) -> TestClient:
+    return TestClient(
+        create_app(backend, autostart=False, **kwargs),
+        base_url=base_url,
+        raise_server_exceptions=raise_server_exceptions,
+    )
+
+
+def user_msg(content: str, mid: str = "u", **extra) -> dict:
+    return {"type": "message", "role": "user", "id": mid, "content": content, **extra}
+
+
+def assistant_msg(content: str, mid: str = "a", **extra) -> dict:
+    return {"type": "assistant", "id": mid, "content": content, **extra}
+
+
+def make_gated_client_pair(backend):
+    model = GatedModel()
+    backend._runtime.model = model
+    app = create_app(backend, autostart=False)
+    return model, app, TestClient(app, base_url=BASE_URL), TestClient(app, base_url=BASE_URL)
+
+
+def assert_error(resp, status: int, code: str | None = None):
+    assert resp.status_code == status, resp.text
+    if code is not None:
+        assert resp.json()["error"]["code"] == code
+
+
+def gate_tools(monkeypatch, conversation=None, *, gate_second=False):
+    """拦截工具执行与插入占位，返回 (offer_reached, entered, release)。"""
+    offer_reached = threading.Event()
+    entered = threading.Event()
+    release = threading.Event()
+    original_results = agent_turn_runner._tool_results
+
+    if conversation is not None:
+        original_offer = conversation.insert_message
+
+        def offer(*args):
+            result = original_offer(*args)
+            if result is not None:
+                offer_reached.set()
+            return result
+
+        monkeypatch.setattr(conversation, "insert_message", offer)
+
+    if gate_second:
+
+        def gated_results(*args, **kwargs):
+            results = original_results(*args, **kwargs)
+            yield next(results)
+            entered.set()
+            assert release.wait(5)
+            yield from results
+
+    else:
+
+        def gated_results(*args, **kwargs):
+            entered.set()
+            assert release.wait(5)
+            return original_results(*args, **kwargs)
+
+    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_results)
+    return offer_reached, entered, release
+
+
 @pytest.fixture
 def backend(tmp_path, monkeypatch):
     # 并发断言只计聊天与沉淀任务；模拟模型没有厂商元数据。
@@ -234,20 +334,16 @@ def test_local_operation_distinguishes_unknown_operation_from_domain_error(backe
     # 「操作名不存在」固定为 Unknown operation.；操作内部的领域性 KeyError（如
     # review_inference 的 Inference not found.）必须透出真实文案，供 CLI 远程模式定位。
     token = uuid4().hex
-    client = TestClient(
-        create_app(backend, resident_token=token, autostart=False), base_url=BASE_URL
-    )
+    client = new_client(backend, resident_token=token)
     headers = {"X-Syvrio-Token": token}
     unknown = client.post("/api/resident/no_such_operation", json={}, headers=headers)
-    assert unknown.status_code == 404
-    assert unknown.json()["error"]["message"] == "Unknown operation."
+    assert unknown.status_code == 404 and unknown.json()["error"]["message"] == "Unknown operation."
     review = client.post(
         "/api/resident/review_inference",
         json={"inference_id": "inf-missing", "action": "confirm"},
         headers=headers,
     )
-    assert review.status_code == 404
-    assert review.json()["error"]["message"] == "Inference not found."
+    assert review.status_code == 404 and review.json()["error"]["message"] == "Inference not found."
 
 
 def test_maintenance_web_queue_and_review(client, backend, monkeypatch):
@@ -335,15 +431,18 @@ def test_paginated_inbox_and_inferences_endpoints(client, backend):
     service = backend._service
     fact_a = service.note("Synthetic base fact A.", topic="test/base")
     fact_b = service.note("Synthetic base fact B.", topic="test/base")
-    p1 = PendingItem(
-        id="pend-1", topic="test/one", text="Synthetic candidate alpha", question="Keep alpha?"
-    )
-    p2 = PendingItem(
-        id="pend-2", topic="test/two", text="Synthetic candidate beta", question="Keep beta?"
-    )
-    p3 = PendingItem(id="pend-3", topic="test/three", text="Unrelated item", question="Keep it?")
-    for item in (p1, p2, p3):
+    items = [
+        PendingItem(
+            id="pend-1", topic="test/one", text="Synthetic candidate alpha", question="Keep alpha?"
+        ),
+        PendingItem(
+            id="pend-2", topic="test/two", text="Synthetic candidate beta", question="Keep beta?"
+        ),
+        PendingItem(id="pend-3", topic="test/three", text="Unrelated item", question="Keep it?"),
+    ]
+    for item in items:
         service.queue.add(item)
+    p1, p2, p3 = items
     h1 = service.propose_inference("Synthetic hypothesis one", [fact_a.id], "habit")
     h2 = service.propose_inference("Synthetic hypothesis two", [fact_b.id], "habit")
     c1 = service.propose_inference("Confirmed inference", [fact_a.id], "habit")
@@ -361,15 +460,12 @@ def test_paginated_inbox_and_inferences_endpoints(client, backend):
         "inferences": 1,
     }
 
-    first_page = client.get("/api/pending", params={"q": "Synthetic", "limit": 1}).json()
-    assert first_page["total"] == 2
-    assert [row["id"] for row in first_page["items"]] == [p1.id]
-    assert first_page["next"] is not None
-    second_page = client.get(
-        "/api/pending", params={"q": "Synthetic", "after": first_page["next"], "limit": 1}
+    p_first = client.get("/api/pending", params={"q": "Synthetic", "limit": 1}).json()
+    assert p_first["total"] == 2 and [r["id"] for r in p_first["items"]] == [p1.id]
+    p_next = client.get(
+        "/api/pending", params={"q": "Synthetic", "after": p_first["next"], "limit": 1}
     ).json()
-    assert [row["id"] for row in second_page["items"]] == [p2.id]
-    assert second_page["next"] is None
+    assert [r["id"] for r in p_next["items"]] == [p2.id] and p_next["next"] is None
 
     assert (
         client.post(
@@ -398,8 +494,7 @@ def test_paginated_inbox_and_inferences_endpoints(client, backend):
     inf_page = client.get(
         "/api/inferences", params={"status": "hypothesis", "q": "Synthetic", "limit": 1}
     ).json()
-    assert inf_page["total"] == 2
-    assert len(inf_page["items"]) == 1 and inf_page["next"] is not None
+    assert inf_page["total"] == 2 and len(inf_page["items"]) == 1 and inf_page["next"] is not None
     inf_more = client.get(
         "/api/inferences",
         params={"status": "hypothesis", "q": "Synthetic", "after": inf_page["next"], "limit": 1},
@@ -529,7 +624,6 @@ def types(events):
 
 def test_gateway_preserves_attachment_if_range(resident_backend):
     from dataclasses import asdict
-    from io import BytesIO
 
     from syvrio.backend.infra.persistence.attachments import AttachmentBatch
     from syvrio.clients.web.gateway import create_gateway
@@ -541,16 +635,7 @@ def test_gateway_preserves_attachment_if_range(resident_backend):
     batch = AttachmentBatch.stage(sessions.attachments_dir, [("notes.txt", BytesIO(data))])
     with batch.sending(sessions.paths):
         item = batch.files[0]
-        sessions.append(
-            session,
-            {
-                "type": "message",
-                "role": "user",
-                "content": "notes",
-                "id": "m-file",
-                "attachments": [asdict(item)],
-            },
-        )
+        sessions.append(session, user_msg("notes", "m-file", attachments=[asdict(item)]))
     path = f"/api/sessions/{session.id}/messages/m-file/attachments/{item.id}"
     gateway = create_gateway(resident.base, "127.0.0.1")
     with TestClient(gateway, base_url=BASE_URL) as browser:
@@ -565,13 +650,6 @@ def test_gateway_preserves_attachment_if_range(resident_backend):
 
 
 def test_image_only_message_has_no_synthetic_text(client, backend):
-    from io import BytesIO
-
-    from PIL import Image
-
-    image = BytesIO()
-    Image.new("RGB", (2, 2), color="blue").save(image, "PNG")
-
     class Model(FakeModel):
         def chat(self, messages, tools, **kwargs):
             parts = messages[-1]["content"]
@@ -583,35 +661,31 @@ def test_image_only_message_has_no_synthetic_text(client, backend):
     response = client.post(
         "/api/chat/attachments",
         data={"message": ""},
-        files=[("files", ("picture.png", image.getvalue(), "image/png"))],
+        files=[("files", ("picture.png", png_bytes(), "image/png"))],
     )
-    events = [
-        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
-    ]
+    events = parse_sse(response.text)
     assert response.status_code == 200 and events[-1]["type"] == "done", response.text
     record = client.get(f"/api/sessions/{events[-1]['session_id']}").json()["items"][0]
     assert record["content"] == ""
     assert [item["name"] for item in record["attachments"]] == ["picture.png"]
     empty = client.post("/api/chat", json={"message": ""})
-    assert empty.status_code == 422
-    assert empty.json()["error"]["code"] == "invalid_request"
+    assert empty.status_code == 422 and empty.json()["error"]["code"] == "invalid_request"
 
 
 def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_path, monkeypatch):
-    import base64
-    from io import BytesIO
+    import errno
     from shutil import copytree
+    from unittest.mock import MagicMock
 
-    from PIL import Image
     from typer.testing import CliRunner
 
     from syvrio.backend.infra.base.paths import SyvrioPaths
+    from syvrio.backend.infra.persistence.attachment_objects import original_path
+    from syvrio.backend.modules.sessions.api import AttachmentDownload
     from syvrio.backend.modules.sessions.repo.store import SessionStore
     from syvrio.cli.commands import app as cli
 
-    image = BytesIO()
-    Image.new("RGB", (2, 2), color="blue").save(image, "PNG")
-    data = image.getvalue()
+    data = png_bytes()
     secret_path = tmp_path / "local-only.txt"
     secret_path.write_text("must stay local", encoding="utf-8")
 
@@ -621,14 +695,9 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
                 assert "synthetic document" in messages[-1]["content"]
                 return AssistantTurn(content="Verified both attachments.")
             parts = messages[-1]["content"]
-            assert any(
-                part.get("image_url", {}).get("url")
-                == "data:image/png;base64," + base64.b64encode(data).decode()
-                for part in parts
-            )
-            schema = next(
-                tool["function"] for tool in tools if tool["function"]["name"] == "read_file"
-            )
+            expected_url = "data:image/png;base64," + base64.b64encode(data).decode()
+            assert any(part.get("image_url", {}).get("url") == expected_url for part in parts)
+            schema = next(t["function"] for t in tools if t["function"]["name"] == "read_file")
             assert schema["parameters"]["properties"]["path"]["enum"] == ["1. notes.txt"]
             return AssistantTurn(
                 tool_calls=[ToolCall("read", "read_file", {"path": "1. notes.txt"})]
@@ -644,9 +713,7 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
             ("files", ("picture.png", data)),
         ],
     )
-    events = [
-        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
-    ]
+    events = parse_sse(response.text)
     assert response.status_code == 200 and events[-1]["type"] == "done", response.text
     assert events[-1]["text"] == "Verified both attachments."
     sid = events[-1]["session_id"]
@@ -659,8 +726,7 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     ]
     file_id = record["attachments"][1]["id"]
     draft = client.get(f"/api/sessions/{sid}/messages/{record['id']}/draft")
-    assert draft.status_code == 200
-    assert draft.json()["text"] == record["content"]
+    assert draft.status_code == 200 and draft.json()["text"] == record["content"]
     assert [item["name"] for item in draft.json()["attachments"]] == ["notes.txt", "picture.png"]
     assert all(item["message_id"] == record["id"] for item in draft.json()["attachments"])
     url = f"/api/sessions/{sid}/messages/{record['id']}/attachments/{file_id}"
@@ -669,21 +735,17 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
         patch.setattr(backend._sessions, "load", lambda *a, **kw: pytest.fail("full load"))
         with transaction(backend._service.paths):
             download = pool.submit(client.get, url).result(timeout=3)
-    assert download.content == data and download.headers["content-disposition"].startswith(
-        "attachment;"
-    )
-    from syvrio.backend.modules.sessions.api import AttachmentDownload
+    assert download.content == data
+    assert download.headers["content-disposition"].startswith("attachment;")
 
     snapshot_paths = []
     original_send = AttachmentDownload.__call__
-    from syvrio.backend.infra.persistence.attachment_objects import original_path
-
     live = original_path(backend._service.paths.attachments_dir, file_id)
 
-    async def send_after_removal(response, scope, receive, send):
-        snapshot_paths.append(response.path)
+    async def send_after_removal(resp, scope, receive, send):
+        snapshot_paths.append(resp.path)
         live.unlink()
-        await original_send(response, scope, receive, send)
+        await original_send(resp, scope, receive, send)
 
     with monkeypatch.context() as patch:
         patch.setattr(AttachmentDownload, "__call__", send_after_removal)
@@ -693,9 +755,6 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
         assert not snapshot_paths[0].parent.exists()
         assert client.get(url).status_code == 404
     live.write_bytes(data)
-    import errno
-    from pathlib import Path
-    from unittest.mock import MagicMock
 
     open_path = Path.open
     failed_directories = []
@@ -711,10 +770,8 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
     with monkeypatch.context() as patch:
         patch.setattr(Path, "open", open_full_destination)
         failure = client.get(url)
-        assert (
-            failure.status_code == 507
-            and failure.json()["error"]["code"] == "download_storage_full"
-        )
+        assert failure.status_code == 507
+        assert failure.json()["error"]["code"] == "download_storage_full"
         assert failed_directories and not failed_directories[0].exists()
     preview = client.get(url, params={"preview": True})
     assert preview.content == data and preview.headers["content-type"] == "image/png"
@@ -759,9 +816,9 @@ def test_mixed_attachments_reach_model_and_survive_move(client, backend, tmp_pat
 def test_latest_message_actions_use_the_saved_id_and_reject_an_outdated_view(client, backend):
     first = collect(client, "same question")
     sid = first[-1]["session_id"]
-    first_mid = next(event["message_id"] for event in first if event["type"] == "message_saved")
+    first_mid = saved_message_id(first)
     second = collect(client, "same question", sid)
-    second_mid = next(event["message_id"] for event in second if event["type"] == "message_saved")
+    second_mid = saved_message_id(second)
     assert first_mid != second_mid
     assert client.get(f"/api/sessions/{sid}/messages/{first_mid}/draft").status_code == 409
     body = {"line": "/undo", "session_id": sid, "expected_message_id": first_mid}
@@ -940,12 +997,11 @@ def test_health_and_openapi(client, backend):
     response = client.get("/api/health")
     assert response.status_code == 200
     body = response.json()
-    assert body["status"] == "ok"
-    assert body["provider"] == "custom"
-    assert body["busy"] is False
-    assert body["single_client"] is False
-    assert isinstance(body["thinking_effort"], str)
-    assert isinstance(body["thinking_options"], list)
+    assert body["status"] == "ok" and body["provider"] == "custom"
+    assert body["busy"] is False and body["single_client"] is False
+    assert isinstance(body["thinking_effort"], str) and isinstance(body["thinking_options"], list)
+    assert body["pending_count"] == 0
+    assert body["dream_state"] == body["maintenance_state"] == "idle"
     assert client.get("/openapi.json").status_code == 200
 
 
@@ -978,8 +1034,6 @@ def test_context_usage_tracks_requested_session_without_switching(client, backen
 
 @pytest.mark.parametrize("stop", [False, True], ids=["finish", "cancel"])
 def test_context_usage_tracks_only_the_saved_active_tool_chain(client, backend, stop):
-    from dataclasses import replace
-
     from syvrio.backend.infra.base.tokens import estimate_tokens
     from syvrio.backend.infra.llm.stream import _reasoning_route
 
@@ -1000,44 +1054,40 @@ def test_context_usage_tracks_only_the_saved_active_tool_chain(client, backend, 
     def save_call(mid, thought):
         store.append(
             session,
-            {
-                "id": mid,
-                "type": "assistant",
-                "content": "",
-                "tool_calls": [{"id": mid, "name": "recall", "arguments": {}}],
-                "reasoning": {"text": thought, "source": source},
-            },
+            assistant_msg(
+                "",
+                mid,
+                tool_calls=[{"id": mid, "name": "recall", "arguments": {}}],
+                reasoning={"text": thought, "source": source},
+            ),
         )
 
     def check(thought=""):
-        response = client.get("/api/context-usage", params={"session_id": sid})
-        assert response.status_code == 200
-        assert response.json()["used"] == runtime.estimate_usage(session) + estimate_tokens(thought)
+        resp = client.get("/api/context-usage", params={"session_id": sid})
+        assert resp.status_code == 200
+        assert resp.json()["used"] == runtime.estimate_usage(session) + estimate_tokens(thought)
 
-    store.append(session, {"id": "old", "type": "message", "role": "user", "content": "Old turn"})
+    store.append(session, user_msg("Old turn", "old"))
     save_call("old-call", "上次未完成的思考" * 100)
     check()
     conversation.begin_turn(sid)
-    tid = conversation.active_turn_id
-    thought = "本轮工具链思考" * 400
+    tid, thought = conversation.active_turn_id, "本轮工具链思考" * 400
     try:
         check()
         # 快照可能早于消息保存的回调，此时不能把旧回合算作当前回合。
         conversation.bind_user_message("current")
         check()
-        store.append(
-            session, {"id": "current", "type": "message", "role": "user", "content": "Next turn"}
-        )
+        store.append(session, user_msg("Next turn", "current"))
         check()
         save_call("new-call", thought)
         check(thought)
         store.append(session, {"type": "tool", "tool_call_id": "new-call", "content": "Result"})
         check(thought)
         if stop:
-            response = client.post("/api/chat/cancel", json={"turn_id": tid})
-            assert response.status_code == 200 and response.json()["cancelled"]
+            resp = client.post("/api/chat/cancel", json={"turn_id": tid})
+            assert resp.status_code == 200 and resp.json()["cancelled"]
         else:
-            store.append(session, {"type": "assistant", "content": "Final answer"})
+            store.append(session, assistant_msg("Final answer"))
         check()
     finally:
         conversation.end_turn(tid)
@@ -1089,42 +1139,8 @@ def test_first_message_persists_the_session(client, backend):
 def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
     client, backend, monkeypatch, reserve_before_tools
 ):
-    class Model(FakeModel):
-        def __init__(self):
-            super().__init__([])
-            self.entered = threading.Event()
-            self.release = threading.Event()
-            self.followup = []
-
-        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
-            self.calls += 1
-            if self.calls == 1:
-                self.entered.set()
-                assert self.release.wait(5)
-                return AssistantTurn(tool_calls=[ToolCall("call-1", "recall", {"query": "sample"})])
-            self.followup = [dict(message) for message in messages]
-            return AssistantTurn(content="Follow-up complete.")
-
-    model = backend._runtime.model = Model()
-    offer_reached = threading.Event()
-    tool_entered = threading.Event()
-    release_tool = threading.Event()
-    original_offer = backend._conversation.insert_message
-    original_results = agent_turn_runner._tool_results
-
-    def offer(*args):
-        result = original_offer(*args)
-        if result is not None:
-            offer_reached.set()
-        return result
-
-    def gated_tools(*args, **kwargs):
-        tool_entered.set()
-        assert release_tool.wait(5)
-        return original_results(*args, **kwargs)
-
-    monkeypatch.setattr(backend._conversation, "insert_message", offer)
-    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_tools)
+    model = backend._runtime.model = RecallOnceModel(gate=True)
+    offer_reached, tool_entered, release_tool = gate_tools(monkeypatch, backend._conversation)
     with ThreadPoolExecutor(max_workers=2) as pool:
         stream = pool.submit(collect, client, "original")
         try:
@@ -1137,8 +1153,7 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
                 pending = pool.submit(
                     client.post, "/api/chat/insert", json={**payload, "message": "a supplement"}
                 )
-                assert offer_reached.wait(5)
-                assert not pending.done()
+                assert offer_reached.wait(5) and not pending.done()
             model.release.set()
             assert tool_entered.wait(5)
             if reserve_before_tools:
@@ -1154,8 +1169,7 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
                 pending = pool.submit(
                     client.post, "/api/chat/insert", json={**payload, "message": "a supplement"}
                 )
-                assert offer_reached.wait(5)
-                assert not pending.done()
+                assert offer_reached.wait(5) and not pending.done()
                 assert backend._conversation.current.user_texts() == ["original"]
         finally:
             model.release.set()
@@ -1163,13 +1177,13 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
         assert pending.result(timeout=5).status_code == 204
         events = stream.result(timeout=5)
     assert types(events).index("tool_end") < types(events).index("message_inserted")
-    assert model.followup[-2]["role"] == "tool"
-    assert model.followup[-1]["role"] == "user"
+    assert model.followup[-2]["role"] == "tool" and model.followup[-1]["role"] == "user"
     assert model.followup[-1]["content"].endswith("\na supplement")
     assert backend._conversation.current.user_texts() == ["original", "a supplement"]
     inserted = next(item for item in events if item["type"] == "message_inserted")
-    sid, mid = inserted["session_id"], inserted["message_id"]
-    draft = client.get(f"/api/sessions/{sid}/messages/{mid}/draft").json()
+    draft = client.get(
+        f"/api/sessions/{inserted['session_id']}/messages/{inserted['message_id']}/draft"
+    ).json()
     assert draft["text"] == "original\n\na supplement"
     undo = client.post("/api/commands", json={"line": "/undo"}).json()
     assert undo["data"]["restored"] == "original\n\na supplement"
@@ -1177,45 +1191,14 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
 
 
 def test_web_insert_between_tools_waits_for_the_whole_batch(client, backend, monkeypatch):
-    class Model(FakeModel):
-        def __init__(self):
-            super().__init__([])
-            self.followup = []
-
-        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
-            self.calls += 1
-            if self.calls == 1:
-                return AssistantTurn(
-                    tool_calls=[
-                        ToolCall("call-1", "recall", {"query": "first"}),
-                        ToolCall("call-2", "recall", {"query": "second"}),
-                    ]
-                )
-            self.followup = [dict(message) for message in messages]
-            return AssistantTurn(content="Follow-up complete.")
-
-    model = backend._runtime.model = Model()
-    offer_reached = threading.Event()
-    second_entered = threading.Event()
-    release_second = threading.Event()
-    original_offer = backend._conversation.insert_message
-    original_results = agent_turn_runner._tool_results
-
-    def offer(*args):
-        result = original_offer(*args)
-        if result is not None:
-            offer_reached.set()
-        return result
-
-    def gated_results(*args, **kwargs):
-        results = original_results(*args, **kwargs)
-        yield next(results)
-        second_entered.set()
-        assert release_second.wait(5)
-        yield from results
-
-    monkeypatch.setattr(backend._conversation, "insert_message", offer)
-    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_results)
+    calls = [
+        ToolCall("call-1", "recall", {"query": "first"}),
+        ToolCall("call-2", "recall", {"query": "second"}),
+    ]
+    model = backend._runtime.model = RecallOnceModel(calls)
+    offer_reached, second_entered, release_second = gate_tools(
+        monkeypatch, backend._conversation, gate_second=True
+    )
     with ThreadPoolExecutor(max_workers=2) as pool:
         stream = pool.submit(collect, client, "original")
         try:
@@ -1227,8 +1210,7 @@ def test_web_insert_between_tools_waits_for_the_whole_batch(client, backend, mon
             pending = pool.submit(
                 client.post, "/api/chat/insert", json={**payload, "message": "between tools"}
             )
-            assert offer_reached.wait(5)
-            assert not pending.done()
+            assert offer_reached.wait(5) and not pending.done()
             assert backend._conversation.current.user_texts() == ["original"]
         finally:
             release_second.set()
@@ -1236,8 +1218,7 @@ def test_web_insert_between_tools_waits_for_the_whole_batch(client, backend, mon
         events = stream.result(timeout=5)
     order = types(events)
     tool_ends = [index for index, kind in enumerate(order) if kind == "tool_end"]
-    assert len(tool_ends) == 2
-    assert order.index("message_inserted") > max(tool_ends)
+    assert len(tool_ends) == 2 and order.index("message_inserted") > max(tool_ends)
     assert [message["role"] for message in model.followup[-3:]] == ["tool", "tool", "user"]
     assert model.followup[-1]["content"].endswith("\nbetween tools")
     assert backend._conversation.current.user_texts() == ["original", "between tools"]
@@ -1245,39 +1226,8 @@ def test_web_insert_between_tools_waits_for_the_whole_batch(client, backend, mon
 
 def test_web_insert_during_last_allowed_tool_batch_replaces_wrap_up(client, backend, monkeypatch):
     backend._runtime.config.max_tool_steps = 1
-
-    class Model(FakeModel):
-        def __init__(self):
-            super().__init__([])
-            self.followup = []
-
-        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
-            self.calls += 1
-            if self.calls == 1:
-                return AssistantTurn(tool_calls=[ToolCall("call-1", "recall", {"query": "sample"})])
-            self.followup = [dict(message) for message in messages]
-            return AssistantTurn(content="Follow-up complete.")
-
-    model = backend._runtime.model = Model()
-    offer_reached = threading.Event()
-    tool_entered = threading.Event()
-    release_tool = threading.Event()
-    original_offer = backend._conversation.insert_message
-    original_results = agent_turn_runner._tool_results
-
-    def offer(*args):
-        result = original_offer(*args)
-        if result is not None:
-            offer_reached.set()
-        return result
-
-    def gated_tools(*args, **kwargs):
-        tool_entered.set()
-        assert release_tool.wait(5)
-        return original_results(*args, **kwargs)
-
-    monkeypatch.setattr(backend._conversation, "insert_message", offer)
-    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_tools)
+    model = backend._runtime.model = RecallOnceModel()
+    offer_reached, tool_entered, release_tool = gate_tools(monkeypatch, backend._conversation)
     with ThreadPoolExecutor(max_workers=2) as pool:
         stream = pool.submit(collect, client, "original")
         try:
@@ -1291,58 +1241,29 @@ def test_web_insert_during_last_allowed_tool_batch_replaces_wrap_up(client, back
                 "/api/chat/insert",
                 json={**payload, "message": "last step supplement"},
             )
-            assert offer_reached.wait(5)
-            assert not pending.done()
+            assert offer_reached.wait(5) and not pending.done()
         finally:
             release_tool.set()
         assert pending.result(timeout=5).status_code == 204
         events = stream.result(timeout=5)
     assert "message_inserted" in types(events)
-    assert model.followup[-2]["role"] == "tool"
-    assert model.followup[-1]["role"] == "user"
+    assert model.followup[-2]["role"] == "tool" and model.followup[-1]["role"] == "user"
     assert model.followup[-1]["content"].endswith("\nlast step supplement")
     assert not any(message.get("_tool_wrap_up") for message in model.followup)
-    assert not any(
-        "已达到工具调用上限" in str(message.get("content", "")) for message in model.followup
-    )
-    assert not any(
-        event["type"] == "event" and "Tool-step limit" in event.get("text", "") for event in events
-    )
+    assert not any("已达到工具调用上限" in str(m.get("content", "")) for m in model.followup)
+    assert not any(e["type"] == "event" and "Tool-step limit" in e.get("text", "") for e in events)
 
 
 def test_web_insert_during_tools_rejected_after_cancel(client, backend, monkeypatch):
-    class Model(FakeModel):
-        def __init__(self):
-            super().__init__([])
-            self.followup = []
-
-        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
-            self.calls += 1
-            if self.calls == 1:
-                return AssistantTurn(tool_calls=[ToolCall("call-1", "recall", {"query": "sample"})])
-            self.followup = [dict(message) for message in messages]
-            return AssistantTurn(content="Follow-up complete.")
-
-    backend._runtime.model = Model()
-    tool_entered = threading.Event()
-    release_tool = threading.Event()
-    original_results = agent_turn_runner._tool_results
-
-    def gated_tools(*args, **kwargs):
-        tool_entered.set()
-        assert release_tool.wait(5)
-        return original_results(*args, **kwargs)
-
-    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_tools)
+    backend._runtime.model = RecallOnceModel()
+    _, tool_entered, release_tool = gate_tools(monkeypatch)
     with ThreadPoolExecutor(max_workers=2) as pool:
         stream = pool.submit(collect, client, "original")
         try:
             assert tool_entered.wait(5)
-            turn_id = backend.active_turn_id()
-            sid = backend._conversation.current_id
+            turn_id, sid = backend.active_turn_id(), backend._conversation.current_id
             cancelled = client.post("/api/chat/cancel", json={"turn_id": turn_id})
-            assert cancelled.status_code == 200
-            assert cancelled.json()["cancelled"] is True
+            assert cancelled.status_code == 200 and cancelled.json()["cancelled"] is True
             rejected = client.post(
                 "/api/chat/insert",
                 json={"turn_id": turn_id, "session_id": sid, "message": "too late"},
@@ -1357,38 +1278,8 @@ def test_web_insert_during_tools_rejected_after_cancel(client, backend, monkeypa
 
 
 def test_web_insert_during_tools_rejected_when_context_does_not_fit(client, backend, monkeypatch):
-    class Model(FakeModel):
-        def __init__(self):
-            super().__init__([])
-            self.followup = []
-
-        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
-            self.calls += 1
-            if self.calls == 1:
-                return AssistantTurn(tool_calls=[ToolCall("call-1", "recall", {"query": "sample"})])
-            self.followup = [dict(message) for message in messages]
-            return AssistantTurn(content="Follow-up complete.")
-
-    model = backend._runtime.model = Model()
-    offer_reached = threading.Event()
-    tool_entered = threading.Event()
-    release_tool = threading.Event()
-    original_offer = backend._conversation.insert_message
-    original_results = agent_turn_runner._tool_results
-
-    def offer(*args):
-        result = original_offer(*args)
-        if result is not None:
-            offer_reached.set()
-        return result
-
-    def gated_tools(*args, **kwargs):
-        tool_entered.set()
-        assert release_tool.wait(5)
-        return original_results(*args, **kwargs)
-
-    monkeypatch.setattr(backend._conversation, "insert_message", offer)
-    monkeypatch.setattr(agent_turn_runner, "_tool_results", gated_tools)
+    model = backend._runtime.model = RecallOnceModel()
+    offer_reached, tool_entered, release_tool = gate_tools(monkeypatch, backend._conversation)
     monkeypatch.setattr(backend._runtime.context, "fits_input", lambda *args, **kwargs: False)
     with ThreadPoolExecutor(max_workers=2) as pool:
         stream = pool.submit(collect, client, "original")
@@ -1401,8 +1292,7 @@ def test_web_insert_during_tools_rejected_when_context_does_not_fit(client, back
             pending = pool.submit(
                 client.post, "/api/chat/insert", json={**payload, "message": "does not fit"}
             )
-            assert offer_reached.wait(5)
-            assert not pending.done()
+            assert offer_reached.wait(5) and not pending.done()
         finally:
             release_tool.set()
         rejected = pending.result(timeout=5)
@@ -1820,17 +1710,12 @@ def test_delete_rejects_unknown_traversal_and_cross_site(client):
 def test_an_unrelated_running_turn_does_not_block_archive(backend):
     store = backend._sessions
     target = store.create()
-    model = GatedModel()
-    backend._runtime.model = model
-    app = create_app(backend, autostart=False)
-    streamer = TestClient(app, base_url=BASE_URL)
-    controller = TestClient(app, base_url=BASE_URL)
+    model, _, streamer, controller = make_gated_client_pair(backend)
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(collect, streamer, "first")
         wait_active(backend)
-        response = controller.delete(f"/api/sessions/{target.id}", params={"confirmed": "true"})
-        assert response.status_code == 200
-        assert store.exists(target.id, archived=True)
+        resp = controller.delete(f"/api/sessions/{target.id}", params={"confirmed": "true"})
+        assert resp.status_code == 200 and store.exists(target.id, archived=True)
         model.release.set()
         future.result(timeout=15)
 
@@ -1947,17 +1832,8 @@ def test_archive_tree_is_outside_recall_source_topic_and_background_inputs(
 
 def test_sidebar_orders_by_last_message_not_control_records(client, backend):
     store = backend._sessions
-    older = store.create()
-    store.append(
-        older,
-        {
-            "type": "message",
-            "id": "m-older",
-            "role": "user",
-            "content": "older message",
-            "at": "2026-11-09T10:00:00+08:00",
-        },
-    )
+    older, newer = store.create(), store.create()
+    store.append(older, user_msg("older message", "m-older", at="2026-11-09T10:00:00+08:00"))
     # 重命名、生成摘要、提炼或撤回都不能让旧会话排到前面。
     store.append(
         older,
@@ -1968,17 +1844,7 @@ def test_sidebar_orders_by_last_message_not_control_records(client, backend):
             "at": "2999-01-01T00:00:00+08:00",
         },
     )
-    newer = store.create()
-    store.append(
-        newer,
-        {
-            "type": "message",
-            "id": "m-newer",
-            "role": "user",
-            "content": "newer message",
-            "at": "2026-11-09T12:00:00+08:00",
-        },
-    )
+    store.append(newer, user_msg("newer message", "m-newer", at="2026-11-09T12:00:00+08:00"))
 
     rows = client.get("/api/sessions").json()["items"]
     by_id = {row["id"]: row for row in rows}
@@ -1987,17 +1853,7 @@ def test_sidebar_orders_by_last_message_not_control_records(client, backend):
     assert by_id[newer.id]["last_message_at"] == "2026-11-09T04:00:00+00:00"
     stamps = [row["last_message_at"] for row in rows]
     assert stamps == sorted(stamps, reverse=True)
-    ids = [row["id"] for row in rows if row["id"] in (older.id, newer.id)]
-    assert ids == [newer.id, older.id]
-
-
-def test_invalid_session_id_is_rejected(client):
-    for bad in ("../vault", "s-1/../../x", "..", "%2e%2e", "a" * 200):
-        response = client.get(f"/api/sessions/{bad}")
-        assert response.status_code in (404, 422), bad
-        assert "vault" not in response.text.lower() or response.status_code != 200
-        if response.status_code == 422:
-            assert response.json()["error"]["code"] == "invalid_session_id"
+    assert [row["id"] for row in rows if row["id"] in (older.id, newer.id)] == [newer.id, older.id]
 
 
 def test_conditional_switch_returns_history_and_reuses_it_after_leaving(
@@ -2177,25 +2033,6 @@ store.append_event_transactionally(store.load(sid), {"type":"undo","message_id":
     assert renamed["history"]["title"] == renamed["title"] == "New title"
 
 
-def test_history_restores_reasoning_and_content(client, backend):
-    backend._runtime.model = FakeModel(
-        [
-            AssistantTurn(
-                content="Hello 世界",
-                reasoning_content="先想一步\n再想一步",
-                reasoning_source="local",
-            ),
-        ]
-    )
-    events = collect(client, "hi")
-    assert "done" in types(events)
-    session_id = next(event["session_id"] for event in events if event.get("session_id"))
-    history = client.get(f"/api/sessions/{session_id}").json()
-    assistant = next(item for item in history["items"] if item["role"] == "assistant")
-    assert assistant["content"] == "Hello 世界"
-    assert assistant["reasoning"]["text"] == "先想一步\n再想一步"
-
-
 @pytest.mark.parametrize("order", ["history-first", "switch-first", "concurrent"])
 def test_history_and_switch_avoid_hydrating_runtime_across_views(
     client, backend, monkeypatch, order
@@ -2263,35 +2100,23 @@ def test_history_and_switch_avoid_hydrating_runtime_across_views(
 
 def test_stream_events_are_ordered_and_utf8(client, backend):
     backend._runtime.model = FakeModel(
-        [
-            AssistantTurn(content="你好，世界 🌍", reasoning_content="思考中"),
-        ]
-    )
-    events = collect(client, "hi")
-    assert events[0]["type"] == "start"
-    assert events[-1]["type"] == "done"
-    assert [event["seq"] for event in events] == list(range(1, len(events) + 1))
-    assert "reasoning_delta" in types(events)
-    assert "reasoning_end" in types(events)
-    body = "".join(event["text"] for event in events if event["type"] == "content_delta")
-    assert body == "你好，世界 🌍"
-    assert events[-1]["text"] == "你好，世界 🌍"
-    assert events[-1]["session_id"]
-
-
-def test_thinking_folds_when_answer_starts(client, backend):
-    backend._runtime.model = FakeModel(
-        [
-            AssistantTurn(content="answer", reasoning_content="thinking text"),
-        ]
+        [AssistantTurn(content="你好，世界 🌍", reasoning_content="先想一步\n再想一步")]
     )
     events = collect(client, "hi")
     order = types(events)
-    # 运行时依次发送思考增量、正文增量和最终思考记录。
-    # 前端收到首个 content_delta 时折叠思考区。
-    assert order.index("reasoning_delta") < order.index("content_delta")
-    assert order.index("content_delta") < order.index("reasoning_end")
-    assert order[-1] == "done"
+    assert events[0]["type"] == "start" and events[-1]["type"] == "done"
+    assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
+    # 运行时依次发送思考增量、正文增量和最终思考记录；前端收到首个 content_delta 时折叠思考区。
+    assert (
+        order.index("reasoning_delta") < order.index("content_delta") < order.index("reasoning_end")
+    )
+    body = "".join(e["text"] for e in events if e["type"] == "content_delta")
+    assert body == events[-1]["text"] == "你好，世界 🌍"
+    sid = events[-1]["session_id"]
+    history = client.get(f"/api/sessions/{sid}").json()
+    reply = next(item for item in history["items"] if item["role"] == "assistant")
+    assert reply["content"] == "你好，世界 🌍"
+    assert reply["reasoning"]["text"] == "先想一步\n再想一步"
 
 
 def test_tool_call_rounds_keep_reasoning_phases_apart(client, backend):
@@ -2407,17 +2232,12 @@ def test_partial_reply_and_failure_reason_survive_refresh_and_follow_turn_undo(c
 
 
 def test_cancel_only_the_active_turn(backend):
-    model = GatedModel()
-    backend._runtime.model = model
-    app = create_app(backend, autostart=False)
-    streamer = TestClient(app, base_url=BASE_URL)
-    controller = TestClient(app, base_url=BASE_URL)
+    model, app, streamer, controller = make_gated_client_pair(backend)
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(collect, streamer, "long answer")
         turn_id = wait_active(backend)
-        response = controller.post("/api/chat/cancel", json={"turn_id": turn_id})
-        assert response.status_code == 200
-        assert response.json()["cancelled"] is True
+        resp = controller.post("/api/chat/cancel", json={"turn_id": turn_id})
+        assert resp.status_code == 200 and resp.json()["cancelled"] is True
         # 过期的回合 ID 不能取消任何任务。
         assert (
             controller.post("/api/chat/cancel", json={"turn_id": turn_id + 999}).json()["cancelled"]
@@ -2426,28 +2246,31 @@ def test_cancel_only_the_active_turn(backend):
         model.release.set()
         events = future.result(timeout=15)
     assert any(event["type"] == "cancelled" for event in events)
-    assert backend.active_turn_id() is None
-    assert client_health_idle(app)
+    assert backend.active_turn_id() is None and client_health_idle(app)
 
 
 def client_health_idle(app):
-    probe = TestClient(app, base_url=BASE_URL)
-    return probe.get("/api/health").json()["busy"] is False
+    return TestClient(app, base_url=BASE_URL).get("/api/health").json()["busy"] is False
 
 
 def test_second_chat_request_gets_busy_error(backend):
-    model = GatedModel()
-    backend._runtime.model = model
-    app = create_app(backend, autostart=False)
-    streamer = TestClient(app, base_url=BASE_URL)
-    controller = TestClient(app, base_url=BASE_URL)
+    model, _, streamer, controller = make_gated_client_pair(backend)
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(collect, streamer, "first")
         wait_active(backend)
-        response = controller.post("/api/chat", json={"message": "second", "session_id": None})
-        assert response.status_code == 409
-        assert response.json()["error"]["code"] == "busy"
-        model.release.set()
+        try:
+            assert_error(
+                controller.post("/api/chat", json={"message": "second", "session_id": None}),
+                409,
+                "busy",
+            )
+            created = backend._conversation.current_id
+            # 重新选中当前活跃会话不会取消或丢弃正在生成的回合。
+            reselect = controller.post(f"/api/sessions/{created}/switch")
+            assert reselect.status_code == 200 and reselect.json()["session_id"] == created
+            assert backend.active_turn_id() is not None
+        finally:
+            model.release.set()
         assert future.result(timeout=15)[-1]["type"] == "done"
     assert backend.active_turn_id() is None
 
@@ -2491,62 +2314,30 @@ def test_disconnect_keeps_turn_running_until_done_or_explicit_stop(backend, expl
         assert reply.content == "partial done"
 
 
-def test_reselecting_active_session_preserves_the_turn(backend):
-    model = GatedModel()
-    backend._runtime.model = model
-    app = create_app(backend, autostart=False)
-    streamer = TestClient(app, base_url=BASE_URL)
-    controller = TestClient(app, base_url=BASE_URL)
-    created = backend._sessions.create().id
-    controller.post(f"/api/sessions/{created}/switch")
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(collect, streamer, "first", created)
-        wait_active(backend)
-        response = controller.post(f"/api/sessions/{created}/switch")
-        assert response.status_code == 200
-        assert response.json()["session_id"] == created
-        assert backend.active_turn_id() is not None
-        model.release.set()
-        future.result(timeout=15)
-
-
 # 安全检查
 
 
-def test_host_and_origin_are_checked(client):
-    assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 403
-    assert (
-        client.post("/api/sessions", headers={"Origin": "https://evil.example"}).status_code == 403
-    )
-    assert client.post("/api/sessions", headers={"Origin": BASE_URL}).status_code == 201
-    # 代理请求头不能扩大信任范围。
-    assert (
-        client.get("/api/health", headers={"X-Forwarded-Host": "evil.example"}).status_code == 200
-    )
-
-
-def test_custom_local_domain_is_trusted_for_host_and_origin(backend):
-    app = create_app(backend, autostart=False, allowed_hosts=["syvrio.local"])
-    probe = TestClient(app, base_url="http://syvrio.local:8746")
+@pytest.mark.parametrize(
+    ("allowed_hosts", "base_url"),
+    [(None, BASE_URL), (["syvrio.local"], "http://syvrio.local:8746")],
+)
+def test_host_and_origin_are_checked(backend, allowed_hosts, base_url):
+    kwargs = {"allowed_hosts": allowed_hosts} if allowed_hosts else {}
+    probe = new_client(backend, base_url=base_url, **kwargs)
     assert probe.get("/api/health").status_code == 200
-    assert (
-        probe.post("/api/sessions", headers={"Origin": "http://syvrio.local:8746"}).status_code
-        == 201
-    )
+    assert probe.get("/api/health", headers={"Host": "evil.example"}).status_code == 403
     assert (
         probe.post("/api/sessions", headers={"Origin": "https://evil.example"}).status_code == 403
     )
-    assert probe.get("/api/health", headers={"Host": "evil.example"}).status_code == 403
+    assert probe.post("/api/sessions", headers={"Origin": base_url}).status_code == 201
+    # 代理请求头不能扩大信任范围。
+    assert probe.get("/api/health", headers={"X-Forwarded-Host": "evil.example"}).status_code == 200
 
 
 def test_consistent_error_shape_and_no_stacktrace(backend, monkeypatch):
     # raise_server_exceptions=False 对应 Uvicorn 的实际行为，
     # ServerErrorMiddleware 返回应用的 JSON 响应，服务器继续运行。
-    probe = TestClient(
-        create_app(backend, autostart=False),
-        base_url=BASE_URL,
-        raise_server_exceptions=False,
-    )
+    probe = new_client(backend, raise_server_exceptions=False)
     response = probe.get("/api/sessions/no-such-session")
     assert response.status_code == 404
     assert set(response.json()) == {"error"}
@@ -2558,14 +2349,27 @@ def test_consistent_error_shape_and_no_stacktrace(backend, monkeypatch):
     monkeypatch.setattr(backend, "list_sessions", explode)
     failed = probe.get("/api/sessions")
     assert failed.status_code == 500
-    assert "SECRET" not in failed.text
-    assert "Traceback" not in failed.text
+    assert "SECRET" not in failed.text and "Traceback" not in failed.text
 
 
-def test_invalid_payload_and_empty_message(client):
-    assert client.post("/api/chat", json={"message": ""}).status_code == 422
-    assert client.post("/api/chat", json={}).status_code == 422
-    assert client.post("/api/chat/cancel", json={"turn_id": "x"}).status_code == 422
+@pytest.mark.parametrize(
+    ("method", "path", "payload", "expected"),
+    [
+        ("POST", "/api/chat", {"message": ""}, (422,)),
+        ("POST", "/api/chat", {}, (422,)),
+        ("POST", "/api/chat/cancel", {"turn_id": "x"}, (422,)),
+        ("GET", "/api/sessions/../vault", None, (404, 422)),
+        ("GET", "/api/sessions/s-1/../../x", None, (404, 422)),
+        ("GET", "/api/sessions/..", None, (404, 422)),
+        ("GET", "/api/sessions/%2e%2e", None, (404, 422)),
+        ("GET", f"/api/sessions/{'a' * 200}", None, (404, 422)),
+    ],
+)
+def test_invalid_payload_and_empty_message(client, method, path, payload, expected):
+    resp = client.request(method, path, json=payload)
+    assert resp.status_code in expected, path
+    if resp.status_code == 422 and method == "GET":
+        assert resp.json()["error"]["code"] == "invalid_session_id"
 
 
 def test_client_busy_is_reported(backend, monkeypatch):
@@ -2590,26 +2394,28 @@ def test_client_busy_is_reported(backend, monkeypatch):
 def test_missing_assets_are_reported_explicitly(backend, tmp_path, monkeypatch):
     # 指向空目录，避免本地构建的 static/ 资源影响测试结果。
     monkeypatch.delenv("SYVRIO_WEB_STATIC", raising=False)
-    app = create_app(backend, autostart=False, static_dir=tmp_path / "no-assets")
-    probe = TestClient(app, base_url=BASE_URL)
+    probe = new_client(backend, static_dir=tmp_path / "no-assets")
     assert probe.get("/api/health").json()["static_ready"] is False
     response = probe.get("/")
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "assets_missing"
+    assert response.status_code == 503 and response.json()["error"]["code"] == "assets_missing"
 
 
 def test_static_files_and_spa_fallback(backend, tmp_path):
+    from syvrio.clients.web.assets import WebAssets
+
     static_dir = tmp_path / "static"
     (static_dir / "assets").mkdir(parents=True)
     (static_dir / "index.html").write_text("<html>syvrio</html>", encoding="utf-8")
     (static_dir / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
-    app = create_app(backend, autostart=False, static_dir=static_dir)
-    probe = TestClient(app, base_url=BASE_URL)
+    (static_dir / "manifest.webmanifest").write_text('{"name":"Syvrio"}', encoding="utf-8")
+    probe = new_client(backend, static_dir=static_dir)
     assert probe.get("/api/health").json()["static_ready"] is True
     assert "syvrio" in probe.get("/").text
     assert "console.log" in probe.get("/assets/app.js").text
     assert probe.get("/some/client/route").status_code == 200
     assert probe.get("/api/unknown").status_code == 404
+    manifest = WebAssets(static_dir).serve("manifest.webmanifest")
+    assert manifest.status_code == 200 and manifest.media_type == "application/manifest+json"
 
 
 # 命令并发
@@ -2653,14 +2459,15 @@ def test_long_command_keeps_health_and_dream_status_responsive(backend, monkeypa
     assert backend.active_turn_id() is None
 
 
-def test_chat_rejects_a_stale_session_id(client, backend):
+@pytest.mark.parametrize("send_none", [False, True])
+def test_chat_rejects_a_stale_session_id(client, backend, send_none):
     current = backend._sessions.create().id
-    client.post(f"/api/sessions/{current}/switch")
-    other = backend._sessions.create().id
-    response = client.post("/api/chat", json={"message": "hi", "session_id": other})
+    assert client.post(f"/api/sessions/{current}/switch").status_code == 200
+    requested = None if send_none else backend._sessions.create().id
+    response = client.post("/api/chat", json={"message": "hi", "session_id": requested})
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "session_mismatch"
-    assert backend.active_turn_id() is None
+    assert backend.active_turn_id() is None and not backend._sessions.load(current).messages
 
 
 class GatedExtractor:
@@ -2862,15 +2669,6 @@ def test_shutdown_stops_background_publication_and_keeps_client_lock(client, bac
     assert len(backend._sessions.load(session.id).undistilled_messages()) == 3
 
 
-def test_chat_rejects_stale_empty_view(client, backend):
-    session = backend._sessions.create()
-    assert client.post(f"/api/sessions/{session.id}/switch").status_code == 200
-    response = client.post("/api/chat", json={"message": "synthetic", "session_id": None})
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "session_mismatch"
-    assert not backend._sessions.load(session.id).messages
-
-
 def test_new_backend_resumes_jobs_after_shutdown(backend, monkeypatch):
     session = seed_distillation(backend)
     extractor = GatedExtractor()
@@ -2913,7 +2711,7 @@ def test_empty_view_accepts_first_message_after_new_and_refresh(client, backend)
 def test_targeted_edit_checks_uploads_and_replays_only_same_submission(client, backend):
     events = collect(client, "original")
     session = backend._conversation.current_id
-    original = next(event["message_id"] for event in events if event["type"] == "message_saved")
+    original = saved_message_id(events)
     path = f"/api/chat/attachments?receipt=1&replace={original}"
     fields = {"message": "replacement", "session_id": session}
 
@@ -2944,8 +2742,7 @@ def test_retry_edit_after_worker_launch_failure_cannot_roll_back_another_message
     client, backend, monkeypatch
 ):
     def target(text):
-        events = collect(client, text, backend._conversation.current_id)
-        return next(event["message_id"] for event in events if event["type"] == "message_saved")
+        return saved_message_id(collect(client, text, backend._conversation.current_id))
 
     def fail_start(*args):
         raise RuntimeError("worker unavailable")
@@ -3028,7 +2825,7 @@ def test_edit_of_active_turn_preserves_its_partial_reply_and_queue_until_accepte
 def test_targeted_edit_from_another_view_and_after_receipt_eviction_is_stale(client, backend):
     events = collect(client, "original")
     session = backend._conversation.current_id
-    target = next(event["message_id"] for event in events if event["type"] == "message_saved")
+    target = saved_message_id(events)
     path = f"/api/chat?receipt=1&replace={target}"
     body = {"message": "replacement", "session_id": session}
     headers = {"X-Syvrio-View": "9c6a32bb-7d49-42d9-8652-68c11289f008"}
@@ -3117,7 +2914,7 @@ def test_failed_edit_preserves_the_original_tool_writes(
     )
     events = collect(client, "synthetic bookmarks")
     sid = events[-1]["session_id"]
-    target = next(event["message_id"] for event in events if event["type"] == "message_saved")
+    target = saved_message_id(events)
     affected = service.store.entries(args["topic"])[0]
     assert affected.text == args["text"]
     if foreign_write:
@@ -3162,7 +2959,7 @@ def test_history_refresh_during_a_failed_edit_sees_the_committed_exchange(
 
     events = collect(client, "original")
     sid = events[-1]["session_id"]
-    target = next(event["message_id"] for event in events if event["type"] == "message_saved")
+    target = saved_message_id(events)
     history_path = f"/api/sessions/{sid}"
     original = client.get(history_path).json()["items"]
     store = backend._sessions
@@ -3207,7 +3004,7 @@ def test_reloaded_view_can_recover_only_matching_edit_token_session_and_payload(
     from syvrio.clients.web.gateway import create_gateway
 
     events = collect(client, "original")
-    target = next(event["message_id"] for event in events if event["type"] == "message_saved")
+    target = saved_message_id(events)
     session = backend._conversation.current_id
     token = {"X-Syvrio-Edit": "e" * 32}
     after_reload = {"X-Syvrio-View": "ad39884c-901c-4110-ad0f-7b5cb14befcf"}
@@ -3239,78 +3036,47 @@ def test_reloaded_view_can_recover_only_matching_edit_token_session_and_payload(
     assert backend._runtime.model.calls == 2
 
 
-def test_health_exposes_pending_count_and_background_job_states(client, backend):
-    response = client.get("/api/health")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["pending_count"] == 0
-    assert body["dream_state"] == "idle"
-    assert body["maintenance_state"] == "idle"
-
-
 def test_queued_turn_can_be_edited_and_promoted_to_mid_turn_insertion(client, backend):
-    started = threading.Event()
-    release = threading.Event()
-    inserted_seen = threading.Event()
-
-    class TwoStepModel(FakeModel):
-        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
-            self.calls += 1
-            if self.calls == 1:
-                started.set()
-                assert release.wait(timeout=10)
-                return AssistantTurn(
-                    content="",
-                    tool_calls=[
-                        ToolCall(id="call-1", name="search_memory", arguments='{"query":"x"}')
-                    ],
-                )
-            if any("promoted edit" in str(m.get("content", "")) for m in messages):
-                inserted_seen.set()
-            return AssistantTurn(content="done")
-
-    backend._runtime.model = TwoStepModel([])
+    model = RecallOnceModel(gate=True)
+    backend._runtime.model = model
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(lambda: collect(client, "first"))
-        assert started.wait(timeout=10)
-        session_id = backend._conversation.current_id
+        first = pool.submit(collect, client, "first")
+        try:
+            assert model.entered.wait(timeout=10)
+            session_id = backend._conversation.current_id
+            queued = client.post(
+                "/api/chat?receipt=1", json={"session_id": session_id, "message": "draft queued"}
+            )
+            assert queued.status_code == 202
+            queued_turn_id = queued.json()["turn_id"]
+            edited = client.patch(
+                f"/api/chat/queue/{queued_turn_id}", json={"message": "promoted edit"}
+            )
+            assert edited.status_code == 200 and edited.json()["text"] == "promoted edit"
+            # 空内容或斜杠命令不允许写入排队编辑。
+            assert (
+                client.patch(
+                    f"/api/chat/queue/{queued_turn_id}", json={"message": "/new"}
+                ).status_code
+                == 422
+            )
+            offered = threading.Event()
+            real_insert = backend._conversation.insert_message
 
-        queued = client.post(
-            "/api/chat?receipt=1",
-            json={"session_id": session_id, "message": "draft queued"},
-        )
-        assert queued.status_code == 202
-        queued_turn_id = queued.json()["turn_id"]
+            def track_insert(turn_id, text):
+                req = real_insert(turn_id, text)
+                offered.set()
+                return req
 
-        edited = client.patch(
-            f"/api/chat/queue/{queued_turn_id}",
-            json={"message": "promoted edit"},
-        )
-        assert edited.status_code == 200
-        assert edited.json()["text"] == "promoted edit"
-
-        # 空内容或斜杠命令不允许写入排队编辑。
-        assert (
-            client.patch(f"/api/chat/queue/{queued_turn_id}", json={"message": "/new"}).status_code
-            == 422
-        )
-
-        offered = threading.Event()
-        real_insert = backend._conversation.insert_message
-
-        def track_insert(turn_id, text):
-            req = real_insert(turn_id, text)
-            offered.set()
-            return req
-
-        backend._conversation.insert_message = track_insert
-        promote = pool.submit(lambda: client.post(f"/api/chat/queue/{queued_turn_id}/insert"))
-        assert offered.wait(timeout=10)
-        release.set()
+            backend._conversation.insert_message = track_insert
+            promote = pool.submit(client.post, f"/api/chat/queue/{queued_turn_id}/insert")
+            assert offered.wait(timeout=10)
+        finally:
+            model.release.set()
         assert promote.result(timeout=10).status_code == 204
         first.result(timeout=10)
 
-    assert inserted_seen.is_set()
+    assert any("promoted edit" in str(m.get("content", "")) for m in model.followup)
     assert client.get("/api/chat/queue").json()["waiting"] == []
     assert (
         client.patch(f"/api/chat/queue/{queued_turn_id}", json={"message": "late"}).status_code
@@ -3318,56 +3084,27 @@ def test_queued_turn_can_be_edited_and_promoted_to_mid_turn_insertion(client, ba
     )
 
 
-def test_manifest_webmanifest_is_served_with_manifest_media_type(tmp_path):
-    from syvrio.clients.web.assets import WebAssets
-
-    (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
-    (tmp_path / "manifest.webmanifest").write_text('{"name":"Syvrio"}', encoding="utf-8")
-    response = WebAssets(tmp_path).serve("manifest.webmanifest")
-    assert response.status_code == 200
-    assert response.media_type == "application/manifest+json"
-
-
 def test_pin_and_unpin_session_api(client, backend):
     store = backend._sessions
     first, second = store.create(), store.create()
-    store.append(
-        first,
-        {
-            "type": "message",
-            "id": "m1",
-            "role": "user",
-            "content": "older",
-            "at": "2026-12-01T00:00:01+00:00",
-        },
-    )
-    store.append(
-        second,
-        {
-            "type": "message",
-            "id": "m2",
-            "role": "user",
-            "content": "newer",
-            "at": "2026-12-01T00:00:02+00:00",
-        },
-    )
+    store.append(first, user_msg("older", "m1", at="2026-12-01T00:00:01+00:00"))
+    store.append(second, user_msg("newer", "m2", at="2026-12-01T00:00:02+00:00"))
 
     pinned = client.post(f"/api/sessions/{first.id}/pin")
     assert pinned.status_code == 200
     body = pinned.json()
     assert body["session_id"] == first.id and body["pinned"] is True and body["pinned_at"]
-
     items = client.get("/api/sessions").json()["items"]
-    assert [row["id"] for row in items[:2]] == [first.id, second.id]
-    assert items[0]["pinned_at"] == body["pinned_at"]
-    assert items[1]["pinned_at"] == ""
+    assert [r["id"] for r in items[:2]] == [first.id, second.id]
+    assert items[0]["pinned_at"] == body["pinned_at"] and items[1]["pinned_at"] == ""
 
     unpinned = client.post(f"/api/sessions/{first.id}/unpin")
     assert unpinned.status_code == 200
     assert unpinned.json() == {"session_id": first.id, "pinned": False, "pinned_at": ""}
-    items = client.get("/api/sessions").json()["items"]
-    assert [row["id"] for row in items[:2]] == [second.id, first.id]
-
+    assert [r["id"] for r in client.get("/api/sessions").json()["items"][:2]] == [
+        second.id,
+        first.id,
+    ]
     assert client.post(f"/api/sessions/{first.id}/pin").status_code == 200
     assert client.post(f"/api/sessions/{first.id}/archive").status_code == 200
     assert client.post(f"/api/sessions/{first.id}/pin").status_code == 404
@@ -3377,17 +3114,7 @@ def test_pin_and_unpin_session_api(client, backend):
 def test_followup_turn_receives_previous_turn_image_and_fails_on_non_vision_model(
     client, backend, monkeypatch
 ):
-    import base64
-    from io import BytesIO
-
-    from PIL import Image
-
-    from syvrio.backend.infra.config import LLMConfig
-    from syvrio.backend.infra.llm import LiteLLMChatModel
-
-    image = BytesIO()
-    Image.new("RGB", (2, 2), color="red").save(image, "PNG")
-    data = image.getvalue()
+    data = png_bytes("red")
     expected_url = "data:image/png;base64," + base64.b64encode(data).decode("ascii")
     seen_histories: list[list[dict]] = []
 
@@ -3402,27 +3129,21 @@ def test_followup_turn_receives_previous_turn_image_and_fails_on_non_vision_mode
         data={"message": "What is in this screenshot?"},
         files=[("files", ("beans.png", data))],
     )
-    first_events = [
-        json.loads(line[6:]) for line in first.text.splitlines() if line.startswith("data: ")
-    ]
+    first_events = parse_sse(first.text)
     assert first.status_code == 200 and first_events[-1]["type"] == "done"
     sid = first_events[-1]["session_id"]
 
     followup = client.post(
-        "/api/chat",
-        json={"message": "Recommend one from the image", "session_id": sid},
+        "/api/chat", json={"message": "Recommend one from the image", "session_id": sid}
     )
-    followup_events = [
-        json.loads(line[6:]) for line in followup.text.splitlines() if line.startswith("data: ")
-    ]
+    followup_events = parse_sse(followup.text)
     assert followup.status_code == 200 and followup_events[-1]["type"] == "done"
     assert len(seen_histories) == 2
 
     # 第二轮纯文本追问时，模型收到的历史里仍包含第一轮的原始图片。
-    second_turn_messages = seen_histories[1]
     historical_user = next(
         msg
-        for msg in second_turn_messages
+        for msg in seen_histories[1]
         if msg["role"] == "user" and isinstance(msg.get("content"), list)
     )
     assert any(
@@ -3435,60 +3156,38 @@ def test_followup_turn_receives_previous_turn_image_and_fails_on_non_vision_mode
 
     # 切到不支持看图的模型时，直接返回失败，不做降级。
     monkeypatch.setattr(
-        "syvrio.backend.infra.llm.catalog.model_metadata",
-        lambda _: {"supports_vision": False},
+        "syvrio.backend.infra.llm.catalog.model_metadata", lambda _: {"supports_vision": False}
     )
     backend._runtime.model = LiteLLMChatModel(
         LLMConfig(provider="custom", model="text-only", api_key_env="SYVRIO_WEB_TEST_KEY")
     )
     rejected = client.post(
-        "/api/chat",
-        json={"message": "Another question about the image", "session_id": sid},
+        "/api/chat", json={"message": "Another question about the image", "session_id": sid}
     )
-    rejected_events = [
-        json.loads(line[6:]) for line in rejected.text.splitlines() if line.startswith("data: ")
-    ]
-    assert rejected.status_code == 200
-    assert rejected_events[-1]["type"] == "failed"
+    rejected_events = parse_sse(rejected.text)
+    assert rejected.status_code == 200 and rejected_events[-1]["type"] == "failed"
     assert "cannot read images" in rejected_events[-1]["message"].lower()
 
 
 def test_topic_update_merge_and_memory_topic_change_api(client, backend):
     first = backend._service.note("喜欢塞尔达", topic="entertainment/games")
     second = backend._service.note("买了手柄", topic="general/devices")
-
-    # 未确认拒绝
+    base = {"topic": "entertainment/games", "title": "游戏", "category": ""}
     assert (
         client.put(
-            "/api/topics",
-            json={
-                "topic": "entertainment/games",
-                "title": "游戏",
-                "description": "游戏偏好与设备",
-                "category": "",
-                "confirmed": False,
-            },
+            "/api/topics", json={**base, "description": "游戏偏好与设备", "confirmed": False}
         ).status_code
         == 409
     )
-
-    # 修改标题、描述并置空分类
     updated = client.put(
-        "/api/topics",
-        json={
-            "topic": "entertainment/games",
-            "title": "游戏",
-            "description": "游戏偏好与进度",
-            "category": "",
-            "confirmed": True,
-        },
+        "/api/topics", json={**base, "description": "游戏偏好与进度", "confirmed": True}
     )
     assert updated.status_code == 200
-    assert updated.json()["topic"] == "games"
-    assert updated.json()["title"] == "游戏"
-    assert updated.json()["description"] == "游戏偏好与进度"
-
-    # 单条记忆更换所属 topic
+    assert (updated.json()["topic"], updated.json()["title"], updated.json()["description"]) == (
+        "games",
+        "游戏",
+        "游戏偏好与进度",
+    )
     moved_entry = client.put(
         f"/api/memories/{second.id}",
         json={
@@ -3498,24 +3197,15 @@ def test_topic_update_merge_and_memory_topic_change_api(client, backend):
             "confirmed": True,
         },
     )
-    assert moved_entry.status_code == 200
-    assert moved_entry.json()["topic"] == "games"
+    assert moved_entry.status_code == 200 and moved_entry.json()["topic"] == "games"
 
-    # 合并 topic：未确认 409，确认后合并成功
     extra = backend._service.note("偶尔玩独立游戏", topic="general/indie")
+    merge_body = {"source": "general/indie", "target": "games"}
     assert (
-        client.post(
-            "/api/topics/merge",
-            json={"source": "general/indie", "target": "games", "confirmed": False},
-        ).status_code
-        == 409
+        client.post("/api/topics/merge", json={**merge_body, "confirmed": False}).status_code == 409
     )
-    merged = client.post(
-        "/api/topics/merge",
-        json={"source": "general/indie", "target": "games", "confirmed": True},
-    )
-    assert merged.status_code == 200
-    assert merged.json() == {"source": "general/indie", "target": "games", "moved": 1}
+    merged = client.post("/api/topics/merge", json={**merge_body, "confirmed": True})
+    assert merged.status_code == 200 and merged.json() == {**merge_body, "moved": 1}
     assert {e.id for e in backend._service.topic_entries("games")} == {
         first.id,
         second.id,
