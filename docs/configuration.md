@@ -21,7 +21,7 @@
 | `service.toml` | Vault、Runtime、定时备份 `[backup]`、受管更新 `[update]` | 手工编辑或 `syvrio init` |
 | `memory.toml` | 检索与 embedding、自动召回、会话沉淀、记忆维护和 Dream | 手工编辑 |
 | `search.toml` | 本地搜索服务地址、SearXNG 地址、默认引擎、超时与预算 | 手工编辑或 `syvrio setup` |
-| 主库 `settings` 表 | `llm`（模型与端点）、`chat`（上下文与工具预算）、`search_routing`（搜索开关与供应商顺序）、`web_share`（公网分享） | Web 设置面板、`syvrio setup`、`syvrio web share` |
+| 主库 `settings` 表 | `llm`（模型与端点）、`chat`（上下文与工具预算）、`search_routing`（搜索开关与供应商顺序）、`web_share`（公网分享）、`shortcuts.web`（网页自定义快捷键覆盖项） | Web 设置面板、`syvrio setup`、`syvrio web share` |
 
 - 静态 TOML 与主库 `settings` 表职责单一、无双写：Web 界面修改模型、上下文预算、搜索路由或分享配置时只写主库 `settings` 表，**从不改写本地 TOML 文件**；动态设置随主库快照一起备份与还原。
 - 删除某个静态覆盖项或可选分组文件（`memory.toml`、`search.toml`），下次加载自动恢复对应默认值。

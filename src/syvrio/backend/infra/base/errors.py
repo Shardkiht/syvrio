@@ -274,6 +274,12 @@ class ErrorMessage:
     SELECT_ONLY_ONE_SESSION_ACTION = "Select only one session action."
     SEND_A_JSON_CONFIRMATION = "Send a JSON confirmation."
     SEND_FILES_AS_MULTIPART_FORM_DATA = "Send files as multipart form data."
+    SHORTCUT_ACTION_IS_NOT_CUSTOMIZABLE = "Shortcut action is not customizable: {}."
+    SHORTCUT_COMBO_IS_INVALID = (
+        "Invalid shortcut {}. Use Ctrl or Alt with a letter, digit, or F1-F12."
+    )
+    SHORTCUT_CONFLICTS_WITH_ACTION = "Shortcut {} is already used by {}."
+    SHORTCUT_IS_RESERVED_BY_THE_BROWSER = "Shortcut {} is reserved by the browser."
     SESSION_COULD_NOT_BE_DELETED_THE_FILE_WAS_KEPT = (
         "Session could not be deleted; the file was kept."
     )
