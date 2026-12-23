@@ -71,8 +71,16 @@ def test_batch_cursor_splits_an_oversized_record_without_losing_text():
         def payload(rows, draft=draft):
             return {"draft": draft, "evidence": rows}
 
-        batch, after = dream._next_batch(evidence, cursor, dream.PROFILE, payload, 580)
-        assert estimate_tokens(dream.PROFILE + model.encode_payload(payload(batch))) <= 580
+        # 预算随增长中的草稿调整，始终容纳当前提示词、来源元数据及一个正文字符。
+        budget = (
+            estimate_tokens(
+                dream.PROFILE
+                + model.encode_payload({"draft": draft, "evidence": [{"id": "long", "text": "春"}]})
+            )
+            + 80
+        )
+        batch, after = dream._next_batch(evidence, cursor, dream.PROFILE, payload, budget)
+        assert estimate_tokens(dream.PROFILE + model.encode_payload(payload(batch))) <= budget
         assert after > cursor
         result.extend(batch)
         cursor = after
