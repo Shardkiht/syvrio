@@ -20,7 +20,9 @@ from ..repo.usage import ProviderUsage
 from .providers.catalog import CLOUD_PROVIDERS
 
 MAX_IN_FLIGHT = 4
-HEDGE_DELAY = 0.25
+# 每次最多只允许并发调用 2 家云端/付费供应商，按优先级顺序执行；结果不足或失败才继续后续供应商。
+MAX_CLOUD_IN_FLIGHT = 2
+HEDGE_DELAY = 1.5
 _PROCESS_LIMIT = 16
 _POOL = ThreadPoolExecutor(max_workers=_PROCESS_LIMIT, thread_name_prefix="search-upstream")
 _SLOTS = BoundedSemaphore(_PROCESS_LIMIT)
@@ -73,11 +75,27 @@ class SearchRun:
     def skip_provider(self, name: str) -> None:
         self.pending[:] = [attempt for attempt in self.pending if attempt.name != name]
 
+    def _next_dispatch_index(self, active: dict[Future, SearchAttempt]) -> int | None:
+        if not self.pending:
+            return None
+        active_names = {attempt.name for attempt in active.values()}
+        # 按优先级优先调度其他空闲供应商，再考虑向已在处理请求的供应商追加查询变体。
+        index = next(
+            (i for i, item in enumerate(self.pending) if item.name not in active_names),
+            0,
+        )
+        candidate = self.pending[index]
+        if candidate.name in CLOUD_PROVIDERS and candidate.name not in active_names:
+            active_cloud = {name for name in active_names if name in CLOUD_PROVIDERS}
+            if len(active_cloud) >= MAX_CLOUD_IN_FLIGHT:
+                return None
+        return index
+
     def results(self) -> Iterator[tuple[SearchAttempt, list[SearchResult]]]:
         active: dict[Future, SearchAttempt] = {}
         sent = 0
-        parallel = False
-        hedge_at = None
+        width = 1
+        hedge_at: float | None = None
         last_name = self.pending[0].name if self.pending else ""
         try:
             while active or self.pending:
@@ -90,23 +108,22 @@ class SearchRun:
                     return
                 if (
                     active
+                    and width < MAX_IN_FLIGHT
                     and hedge_at is not None
                     and time.perf_counter() >= hedge_at
                     and not any(future.done() for future in active)
+                    and self._next_dispatch_index(active) is not None
                 ):
-                    parallel = True
-                width = MAX_IN_FLIGHT if parallel else 1
+                    width += 1
+                    hedge_at = time.perf_counter() + HEDGE_DELAY if width < MAX_IN_FLIGHT else None
                 while len(active) < width and self.pending and sent < self.max_requests:
-                    if any(future.done() for future in active) or not _SLOTS.acquire(
-                        blocking=False
-                    ):
+                    if any(future.done() for future in active):
                         break
-                    # 优先调度其他供应商，再考虑向已在处理请求的供应商追加调用。
-                    active_names = {attempt.name for attempt in active.values()}
-                    index = next(
-                        (i for i, item in enumerate(self.pending) if item.name not in active_names),
-                        0,
-                    )
+                    index = self._next_dispatch_index(active)
+                    if index is None:
+                        break
+                    if not _SLOTS.acquire(blocking=False):
+                        break
                     attempt = self.pending.pop(index)
                     last_name = attempt.name
                     remaining = self.deadline - time.perf_counter()
@@ -136,7 +153,7 @@ class SearchRun:
                     sent += 1
                     if attempt.name not in self.attempted:
                         self.attempted.append(attempt.name)
-                    if not parallel:
+                    if width < MAX_IN_FLIGHT and hedge_at is None:
                         hedge_at = time.perf_counter() + HEDGE_DELAY
 
                 if not active:
@@ -155,7 +172,12 @@ class SearchRun:
                     time.sleep(min(0.025, max(0.0, remaining)))
                     continue
                 timeout = max(0.0, self.deadline - time.perf_counter())
-                if not parallel and self.pending and sent < self.max_requests and MAX_IN_FLIGHT > 1:
+                if (
+                    width < MAX_IN_FLIGHT
+                    and hedge_at is not None
+                    and sent < self.max_requests
+                    and self._next_dispatch_index(active) is not None
+                ):
                     timeout = min(timeout, max(0.0, hedge_at - time.perf_counter()))
                 done, _ = wait(active, timeout=timeout, return_when=FIRST_COMPLETED)
                 if not done:
@@ -179,6 +201,8 @@ class SearchRun:
                             ]
                     completed.append((attempt, results))
                 yield from completed
+                if not active:
+                    hedge_at = None
                 if self.timed_out:
                     self.failures.append(
                         SearchFailure(last_name, "timeout", "搜索总超时预算已用尽")

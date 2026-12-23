@@ -28,16 +28,12 @@ from syvrio.backend.modules.memory.models import (
     Assessment,
     ProfileSummaryResponse,
     ReflectionResponse,
-    Result,
     Shortlist,
     Title,
 )
 from syvrio.backend.modules.search import (
     SEARCH_DESCRIPTION,
-    SEARCH_OBJECTIVE_DESCRIPTION,
     SEARCH_PROVIDERS_DESCRIPTION,
-    SEARCH_QUERY_DESCRIPTION,
-    SEARCH_QUOTA_GUIDANCE,
     SEARCH_STRATEGY_DESCRIPTION,
     build_search_router,
     provider_selection_guidance,
@@ -48,7 +44,9 @@ from ..service.temporal import resolve_relative
 
 TITLE_CONTEXT_WINDOW = 8_192
 MAX_BACKGROUND_SEARCH_ROUNDS = 2
-_SEARCH_ELIGIBLE_SCHEMAS = (Result, Assessment, ProfileSummaryResponse, ReflectionResponse)
+# 后台记忆任务（蒸馏 / 维护 / Dream）默认暂不挂载联网核实工具；
+# 保留完整只读搜索能力，仅在显式传入 allow_search=True 时启用。
+_SEARCH_ELIGIBLE_SCHEMAS: tuple[type[BaseModel], ...] = ()
 _VERIFICATION_PATHS: ContextVar[SyvrioPaths | None] = ContextVar(
     "syvrio_background_verification_paths", default=None
 )
@@ -97,8 +95,9 @@ def build_verification_search(
 
     description = "\n".join(
         (
-            "只读联网核实工具：仅在涉及外部时效信息或难以辨别真伪的客观事实时按需调用。",
-            SEARCH_DESCRIPTION + SEARCH_QUOTA_GUIDANCE,
+            "只读公共常识核实工具（默认不调用）：仅在脱离特定个人后仍有明确公开答案的客观常识、公共概念、产品/机构/政策或时效信息不确定时按需使用。",
+            "严禁用于检索任何特定个人（含具体人名、用户本人或亲友）的经历、动机、情绪、心理状态、健康、偏好或选择，禁止将私人记忆发往外部搜索。",
+            SEARCH_DESCRIPTION,
             f"providers：{SEARCH_PROVIDERS_DESCRIPTION}{provider_selection_guidance(providers)}",
             f"strategy：{SEARCH_STRATEGY_DESCRIPTION}",
         )
@@ -114,11 +113,11 @@ def build_verification_search(
                     "properties": {
                         "query": {
                             "type": "string",
-                            "description": SEARCH_QUERY_DESCRIPTION,
+                            "description": "精炼的纯公共搜索关键词；严禁包含普通人名、个人经历细节或“用户/本人/他/她/我”等个人指代。",
                         },
                         "objective": {
                             "type": "string",
-                            "description": SEARCH_OBJECTIVE_DESCRIPTION,
+                            "description": "可选，脱离任何个人背景的独立公共问题；无法改写成纯公共问题时不要调用本工具。",
                         },
                         "strategy": {
                             "type": "string",
@@ -130,11 +129,11 @@ def build_verification_search(
                             "items": {"type": "string"},
                             "description": "可选，指定优先使用的搜索供应商。",
                         },
-                        "max_results": {
+                        "limit": {
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": settings.search.max_results,
-                            "description": "最多返回的搜索结果条数。",
+                            "maximum": min(5, settings.search.max_results),
+                            "description": "最多返回的搜索结果条数（后台核实上限 5 条）。",
                         },
                     },
                     "required": ["query"],

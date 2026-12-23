@@ -711,9 +711,12 @@ def test_router_falls_back_and_reports_structured_errors():
     assert strict.results == [] and strict.failed[0].provider == "brave"
 
 
-def test_enough_results_early_stop_releases_caller_while_slow_provider_finishes():
+def test_enough_results_early_stop_releases_caller_while_slow_provider_finishes(monkeypatch):
     from threading import Event
 
+    from syvrio.backend.modules.search.service import attempts
+
+    monkeypatch.setattr(attempts, "HEDGE_DELAY", 0.05)
     started, release, finished = Event(), Event(), Event()
 
     class SlowProvider:
@@ -755,9 +758,86 @@ def test_enough_results_early_stop_releases_caller_while_slow_provider_finishes(
         assert finished.wait(4)
 
 
-def test_query_variants_can_overlap_within_a_single_provider_without_exceeding_budget():
+def test_cloud_providers_cap_concurrent_inflight_at_two_in_priority_order(monkeypatch):
+    import time
+    from threading import Event, Lock
+
+    from syvrio.backend.modules.search.service import attempts
+
+    monkeypatch.setattr(attempts, "HEDGE_DELAY", 0.03)
+    lock = Lock()
+    in_flight = 0
+    max_in_flight = 0
+    started_order: list[str] = []
+    first_two_started = Event()
+    release_second = Event()
+    release_first = Event()
+    first_done = Event()
+
+    class CloudStub:
+        capabilities = {"search"}
+
+        def __init__(self, name: str):
+            self.name = name
+
+        def search(self, query):
+            nonlocal in_flight, max_in_flight
+            with lock:
+                in_flight += 1
+                max_in_flight = max(max_in_flight, in_flight)
+                started_order.append(self.name)
+                if len(started_order) == 2:
+                    first_two_started.set()
+            try:
+                if self.name == "parallel_mcp":
+                    assert release_first.wait(4)
+                    return []
+                if self.name == "zhihu_global":
+                    assert release_second.wait(4)
+                    return []
+                return [
+                    SearchResult(
+                        f"{self.name} hit {i}",
+                        f"https://example.com/{self.name}/{i}",
+                        "snippet",
+                        provider=self.name,
+                    )
+                    for i in range(5)
+                ]
+            finally:
+                with lock:
+                    in_flight -= 1
+                if self.name == "parallel_mcp":
+                    first_done.set()
+
+    order = ["parallel_mcp", "zhihu_global", "zhihu", "exa"]
+    router = SearchRouter({name: CloudStub(name) for name in order}, order=order)
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(router.search, SearchQuery("cloud cap test"))
+        assert first_two_started.wait(4)
+        # 超过多个 HEDGE_DELAY 后，前两家尚未返回时不得启动第 3、4 家云端供应商。
+        time.sleep(0.15)
+        assert started_order == ["parallel_mcp", "zhihu_global"]
+        # 第 2 家返回空结果后，才按优先级启动第 3 家 zhihu，且不会启动第 4 家 exa。
+        release_second.set()
+        outcome = future.result(timeout=4)
+        release_first.set()
+        assert first_done.wait(4)
+
+    assert max_in_flight == 2
+    assert started_order == ["parallel_mcp", "zhihu_global", "zhihu"]
+    assert outcome.provider == "zhihu"
+    assert outcome.attempted == ["parallel_mcp", "zhihu_global", "zhihu"]
+
+
+def test_query_variants_can_overlap_within_a_single_provider_without_exceeding_budget(monkeypatch):
     from threading import Barrier
 
+    from syvrio.backend.modules.search.service import attempts
+
+    monkeypatch.setattr(attempts, "HEDGE_DELAY", 0.05)
     overlap = Barrier(3, timeout=4)
     calls = []
 

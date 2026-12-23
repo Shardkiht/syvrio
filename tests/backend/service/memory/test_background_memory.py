@@ -669,6 +669,7 @@ def test_background_ask_uses_readonly_web_search_to_verify_facts(service, monkey
             assert {t["function"]["name"] for t in kwargs["tools"]} == {"web_search"}
             schema = kwargs["tools"][0]["function"]["parameters"]["properties"]
             assert "objective" in schema
+            assert "limit" in schema and "max_results" not in schema
             tool_call = SimpleNamespace(
                 id="call_verify_1",
                 function=SimpleNamespace(
@@ -699,7 +700,9 @@ def test_background_ask_uses_readonly_web_search_to_verify_facts(service, monkey
 
     monkeypatch.setattr(model, "complete", complete)
     with model.verification_scope(service.paths):
-        result = model.ask(service.config, "prompt", {"source_text": "核实框架状态"}, Result)
+        result = model.ask(
+            service.config, "prompt", {"source_text": "核实框架状态"}, Result, allow_search=True
+        )
     assert len(search_calls) == 1
     assert search_calls[0]["query"] == "某框架 2026 维护状态"
     assert [(m.text, m.topic) for m in result.memories] == [
@@ -756,11 +759,10 @@ def test_background_ask_degrades_gracefully_when_search_fails_or_disabled(servic
 
     monkeypatch.setattr(model, "complete", complete_with_failure)
     with model.verification_scope(service.paths):
-        out = model.ask(service.config, "prompt", {"source_text": "x"}, Result)
+        out = model.ask(service.config, "prompt", {"source_text": "x"}, Result, allow_search=True)
     assert out.memories == []
 
-    # 2. 禁用搜索时完全不传 tools，直接走 json_object 模式
-    service.config.search.providers = []
+    # 2. 默认不自动挂载后台搜索（即使配置了供应商），且禁用搜索时也直接走 json_object 模式
     disabled_kwargs: list[dict] = []
 
     def complete_disabled(config, messages, **kwargs):
@@ -775,6 +777,14 @@ def test_background_ask_degrades_gracefully_when_search_fails_or_disabled(servic
         )
 
     monkeypatch.setattr(model, "complete", complete_disabled)
-    out2 = model.ask(service.config, "prompt", {"source_text": "y"}, Result)
+    with model.verification_scope(service.paths):
+        out_default = model.ask(service.config, "prompt", {"source_text": "default"}, Result)
+    assert out_default.memories == []
+
+    service.config.search.providers = []
+    out2 = model.ask(service.config, "prompt", {"source_text": "y"}, Result, allow_search=True)
     assert out2.memories == []
-    assert disabled_kwargs == [{"api_key": None, "response_format": {"type": "json_object"}}]
+    assert disabled_kwargs == [
+        {"api_key": None, "response_format": {"type": "json_object"}},
+        {"api_key": None, "response_format": {"type": "json_object"}},
+    ]
