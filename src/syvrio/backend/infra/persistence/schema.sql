@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS memories (
 );
 CREATE INDEX memory_topic_status ON memories(topic,status);
 CREATE INDEX memory_source ON memories(session_id,message_id);
+CREATE INDEX memory_supersedes ON memories(supersedes) WHERE supersedes IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS candidates (
     id TEXT PRIMARY KEY,
@@ -92,6 +93,8 @@ CREATE TABLE IF NOT EXISTS inferences (
     updated_at TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1
 );
+CREATE INDEX inference_kind_order ON inferences(kind,id);
+CREATE INDEX inference_status_kind_order ON inferences(status,kind,id);
 
 CREATE TABLE IF NOT EXISTS inference_sources (
     inference_id TEXT NOT NULL REFERENCES inferences ON DELETE CASCADE,
