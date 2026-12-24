@@ -36,7 +36,7 @@ def prepare_credentials() -> None:
             "Do not pass the encryption master key through an environment variable. "
             "Use SYVRIO_CREDENTIAL_MASTER_KEY_FILE or the persistent credentials volume."
         )
-    if os.environ.get("SYVRIO_CREDENTIAL_MASTER_KEY_FILE"):
+    if os.environ.get("SYVRIO_CREDENTIAL_MASTER_KEY_FILE", str(MASTER_KEY)) != str(MASTER_KEY):
         return
     try:
         MASTER_KEY.lstat()
