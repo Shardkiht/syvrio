@@ -40,7 +40,7 @@
    corepack pnpm lint
    corepack pnpm test
    ```
-6. **合入 `main`（PR）前的完整验证**：
+6. **推送（任意分支）与合入 `main`（PR）前的完整验证**：
    - 运行 Python 全量测试与风格检查、前端全量类型检查 / Lint / 单测，以及 `scripts/build_web.py --check`。
    - 涉及打包配置或静态资源管线改动时，额外执行 `uv build --clear` 与 `scripts/check_distributions.py`（见 `.github/workflows/test.yml`）。
 
@@ -132,5 +132,5 @@ corepack pnpm build
 | --- | --- |
 | 编码与调试中 | 直接调用 `.venv/bin/pytest -q -x <目标文件>` / `./node_modules/.bin/vitest run <目标文件>` |
 | 准备提交（每个独立 commit） | `ruff format --check`、`ruff check`、`test_application_architecture.py`、受影响模块测试；改动前端时加跑 `tsc --noEmit`、`eslint --max-warnings 0`、对应单测 |
-| 推送 PR / 合入 `main` 前 | Python 全量 `pytest -q` + 前端全量 `vitest run` + `scripts/build_web.py --check` |
+| 推送（任意分支）/ 合入 `main` 前 | Python 全量 `pytest -q` + 前端全量 `tsc --noEmit` / `eslint --max-warnings 0` / `vitest run` + `scripts/build_web.py --check` |
 | 检索/模型效果核验（按需） | 离线评测见 [evals/README.md](../evals/README.md)；真实链路冒烟按需运行 `scripts/smoke_live_chat.py`、`scripts/smoke_search_apis.py` |
