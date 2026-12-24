@@ -15,7 +15,7 @@ services:
       TZ: ${TZ:-UTC}
       SYVRIO_WEB_ALLOWED_HOSTS: ${SYVRIO_WEB_ALLOWED_HOSTS:-}
       # 可选：显式配置 secret 路径。未设置时使用 credentials 卷生成的私有随机密钥。
-      SYVRIO_CREDENTIAL_MASTER_KEY_FILE: ${SYVRIO_MASTER_KEY_FILE:-}
+      SYVRIO_CREDENTIAL_MASTER_KEY_FILE: ${SYVRIO_MASTER_KEY_FILE:-/var/lib/syvrio/credentials/.master.key}
     volumes:
       - data:/var/lib/syvrio/data
       - config:/var/lib/syvrio/config

@@ -51,6 +51,7 @@ ENV HOME=/var/lib/syvrio \
     SYVRIO_RUNTIME=/var/lib/syvrio/runtime \
     SYVRIO_CREDENTIALS_DIR=/var/lib/syvrio/credentials \
     SYVRIO_CREDENTIAL_BACKEND=file \
+    SYVRIO_CREDENTIAL_MASTER_KEY_FILE=/var/lib/syvrio/credentials/.master.key \
     TZ=UTC
 
 WORKDIR /var/lib/syvrio

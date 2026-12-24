@@ -123,7 +123,9 @@ def main() -> int:
         raw = run(engine, "exec", NAME, "cat", credential).stdout.encode()
         assert b"synthetic-container-key" not in raw
         identity = run(engine, "exec", NAME, "python", "-c", READ_CREDENTIAL).stdout.strip()
-        assert identity == "synthetic-container-key"
+        assert identity == "synthetic-container-key", (
+            "Encrypted credential is not readable through CLI"
+        )
         first_key = run(
             engine, "exec", NAME, "cat", "/var/lib/syvrio/credentials/.master.key"
         ).stdout
