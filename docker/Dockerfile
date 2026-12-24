@@ -36,7 +36,8 @@ RUN apt-get update \
 COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /uvx /usr/local/bin/
 COPY --from=python-builder /dist/*.whl /tmp/
 COPY docker/entrypoint.py /usr/local/lib/syvrio-entrypoint.py
-RUN uv pip install --system --no-cache '/tmp/*.whl[docker]' \
+RUN wheel="$(printf '%s' /tmp/*.whl)" \
+    && uv pip install --system --no-cache "${wheel}[docker]" \
     && rm -f /tmp/*.whl /usr/local/bin/uv /usr/local/bin/uvx \
     && mkdir -p /var/lib/syvrio/data/vault /var/lib/syvrio/config /var/lib/syvrio/runtime /var/lib/syvrio/credentials \
     && chown -R syvrio:syvrio /var/lib/syvrio \
