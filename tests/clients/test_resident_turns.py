@@ -100,7 +100,7 @@ async def test_native_input_caret_follows_horizontal_scroll(layout_app, monkeypa
         assert_caret()
 
         await pilot.press("end", "left")
-        assert widget.scroll_offset.x > 0
+        await wait_for_ui(pilot, lambda: widget.scroll_offset.x > 0)
         assert_caret()
 
         await pilot.press("backspace")
