@@ -84,6 +84,7 @@ def test_connection_discovery_does_not_change_configuration(tmp_path, monkeypatc
     changed = tmp_path / "changed"
     monkeypatch.delenv("SYVRIO_CONFIG", raising=False)
     monkeypatch.setenv("SYVRIO_RUNTIME", str(tmp_path / "runtime"))
+    monkeypatch.setattr(endpoint, "resolve_config_path", lambda _: entry)
     monkeypatch.setattr(endpoint, "default_config_path", lambda: entry)
     assert client_paths(None).vault_dir == endpoint.default_vault_path()
     assert not entry.exists()

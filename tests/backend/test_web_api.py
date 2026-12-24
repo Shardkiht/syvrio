@@ -350,8 +350,10 @@ def test_maintenance_web_queue_and_review(client, backend, monkeypatch):
     task = backend._background.maintenance
     a = backend._service.note("Station coffee is free")
     b = backend._service.note("Coffee is free at the station")
+    release = threading.Event()
 
     def compare(config, prompt, payload, schema):
+        assert release.wait(5)
         return schema(
             suggestions=[
                 dict(
@@ -363,12 +365,16 @@ def test_maintenance_web_queue_and_review(client, backend, monkeypatch):
         )
 
     monkeypatch.setattr("syvrio.backend.modules.memory.background.maintenance.model.ask", compare)
-    assert client.post("/api/maintenance/run").json()["state"] == "queued"
-    assert client.get("/api/maintenance/status").json()["state"] == "queued"
-    for _ in range(4):
+    try:
+        assert client.post("/api/maintenance/run").json()["state"] == "queued"
+        assert client.get("/api/maintenance/status").json()["state"] == "queued"
+    finally:
+        release.set()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
         if task.status()["state"] == "completed":
             break
-        task.tick(threading.Event())
+        time.sleep(0.01)
     page = client.get("/api/maintenance").json()
     assert page["job"]["state"] == "completed"
     (row,) = page["items"]
