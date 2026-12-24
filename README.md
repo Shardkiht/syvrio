@@ -43,6 +43,7 @@ uv run syvrio web
 - 默认访问 `http://127.0.0.1:8746/`（可通过 `SYVRIO_WEB_PORT` 修改端口；前后端开发联调使用 Vite `http://127.0.0.1:7987/`）。
 - Web、TUI、CLI 和 MCP 共用同一个常驻后端；用 `syvrio backend status|start|stop` 管理生命周期。
 - 远程公网临时分享可用 `syvrio web share --domain <域名> --github-id <数字ID>`（基于 ngrok v3 + GitHub 登录校验）；Tailscale 与 systemd 部署、自动更新见 [Web 客户端指南](docs/web.md)。
+- 可选 Docker 部署使用 `docker compose -f docker/compose.yml up -d --build`，随后在 Web 中配置供应商与模型；数据、加密凭据和手动升级说明见 [Docker 部署](docs/docker.md)。
 
 ## 核心能力
 
@@ -96,6 +97,7 @@ MCP 提供检索、主题阅读、记忆写入/修正/弃用、待审处理与�
 | 文档 | 内容 |
 | --- | --- |
 | [Web 客户端指南](docs/web.md) | Web 交互、REST/SSE API、快捷键、Tailscale / ngrok 部署与自动更新 |
+| [Docker 部署](docs/docker.md) | 镜像、Compose、命名卷、加密凭据、健康检查、备份与手动升级 |
 | [配置、搜索与凭据](docs/configuration.md) | 配置文件分工、供应商与凭据库、联网搜索与抓取、后台任务、定时备份与 Soul 人设、旧布局迁移 |
 | [统一后端架构与存储](docs/architecture.md) | 模块化单体分层、依赖边界、会话调度、SQLite 布局与备份恢复、资源生命周期 |
 | [测试规范与快速执行](docs/testing.md) | 测试分层、必跑门禁与本地提速执行指南 |

@@ -1,0 +1,2 @@
+# 此文件用于让 Docker Compose 在未配置外部 secret 时正常启动。
+# 空 secret 会被入口忽略，随机主密钥在 credentials 私有卷中生成并持久化。

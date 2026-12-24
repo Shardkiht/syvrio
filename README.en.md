@@ -43,6 +43,7 @@ uv run syvrio web
 - Default URL: `http://127.0.0.1:8746/` (override with `SYVRIO_WEB_PORT`; frontend dev server runs on Vite at `http://127.0.0.1:7987/`).
 - Web, TUI, CLI and MCP share one resident backend; manage it with `syvrio backend status|start|stop`.
 - For temporary authenticated sharing over ngrok v3, run `syvrio web share --domain <domain> --github-id <numeric-id>`. See the [Web client guide](docs/web.md) for Tailscale, systemd and self-updates.
+- Optional Docker deployment: `docker compose -f docker/compose.yml up -d --build`, then configure providers and models in Web. See [Docker deployment](docs/docker.md) for persistent data, encrypted credentials and manual upgrades.
 
 ## Key capabilities
 
@@ -96,6 +97,7 @@ MCP exposes recall, topic reading, memory mutations, review actions and web sear
 | Guide | Topics |
 | --- | --- |
 | [Web client guide](docs/web.md) | Web UX, REST/SSE API, shortcuts, Tailscale/ngrok deployment & updates |
+| [Docker deployment](docs/docker.md) | Image, Compose, volumes, encrypted credentials, health checks, backups & manual upgrades |
 | [Configuration, search & credentials](docs/configuration.md) | Config layout, providers & keyring/systemd-creds, web search & fetch, background limits, backups & Soul, legacy migration |
 | [Architecture & storage](docs/architecture.md) | Modular monolith layers, dependency boundaries, scheduling, SQLite layout & backup/restore, lifecycles |
 | [Testing & fast local runs](docs/testing.md) | Test tiers, required gates & fast local iteration tips |

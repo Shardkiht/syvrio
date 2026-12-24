@@ -3544,6 +3544,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+docker = [
+    { name = "cryptography" },
+]
 documents = [
     { name = "markitdown", extra = ["docx", "outlook", "pdf", "pptx", "xls", "xlsx"] },
 ]
@@ -3562,6 +3565,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", marker = "extra == 'docker'", specifier = ">=43" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "fastembed", marker = "extra == 'local-embed'", specifier = ">=0.3" },
     { name = "fastmcp", specifier = ">=2.12" },
@@ -3587,7 +3591,7 @@ requires-dist = [
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["documents", "local-embed"]
+provides-extras = ["docker", "documents", "local-embed"]
 
 [package.metadata.requires-dev]
 dev = [

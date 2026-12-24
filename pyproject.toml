@@ -42,6 +42,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# 容器部署的无桌面凭据后端。
+docker = ["cryptography>=43"]
 # 本地向量检索：uv sync --extra local-embed
 local-embed = ["fastembed>=0.3"]
 documents = [
@@ -85,7 +87,7 @@ artifacts = ["src/syvrio/clients/web/static/**"]
 # 仅打包可分发的项目内容，本机临时脚本不得随包发布。
 include = [
     "/src", "/tests", "/evals", "/docs", "/scripts", "/web", "/README.md", "/README.en.md",
-    "/LICENSE", "/AGENTS.md", "/config.example.toml", "/pyproject.toml", "/uv.lock",
+    "/LICENSE", "/AGENTS.md", "/config.example.toml", "/pyproject.toml", "/uv.lock", "/docker",
 ]
 exclude = ["/web/node_modules", "/web/dist"]
 

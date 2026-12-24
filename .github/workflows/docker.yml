@@ -1,0 +1,27 @@
+name: docker-smoke
+
+on:
+  push:
+    branches: [feat/docker-web-deployment]
+  pull_request:
+    paths:
+      - "docker/**"
+      - "scripts/smoke_container.py"
+      - "src/syvrio/backend/infra/security/**"
+      - "tests/backend/infra/test_*credentials.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/docker.yml"
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Build image and verify persistent container deployment
+        run: uv run --no-project --with pytest python scripts/smoke_container.py
