@@ -160,6 +160,20 @@ def main() -> int:
         )
     finally:
         if not args.keep:
+            # 失败诊断只含路径权限与后端日志，不读取主密钥或 API Key 内容。
+            print(run(engine, "logs", "--tail", "120", NAME, check=False).stdout)
+            print(run(engine, "logs", "--tail", "120", NAME, check=False).stderr)
+            print(
+                run(
+                    engine,
+                    "exec",
+                    NAME,
+                    "sh",
+                    "-c",
+                    "ls -ld /var/lib/syvrio /var/lib/syvrio/credentials /var/lib/syvrio/credentials/.master.key; id; env | grep '^SYVRIO_CREDENTIAL' | sed 's/=.*$/=<set>/'",
+                    check=False,
+                ).stdout
+            )
             remove_container(engine)
             for volume in volumes().values():
                 run(engine, "volume", "rm", "--force", volume, check=False)
