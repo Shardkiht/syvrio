@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import { testAttachmentPolicy } from '../../test/attachmentPolicy';
@@ -306,7 +308,7 @@ describe('Composer model and thinking controls', () => {
     vi.restoreAllMocks();
   });
 
-  it('switches recent models and opens Settings via More models…', async () => {
+  it('shows recent models in a fully expanded menu and opens Settings via More models…', async () => {
     const searchModels = vi.spyOn(api, 'searchModels').mockResolvedValue({
       items: [
         { provider: 'openai', model: 'gpt-5', label: 'openai/gpt-5', current: true, recent: true },
@@ -346,6 +348,12 @@ describe('Composer model and thinking controls', () => {
     expect(searchModels).toHaveBeenCalledOnce();
     expect(menu.textContent).toContain('deepseek/deepseek-chat');
     expect(menu.textContent).not.toContain('gpt-4o');
+    const styles = readFileSync(resolve(process.cwd(), 'src/app/styles/composer.css'), 'utf8');
+    expect(styles).toContain('max-block-size: none');
+    expect(styles).toContain('overflow-y: visible');
+    expect(styles).toContain('inline-size: max-content');
+    expect(styles).toContain('white-space: nowrap');
+    expect(menu.querySelector('.composer-popover-check')).toBeNull();
 
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'deepseek/deepseek-chat' }));
     await waitFor(() => expect(onSettingsChanged).toHaveBeenCalledOnce());

@@ -282,7 +282,6 @@ export function ComposerControls({
                     onClick={() => void selectModel(item)}
                   >
                     <span className="composer-popover-label">{display}</span>
-                    {isCurrent && <CheckIcon size={15} className="composer-popover-check" />}
                   </button>
                 );
               })}

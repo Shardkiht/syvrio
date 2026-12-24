@@ -327,7 +327,34 @@
   box-shadow: var(--shadow-md);
   transform-origin: bottom left;
 }
-.composer-model-popover { min-inline-size: 252px; }
+.composer-model-popover {
+  inline-size: max-content;
+  min-inline-size: 252px;
+  max-inline-size: calc(100vw - 32px);
+  max-block-size: none;
+  overflow-y: visible;
+}
+.composer-model-popover button { inline-size: max-content; min-inline-size: 100%; }
+.composer-model-popover .composer-popover-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .composer-model-popover {
+    position: fixed;
+    inset-inline: 16px;
+    inline-size: auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+  }
+  .composer-model-popover button { inline-size: 100%; }
+  .composer-model-popover .composer-popover-label {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 @keyframes composer-popover-in {
   from { opacity: 0; transform: translateY(8px) scale(.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
