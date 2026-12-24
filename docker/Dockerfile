@@ -2,11 +2,12 @@
 # 多阶段：Node 只用于构建前端，运行镜像不需要 Node、uv、Git 或源码。
 
 FROM node:22-bookworm-slim AS web-builder
-WORKDIR /build/web
-COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
-COPY web/ ./
-RUN pnpm build
+WORKDIR /build
+COPY src/syvrio/__init__.py ./src/syvrio/__init__.py
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./web/
+RUN corepack enable && cd web && pnpm install --frozen-lockfile
+COPY web/ ./web/
+RUN cd web && pnpm build
 
 FROM python:3.12-slim-bookworm AS python-builder
 COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /uvx /usr/local/bin/
