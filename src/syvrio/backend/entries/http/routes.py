@@ -6,6 +6,7 @@ import asyncio
 import re
 import secrets
 import tempfile
+from typing import Literal
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -26,6 +27,7 @@ from syvrio.backend.modules.contracts import (
     ModelType,
     UnknownOperationError,
     record_event,
+    summarize_llm_usage,
     view_key,
 )
 from syvrio.backend.modules.memory import register_memory_routes
@@ -47,6 +49,7 @@ from .models import (
     CommandResponse,
     ContextUsageResponse,
     HealthResponse,
+    LLMUsageResponse,
     ModelSearchResponse,
     ProviderActionRequest,
     ProviderListResponse,
@@ -214,6 +217,12 @@ def create_api(
     @app.get("/api/context-usage", response_model=ContextUsageResponse, tags=["web"])
     async def context_usage(request: Request, session_id: str | None = None):
         return await asyncio.to_thread(channel(request).context_usage, session_id)
+
+    @app.get("/api/usage/llm", response_model=LLMUsageResponse, tags=["web"])
+    async def llm_usage(
+        range: Literal["today", "month", "all"] = Query("month"),
+    ):
+        return await asyncio.to_thread(summarize_llm_usage, owner.service.paths, range_name=range)
 
     register_memory_routes(
         app,

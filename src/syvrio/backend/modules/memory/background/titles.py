@@ -65,6 +65,7 @@ def generate(service, user: str, answer: str) -> str:
         Title,
         api_key=api_key,
         fast=True,
+        paths=service.paths,
     )
     return " ".join(result.title.split())
 

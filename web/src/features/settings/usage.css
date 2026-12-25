@@ -1,0 +1,112 @@
+/* Settings → Usage：LLM token 用量统计。 */
+.usage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.usage-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.usage-ranges {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+.usage-range-btn {
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.usage-range-btn.is-active {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 500;
+}
+.usage-refresh { flex: none; }
+.usage-refresh[aria-busy="true"] { color: var(--accent); }
+.usage-refresh:disabled { opacity: .6; }
+@media (prefers-reduced-motion: no-preference) {
+  .usage-refresh[aria-busy="true"] svg { animation: usage-refresh-spin .9s linear infinite; }
+}
+/* 停止刷新时动画随即移除，图标回到起始角度。 */
+@keyframes usage-refresh-spin { to { transform: rotate(360deg); } }
+
+.usage-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.usage-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+.usage-stat-label { color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-snug); }
+.usage-stat-value {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.usage-block { display: grid; gap: var(--space-3); }
+.usage-block-title { margin: 0; font-size: var(--text-base); line-height: var(--leading-tight); font-weight: 600; }
+.usage-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.usage-table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
+.usage-table th, .usage-table td {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+.usage-table thead th {
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 500;
+}
+.usage-table tbody th { font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+.usage-table td { font-variant-numeric: tabular-nums; }
+.usage-table tbody tr:last-child > * { border-bottom: 0; }
+
+.usage-error {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.usage-error button {
+  min-height: 28px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+.usage-error button:enabled:hover { border-color: var(--border-strong); }
+.usage-error button:disabled { opacity: .55; }
+
+@media (max-width: 767px) {
+  .usage-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -14,6 +14,8 @@ import type {
   DocumentCounts,
   HealthResponse,
   InboxCounts,
+  LlmUsageRange,
+  LlmUsageResponse,
   ProviderActionRequest,
   ProviderListResponse,
   HistoryResponse,
@@ -248,6 +250,12 @@ export const api = {
   contextUsage: (sessionId: string | null, signal: AbortSignal) =>
     jsonRequest<ContextUsage>(
       '/api/context-usage' + (sessionId === null ? '' : '?' + new URLSearchParams({ session_id: sessionId })),
+      { signal, cache: 'no-store' },
+    ),
+
+  llmUsage: (range: LlmUsageRange, signal?: AbortSignal) =>
+    jsonRequest<LlmUsageResponse>(
+      '/api/usage/llm?' + new URLSearchParams({ range }),
       { signal, cache: 'no-store' },
     ),
 

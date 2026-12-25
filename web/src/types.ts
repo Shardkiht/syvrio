@@ -135,6 +135,39 @@ export interface ContextUsage {
   compaction_trigger_tokens?: number;
 }
 
+export type LlmUsageRange = 'today' | 'month' | 'all';
+
+/** LLM 调用的 token 用量小计。 */
+export interface LlmUsageTotals {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  /** 模型请求次数。 */
+  requests: number;
+}
+
+export interface LlmProviderUsage extends LlmUsageTotals {
+  provider: string;
+}
+
+export interface LlmModelUsage extends LlmUsageTotals {
+  provider: string;
+  model: string;
+}
+
+export interface LlmSourceUsage extends LlmUsageTotals {
+  source: string;
+}
+
+/** GET /api/usage/llm：本机记录的 LLM token 用量统计。 */
+export interface LlmUsageResponse {
+  range: LlmUsageRange;
+  total: LlmUsageTotals;
+  by_provider: LlmProviderUsage[];
+  by_model: LlmModelUsage[];
+  by_source: LlmSourceUsage[];
+}
+
 export interface SessionInfo {
   id: string;
   title: string;

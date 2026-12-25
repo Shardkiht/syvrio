@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.base.tokens import (
     estimate_messages_tokens,
     estimate_tokens,
@@ -8,6 +9,8 @@ from syvrio.backend.infra.base.tokens import (
 
 from ....infra.config import ChatConfig, LLMConfig
 from ....infra.llm.client import complete
+from ....infra.llm.structured import _extract_usage_tokens
+from ....infra.persistence.llm_usage import record_llm_usage
 from .prompts import SUMMARY_PROMPT
 
 
@@ -93,6 +96,7 @@ class LLMSummarizer:
         *,
         chat: ChatConfig | None = None,
         input_budget: int | None = None,
+        paths: SyvrioPaths | None = None,
     ) -> str:
         if max_chars <= 0:
             return ""
@@ -126,6 +130,16 @@ class LLMSummarizer:
             )
             try:
                 response = complete(self.config, messages, max_tokens=output_tokens)
+                if paths is not None:
+                    prompt_tokens, completion_tokens = _extract_usage_tokens(response)
+                    record_llm_usage(
+                        paths,
+                        provider=self.config.provider,
+                        model=self.config.model,
+                        source="compaction",
+                        prompt_tokens=prompt_tokens,
+                        completion_tokens=completion_tokens,
+                    )
                 content = (response.choices[0].message.content or "").strip()
             except Exception:
                 break

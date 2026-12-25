@@ -125,6 +125,31 @@ const ZH: Record<string, string> = {
   default: '默认',
   tokens: 'tokens',
 
+  // Usage settings
+  Usage: '用量',
+  'Usage range': '统计周期',
+  Today: '今日',
+  'This month': '本月',
+  'All time': '全部',
+  'LLM token usage recorded on this device.': '本机记录的 LLM token 用量。',
+  'Loading usage…': '正在加载用量…',
+  'Total tokens': '总 tokens',
+  'Input tokens': '输入 tokens',
+  'Output tokens': '输出 tokens',
+  Requests: '请求次数',
+  'By provider': '按供应商',
+  'By model': '按模型',
+  'By source': '按来源',
+  Source: '来源',
+  Compaction: '上下文压缩',
+  Distillation: '记忆蒸馏',
+  Title: '标题生成',
+  'Context fill': '上下文补全',
+  Background: '后台任务',
+  'No usage recorded yet.': '暂无用量记录。',
+  'Refresh usage': '刷新用量',
+  Retry: '重试',
+
   // About
   Language: '语言',
   'Interface language. Follows the browser until you choose one.':

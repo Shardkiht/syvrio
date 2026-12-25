@@ -52,7 +52,7 @@ def fill(service, path: JobKey, stop: Event) -> None:
             **source_calendar(message, entry.text + " " + str(message.get("content", ""))),
         }
         try:
-            context = ask(service.config, PROMPT, payload, MemoryContext)
+            context = ask(service.config, PROMPT, payload, MemoryContext, paths=service.paths)
         except Exception as exc:
             record_event("catchup.failed", exc)
             context = MemoryContext()

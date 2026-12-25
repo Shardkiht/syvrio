@@ -24,10 +24,14 @@ from syvrio.backend.infra.llm.structured import (
     encode_payload,
     fitting_parts,
 )
+from syvrio.backend.infra.persistence.llm_usage import record_llm_usage
 from syvrio.backend.modules.memory.models import (
     Assessment,
+    MemoryContext,
     ProfileSummaryResponse,
     ReflectionResponse,
+    Result,
+    Review,
     Shortlist,
     Title,
 )
@@ -201,6 +205,20 @@ def source_calendar(source: dict, text: str) -> dict:
     }
 
 
+def _usage_source(schema: type[BaseModel]) -> str:
+    if schema in (Result, Review):
+        return "distillation"
+    if schema in (Assessment, Shortlist):
+        return "maintenance"
+    if schema in (ProfileSummaryResponse, ReflectionResponse):
+        return "dream"
+    if schema is Title:
+        return "title"
+    if schema is MemoryContext:
+        return "context_fill"
+    return "background"
+
+
 def ask(
     settings: Config,
     prompt: str,
@@ -220,6 +238,19 @@ def ask(
     if use_search and not fast:
         tools, executor = build_verification_search(settings, paths)
 
+    resolved_paths = paths or _VERIFICATION_PATHS.get() or settings.paths(None)
+    source = _usage_source(schema)
+
+    def _on_usage(prompt_tokens: int, completion_tokens: int) -> None:
+        record_llm_usage(
+            resolved_paths,
+            provider=settings.llm.provider,
+            model=settings.llm.model,
+            source=source,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
+
     return ask_structured(
         settings,
         prompt,
@@ -234,4 +265,5 @@ def ask(
         max_tool_rounds=MAX_BACKGROUND_SEARCH_ROUNDS,
         complete_fn=complete,
         window_fn=effective_context_window,
+        on_usage=_on_usage,
     )

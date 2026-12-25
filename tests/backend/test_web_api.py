@@ -3375,3 +3375,63 @@ def test_topic_update_merge_and_memory_topic_change_api(client, backend):
         second.id,
         extra.id,
     }
+
+
+def test_llm_usage_api_ranges_and_validation(client, backend):
+    from datetime import datetime
+
+    from syvrio.backend.infra.persistence.llm_usage import record_llm_usage
+
+    today = datetime.now().date().isoformat()
+    other_day_same_month = f"{today[:7]}-{'02' if today.endswith('-01') else '01'}"
+    prev_month_day = "2020-01-15"
+
+    record_llm_usage(
+        backend._service.paths,
+        provider="openai",
+        model="gpt-4o",
+        source="chat",
+        prompt_tokens=100,
+        completion_tokens=20,
+        day=today,
+    )
+    record_llm_usage(
+        backend._service.paths,
+        provider="openai",
+        model="gpt-4o-mini",
+        source="title",
+        prompt_tokens=30,
+        completion_tokens=10,
+        day=other_day_same_month,
+    )
+    record_llm_usage(
+        backend._service.paths,
+        provider="deepseek",
+        model="deepseek-chat",
+        source="dream",
+        prompt_tokens=200,
+        completion_tokens=50,
+        day=prev_month_day,
+    )
+
+    resp_today = client.get("/api/usage/llm", params={"range": "today"})
+    assert resp_today.status_code == 200
+    assert resp_today.json()["range"] == "today"
+    assert resp_today.json()["total"]["total_tokens"] == 120
+    assert resp_today.json()["total"]["requests"] == 1
+
+    resp_month = client.get("/api/usage/llm", params={"range": "month"})
+    assert resp_month.status_code == 200
+    assert resp_month.json()["range"] == "month"
+    assert resp_month.json()["total"]["total_tokens"] == 160
+    assert resp_month.json()["total"]["requests"] == 2
+
+    resp_all = client.get("/api/usage/llm", params={"range": "all"})
+    assert resp_all.status_code == 200
+    assert resp_all.json()["range"] == "all"
+    assert resp_all.json()["total"]["total_tokens"] == 410
+    assert resp_all.json()["total"]["requests"] == 3
+    assert [row["provider"] for row in resp_all.json()["by_provider"]] == ["deepseek", "openai"]
+
+    resp_bad = client.get("/api/usage/llm", params={"range": "year"})
+    assert resp_bad.status_code == 422
