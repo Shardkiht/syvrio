@@ -148,10 +148,11 @@ def set_password(env_name: str, password: str) -> None:
 
             if path is None or not isinstance(error, NoKeyringError):
                 raise
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _check_directory(path.parent)
 
     assert path is not None
+    if not existing:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _check_directory(path.parent)
     _write_encrypted(path, password.encode("utf-8"))
     _bump_revision()
     if not existing:

@@ -147,6 +147,8 @@ def decrypt(path: Path, payload: bytes) -> bytes:
 
 
 def write(path: Path, value: bytes) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _check_directory(path.parent)
     atomic_write(path, encrypt(path, value) if value else b"")
     path.chmod(0o600)
 

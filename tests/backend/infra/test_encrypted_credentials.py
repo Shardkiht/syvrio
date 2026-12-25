@@ -19,19 +19,22 @@ def file_credentials(tmp_path, monkeypatch):
     private.mkdir()
     key = private / "master.key"
     key.write_bytes(b"0" * 32)
+    if os.name != "nt":
+        key.chmod(0o600)
     monkeypatch.setenv("SYVRIO_CREDENTIAL_BACKEND", "file")
     monkeypatch.setenv("SYVRIO_CREDENTIALS_DIR", str(private / "credentials"))
     monkeypatch.setenv("SYVRIO_CREDENTIAL_MASTER_KEY_FILE", str(key))
     # Windows 不模拟 POSIX 权限；Linux 在容器内用实际文件系统验证所有权和权限位。
-    monkeypatch.setattr(credentials.sys, "platform", "linux")
-    monkeypatch.setattr(credentials.os, "getuid", lambda: 10001, raising=False)
-    monkeypatch.setattr(credentials.stat, "S_ISDIR", lambda mode: True)
-    monkeypatch.setattr(credentials.stat, "S_ISREG", lambda mode: True)
-    monkeypatch.setattr(
-        Path,
-        "lstat",
-        lambda path: os.stat_result((0o600, 0, 0, 1, 10001, 10001, 0, 0, 0, 0)),
-    )
+    if os.name == "nt":
+        monkeypatch.setattr(credentials.sys, "platform", "linux")
+        monkeypatch.setattr(credentials.os, "getuid", lambda: 10001, raising=False)
+        monkeypatch.setattr(credentials.stat, "S_ISDIR", lambda mode: True)
+        monkeypatch.setattr(credentials.stat, "S_ISREG", lambda mode: True)
+        monkeypatch.setattr(
+            Path,
+            "lstat",
+            lambda path: os.stat_result((0o600, 0, 0, 1, 10001, 10001, 0, 0, 0, 0)),
+        )
     monkeypatch.setattr(
         subprocess, "run", lambda *args, **kwargs: pytest.fail("unexpected command")
     )
@@ -91,6 +94,8 @@ def test_wrong_key_or_renamed_credential_cannot_be_decrypted(file_credentials, m
     assert credentials.save_api_key("SYNTHETIC_DOCKER_KEY", "synthetic-secret")
     other = file_credentials / "other.key"
     other.write_bytes(b"1" * 32)
+    if os.name != "nt":
+        other.chmod(0o600)
     monkeypatch.setenv("SYVRIO_CREDENTIAL_MASTER_KEY_FILE", str(other))
     # 新条目可以用新主密钥加密，但旧条目不能跨密钥读取。
     assert credentials.save_api_key("OTHER_DOCKER_KEY", "different-secret")
