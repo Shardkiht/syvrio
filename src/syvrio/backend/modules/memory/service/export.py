@@ -2,10 +2,43 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Literal
 
 from syvrio.backend.infra.base.time import utc_timestamp
+
+# 这些行首标记会让多行记忆正文在列表项内被重新解析为标题、列表、引用或代码块。
+_BLOCK_LINE_RE = re.compile(
+    r"^(\s*)((?:#{1,6}(?:\s|$))|>|[-+*](?:\s|$)|_{2,}\s*$|-{3,}\s*$|\*{3,}\s*$|\d+[.)](?:\s|$)|`{3,}|~{3,})"
+)
+
+
+def _escape_block_line(line: str) -> str:
+    match = _BLOCK_LINE_RE.match(line)
+    if match is None:
+        return line
+    indent, marker = match.groups()
+    rest = line[len(indent) :]
+    if marker[0].isdigit():
+        index = next(i for i, ch in enumerate(rest) if not ch.isdigit())
+        return f"{indent}{rest[:index]}\\{rest[index:]}"
+    return f"{indent}\\{rest}"
+
+
+def _memory_item(text: str, note: str) -> str:
+    """把记忆正文写成单个列表项：多行内容缩进并转义块级标记，保持列表结构完整。"""
+    raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    first, *rest = [raw_lines[0].strip(), *(line.rstrip() for line in raw_lines[1:])]
+    if not rest:
+        body = _escape_block_line(first)
+        return f"- {body} *({note})*" if note else f"- {body}"
+    lines = [f"- {_escape_block_line(first)}"]
+    for line in rest:
+        lines.append(f"  {_escape_block_line(line)}" if line.strip() else "")
+    if note:
+        lines.append(f"  *({note})*")
+    return "\n".join(lines)
 
 
 def _format_context_note(context: object) -> str:
@@ -92,10 +125,7 @@ def format_documents_markdown(
                 for entry in entries:
                     text = str(getattr(entry, "text", "") or "").strip()
                     note = _format_context_note(getattr(entry, "context", None))
-                    if note:
-                        lines.append(f"- {text} *({note})*")
-                    else:
-                        lines.append(f"- {text}")
+                    lines.append(_memory_item(text, note))
             else:
                 lines.append("")
                 lines.append("No memories yet.")

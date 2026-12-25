@@ -7,8 +7,9 @@ import type { SessionInfo } from '../../types';
 import { CommandDialog } from '../commands/CommandUI';
 import { MessageList } from '../chat/MessageList';
 
-export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: {
+export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, focusDelete = true }: {
   initialSelected?: SessionInfo;
+  focusDelete?: boolean;
   onClose: () => void;
   onRestore: () => Promise<void>;
   onDelete: (row: SessionInfo) => void;
@@ -102,7 +103,7 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: 
           <button type="button" disabled={restoring || exporting} onClick={() => void exportMarkdown()}>
             {exporting ? t('Exporting…') : t('Export Markdown')}
           </button>
-          <button type="button" className="archive-purge" autoFocus={!!initialSelected} disabled={restoring} onClick={() => onDelete(selected)}>Delete permanently…</button>
+          <button type="button" className="archive-purge" autoFocus={!!initialSelected && focusDelete} disabled={restoring} onClick={() => onDelete(selected)}>Delete permanently…</button>
         </footer>
       </> : <div className="archive-list">
         {loading && !rows.length ? <p>Loading…</p> : !rows.length && !error && <p>No archived conversations.</p>}

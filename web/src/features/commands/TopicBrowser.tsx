@@ -53,7 +53,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   loadError?: string;
   onRetryTopics?: () => void;
   onRun: (line: string) => void | Promise<unknown>;
-  onOpenSource?: (sessionId: string, messageId: string) => void;
+  onOpenSource?: (sessionId: string, messageId: string, options?: { archived?: boolean; title?: string }) => void;
   onClose: () => void;
 }) {
   const t = useT();

@@ -47,6 +47,32 @@ from .export import format_documents_markdown
 from .extractor import split_chunks
 
 
+def _context_values(context: object) -> list[str]:
+    """展开上下文中的可见文本值（时间、地点、感受），不把字段名当作检索内容。"""
+    if context is None:
+        return []
+    data = context.model_dump(exclude_none=True) if hasattr(context, "model_dump") else context
+    values: list[str] = []
+
+    def collect(value: object) -> None:
+        if isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+        elif value is not None:
+            text = str(value).strip()
+            if text:
+                values.append(text)
+
+    collect(data)
+    return values
+
+
+def _searchable_text(record: object) -> str:
+    parts = [str(getattr(record, "text", "") or "")]
+    parts.extend(_context_values(getattr(record, "context", None)))
+    return " ".join(parts).lower()
+
+
 class MemoryUseCases:
     def __init__(self, service: MemoryService) -> None:
         self.service = service
@@ -236,7 +262,12 @@ class MemoryUseCases:
         topic_name = self.service.store.topic_name(topic) if topic.strip() else ""
         snapshot = self.service.store.snapshot()
         entries = snapshot.by_id
-        candidate_limit = max(limit * 4, 80) if topic_name else limit
+        # 主题过滤在检索后执行：候选至少覆盖整个主题，避免大库里主题内命中被全局排名截断；
+        # 同时设置上限，避免超大主题一次性拉取过多候选拖慢检索。
+        topic_size = (
+            sum(1 for record in snapshot.records if record.topic == topic_name) if topic_name else 0
+        )
+        candidate_limit = min(max(limit * 8, 200, topic_size), 500) if topic_name else limit
         matched: list[tuple[object, float]] = []
         seen: set[str] = set()
 
@@ -254,7 +285,7 @@ class MemoryUseCases:
             for record in snapshot.records:
                 if record.id in seen or (topic_name and record.topic != topic_name):
                     continue
-                if needle in record.text.lower():
+                if needle in _searchable_text(record):
                     seen.add(record.id)
                     matched.append((record, 0.0))
                     if len(matched) >= limit:

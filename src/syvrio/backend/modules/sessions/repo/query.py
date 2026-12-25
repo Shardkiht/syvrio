@@ -384,7 +384,8 @@ class SessionQuery:
             rows = db.execute(
                 """SELECT e.kind, e.message_id, e.role, e.at, e.content, e.payload, NULL AS body
                 FROM session_events e
-                WHERE e.session_id=? AND e.active=1 AND e.kind IN ('message','assistant','summary')
+                WHERE e.session_id=? AND e.active=1
+                AND e.kind IN ('message','assistant','tool','summary','turn_failed')
                 ORDER BY e.seq ASC""",
                 (session_id,),
             ).fetchall()
@@ -578,13 +579,16 @@ class SessionQuery:
                     )
         return {"results": hits}
 
-    def search_message(self, session_id: str, message_id: str) -> dict:
+    def search_message(
+        self, session_id: str, message_id: str, *, include_archived: bool = False
+    ) -> dict:
         self._validate_session_id(session_id)
         columns = "seq,message_id,coalesce(role,'assistant') AS role,content,at"
         visible = "session_id=? AND active=1 AND kind IN ('assistant','message') AND content<>''"
         with transaction(self.paths, write=False) as db:
+            archived_filter = "" if include_archived else " AND archived=0"
             session = db.execute(
-                "SELECT title FROM sessions WHERE id=? AND archived=0", (session_id,)
+                "SELECT title, archived FROM sessions WHERE id=?" + archived_filter, (session_id,)
             ).fetchone()
             if session is None:
                 raise KeyError(session_id)
@@ -603,7 +607,8 @@ class SessionQuery:
                     ).fetchone()
                 )
             return {
-                "title": session[0] or "未命名会话",
+                "title": session["title"] or "未命名会话",
+                "archived": bool(session["archived"]),
                 "messages": [
                     {key: row[key] for key in ("message_id", "role", "content", "at")}
                     for row in (neighbors[0], hit, neighbors[1])

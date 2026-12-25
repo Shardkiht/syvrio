@@ -182,9 +182,11 @@ def register_sessions_routes(
         return session_query.search_chats(q, limit)
 
     @app.get("/api/sessions/{session_id}/messages/{message_id}/context", tags=["web"])
-    def search_message(session_id: str, message_id: str):
+    def search_message(session_id: str, message_id: str, include_archived: bool = False):
         try:
-            return session_query.search_message(session_id, message_id)
+            return session_query.search_message(
+                session_id, message_id, include_archived=include_archived
+            )
         except KeyError as exc:
             raise APIError(
                 ErrorCode.NOT_FOUND, ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_AVAILABLE, 404

@@ -270,9 +270,9 @@ export const api = {
     jsonRequest<{ sources: InferenceSource[] }>(`/api/inferences/${encodeURIComponent(id)}/sources`, { signal, cache: 'no-store' }),
   searchChats: (q: string, signal: AbortSignal) =>
     jsonRequest<{ results: ChatSearchHit[] }>('/api/sessions/search?' + new URLSearchParams({ q }), { signal, cache: 'no-store' }),
-  messageContext: (sessionId: string, messageId: string, signal: AbortSignal) =>
+  messageContext: (sessionId: string, messageId: string, signal?: AbortSignal, includeArchived = false) =>
     jsonRequest<MessageContextResponse>(
-      `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/context`,
+      `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/context${includeArchived ? '?include_archived=true' : ''}`,
       { signal, cache: 'no-store' },
     ),
   toolResult: (sessionId: string, recordId: string, archived: boolean, signal: AbortSignal) =>

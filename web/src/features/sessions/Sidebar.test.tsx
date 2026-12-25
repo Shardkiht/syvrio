@@ -159,4 +159,39 @@ describe('sidebar', () => {
     fireEvent.click(exportBtn);
     expect((await screen.findByRole('alert')).textContent).toContain('Export failed');
   });
+
+  it('disables every row export while one export is still in flight', async () => {
+    let resolveExport: (value: string) => void = () => {};
+    const exportSpy = vi.spyOn(api, 'exportSessionMarkdown').mockReturnValue(
+      new Promise<string>((resolve) => { resolveExport = resolve; }),
+    );
+    render(
+      <Sidebar
+        sessions={[session('first-chat', 0), session('second-chat', 0)]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId={null}
+        open
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    const first = screen.getByTestId<HTMLButtonElement>('export-first-chat');
+    const second = screen.getByTestId<HTMLButtonElement>('export-second-chat');
+    expect(first.disabled).toBe(false);
+    expect(second.disabled).toBe(false);
+
+    fireEvent.click(first);
+    await waitFor(() => expect(first.disabled).toBe(true));
+    expect(second.disabled).toBe(true);
+    fireEvent.click(second);
+    expect(exportSpy).toHaveBeenCalledOnce();
+
+    resolveExport('first.md');
+    await waitFor(() => expect(first.disabled).toBe(false));
+    expect(second.disabled).toBe(false);
+  });
 });

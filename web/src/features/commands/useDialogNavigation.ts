@@ -11,7 +11,7 @@ type Dialog =
   | { kind: 'palette' }
   | { kind: 'settings'; section: Settings }
   | { kind: 'confirm'; line: string; message: string; parent?: CommandPanel; triggerLabel?: string }
-  | { kind: 'archive'; selected?: SessionInfo }
+  | { kind: 'archive'; selected?: SessionInfo; focusDelete?: boolean }
   | { kind: 'archive-confirm'; session: SessionInfo }
   | { kind: 'delete'; target: DeleteTarget };
 

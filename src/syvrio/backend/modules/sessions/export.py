@@ -10,6 +10,8 @@ from syvrio.backend.infra.base.time import utc_timestamp
 
 _UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]+')
 _WHITESPACE_RE = re.compile(r"\s+")
+# Windows 保留设备名带任意扩展名也无法落盘（CON.md 等），不区分大小写。
+_WINDOWS_RESERVED_RE = re.compile(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)", re.IGNORECASE)
 _MAX_FILENAME_STEM = 80
 
 
@@ -22,7 +24,10 @@ def safe_markdown_filename(stem: str, fallback: str = "export") -> str:
     if not cleaned:
         fallback_clean = _UNSAFE_FILENAME_RE.sub("", (fallback or "").strip()).strip(" .-_")
         cleaned = fallback_clean[:_MAX_FILENAME_STEM] or "export"
-    return cleaned if cleaned.lower().endswith(".md") else f"{cleaned}.md"
+    name = cleaned if cleaned.lower().endswith(".md") else f"{cleaned}.md"
+    if _WINDOWS_RESERVED_RE.match(name):
+        name = f"_{name}"
+    return name
 
 
 def markdown_download_headers(filename: str) -> dict[str, str]:
@@ -34,6 +39,8 @@ def markdown_download_headers(filename: str) -> dict[str, str]:
     )
     ascii_stem = re.sub(r"_+", "_", ascii_stem).strip(" .-_") or "export"
     ascii_name = f"{ascii_stem}.md"
+    if _WINDOWS_RESERVED_RE.match(ascii_name):
+        ascii_name = f"_{ascii_name}"
     encoded = quote(normalized, safe="")
     return {
         "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded}",
@@ -74,6 +81,34 @@ def _item_heading(item: dict) -> str | None:
     return None
 
 
+def _code_fence(content: str) -> str:
+    """围栏长度至少为 3，且比正文中最长的连续反引号多 1，避免工具结果破坏 Markdown 结构。"""
+    longest = max((len(run) for run in re.findall(r"`+", content)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def _tool_result_block(item: dict) -> str:
+    name = str(item.get("name") or item.get("tool_name") or "").strip() or "tool"
+    content = str(item.get("content") or "").strip()
+    at = str(item.get("at") or "").strip()
+    fence = _code_fence(content)
+    lines = ["<details>", f"<summary>Tool result: {name}</summary>"]
+    if at:
+        lines.extend(["", f"*{at}*"])
+    lines.extend(["", fence, content, fence, "</details>"])
+    return "\n".join(lines)
+
+
+def _turn_failed_block(item: dict) -> str:
+    detail = str(item.get("content") or item.get("message") or item.get("error") or "").strip()
+    at = str(item.get("at") or "").strip()
+    parts = ["### Turn Failed"]
+    if at:
+        parts.append(f"*{at}*")
+    parts.append(detail or "Request failed.")
+    return "\n\n".join(parts)
+
+
 def format_session_markdown(
     title: str,
     *,
@@ -103,14 +138,23 @@ def format_session_markdown(
 
     seen_inline_summary = False
     for item in items:
+        if item.get("type") == "tool":
+            sections.append(_tool_result_block(item))
+            continue
+        if item.get("type") == "turn_failed":
+            sections.append(_turn_failed_block(item))
+            continue
         role_heading = _item_heading(item)
         if role_heading is None:
             continue
         content = str(item.get("content") or "").strip()
+        # 头部章节只展示最新摘要；历次压缩留下的摘要改用更低的标题层级，避免多个重名章节。
+        heading = role_heading
         if role_heading == "## Summary":
             if clean_summary and not seen_inline_summary and content == clean_summary:
                 seen_inline_summary = True
                 continue
+            heading = "### Earlier Summary"
         attachments = _attachment_names(item)
         tools = _tool_call_names(item) if role_heading == "## Assistant" else []
         at = str(item.get("at") or "").strip()
@@ -123,7 +167,7 @@ def format_session_markdown(
         if tools:
             meta_parts.append(f"Tools: {', '.join(tools)}")
 
-        body_blocks: list[str] = [role_heading]
+        body_blocks: list[str] = [heading]
         if meta_parts:
             body_blocks.append(" · ".join(meta_parts))
         if content:

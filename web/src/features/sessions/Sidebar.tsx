@@ -155,7 +155,7 @@ export const Sidebar = memo(function Sidebar({
                       <button
                         type="button"
                         className="session-export"
-                        disabled={exportingId === session.id}
+                        disabled={exportingId !== null}
                         onMouseDown={keepComposerFocus}
                         onClick={() => void handleExport(session)}
                         aria-label={`${t('Export Markdown')} ${session.title}`}

@@ -450,6 +450,7 @@ export interface MessageContextSnippet {
 
 export interface MessageContextResponse {
   title: string;
+  archived?: boolean;
   messages: MessageContextSnippet[];
 }
 

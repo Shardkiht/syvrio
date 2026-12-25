@@ -1802,6 +1802,26 @@ def test_pending_evidence_and_chat_search_follow_saved_messages(client, backend)
     assert client.get(f"/api/pending/{orphan.id}/evidence").json()["state"] == "unrecorded"
 
 
+def test_archived_message_context_requires_include_archived(client, backend):
+    store = backend._sessions
+    session = store.create()
+    store.rename(session, "Archived source")
+    store.append(
+        session, {"type": "message", "id": "src", "role": "user", "content": "Saved source"}
+    )
+    store.append(session, {"type": "assistant", "id": "answer", "content": "Saved answer"})
+    ctx = f"/api/sessions/{session.id}/messages/src/context"
+    active = client.get(ctx)
+    assert active.status_code == 200 and active.json()["archived"] is False
+    assert client.post(f"/api/sessions/{session.id}/archive").status_code == 200
+    assert client.get(ctx).status_code == 404
+    archived = client.get(ctx, params={"include_archived": True})
+    assert archived.status_code == 200
+    body = archived.json()
+    assert body["archived"] is True and body["title"] == "Archived source"
+    assert [m["message_id"] for m in body["messages"]] == ["src", "answer"]
+
+
 def test_permanent_deletion_rechecks_pending_revision_and_saved_memory_sources(client, backend):
     service = backend._runtime.service
     store = backend._sessions
@@ -3459,6 +3479,24 @@ def test_export_session_and_documents_markdown(client, backend):
             "tool_calls": [{"id": "tc1", "name": "memory_recall", "arguments": {"q": "coffee"}}],
         },
     )
+    backend._sessions.append(
+        session,
+        {
+            "type": "tool",
+            "id": "tool-1",
+            "name": "memory_recall",
+            "content": "search result with ```fence``` inside",
+        },
+    )
+    backend._sessions.append(
+        session,
+        {
+            "type": "turn_failed",
+            "id": "failure-1",
+            "message_id": "msg-failed",
+            "content": "Upstream request timed out.",
+        },
+    )
 
     resp = client.get(f"/api/sessions/{session.id}/export.md")
     assert resp.status_code == 200
@@ -3473,6 +3511,11 @@ def test_export_session_and_documents_markdown(client, backend):
     assert "可以试试耶加雪菲水洗。" in resp.text
     assert "memory_recall" in resp.text
     assert '"arguments"' not in resp.text
+    assert "<details>\n<summary>Tool result: memory_recall</summary>" in resp.text
+    assert "````\nsearch result with ```fence``` inside\n````" in resp.text
+    assert "</details>" in resp.text
+    assert "### Turn Failed" in resp.text
+    assert "Upstream request timed out." in resp.text
 
     missing = client.get("/api/sessions/s-20260101-000000-0000/export.md")
     assert missing.status_code == 404

@@ -6,6 +6,7 @@ import { sortTopicsByEntries, topicLabels, type TopicListItem } from './commands
 import { usePanelRead } from './usePanelRead';
 import { Highlight, literalPattern } from '../../shared/Highlight';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { useT } from '../../shared/i18n';
 import { ChevronDownIcon, EditIcon, SearchIcon } from '../../shared/Icons';
 import { MemoryDetail } from './MemoryDetail';
 import { TopicSelect } from './TopicSelect';
@@ -13,7 +14,9 @@ import { TopicSelect } from './TopicSelect';
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_MODES: Record<string, string> = {
   keyword: 'Keyword search',
+  'keyword-fallback-keyword': 'Keyword search',
   'hybrid-fallback-keyword': 'Keyword search',
+  'vector-fallback-keyword': 'Keyword search',
   hybrid: 'Semantic search',
   vector: 'Semantic search',
 };
@@ -164,11 +167,13 @@ function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
   </div>;
 }
 
+type OpenSource = (sessionId: string, messageId: string, options?: { archived?: boolean; title?: string }) => void;
+
 type PageProps = {
   topic: string; topics?: TopicListItem[]; search: string; after: string; page: number;
   editing: string | null; setEditing: (id: string | null) => void;
   detailId: string | null; toggleDetail: (id: string) => void; onDeprecated: () => void;
-  onOpenSource?: (sessionId: string, messageId: string) => void;
+  onOpenSource?: OpenSource;
   previous: () => void; next: (cursor: string) => void; changed: () => void;
 };
 
@@ -177,6 +182,7 @@ function detailDomId(id: string): string {
 }
 
 function MemoryPage({ topic, topics, search, after, page, editing, setEditing, detailId, toggleDetail, onDeprecated, onOpenSource, previous, next, changed }: PageProps) {
+  const t = useT();
   const searching = search !== '';
   const { value, error, retry } = usePanelRead<MemoryPageData | MemorySearchResponse>(undefined, signal =>
     searching ? api.searchMemories(search, topic, signal) : api.memories(topic, '', after, signal));
@@ -192,15 +198,15 @@ function MemoryPage({ topic, topics, search, after, page, editing, setEditing, d
     return map;
   }, [topics]);
   return <>
-    <div className="topics-scroll topics-reader-body" role="region" aria-label="Topic entries" tabIndex={0}>
+    <div className="topics-scroll topics-reader-body" role="region" aria-label={t('Topic entries')} tabIndex={0}>
       {editing === '' && <MemoryEditor topic={topic} topics={topics} onCancel={() => setEditing(null)} onSaved={changed} />}
-      {error ? <div role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>
-        : !rows ? <p className="topics-notice" role="status">{searching ? 'Searching…' : 'Loading entries…'}</p>
-        : !rows.length ? <p className="topics-notice">{searching ? 'No matching memories.' : 'No entries in this topic.'}</p>
+      {error ? <div role="alert">{error} <button type="button" onClick={retry}>{t('Retry')}</button></div>
+        : !rows ? <p className="topics-notice" role="status">{searching ? t('Searching…') : t('Loading entries…')}</p>
+        : !rows.length ? <p className="topics-notice">{searching ? t('No matching memories.') : t('No entries in this topic.')}</p>
         : <>
           {searching && value && 'hits' in value && (
             <p className="memory-search-summary">
-              {rows.length === 1 ? '1 result' : `${rows.length} results`} · {SEARCH_MODES[value.mode] ?? 'Search'}
+              {rows.length === 1 ? t('1 result') : t('{count} results', { count: rows.length })} · {t(SEARCH_MODES[value.mode] ?? 'Search')}
             </p>
           )}
           <ul className="topics-entries">{rows.map(row => <li key={row.id}>
@@ -208,7 +214,7 @@ function MemoryPage({ topic, topics, search, after, page, editing, setEditing, d
             {editing === row.id ? <MemoryEditor entry={row} topic={row.topic} topics={topics}
               onCancel={refresh => { setEditing(null); if (refresh) retry(); }} onSaved={changed} />
               : <><p><Highlight text={row.text} pattern={pattern} /></p>
-                <button type="button" disabled={editing !== null} aria-label="Details" title="Details"
+                <button type="button" disabled={editing !== null} aria-label={t('Details')} title={t('Details')}
                   aria-expanded={detailId === row.id}
                   aria-controls={detailId === row.id ? detailDomId(row.id) : undefined}
                   onClick={() => toggleDetail(row.id)}><ChevronDownIcon size={16} /></button>
@@ -226,9 +232,9 @@ function MemoryPage({ topic, topics, search, after, page, editing, setEditing, d
           </li>)}</ul>
         </>}
     </div>
-    {(page > 1 || nextCursor) && <nav className="memory-pages" aria-label="Memory pages">
-      <button disabled={page === 1 || editing !== null} onClick={previous}>Previous</button><span>Page {page}</span>
-      <button disabled={!nextCursor || editing !== null} onClick={() => nextCursor && next(nextCursor)}>Next</button>
+    {(page > 1 || nextCursor) && <nav className="memory-pages" aria-label={t('Memory pages')}>
+      <button disabled={page === 1 || editing !== null} onClick={previous}>{t('Previous')}</button><span>{t('Page {page}', { page })}</span>
+      <button disabled={!nextCursor || editing !== null} onClick={() => nextCursor && next(nextCursor)}>{t('Next')}</button>
     </nav>}
   </>;
 }
@@ -237,8 +243,9 @@ export function MemoryEntries({ topic, topics, onChanged, onOpenSource }: {
   topic: string;
   topics?: TopicListItem[];
   onChanged: () => void;
-  onOpenSource?: (sessionId: string, messageId: string) => void;
+  onOpenSource?: OpenSource;
 }) {
+  const t = useT();
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -262,7 +269,7 @@ export function MemoryEntries({ topic, topics, onChanged, onOpenSource }: {
   function reloadAfterDeprecation() {
     setDeprecatedId(null);
     setGeneration(value => value + 1);
-    setNotice('Memory deprecated.');
+    setNotice(t('Memory deprecated.'));
   }
 
   function toggleDetail(id: string) {
@@ -279,15 +286,15 @@ export function MemoryEntries({ topic, topics, onChanged, onOpenSource }: {
     <div className="topics-toolbar">
       <label className="review-search topics-search">
         <SearchIcon size={16} />
-        <input type="search" aria-label="Search memories"
-          placeholder="Search memories" value={query} disabled={editing !== null} onChange={e => {
+        <input type="search" aria-label={t('Search memories')}
+          placeholder={t('Search memories')} value={query} disabled={editing !== null} onChange={e => {
             setQuery(e.target.value); setCursors(['']); setNotice(''); setDetailId(null); setDeprecatedId(null);
           }} />
       </label>
       <button type="button" className="topics-all-btn" disabled={editing !== null}
-        onClick={() => setEditing('')}>Add memory</button>
+        onClick={() => setEditing('')}>{t('Add memory')}</button>
     </div>
-    {pending && <p className="memory-notice memory-search-pending" role="status">Searching…</p>}
+    {pending && <p className="memory-notice memory-search-pending" role="status">{t('Searching…')}</p>}
     {notice && <p className="memory-notice" role="status">{notice}</p>}
     <MemoryPage key={JSON.stringify([search, after, generation])} topic={topic} topics={topics} search={search} after={after}
       editing={editing} setEditing={setEditing} detailId={detailId} toggleDetail={toggleDetail}
@@ -295,7 +302,7 @@ export function MemoryEntries({ topic, topics, onChanged, onOpenSource }: {
       onDeprecated={() => { setDeprecatedId(detailId); onChanged(); }}
       page={cursors.length} previous={() => setCursors(v => v.slice(0, -1))}
       next={cursor => setCursors(v => [...v, cursor])} changed={() => {
-        setEditing(null); setCursors(['']); setGeneration(v => v + 1); setNotice('Memory saved.'); onChanged();
+        setEditing(null); setCursors(['']); setGeneration(v => v + 1); setNotice(t('Memory saved.')); onChanged();
       }} />
   </>;
 }
