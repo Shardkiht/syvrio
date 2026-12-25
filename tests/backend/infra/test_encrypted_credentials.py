@@ -51,7 +51,26 @@ def test_encrypted_file_credentials_round_trip_and_delete(file_credentials):
     assert read_api_key("SYNTHETIC_DOCKER_KEY") == "synthetic-secret"
     assert credentials.delete_api_key("SYNTHETIC_DOCKER_KEY")
     assert path.read_bytes() == b""
+    assert credentials.get_password("SYNTHETIC_DOCKER_KEY") is None
+    assert encrypted_store.read(path) == b""
     assert read_api_key("SYNTHETIC_DOCKER_KEY") == ""
+
+
+def test_deleted_encrypted_credential_reads_empty_without_degraded_diagnostics(
+    file_credentials, monkeypatch
+):
+    from syvrio.backend.infra.observability import diagnostics
+
+    path = encrypted_store.credential_path("SYNTHETIC_DOCKER_KEY")
+    assert credentials.save_api_key("SYNTHETIC_DOCKER_KEY", "synthetic-secret")
+    assert credentials.delete_api_key("SYNTHETIC_DOCKER_KEY")
+    events: list[str] = []
+    monkeypatch.setattr(diagnostics, "record_once", lambda event, error: events.append(str(event)))
+    assert encrypted_store.read(path) == b""
+    assert credentials.get_password("SYNTHETIC_DOCKER_KEY") is None
+    assert credentials.stored_key("SYNTHETIC_DOCKER_KEY") is None
+    assert read_api_key("SYNTHETIC_DOCKER_KEY") == ""
+    assert "degraded.keyring" not in events
 
 
 def test_encrypted_file_credentials_do_not_use_native_keyring(file_credentials, monkeypatch):

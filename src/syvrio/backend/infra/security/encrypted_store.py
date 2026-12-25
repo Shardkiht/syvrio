@@ -152,4 +152,8 @@ def write(path: Path, value: bytes) -> None:
 
 
 def read(path: Path) -> bytes:
-    return decrypt(path, path.read_bytes())
+    payload = path.read_bytes()
+    # 与 write(path, b"") 对称：删除凭据后留下空文件，表示没有可读取的值。
+    if not payload:
+        return b""
+    return decrypt(path, payload)
