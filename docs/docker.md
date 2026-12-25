@@ -33,6 +33,8 @@ SYVRIO_WEB_PORT=18746 docker compose -f docker/compose.yml up -d --build
 TZ=Asia/Shanghai docker compose -f docker/compose.yml up -d
 ```
 
+容器内的 `TZ` 默认是 `UTC`，可用 `TZ=Asia/Shanghai` 这类取值覆盖。它同时决定日志时间以及 **Settings → Usage** 中「今日 / 本月」按哪个时区的日历日分桶：未设置时，UTC+8 用户在本地 00:00–08:00 的调用会记入前一天的用量。需要按日常本地日期统计用量时，请显式设置 `TZ`。
+
 健康检查请求 `/api/health`，包含 Web 静态资源检查。`restart: unless-stopped` 负责异常退出后的重启；停止容器时入口会停止 Web 和常驻后端，最多等待 60 秒。不要同时启动多个容器写入同一批卷。重启策略不能在笔记本睡眠期间持续提供服务；唤醒后应检查容器状态。
 
 ### 非本机访问

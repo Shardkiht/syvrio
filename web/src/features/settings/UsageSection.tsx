@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { describeError } from '../../shared/errors';
 import { api } from '../../api/client';
+import { FeedbackMessage, type ActionFeedback } from '../../shared/ActionFeedback';
 import { useT } from '../../shared/i18n';
 import { RefreshIcon } from '../../shared/Icons';
 import type { LlmUsageRange, LlmUsageResponse } from '../../types';
@@ -23,15 +24,74 @@ const SOURCE_LABELS: Record<string, string> = {
   background: 'Background',
 };
 
-function count(value: number): string {
-  return value.toLocaleString();
+function trimZeros(text: string): string {
+  return text.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+/**
+ * 大数量级自动缩写为 K / M / B，避免百万级 token 挤爆卡片和表格列宽；
+ * 小于 10,000 保留精确千分位，发生缩写时返回精确值供 title 悬浮查看。
+ */
+export function formatUsageCount(value: number): { text: string; title?: string } {
+  const safe = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  const exact = safe.toLocaleString();
+  if (safe < 10_000) return { text: exact };
+  if (safe < 1_000_000) {
+    const scaled = Math.round((safe / 1_000) * 10) / 10;
+    if (scaled < 1_000) return { text: `${trimZeros(scaled.toFixed(1))}K`, title: exact };
+  }
+  if (safe < 1_000_000_000) {
+    const scaled = Math.round((safe / 1_000_000) * 100) / 100;
+    if (scaled < 1_000) return { text: `${trimZeros(scaled.toFixed(2))}M`, title: exact };
+  }
+  const scaled = Math.round((safe / 1_000_000_000) * 100) / 100;
+  return { text: `${trimZeros(scaled.toFixed(2))}B`, title: exact };
+}
+
+function CountCell({ value }: { value: number }) {
+  const formatted = formatUsageCount(value);
+  return <td title={formatted.title}>{formatted.text}</td>;
+}
+
+/** 仅当文本因列宽不足实际发生省略截断时，才向 TooltipLayer 暴露完整名称。 */
+function TruncatedName({ text, children }: { text: string; children: ReactNode }) {
+  function syncTitle(el: HTMLSpanElement) {
+    if (el.scrollWidth > el.clientWidth + 1) {
+      el.setAttribute('title', text);
+    } else {
+      el.removeAttribute('title');
+      el.removeAttribute('data-tooltip');
+    }
+  }
   return (
-    <div className="usage-stat">
+    <span
+      className="usage-name-ellipsis"
+      onPointerOver={(event) => syncTitle(event.currentTarget)}
+      onFocus={(event) => syncTitle(event.currentTarget)}
+    >
+      {children}
+    </span>
+  );
+}
+
+function UsageTableCols() {
+  return (
+    <colgroup>
+      <col className="usage-col-name" />
+      <col className="usage-col-input" />
+      <col className="usage-col-output" />
+      <col className="usage-col-total" />
+      <col className="usage-col-requests" />
+    </colgroup>
+  );
+}
+
+function Stat({ label, value, primary = false }: { label: string; value: number; primary?: boolean }) {
+  const formatted = formatUsageCount(value);
+  return (
+    <div className={`usage-stat${primary ? ' is-primary' : ''}`}>
       <span className="usage-stat-label">{label}</span>
-      <span className="usage-stat-value">{count(value)}</span>
+      <span className="usage-stat-value" title={formatted.title}>{formatted.text}</span>
     </div>
   );
 }
@@ -46,30 +106,68 @@ export function UsageSection() {
   const [usage, setUsage] = useState<LlmUsageResponse | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
   const inFlight = useRef<AbortController | null>(null);
+  const refreshControl = useRef<HTMLButtonElement>(null);
+  const earliestStop = useRef(1);
 
-  const load = useCallback(async (target: LlmUsageRange) => {
+  const load = useCallback(async (target: LlmUsageRange, manual = false) => {
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
     setBusy(true);
     setError('');
+    if (manual) {
+      setRefreshing(true);
+      setFeedback({ kind: 'pending', message: t('Refreshing usage…') });
+    } else {
+      setRefreshing(false);
+      setFeedback(null);
+    }
     try {
       setUsage(await api.llmUsage(target, controller.signal));
+      if (!controller.signal.aborted && manual) {
+        setFeedback({ kind: 'success', message: t('Usage refreshed.') });
+      }
     } catch (failure) {
       // 卸载或被下一次切换/刷新顶掉时静默放弃，不把过期结果写回界面。
-      if (!controller.signal.aborted) setError(describeError(failure));
+      if (!controller.signal.aborted) {
+        setError(describeError(failure));
+        if (manual) setFeedback(null);
+      }
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        setRefreshing(false);
+      }
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
-    void load(range);
+    void load(range, false);
     return () => inFlight.current?.abort();
   }, [load, range]);
 
+  // 复用 SettingsPanel 的刷新旋转动画模板：即使本地查询几毫秒返回，也至少完整平滑转满一圈再停在原位。
+  useLayoutEffect(() => {
+    const spin = refreshControl.current?.querySelector('svg')?.getAnimations?.()[0];
+    if (!spin?.effect) return;
+    if (refreshing && spin.playState === 'finished') spin.currentTime = 0;
+    const duration = Number(spin.effect.getTiming().duration) || 900;
+    const turns = Number(spin.currentTime || 0) / duration;
+    if (refreshing) {
+      earliestStop.current = Math.ceil(turns) + 1;
+      spin.effect.updateTiming({ iterations: Infinity });
+      spin.play();
+    } else if (spin.playState === 'running') {
+      spin.effect.updateTiming({ iterations: Math.max(earliestStop.current, Math.ceil(turns)) });
+    }
+  }, [refreshing]);
+
   const loading = busy && !usage;
+  // 切换范围时旧范围的数字不再对应新选中的按钮：先显示加载过渡态，避免静默展示过期数据。
+  const switching = busy && usage !== null && usage.range !== range;
   const providers = [...(usage?.by_provider ?? [])].sort((a, b) => b.total_tokens - a.total_tokens);
   const models = [...(usage?.by_model ?? [])].sort((a, b) => b.total_tokens - a.total_tokens);
   const sources = [...(usage?.by_source ?? [])].sort((a, b) => b.total_tokens - a.total_tokens);
@@ -78,7 +176,10 @@ export function UsageSection() {
   return (
     <div className="settings-section usage-section" data-testid="settings-usage">
       <div className="usage-head">
-        <div className="settings-section-title">{t('Usage')}</div>
+        <div className="usage-title-group">
+          <div className="settings-section-title">{t('Usage')}</div>
+          <p className="settings-hint usage-hint">{t('LLM token usage recorded on this device.')}</p>
+        </div>
         <div className="usage-controls">
           <div className="usage-ranges" role="group" aria-label={t('Usage range')}>
             {RANGES.map((item) => (
@@ -95,34 +196,42 @@ export function UsageSection() {
             ))}
           </div>
           <button
+            ref={refreshControl}
             type="button"
             className="usage-refresh icon-button"
             aria-label={t('Refresh usage')}
             title={t('Refresh usage')}
-            aria-busy={busy}
+            aria-busy={refreshing}
             disabled={busy}
+            aria-disabled={busy || refreshing}
             data-testid="usage-refresh"
-            onClick={() => void load(range)}
+            onClick={() => void load(range, true)}
           >
             <RefreshIcon size={20} />
           </button>
         </div>
       </div>
-      <p className="settings-hint">{t('LLM token usage recorded on this device.')}</p>
+
+      <FeedbackMessage feedback={feedback} />
 
       {error && (
         <p className="provider-error usage-error" role="alert" data-testid="settings-usage-error">
           <span>{error}</span>
-          <button type="button" disabled={busy} onClick={() => void load(range)}>{t('Retry')}</button>
+          <button type="button" disabled={busy} onClick={() => void load(range, true)}>{t('Retry')}</button>
         </p>
       )}
 
       {loading && <div className="empty" role="status">{t('Loading usage…')}</div>}
+      {switching && (
+        <div className="empty usage-switching" role="status" aria-busy="true" data-testid="usage-loading">
+          {t('Loading usage…')}
+        </div>
+      )}
 
-      {usage && !loading && (
-        <>
+      {usage && !loading && !switching && (
+        <div className="usage-body" aria-busy={busy}>
           <div className="usage-summary" data-testid="usage-totals">
-            <Stat label={t('Total tokens')} value={usage.total.total_tokens} />
+            <Stat label={t('Total tokens')} value={usage.total.total_tokens} primary />
             <Stat label={t('Input tokens')} value={usage.total.prompt_tokens} />
             <Stat label={t('Output tokens')} value={usage.total.completion_tokens} />
             <Stat label={t('Requests')} value={usage.total.requests} />
@@ -135,6 +244,7 @@ export function UsageSection() {
             ) : (
               <div className="usage-table-wrap">
                 <table className="usage-table">
+                  <UsageTableCols />
                   <thead>
                     <tr>
                       <th scope="col">{t('Provider')}</th>
@@ -144,11 +254,13 @@ export function UsageSection() {
                   <tbody>
                     {providers.map((row) => (
                       <tr key={row.provider} data-testid={`usage-provider-${row.provider}`}>
-                        <th scope="row">{row.provider}</th>
-                        <td>{count(row.prompt_tokens)}</td>
-                        <td>{count(row.completion_tokens)}</td>
-                        <td>{count(row.total_tokens)}</td>
-                        <td>{count(row.requests)}</td>
+                        <th scope="row">
+                          <TruncatedName text={row.provider}>{row.provider}</TruncatedName>
+                        </th>
+                        <CountCell value={row.prompt_tokens} />
+                        <CountCell value={row.completion_tokens} />
+                        <CountCell value={row.total_tokens} />
+                        <CountCell value={row.requests} />
                       </tr>
                     ))}
                   </tbody>
@@ -164,6 +276,7 @@ export function UsageSection() {
             ) : (
               <div className="usage-table-wrap">
                 <table className="usage-table">
+                  <UsageTableCols />
                   <thead>
                     <tr>
                       <th scope="col">{t('Model')}</th>
@@ -171,15 +284,23 @@ export function UsageSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {models.map((row) => (
-                      <tr key={`${row.provider}/${row.model}`} data-testid={`usage-model-${row.provider}-${row.model}`}>
-                        <th scope="row">{row.provider}/{row.model}</th>
-                        <td>{count(row.prompt_tokens)}</td>
-                        <td>{count(row.completion_tokens)}</td>
-                        <td>{count(row.total_tokens)}</td>
-                        <td>{count(row.requests)}</td>
-                      </tr>
-                    ))}
+                    {models.map((row) => {
+                      const fullModel = `${row.provider}/${row.model}`;
+                      return (
+                        <tr key={fullModel} data-testid={`usage-model-${row.provider}-${row.model}`}>
+                          <th scope="row">
+                            <TruncatedName text={fullModel}>
+                              <span className="usage-model-provider">{row.provider}/</span>
+                              <span className="usage-model-name">{row.model}</span>
+                            </TruncatedName>
+                          </th>
+                          <CountCell value={row.prompt_tokens} />
+                          <CountCell value={row.completion_tokens} />
+                          <CountCell value={row.total_tokens} />
+                          <CountCell value={row.requests} />
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -193,6 +314,7 @@ export function UsageSection() {
             ) : (
               <div className="usage-table-wrap">
                 <table className="usage-table">
+                  <UsageTableCols />
                   <thead>
                     <tr>
                       <th scope="col">{t('Source')}</th>
@@ -200,21 +322,26 @@ export function UsageSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sources.map((row) => (
-                      <tr key={row.source} data-testid={`usage-source-${row.source}`}>
-                        <th scope="row">{t(SOURCE_LABELS[row.source] ?? row.source)}</th>
-                        <td>{count(row.prompt_tokens)}</td>
-                        <td>{count(row.completion_tokens)}</td>
-                        <td>{count(row.total_tokens)}</td>
-                        <td>{count(row.requests)}</td>
-                      </tr>
-                    ))}
+                    {sources.map((row) => {
+                      const sourceLabel = t(SOURCE_LABELS[row.source] ?? row.source);
+                      return (
+                        <tr key={row.source} data-testid={`usage-source-${row.source}`}>
+                          <th scope="row">
+                            <TruncatedName text={sourceLabel}>{sourceLabel}</TruncatedName>
+                          </th>
+                          <CountCell value={row.prompt_tokens} />
+                          <CountCell value={row.completion_tokens} />
+                          <CountCell value={row.total_tokens} />
+                          <CountCell value={row.requests} />
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
           </section>
-        </>
+        </div>
       )}
     </div>
   );

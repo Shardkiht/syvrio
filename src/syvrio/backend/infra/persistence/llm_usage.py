@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
+from datetime import tzinfo
 
 from syvrio.backend.infra.base.paths import SyvrioPaths
+from syvrio.backend.infra.base.time import utc_now
 from syvrio.backend.infra.observability.diagnostics import record_event
 from syvrio.backend.infra.persistence import usage_schema
 from syvrio.backend.infra.persistence.database import database_path, transaction
 
 _VALID_RANGES = frozenset({"today", "month", "all"})
+
+
+def _calendar_day(day: str | None, zone: tzinfo | None) -> str:
+    """按指定时区（省略时为本机时区）取日历日；显式传入 day 时优先使用。"""
+    return day or utc_now().astimezone(zone).date().isoformat()
 
 
 def _empty_summary(range_name: str) -> dict:
@@ -38,13 +44,19 @@ def record_llm_usage(
     completion_tokens: int,
     requests: int = 1,
     day: str | None = None,
+    zone: tzinfo | None = None,
 ) -> None:
-    """按日期、供应商、模型和来源累加一次 LLM 调用的 Token 用量。"""
+    """按日期、供应商、模型和来源累加一次 LLM 调用的 Token 用量。
+
+    provider 未返回 usage 时输入输出都是 0：跳过落盘，避免虚增请求次数并拉低均值。
+    """
     if not database_path(paths).exists():
         return
-    day_value = day or datetime.now().date().isoformat()
     prompt = max(0, int(prompt_tokens or 0))
     completion = max(0, int(completion_tokens or 0))
+    if prompt <= 0 and completion <= 0:
+        return
+    day_value = _calendar_day(day, zone)
     total = prompt + completion
     reqs = max(1, int(requests or 1))
     provider_name = (provider or "unknown").strip() or "unknown"
@@ -83,13 +95,14 @@ def summarize_llm_usage(
     *,
     range_name: str = "month",
     today: str | None = None,
+    zone: tzinfo | None = None,
 ) -> dict:
     """返回指定时间范围内的总计、按供应商、按模型和按来源聚合的 Token 统计。"""
     if range_name not in _VALID_RANGES:
         raise ValueError("Unsupported usage range.")
     if not database_path(paths).exists():
         return _empty_summary(range_name)
-    today_value = today or datetime.now().date().isoformat()
+    today_value = _calendar_day(today, zone)
     where = ""
     params: tuple[str, ...] = ()
     if range_name == "today":

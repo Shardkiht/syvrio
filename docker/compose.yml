@@ -12,6 +12,7 @@ services:
       # 默认仅本机可访问；如需局域网访问，请设置 SYVRIO_BIND_ADDRESS 并自行配置访问控制。
       - "${SYVRIO_BIND_ADDRESS:-127.0.0.1}:${SYVRIO_WEB_PORT:-8746}:8746"
     environment:
+      # TZ 影响日志时间与 Settings → Usage 的「今日/本月」按日分桶，例如 TZ=Asia/Shanghai。
       TZ: ${TZ:-UTC}
       SYVRIO_WEB_ALLOWED_HOSTS: ${SYVRIO_WEB_ALLOWED_HOSTS:-}
       # 可选：显式配置 secret 路径。未设置时使用 credentials 卷生成的私有随机密钥。
