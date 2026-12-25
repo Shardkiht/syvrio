@@ -66,6 +66,10 @@ uv run python scripts/build_web.py --wheel dist/*.whl  # 校验实际 wheel 内�
 
 通过 PyPI 安装后静态资源已在包内，运行时不需要 Node.js。CI 与手动发布流程都按「`scripts/build_web.py` → `--check` → 前端 lint 与测试 → `uv build` → `--wheel`」顺序执行，最后一步在发布前拦截缺资源的包。
 
+### Docker 部署
+
+可选容器部署提供镜像、Compose、四个命名卷、非 root 用户、AES-GCM 文件凭据、健康检查和重启策略。启动命令、宿主模型/搜索服务地址、备份和手动升级见 [Docker 部署](docker.md)。容器内不使用 systemd 应用内更新；重新构建镜像时保留命名卷。
+
 ### 环境变量
 
 | 变量 | 作用 |

@@ -165,6 +165,7 @@
 }
 
 .session-pin,
+.session-export,
 .session-delete {
   flex: 0 0 auto;
   display: grid;
@@ -184,11 +185,29 @@
 .session-pin.is-pinned { opacity: 1; color: var(--accent); }
 .session-row:hover .session-pin,
 .session-row:focus-within .session-pin,
+.session-row:hover .session-export,
+.session-row:focus-within .session-export,
 .session-row:hover .session-delete,
 .session-row:focus-within .session-delete { opacity: 1; }
 .session-pin:hover,
+.session-export:hover:not(:disabled),
 .session-delete:hover { color: var(--text); background: var(--panel-3); }
+.session-export:disabled { opacity: .5; cursor: default; }
 .session-pin.is-pinned:hover { color: var(--accent); background: var(--panel-3); }
+.session-export-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.session-export-error .icon-button { flex: none; font-size: var(--text-lg); line-height: 1; }
 .sidebar-footer { display: grid; gap: var(--space-0); }
 .sidebar-mobile-actions { display: none; }
 .archive-link, .archive-controls { display: flex; align-items: center; gap: var(--space-3); }
@@ -221,12 +240,14 @@
 .archive-controls button { padding: var(--space-2) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); }
 .archive-controls .archive-purge { color: var(--danger); }
 .archive-controls strong { overflow-wrap: anywhere; }
+.archive-notice { color: var(--muted); font-size: var(--text-sm); }
 .archive-panel footer { margin-top: auto; }
 .archive-panel > .pending-header strong { font-size: 22px; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 
 /* 触屏设备在任何宽度下都可能没有悬停，包括平板和触屏笔记本。 */
 @media (hover: none) {
   .session-pin,
+  .session-export,
   .session-delete { opacity: 1; }
 }
 

@@ -13,6 +13,7 @@ import { FeedbackMessage } from '../../shared/ActionFeedback';
 import { ProvidersSection } from './ProvidersSection';
 import { SearchSection } from './SearchSection';
 import { SoftwareUpdate } from './SoftwareUpdate';
+import { UsageSection } from './UsageSection';
 import { CheckIcon, FilterIcon, RefreshIcon, SearchIcon } from '../../shared/Icons';
 
 const MODEL_TYPES: { value: ModelType; label: string; chatView?: boolean }[] = [
@@ -120,7 +121,7 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
   );
 }
 
-type SectionKey = 'model' | 'appearance' | 'providers' | 'search' | 'shortcuts' | 'about';
+type SectionKey = 'model' | 'appearance' | 'providers' | 'search' | 'usage' | 'shortcuts' | 'about';
 type InitialSection = SectionKey | 'thinking' | 'context';
 
 const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
@@ -128,6 +129,7 @@ const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
   { key: 'appearance', label: 'Appearance', description: 'Colour theme' },
   { key: 'providers', label: 'Providers', description: 'API keys and endpoints' },
   { key: 'search', label: 'Search', description: 'Web search and fetch routing' },
+  { key: 'usage', label: 'Usage', description: 'LLM token usage' },
   { key: 'shortcuts', label: 'Shortcuts', description: 'Keyboard shortcuts' },
   { key: 'about', label: 'About', description: 'Project and runtime information' },
 ];
@@ -632,6 +634,9 @@ export function SettingsPanel({
 
             {/* 打开设置即后台预加载 Search 配置，切到 Search 分区时零等待且保留草稿。 */}
             <SearchSection active={section === 'search'} />
+
+            {/* Usage 首次进入才拉取用量，避免打开设置就多一次请求。 */}
+            {section === 'usage' && <UsageSection />}
 
             {section === 'shortcuts' && (
               <section className="settings-section" aria-label={t('Keyboard shortcuts')}>

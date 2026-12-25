@@ -1,0 +1,40 @@
+name: syvrio
+
+services:
+  syvrio:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: syvrio:local
+    restart: unless-stopped
+    init: true
+    ports:
+      # 默认仅本机可访问；如需局域网访问，请设置 SYVRIO_BIND_ADDRESS 并自行配置访问控制。
+      - "${SYVRIO_BIND_ADDRESS:-127.0.0.1}:${SYVRIO_WEB_PORT:-8746}:8746"
+    environment:
+      # TZ 影响日志时间与 Settings → Usage 的「今日/本月」按日分桶，例如 TZ=Asia/Shanghai。
+      TZ: ${TZ:-UTC}
+      SYVRIO_WEB_ALLOWED_HOSTS: ${SYVRIO_WEB_ALLOWED_HOSTS:-}
+      # 可选：显式配置 secret 路径。未设置时使用 credentials 卷生成的私有随机密钥。
+      SYVRIO_CREDENTIAL_MASTER_KEY_FILE: ${SYVRIO_MASTER_KEY_FILE:-/var/lib/syvrio/credentials/.master.key}
+    volumes:
+      - data:/var/lib/syvrio/data
+      - config:/var/lib/syvrio/config
+      - runtime:/var/lib/syvrio/runtime
+      - credentials:/var/lib/syvrio/credentials
+    extra_hosts:
+      # Linux 上可访问宿主机模型/搜索服务；其他平台由 Docker 自动解析。
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://127.0.0.1:8746/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+
+volumes:
+  data:
+  config:
+  runtime:
+  credentials:

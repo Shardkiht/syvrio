@@ -5,16 +5,17 @@ from __future__ import annotations
 from threading import Lock
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
 from syvrio.backend.infra.base.http_contracts import APIError
 from syvrio.backend.infra.base.tokens import estimate_tokens
+from syvrio.backend.modules.sessions import markdown_download_headers
 
 from ...infra.config import ConfigError
 from ...infra.persistence.work import VaultWork
-from .models import ReviewDecision
+from .models import MemoryContextPatch, ReviewDecision
 from .repo.maintenance_review import MaintenanceReviews, ReviewConflict
 from .repo.soul import (
     DEFAULT_PERSONA,
@@ -42,6 +43,19 @@ class AddMemoryRequest(ManualMemoryRequest):
 class EditMemoryRequest(ManualMemoryRequest):
     expected_revision: int = Field(ge=1)
     topic: str | None = Field(default=None, min_length=1)
+
+
+class EditMemoryContextRequest(BaseModel):
+    """上下文按补丁合并：省略的字段保持原值，显式 null 才清除；整体 null 清空上下文。"""
+
+    context: MemoryContextPatch | None
+    expected_revision: int = Field(ge=1)
+    confirmed: StrictBool
+
+
+class DeprecateMemoryRequest(BaseModel):
+    expected_revision: int = Field(ge=1)
+    confirmed: StrictBool
 
 
 class UpdateTopicRequest(BaseModel):
@@ -116,6 +130,23 @@ def register_memory_routes(
             "deprecated_inferences": deprecated,
             "inferences": confirmed + deprecated,
         }
+
+    @app.get("/api/documents/export.md", tags=["web"])
+    def export_documents_markdown(
+        scope: Literal["all", "memories", "profile"] = "all",
+        topic: str = "",
+    ):
+        try:
+            markdown, filename = memory.export_documents_markdown(scope=scope, topic=topic)
+        except ValueError as exc:
+            raise APIError(
+                ErrorCode.INVALID_TOPIC, ErrorMessage.INVALID_OR_AMBIGUOUS_TOPIC, 422
+            ) from exc
+        return Response(
+            content=markdown,
+            media_type="text/markdown; charset=utf-8",
+            headers=markdown_download_headers(filename),
+        )
 
     @app.get("/api/inbox/counts", tags=["web"])
     def inbox_counts():
@@ -223,12 +254,74 @@ def register_memory_routes(
             raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
         return {"id": entry.id, "revision": entry.revision}
 
+    @app.get("/api/memories/search", tags=["web"])
+    def search_memories(
+        q: str = Query("", max_length=500),
+        topic: str = "",
+        limit: int = Query(20, ge=1, le=100),
+    ):
+        # 语义检索走混合检索器；必须注册在 /api/memories/{entry_id} 之前，否则会被路径参数吞掉。
+        try:
+            return memory.search_memories(q, limit, topic=topic)
+        except ValueError as exc:
+            code = ErrorCode.INVALID_QUERY if not q.strip() else ErrorCode.INVALID_TOPIC
+            raise APIError(code, str(exc), 422) from exc
+
     @app.get("/api/memories/{entry_id}", tags=["web"])
     def read_memory(entry_id: str):
         try:
             return memory.read_memory(entry_id)
         except MemoryTargetError as exc:
             raise APIError(ErrorCode.MEMORY_UNAVAILABLE, str(exc), 404) from exc
+
+    @app.get("/api/memories/{entry_id}/detail", tags=["web"])
+    def memory_detail(entry_id: str):
+        try:
+            return memory.memory_detail(entry_id)
+        except MemoryTargetError as exc:
+            raise APIError(ErrorCode.MEMORY_UNAVAILABLE, str(exc), 404) from exc
+
+    @app.put("/api/memories/{entry_id}/context", tags=["web"])
+    def edit_memory_context(entry_id: str, body: EditMemoryContextRequest):
+        if not body.confirmed:
+            raise APIError(
+                ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_CHANGING_A_MEMORY, 409
+            )
+        try:
+            entry = memory.edit_memory_context(entry_id, body.context, body.expected_revision)
+        except MemoryRevisionConflict as exc:
+            raise APIError(ErrorCode.MEMORY_CHANGED, str(exc), 409) from exc
+        except MemoryTargetError as exc:
+            raise APIError(ErrorCode.MEMORY_UNAVAILABLE, str(exc), 404) from exc
+        except ValidationError as exc:
+            raise APIError(
+                ErrorCode.INVALID_MEMORY, ErrorMessage.CHECK_THE_MEMORY_CONTEXT, 422
+            ) from exc
+        except ValueError as exc:
+            raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
+        return {
+            "id": entry.id,
+            "revision": entry.revision,
+            "context": entry.context.model_dump(exclude_none=True) if entry.context else None,
+        }
+
+    @app.post("/api/memories/{entry_id}/deprecate", tags=["web"])
+    def deprecate_memory(entry_id: str, body: DeprecateMemoryRequest):
+        if not body.confirmed:
+            raise APIError(
+                ErrorCode.CONFIRMATION_REQUIRED,
+                ErrorMessage.CONFIRM_BEFORE_DEPRECATING_A_MEMORY,
+                409,
+            )
+        try:
+            entry = memory.deprecate_memory(entry_id, body.expected_revision)
+        except MemoryRevisionConflict as exc:
+            raise APIError(ErrorCode.MEMORY_CHANGED, str(exc), 409) from exc
+        except MemoryTargetError as exc:
+            raise APIError(ErrorCode.MEMORY_UNAVAILABLE, str(exc), 404) from exc
+        except ValueError as exc:
+            raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
+        return {"id": entry.id, "revision": entry.revision, "status": entry.status}
 
     @app.put("/api/memories/{entry_id}", tags=["web"])
     def edit_memory(entry_id: str, body: EditMemoryRequest):

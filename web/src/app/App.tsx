@@ -230,6 +230,43 @@ export default function App() {
       setLocate(current => ({ sessionId: id, messageId, query: query || undefined, nonce: (current?.nonce ?? 0) + 1 }));
     });
   }, [selectSession]);
+  // 记忆溯源跳转：归档会话不在活跃列表中，先预览来源信息再打开只读 Archive 面板。
+  const openMemorySource = useCallback((
+    sessionId: string,
+    messageId: string,
+    options?: { archived?: boolean; title?: string },
+  ) => {
+    closeDialog();
+    const showArchived = (title?: string) => {
+      openDialog({
+        kind: 'archive',
+        focusDelete: false,
+        selected: {
+          id: sessionId,
+          title: title || options?.title || 'Archived conversation',
+          messages: 0,
+          started_at: '',
+          updated_at: '',
+          current: false,
+        },
+      });
+    };
+    if (options?.archived === true) {
+      showArchived(options.title);
+      return;
+    }
+    if (options?.archived === false || sessions.some(session => session.id === sessionId)) {
+      pickSession(sessionId, messageId);
+      return;
+    }
+    void api.messageContext(sessionId, messageId, undefined, true).then(
+      context => {
+        if (context.archived) showArchived(context.title);
+        else pickSession(sessionId, messageId);
+      },
+      () => pickSession(sessionId, messageId),
+    );
+  }, [closeDialog, openDialog, pickSession, sessions]);
   const togglePin = useCallback((session: SessionInfo) => {
     void pinSession(session);
   }, [pinSession]);
@@ -656,7 +693,7 @@ export default function App() {
         {dialog?.kind === 'archive' && (
           <DialogBoundary key="archive" onDismiss={closeDialog}>
             <Suspense fallback={<PanelLoading />}>
-              <ArchivePanel initialSelected={dialog.selected} onClose={closeDialog}
+              <ArchivePanel initialSelected={dialog.selected} focusDelete={dialog.focusDelete !== false} onClose={closeDialog}
                 onRestore={refreshSessions} onDelete={requestDeleteSession} />
             </Suspense>
           </DialogBoundary>
@@ -746,6 +783,7 @@ export default function App() {
                   return list.topics;
                 }}
                 onRun={runCommand}
+                onOpenSource={openMemorySource}
                 onClose={closeDialog} />
             </Suspense>
           </DialogBoundary>

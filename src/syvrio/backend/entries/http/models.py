@@ -48,6 +48,34 @@ class ContextUsageResponse(BaseModel):
     compaction_trigger_tokens: int
 
 
+class UsageTotals(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    requests: int = 0
+
+
+class ProviderUsageItem(UsageTotals):
+    provider: str
+
+
+class ModelUsageItem(UsageTotals):
+    provider: str
+    model: str
+
+
+class SourceUsageItem(UsageTotals):
+    source: str
+
+
+class LLMUsageResponse(BaseModel):
+    range: Literal["today", "month", "all"]
+    total: UsageTotals
+    by_provider: list[ProviderUsageItem] = Field(default_factory=list)
+    by_model: list[ModelUsageItem] = Field(default_factory=list)
+    by_source: list[SourceUsageItem] = Field(default_factory=list)
+
+
 class SessionInfo(BaseModel):
     id: str
     title: str

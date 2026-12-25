@@ -9,6 +9,7 @@
 | [product.md](product.md) | 产品定位、场景、当前能力及验收路线图 |
 | [architecture.md](architecture.md) | 统一后端、分层边界、会话调度、SQLite 存储与恢复、联网搜索摘要与部署边界 |
 | [web.md](web.md) | Web 操作、API、源码与受管理部署、更新和恢复 |
+| [docker.md](docker.md) | Docker 镜像、Compose、数据卷、加密凭据、健康检查、备份与手动升级 |
 | [configuration.md](configuration.md) | 3 份静态配置（`service/memory/search.toml`）与主库 `settings` 表分工、模型与凭据库、后台任务、Soul 人设、联网搜索与抓取供应商、旧布局迁移 |
 | [testing.md](testing.md) | 测试分层、必跑门禁与本地快速执行指南 |
 | [开发约定](../AGENTS.md) | 代码、数据安全、测试、脱敏和提交规则 |

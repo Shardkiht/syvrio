@@ -12,7 +12,7 @@ from ....infra.persistence.database import transaction
 from ..prompts import CONTEXT_FILL_PROMPT as PROMPT
 from ..repo.inference import source_version
 from ..service.extractor import grounded_context
-from .model import ask, source_calendar
+from .model import ask, source_calendar, verification_scope
 
 
 def _missing(existing: dict, proposed: dict) -> dict:
@@ -52,7 +52,8 @@ def fill(service, path: JobKey, stop: Event) -> None:
             **source_calendar(message, entry.text + " " + str(message.get("content", ""))),
         }
         try:
-            context = ask(service.config, PROMPT, payload, MemoryContext)
+            with verification_scope(service.paths):
+                context = ask(service.config, PROMPT, payload, MemoryContext)
         except Exception as exc:
             record_event("catchup.failed", exc)
             context = MemoryContext()

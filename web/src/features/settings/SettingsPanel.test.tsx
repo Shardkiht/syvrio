@@ -60,6 +60,15 @@ function installFetch(initialBudget = 100000) {
     if (url === '/api/settings/providers/deepseek') {
       return json({ ok: true, message: 'Key saved.', refresh_health: true });
     }
+    if (url.startsWith('/api/usage/llm')) {
+      return json({
+        range: 'month',
+        total: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, requests: 2 },
+        by_provider: [],
+        by_model: [],
+        by_source: [],
+      });
+    }
     if (url === '/api/commands' && method === 'POST') {
       const body = JSON.parse(String(init?.body ?? '{}')) as { line: string };
       lines.push(body.line);
@@ -477,6 +486,19 @@ describe('settings panel', () => {
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Dark' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
     expect(onTheme).toHaveBeenCalledWith('light');
+  });
+
+  it('opens the Usage tab and shows LLM token totals', async () => {
+    installFetch();
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    fireEvent.click(screen.getByTestId('settings-tab-usage'));
+    const usage = await screen.findByTestId('settings-usage');
+    expect(within(usage).getByText('LLM token usage recorded on this device.')).toBeTruthy();
+    const totals = within(usage).getByTestId('usage-totals');
+    expect(totals.textContent).toContain((15).toLocaleString());
+    expect(totals.textContent).toContain((2).toLocaleString());
+    expect(within(usage).getAllByText('No usage recorded yet.')).toHaveLength(3);
   });
 
   it('reports the build info without exposing any secret', async () => {

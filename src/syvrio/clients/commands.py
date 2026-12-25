@@ -29,6 +29,12 @@ class DreamAction(StrEnum):
     status = "status"
 
 
+class ExportScope(StrEnum):
+    all = "all"
+    memories = "memories"
+    profile = "profile"
+
+
 def register_client_commands(
     app: typer.Typer,
     *,
@@ -375,3 +381,69 @@ def register_client_commands(
         console.print(f"记忆库：{info['vault']}")
         console.print(f"主题 {info['topics']} · 条目 {info['entries']} · 待确认 {info['pending']}")
         console.print(f"检索 {info['retrieval']}")
+
+    export_app = typer.Typer(help="导出会话或记忆文档为可读 Markdown。")
+
+    @export_app.command("session")
+    def export_session(
+        session_id: str = typer.Argument(..., help="要导出的会话 ID"),
+        archived: bool = typer.Option(False, "--archived", help="从归档会话中导出"),
+        output: Annotated[
+            Path | None,
+            typer.Option("--output", "-o", help="写入目标 Markdown 文件；省略时输出到标准输出"),
+        ] = None,
+        config: Path | None = config_option,
+    ) -> None:
+        """将单条会话导出为可读 Markdown。"""
+        if not SESSION_ID_RE.fullmatch(session_id):
+            raise typer.BadParameter(ErrorMessage.INVALID_SESSION_ID)
+        try:
+            markdown = get_service(config).request_text(
+                "GET",
+                f"/api/sessions/{session_id}/export.md",
+                params={"archived": archived},
+            )
+        except (KeyError, ValueError) as exc:
+            fail(str(exc), exc=exc)
+            return
+        if output is not None:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(markdown, encoding="utf-8")
+            typer.echo(f"已导出：{output}")
+            return
+        typer.echo(markdown, nl=False)
+
+    @export_app.command("documents")
+    def export_documents(
+        scope: Annotated[
+            ExportScope,
+            typer.Option("--scope", help="all / memories / profile"),
+        ] = ExportScope.all,
+        topic: str = typer.Option("", "--topic", "-t", help="仅导出指定主题"),
+        output: Annotated[
+            Path | None,
+            typer.Option("--output", "-o", help="写入目标 Markdown 文件；省略时输出到标准输出"),
+        ] = None,
+        config: Path | None = config_option,
+    ) -> None:
+        """将画像和/或正式记忆导出为可读 Markdown。"""
+        params: dict[str, Any] = {"scope": scope.value}
+        if topic.strip():
+            params["topic"] = topic
+        try:
+            markdown = get_service(config).request_text(
+                "GET",
+                "/api/documents/export.md",
+                params=params,
+            )
+        except (KeyError, ValueError) as exc:
+            fail(str(exc), exc=exc)
+            return
+        if output is not None:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(markdown, encoding="utf-8")
+            typer.echo(f"已导出：{output}")
+            return
+        typer.echo(markdown, nl=False)
+
+    app.add_typer(export_app, name="export")

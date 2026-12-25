@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sized
 from pathlib import Path
+from typing import Literal
 
 from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.modules.memory.models import (
@@ -11,11 +12,13 @@ from syvrio.backend.modules.memory.models import (
     ImportDocument,
     ImportResult,
     InferenceReview,
+    MemoryContextPatch,
     MemoryCorrection,
     MemoryDraft,
     PendingSnapshot,
     ProfileSnapshot,
 )
+from syvrio.backend.modules.sessions import safe_markdown_filename
 
 from ....infra.persistence.documents import DocumentError, read_document
 from ..repo.soul import (
@@ -40,7 +43,34 @@ from ..repo.soul import (
     save_soul_document as save_soul_document,
 )
 from .core import MemoryService
+from .export import format_documents_markdown
 from .extractor import split_chunks
+
+
+def _context_values(context: object) -> list[str]:
+    """展开上下文中的可见文本值（时间、地点、感受），不把字段名当作检索内容。"""
+    if context is None:
+        return []
+    data = context.model_dump(exclude_none=True) if hasattr(context, "model_dump") else context
+    values: list[str] = []
+
+    def collect(value: object) -> None:
+        if isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+        elif value is not None:
+            text = str(value).strip()
+            if text:
+                values.append(text)
+
+    collect(data)
+    return values
+
+
+def _searchable_text(record: object) -> str:
+    parts = [str(getattr(record, "text", "") or "")]
+    parts.extend(_context_values(getattr(record, "context", None)))
+    return " ".join(parts).lower()
 
 
 class MemoryUseCases:
@@ -164,6 +194,33 @@ class MemoryUseCases:
         entry = self.service.require_entry(entry_id)
         return entry.model_dump(include={"id", "topic", "text", "revision"})
 
+    def memory_detail(self, entry_id: str) -> dict:
+        """Documents 详情：补齐上下文、状态、来源、版本历史（memory_versions）与 supersedes 演进链。"""
+        with self.service.work.read():
+            entry = self.service.require_entry(entry_id, include_deprecated=True)
+            versions = self.service.store.memory_history(entry_id)
+            chain = self.service.store.evolution_chain(entry_id)
+        context = entry.context
+        source = (
+            {"session_id": entry.source_session_id, "message_id": entry.source_message_id}
+            if entry.source_session_id and entry.source_message_id
+            else None
+        )
+        return {
+            "id": entry.id,
+            "topic": entry.topic,
+            "topic_title": entry.topic_title,
+            "text": entry.text,
+            "revision": entry.revision,
+            "status": entry.status,
+            "timestamp": entry.timestamp,
+            "context": context.model_dump(exclude_none=True) if context else None,
+            "supersedes": entry.supersedes,
+            "source": source,
+            "versions": versions,
+            "chain": chain,
+        }
+
     def add_memory(self, topic: str, text: str, request_id: str):
         return self.service.memorize(
             MemoryDraft(topic=topic, text=text), entry_id=f"mem-{request_id}"
@@ -180,6 +237,79 @@ class MemoryUseCases:
         if topic is not None:
             patch["topic"] = topic
         return self.service.correct(entry_id, MemoryCorrection(**patch))
+
+    def edit_memory_context(
+        self,
+        entry_id: str,
+        context: MemoryContextPatch | dict | None,
+        expected_revision: int,
+    ):
+        # 只补充或清除上下文时保留原始对话出处：来源属于事实本身，不随补充说明丢失。
+        return self.service.correct(
+            entry_id,
+            MemoryCorrection(context=context, expected_revision=expected_revision),
+            preserve_source=True,
+        )
+
+    def deprecate_memory(self, entry_id: str, expected_revision: int):
+        return self.service.deprecate(entry_id, expected_revision=expected_revision)
+
+    def search_memories(self, query: str, limit: int = 20, topic: str = "") -> dict:
+        """按已提交快照做混合检索；支持按主题过滤并用字面子串兜底，弃用事实不出现。"""
+        query = query.strip()
+        if not query:
+            raise ValueError(ErrorMessage.SEARCH_QUERY_CANNOT_BE_EMPTY)
+        topic_name = self.service.store.topic_name(topic) if topic.strip() else ""
+        snapshot = self.service.store.snapshot()
+        entries = snapshot.by_id
+        # 主题过滤在检索后执行：候选至少覆盖整个主题，避免大库里主题内命中被全局排名截断；
+        # 同时设置上限，避免超大主题一次性拉取过多候选拖慢检索。
+        topic_size = (
+            sum(1 for record in snapshot.records if record.topic == topic_name) if topic_name else 0
+        )
+        candidate_limit = min(max(limit * 8, 200, topic_size), 500) if topic_name else limit
+        matched: list[tuple[object, float]] = []
+        seen: set[str] = set()
+
+        for hit in self.service.retriever.search(query, candidate_limit, snapshot=snapshot):
+            record = entries.get(hit.id)
+            if record is None or (topic_name and record.topic != topic_name):
+                continue
+            seen.add(record.id)
+            matched.append((record, hit.score))
+            if len(matched) >= limit:
+                break
+
+        if len(matched) < limit:
+            needle = query.lower()
+            for record in snapshot.records:
+                if record.id in seen or (topic_name and record.topic != topic_name):
+                    continue
+                if needle in _searchable_text(record):
+                    seen.add(record.id)
+                    matched.append((record, 0.0))
+                    if len(matched) >= limit:
+                        break
+
+        links = self.service.store.entry_links({record.id for record, _ in matched})
+        hits = []
+        for record, score in matched:
+            context = record.context
+            meta = links.get(record.id, {})
+            hits.append(
+                {
+                    "id": record.id,
+                    "topic": record.topic,
+                    "text": record.text,
+                    "revision": record.revision,
+                    "timestamp": record.timestamp,
+                    "score": score,
+                    "context": context.model_dump(exclude_none=True) if context else None,
+                    "supersedes": meta.get("supersedes"),
+                    "source": meta.get("source"),
+                }
+            )
+        return {"hits": hits, "mode": self.service.retrieval_mode}
 
     def inference_sources(self, item_id: str) -> list[dict]:
         with self.service.work.read():
@@ -304,3 +434,53 @@ class MemoryUseCases:
             fact_count=summary.fact_count,
             unique_count=summary.unique_count,
         )
+
+    def export_documents_markdown(
+        self,
+        scope: Literal["all", "memories", "profile"] = "all",
+        topic: str = "",
+    ) -> tuple[str, str]:
+        """导出画像和/或正式记忆为可读 Markdown，返回 (正文, 建议文件名)。"""
+        with self.service.work.read():
+            selected_topic = self.service.store.topic_name(topic) if topic.strip() else ""
+            profile_text: str | None = None
+            profile_generated_at = ""
+            if scope in ("all", "profile"):
+                summary = self.service.profile.profile_summary()
+                if summary is not None:
+                    profile_text = summary.text
+                    profile_generated_at = summary.generated_at
+
+            topics: list[dict] = []
+            entries_by_topic: dict[str, list] = {}
+            if scope in ("all", "memories"):
+                all_topics = self.service.store.topic_directory()
+                if selected_topic:
+                    topics = [item for item in all_topics if item["topic"] == selected_topic]
+                    entries_by_topic[selected_topic] = list(
+                        self.service.store.entries(topic=selected_topic)
+                    )
+                else:
+                    topics = all_topics
+                    for entry in self.service.store.entries():
+                        entries_by_topic.setdefault(entry.topic, []).append(entry)
+
+        markdown = format_documents_markdown(
+            scope=scope,
+            profile_text=profile_text,
+            profile_generated_at=profile_generated_at,
+            topics=topics,
+            entries_by_topic=entries_by_topic,
+            selected_topic=selected_topic,
+        )
+        if scope == "profile":
+            filename = "syvrio-profile.md"
+        elif selected_topic:
+            filename = safe_markdown_filename(
+                f"syvrio-{selected_topic}", fallback="syvrio-memories"
+            )
+        elif scope == "memories":
+            filename = "syvrio-memories.md"
+        else:
+            filename = "syvrio-documents.md"
+        return markdown, filename

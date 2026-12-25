@@ -286,16 +286,128 @@ class MemoryStore:
                 filters.append("instr(lower(m.text),lower(?))>0")
                 args.append(query.strip())
             rows = db.execute(
-                "SELECT m.id,m.topic,m.text,m.revision FROM memories m "
+                "SELECT m.id,m.topic,m.text,m.revision,m.recorded_at,m.context,"
+                "m.supersedes,m.session_id,m.message_id FROM memories m "
                 "JOIN topics t ON t.name=m.topic WHERE "
                 + " AND ".join(filters)
                 + " ORDER BY m.id LIMIT ?",
                 (*args, limit + 1),
             ).fetchall()
+            entries = []
+            for row in rows[:limit]:
+                context = json.loads(row["context"]) if row["context"] else None
+                source = (
+                    {"session_id": row["session_id"], "message_id": row["message_id"]}
+                    if row["session_id"] and row["message_id"]
+                    else None
+                )
+                entries.append(
+                    {
+                        "id": row["id"],
+                        "topic": row["topic"],
+                        "text": row["text"],
+                        "revision": row["revision"],
+                        "timestamp": row["recorded_at"],
+                        "context": context,
+                        "supersedes": row["supersedes"],
+                        "source": source,
+                    }
+                )
             return {
-                "entries": [dict(row) for row in rows[:limit]],
+                "entries": entries,
                 "next": rows[limit - 1]["id"] if len(rows) > limit else None,
             }
+
+    def memory_history(self, entry_id: str) -> list[dict]:
+        """按提交倒序返回单条记忆的完整版本历史快照。"""
+        with transaction(self.paths, write=False) as db:
+            rows = db.execute(
+                """SELECT commit_id, revision, topic, status, text, recorded_at,
+                          context, supersedes, changed_at
+                   FROM memory_versions
+                   WHERE memory_id=?
+                   ORDER BY commit_id DESC""",
+                (entry_id,),
+            ).fetchall()
+            return [
+                {
+                    "commit_id": row["commit_id"],
+                    "revision": row["revision"],
+                    "topic": row["topic"],
+                    "status": row["status"],
+                    "text": row["text"],
+                    "timestamp": row["recorded_at"],
+                    "context": json.loads(row["context"]) if row["context"] else None,
+                    "supersedes": row["supersedes"],
+                    "changed_at": row["changed_at"],
+                }
+                for row in rows
+            ]
+
+    def evolution_chain(self, entry_id: str, *, max_depth: int = 50) -> list[dict]:
+        """沿 supersedes 双向追溯状态演进链（旧 -> 新），带环路保护。"""
+        with transaction(self.paths, write=False) as db:
+
+            def fetch(mid: str) -> sqlite3.Row | None:
+                return db.execute(
+                    """SELECT m.id, m.topic, m.status, m.text, m.revision,
+                              m.recorded_at, m.supersedes
+                       FROM memories m JOIN topics t ON t.name=m.topic
+                       WHERE t.archived=0 AND m.id=?""",
+                    (mid,),
+                ).fetchone()
+
+            current = fetch(entry_id)
+            if current is None:
+                return []
+
+            predecessors: list[sqlite3.Row] = []
+            visited = {entry_id}
+            cursor = current["supersedes"]
+            while cursor and cursor not in visited and len(predecessors) < max_depth:
+                row = fetch(cursor)
+                if row is None:
+                    break
+                visited.add(row["id"])
+                predecessors.append(row)
+                cursor = row["supersedes"]
+            predecessors.reverse()
+
+            successors: list[sqlite3.Row] = []
+            frontier = [entry_id]
+            while frontier and len(successors) < max_depth:
+                parent_id = frontier.pop(0)
+                children = db.execute(
+                    """SELECT m.id, m.topic, m.status, m.text, m.revision,
+                              m.recorded_at, m.supersedes
+                       FROM memories m JOIN topics t ON t.name=m.topic
+                       WHERE t.archived=0 AND m.supersedes=?
+                       ORDER BY m.recorded_at, m.id""",
+                    (parent_id,),
+                ).fetchall()
+                for child in children:
+                    if child["id"] in visited:
+                        continue
+                    visited.add(child["id"])
+                    successors.append(child)
+                    frontier.append(child["id"])
+                    if len(successors) >= max_depth:
+                        break
+
+            chain = [*predecessors, current, *successors]
+            return [
+                {
+                    "id": row["id"],
+                    "topic": row["topic"],
+                    "status": row["status"],
+                    "text": row["text"],
+                    "revision": row["revision"],
+                    "timestamp": row["recorded_at"],
+                    "supersedes": row["supersedes"],
+                    "current": row["id"] == entry_id,
+                }
+                for row in chain
+            ]
 
     def entries_from_message(self, session_id: str, message_id: str) -> list[Entry]:
         with transaction(self.paths, write=False) as db:
@@ -321,6 +433,30 @@ class MemoryStore:
                     (encode(sorted(ids)),),
                 )
             )
+
+    def entry_links(self, ids: set[str]) -> dict[str, dict]:
+        """批量读取记忆的 supersedes 与对话来源元数据，供检索结果补齐展示。"""
+        if not ids:
+            return {}
+        with transaction(self.paths, write=False) as db:
+            rows = db.execute(
+                """SELECT m.id, m.supersedes, m.session_id, m.message_id
+                   FROM json_each(?) ids
+                   JOIN memories m ON m.id=ids.value JOIN topics t ON t.name=m.topic
+                   WHERE t.archived=0""",
+                (encode(sorted(ids)),),
+            ).fetchall()
+            return {
+                row["id"]: {
+                    "supersedes": row["supersedes"],
+                    "source": (
+                        {"session_id": row["session_id"], "message_id": row["message_id"]}
+                        if row["session_id"] and row["message_id"]
+                        else None
+                    ),
+                }
+                for row in rows
+            }
 
     def find(self, entry_id: str) -> Entry | None:
         with transaction(self.paths, write=False) as db:

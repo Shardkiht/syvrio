@@ -1,9 +1,12 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
+import { api } from '../../api/client';
+import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import type { SessionInfo } from '../../types';
 import { ResizableSidebar } from './ResizableSidebar';
 import { ChatSearchField, ChatSearchPanel, useChatSearch } from './ChatSearchPanel';
 import { groupSessions } from './sessionGroups';
-import { ArchiveIcon, BellIcon, CommandsIcon, FileIcon, InboxIcon, PanelIcon, PinIcon, PlusIcon, SearchIcon, SettingsIcon } from '../../shared/Icons';
+import { ArchiveIcon, BellIcon, CommandsIcon, DownloadIcon, FileIcon, InboxIcon, PanelIcon, PinIcon, PlusIcon, SearchIcon, SettingsIcon } from '../../shared/Icons';
 
 // 会话列表在流式回复期间不应随聊天状态重绘：App 传入的回调保持稳定后即可整体跳过。
 export const Sidebar = memo(function Sidebar({
@@ -45,13 +48,28 @@ export const Sidebar = memo(function Sidebar({
   pendingCount?: number;
   onClose: () => void;
 }) {
+  const t = useT();
   const search = useChatSearch();
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [exportError, setExportError] = useState('');
   const keepComposerFocus = (event: React.MouseEvent) => {
     // 焦点已在输入框时，按下切换/新建按钮不先失焦，避免外圈阴影先淡出再闪回。
     if (event.button === 0 && document.activeElement?.closest('.composer-card')) {
       event.preventDefault();
     }
   };
+  async function handleExport(session: SessionInfo) {
+    if (exportingId !== null) return;
+    setExportingId(session.id);
+    setExportError('');
+    try {
+      await api.exportSessionMarkdown(session.id, false);
+    } catch (error) {
+      setExportError(describeError(error));
+    } finally {
+      setExportingId(null);
+    }
+  }
 
   return (
     <>
@@ -90,6 +108,12 @@ export const Sidebar = memo(function Sidebar({
           ? onSelect(hit.session_id)
           : onSelect(hit.session_id, hit.message_id, search.resultQuery || search.keyword))}>
           <div className="session-list">
+            {exportError && (
+              <div className="session-export-error" role="alert">
+                <span>{exportError}</span>
+                <button type="button" className="icon-button" aria-label={t('Dismiss')} onClick={() => setExportError('')}>×</button>
+              </div>
+            )}
             {sessions.length === 0 && <div className="empty">No conversations yet</div>}
             {groupSessions(sessions).map((group) => (
               <section className="session-group" key={group.key} aria-label={group.label}>
@@ -128,6 +152,18 @@ export const Sidebar = memo(function Sidebar({
                           <PinIcon size={14} filled={Boolean(session.pinned_at)} />
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="session-export"
+                        disabled={exportingId !== null}
+                        onMouseDown={keepComposerFocus}
+                        onClick={() => void handleExport(session)}
+                        aria-label={`${t('Export Markdown')} ${session.title}`}
+                        title={exportingId === session.id ? t('Exporting…') : t('Export Markdown')}
+                        data-testid={`export-${session.id}`}
+                      >
+                        <DownloadIcon size={14} />
+                      </button>
                       <button
                         type="button"
                         className="session-delete"

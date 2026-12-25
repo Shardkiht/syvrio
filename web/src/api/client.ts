@@ -14,9 +14,12 @@ import type {
   DocumentCounts,
   HealthResponse,
   InboxCounts,
+  LlmUsageRange,
+  LlmUsageResponse,
   ProviderActionRequest,
   ProviderListResponse,
   HistoryResponse,
+  MessageContextResponse,
   MessageDraft,
   ModelSearchResponse,
   ModelType,
@@ -25,10 +28,13 @@ import type {
   MaintenanceDecision,
   MaintenanceJob,
   MaintenancePage,
+  MemoryContext,
+  MemoryDetail,
   MemoryRow,
   PendingEvidence,
   PendingPageResponse,
   MemoryPage,
+  MemorySearchResponse,
   ChatSearchHit,
   SearchQuotaResponse,
   SearchRoutingRequest,
@@ -83,6 +89,55 @@ async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** 从 Content-Disposition 响应头提取下载文件名，优先 RFC 5987 filename*。 */
+export function parseContentDispositionFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const extended = header.match(/filename\*\s*=\s*(?:UTF-8|utf-8)'[^']*'([^;\r\n]+)/i);
+  if (extended) {
+    const raw = extended[1].trim().replace(/^"(.*)"$/, '$1');
+    try {
+      const decoded = decodeURIComponent(raw).split(/[\\/]/).pop()?.trim();
+      if (decoded) return decoded;
+    } catch {
+      // 忽略损坏的百分号编码，继续回退到 filename 或默认名。
+    }
+  }
+  const quoted = header.match(/filename\s*=\s*"((?:[^"\\]|\\.)*)"/i);
+  if (quoted) {
+    const unescaped = quoted[1].replace(/\\(.)/g, '$1').split(/[\\/]/).pop()?.trim();
+    if (unescaped) return unescaped;
+  }
+  const plain = header.match(/filename\s*=\s*([^;\r\n]+)/i);
+  if (plain) {
+    const value = plain[1].trim().split(/[\\/]/).pop()?.trim();
+    if (value) return value;
+  }
+  return fallback;
+}
+
+async function downloadMarkdown(path: string, fallbackFilename: string): Promise<string> {
+  const response = await fetchChecked(path, { cache: 'no-store' });
+  if (!response.ok) throw await readError(response);
+  const filename = parseContentDispositionFilename(
+    response.headers?.get('Content-Disposition') ?? null,
+    fallbackFilename,
+  );
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return filename;
+}
+
 const jsonHeaders = { 'Content-Type': 'application/json' };
 
 function messagePath(sessionId: string, messageId: string): string {
@@ -120,6 +175,33 @@ export const api = {
     jsonRequest<MemoryPage>('/api/memories?' + new URLSearchParams({ topic, q, after }), { signal, cache: 'no-store' }),
   memory: (id: string, signal: AbortSignal) =>
     jsonRequest<MemoryRow>(`/api/memories/${encodeURIComponent(id)}`, { signal, cache: 'no-store' }),
+  memoryDetail: (id: string, signal: AbortSignal) =>
+    jsonRequest<MemoryDetail>(`/api/memories/${encodeURIComponent(id)}/detail`, { signal, cache: 'no-store' }),
+  /** 上下文按补丁合并：只提交改动过的键，清空的值以 null 显式清除。 */
+  editMemoryContext: (id: string, context: MemoryContext, expectedRevision: number) =>
+    jsonRequest<{ id: string; revision: number; context: MemoryContext | null }>(
+      `/api/memories/${encodeURIComponent(id)}/context`,
+      {
+        method: 'PUT',
+        headers: jsonHeaders,
+        body: JSON.stringify({ context, expected_revision: expectedRevision, confirmed: true }),
+      },
+    ),
+  deprecateMemory: (id: string, expectedRevision: number) =>
+    jsonRequest<{ id: string; revision: number; status: string }>(
+      `/api/memories/${encodeURIComponent(id)}/deprecate`,
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ expected_revision: expectedRevision, confirmed: true }),
+      },
+    ),
+  /** 语义检索：q 不能为空白，topic 为空表示跨全部主题。 */
+  searchMemories: (q: string, topic: string, signal: AbortSignal) =>
+    jsonRequest<MemorySearchResponse>(
+      '/api/memories/search?' + new URLSearchParams({ q, topic }),
+      { signal, cache: 'no-store' },
+    ),
   addMemory: (topic: string, text: string, requestId: string) =>
     jsonRequest<{ id: string }>('/api/memories', { method: 'POST', headers: jsonHeaders,
       body: JSON.stringify({ topic, text, request_id: requestId, confirmed: true }) }),
@@ -153,6 +235,15 @@ export const api = {
       body: JSON.stringify({ text, confirmed: true }) }),
   documentCounts: (signal?: AbortSignal) =>
     jsonRequest<DocumentCounts>('/api/documents/counts', { signal, cache: 'no-store' }),
+  exportDocumentsMarkdown: (scope: 'all' | 'memories' | 'profile', topic = ''): Promise<string> => {
+    const fallback = scope === 'profile'
+      ? 'profile.md'
+      : scope === 'memories'
+        ? (topic ? `${topic.replace(/[\\/]+/g, '-')}.md` : 'memories.md')
+        : 'documents.md';
+    const query = new URLSearchParams({ scope, topic });
+    return downloadMarkdown(`/api/documents/export.md?${query}`, fallback);
+  },
   inboxCounts: (signal?: AbortSignal) =>
     jsonRequest<InboxCounts>('/api/inbox/counts', { signal, cache: 'no-store' }),
   pendingPage: (q: string, after: number, limit: number, signal?: AbortSignal) =>
@@ -179,6 +270,11 @@ export const api = {
     jsonRequest<{ sources: InferenceSource[] }>(`/api/inferences/${encodeURIComponent(id)}/sources`, { signal, cache: 'no-store' }),
   searchChats: (q: string, signal: AbortSignal) =>
     jsonRequest<{ results: ChatSearchHit[] }>('/api/sessions/search?' + new URLSearchParams({ q }), { signal, cache: 'no-store' }),
+  messageContext: (sessionId: string, messageId: string, signal?: AbortSignal, includeArchived = false) =>
+    jsonRequest<MessageContextResponse>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/context${includeArchived ? '?include_archived=true' : ''}`,
+      { signal, cache: 'no-store' },
+    ),
   toolResult: (sessionId: string, recordId: string, archived: boolean, signal: AbortSignal) =>
     jsonRequest<{ content: string }>(
       `/api/sessions/${encodeURIComponent(sessionId)}/tools/${encodeURIComponent(recordId)}${archived ? '?archived=true' : ''}`,
@@ -215,6 +311,12 @@ export const api = {
       { signal, cache: 'no-store' },
     ),
 
+  llmUsage: (range: LlmUsageRange, signal?: AbortSignal) =>
+    jsonRequest<LlmUsageResponse>(
+      '/api/usage/llm?' + new URLSearchParams({ range }),
+      { signal, cache: 'no-store' },
+    ),
+
   listSessions: () => jsonRequest<SessionListResponse>('/api/sessions?limit=100'),
   renameSession: async (id: string, title: string) => {
     const response = await fetchChecked(`/api/sessions/${encodeURIComponent(id)}/title`, {
@@ -233,6 +335,11 @@ export const api = {
       { signal, cache: 'no-store' },
     ),
   archivedHistory: (id: string) => jsonRequest<HistoryResponse>(`/api/sessions/${encodeURIComponent(id)}?archived=true`),
+  exportSessionMarkdown: (sessionId: string, archived = false): Promise<string> =>
+    downloadMarkdown(
+      `/api/sessions/${encodeURIComponent(sessionId)}/export.md?archived=${archived ? 'true' : 'false'}`,
+      `session-${sessionId}.md`,
+    ),
 
   createSession: () =>
     jsonRequest<CreateSessionResponse>('/api/sessions', { method: 'POST', headers: jsonHeaders }),

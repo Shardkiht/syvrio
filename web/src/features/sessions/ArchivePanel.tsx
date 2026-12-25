@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { initialChatState, loadHistory, toggleSegment, type ChatState } from '../chat/chat';
@@ -6,16 +7,20 @@ import type { SessionInfo } from '../../types';
 import { CommandDialog } from '../commands/CommandUI';
 import { MessageList } from '../chat/MessageList';
 
-export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: {
+export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, focusDelete = true }: {
   initialSelected?: SessionInfo;
+  focusDelete?: boolean;
   onClose: () => void;
   onRestore: () => Promise<void>;
   onDelete: (row: SessionInfo) => void;
 }) {
+  const t = useT();
   const [rows, setRows] = useState<SessionInfo[]>([]);
   const [selected, setSelected] = useState<SessionInfo | null>(initialSelected ?? null);
   const [history, setHistory] = useState<ChatState | null>(null);
   const [error, setError] = useState('');
+  const [exportNotice, setExportNotice] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -63,6 +68,20 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: 
       setError(describeError(e));
     } finally { setRestoring(false); }
   }
+  async function exportMarkdown() {
+    if (!selected || exporting) return;
+    setExporting(true);
+    setError('');
+    setExportNotice('');
+    try {
+      const filename = await api.exportSessionMarkdown(selected.id, true);
+      setExportNotice(t('Exported {filename}', { filename }));
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setExporting(false);
+    }
+  }
   return (
     <CommandDialog title="Archive" className="command-panel archive-panel" onClose={onClose}>
       <header className="pending-header">
@@ -70,9 +89,10 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: 
         <button type="button" className="icon-button" aria-label="Close Archive" onClick={onClose}>×</button>
       </header>
       {error && <div role="alert">{error}</div>}
+      {exportNotice && <div className="archive-notice" role="status">{exportNotice}</div>}
       {selected ? <>
         <div className="archive-controls">
-          <button type="button" onClick={() => { setSelected(null); setError(''); }}>Back</button>
+          <button type="button" onClick={() => { setSelected(null); setError(''); setExportNotice(''); }}>Back</button>
           <strong>{selected.title}</strong>
         </div>
         {(history || !error) && <MessageList archived loading={!history}
@@ -80,12 +100,15 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected }: 
           onToggle={id => setHistory(prev => prev && toggleSegment(prev, id))} />}
         <footer className="archive-controls">
           <button type="button" disabled={restoring} onClick={() => void restore()}>Restore to chats</button>
-          <button type="button" className="archive-purge" autoFocus={!!initialSelected} disabled={restoring} onClick={() => onDelete(selected)}>Delete permanently…</button>
+          <button type="button" disabled={restoring || exporting} onClick={() => void exportMarkdown()}>
+            {exporting ? t('Exporting…') : t('Export Markdown')}
+          </button>
+          <button type="button" className="archive-purge" autoFocus={!!initialSelected && focusDelete} disabled={restoring} onClick={() => onDelete(selected)}>Delete permanently…</button>
         </footer>
       </> : <div className="archive-list">
         {loading && !rows.length ? <p>Loading…</p> : !rows.length && !error && <p>No archived conversations.</p>}
         {rows.map(row => <button type="button" className="session" key={row.id}
-          onClick={() => { setHistory(null); setSelected(row); setError(''); }}>{row.title}</button>)}
+          onClick={() => { setHistory(null); setSelected(row); setError(''); setExportNotice(''); }}>{row.title}</button>)}
         {more && <button type="button" disabled={loading} onClick={() => void loadMore()}>Load more</button>}
       </div>}
     </CommandDialog>

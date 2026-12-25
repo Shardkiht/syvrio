@@ -43,6 +43,11 @@ def resident_transport(monkeypatch):
                 self._check(response)
                 return response.json() if response.content else None
 
+            def request_text(self, method, path, **kwargs):
+                response = self.transport.request(method, path, **kwargs)
+                self._check(response)
+                return response.text
+
         def use(config):
             if config not in clients:
                 clients[config] = LocalClient(config)
@@ -623,3 +628,47 @@ def test_update_verify_install_checks_bundled_web_assets(tmp_path, monkeypatch):
     ok = invoke(["update", "--verify-install"])
     assert ok.exit_code == 0
     assert ok.stdout.strip() == f"Syvrio {__version__}"
+
+
+def test_export_session_and_documents_cli(tmp_path):
+    from syvrio.backend.infra.config import Config, LLMConfig, write_config
+    from syvrio.backend.modules.memory import MemoryService
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
+
+    vault = tmp_path / "vault"
+    config = Config(vault=vault, llm=LLMConfig())
+    cfg_path = tmp_path / "syvrio.toml"
+    write_config(cfg_path, config)
+    service = MemoryService(config)
+    service.initialize_files()
+    service.note("偏好浅烘咖啡", topic="preferences")
+
+    store = SessionStore(vault)
+    session = store.create()
+    store.rename(session, "导出测试会话")
+    store.append(session, {"type": "message", "role": "user", "content": "你好"})
+    store.append(session, {"type": "assistant", "content": "你好，有什么可以帮你？"})
+
+    session_res = invoke(["export", "session", session.id, "--config", str(cfg_path)])
+    assert session_res.exit_code == 0, session_res.output
+    assert "# 导出测试会话" in session_res.output
+    assert "你好，有什么可以帮你？" in session_res.output
+
+    out_file = tmp_path / "exports" / "docs.md"
+    docs_res = invoke(
+        [
+            "export",
+            "documents",
+            "--scope",
+            "memories",
+            "-o",
+            str(out_file),
+            "--config",
+            str(cfg_path),
+        ]
+    )
+    assert docs_res.exit_code == 0, docs_res.output
+    assert out_file.is_file()
+    saved = out_file.read_text(encoding="utf-8")
+    assert "## Memories" in saved
+    assert "偏好浅烘咖啡" in saved

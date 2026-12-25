@@ -28,6 +28,7 @@ from syvrio.backend.modules.sessions import Session, SessionGateway
 from ....infra.llm.stream import chat_history
 from ....infra.observability.latency import TurnLatency, elapsed_ms
 from ....infra.persistence.attachments import AttachmentBatch
+from ....infra.persistence.llm_usage import record_llm_usage
 from ....infra.security.secrets import redact_secrets
 from .context import estimate_tool_tokens, format_user_content, record_to_message
 from .evidence import RecallContext
@@ -393,6 +394,14 @@ def run_turn(
                         interrupted=True,
                     )
                 raise
+            record_llm_usage(
+                runtime.service.paths,
+                provider=settings.llm_config.provider,
+                model=settings.llm_config.model,
+                source="chat",
+                prompt_tokens=turn.usage.prompt_tokens,
+                completion_tokens=turn.usage.completion_tokens,
+            )
             latency.event(
                 "model.finished",
                 ok=True,

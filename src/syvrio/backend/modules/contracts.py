@@ -35,6 +35,7 @@ from syvrio.backend.infra.persistence.errors import (
     SessionDeletionChanged,
     SessionProtectedError,
 )
+from syvrio.backend.infra.persistence.llm_usage import summarize_llm_usage
 from syvrio.backend.infra.system.endpoint import client_paths, connect
 from syvrio.backend.infra.system.lease import BackendLease, discover
 
@@ -67,5 +68,6 @@ __all__ = [
     "discover",
     "format_local_timestamp",
     "record_event",
+    "summarize_llm_usage",
     "view_key",
 ]

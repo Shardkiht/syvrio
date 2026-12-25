@@ -10,8 +10,10 @@ from syvrio.backend.modules.memory import (
     Candidate,
     ExtractionResult,
     MemoryContext,
+    MemoryCorrection,
     MemoryDraft,
     MemoryService,
+    MemoryUseCases,
     PendingItem,
     StaticExtractor,
 )
@@ -395,3 +397,63 @@ def test_failed_multi_file_operations_restore_every_file_and_can_retry(
         assert svc.store.find(old.id).text == "更正文" and svc.pending() == [pending]
     else:
         assert svc.store.find(old.id).status == "deprecated" and svc.pending() == [pending]
+
+
+def test_context_edit_keeps_source_and_manual_deprecate_checks_revision(tmp_path):
+    from syvrio.backend.modules.memory.service.core import MemoryRevisionConflict
+
+    svc = make_service(tmp_path)
+    source = message_source(svc, "2026年1月在展厅参加活动。")
+    entry = svc.memorize(draft("参加活动", "events", location="旧地点"), **source)
+
+    edited = svc.correct(
+        entry.id,
+        MemoryCorrection(context={"location": "新地点"}, expected_revision=entry.revision),
+        preserve_source=True,
+    )
+    assert edited.context.location == "新地点"
+    assert (edited.source_session_id, edited.source_message_id) == (
+        source["session_id"],
+        source["message_id"],
+    )
+    with pytest.raises(MemoryRevisionConflict):
+        svc.deprecate(entry.id, expected_revision=entry.revision)
+    assert svc.deprecate(entry.id, expected_revision=edited.revision).status == "deprecated"
+
+
+def test_search_memories_matches_context_text_and_respects_topic(tmp_path):
+    svc = make_service(tmp_path)
+    use_cases = MemoryUseCases(svc)
+    travel = svc.memorize(draft("周末去看了荷花", topic="travel", location="杭州西湖"))
+    work = svc.memorize(draft("周末在杭州开会", topic="work", location="杭州"))
+
+    # 正文不含「杭州」，由 context（地点）的字面兜底命中；主题过滤只保留 travel。
+    scoped = use_cases.search_memories("杭州", topic="travel")
+    assert [hit["id"] for hit in scoped["hits"]] == [travel.id]
+    assert scoped["hits"][0]["context"] == {"location": "杭州西湖"}
+
+    # 不过滤主题时两条都命中：work 来自正文，travel 来自 context。
+    every = use_cases.search_memories("杭州")
+    assert {hit["id"] for hit in every["hits"]} == {travel.id, work.id}
+
+
+def test_search_memories_widens_candidates_for_topic_filters(tmp_path):
+    svc = make_service(tmp_path)
+    use_cases = MemoryUseCases(svc)
+    svc.note("记录甲", "notes")
+    svc.note("记录乙", "notes")
+    limits: list[int] = []
+
+    class SpyRetriever:
+        def search(self, query, limit=10, *, snapshot=None):
+            limits.append(limit)
+            return original.search(query, limit, snapshot=snapshot)
+
+    original = svc.retriever
+    svc.retriever = SpyRetriever()
+    try:
+        use_cases.search_memories("记录", topic="notes")
+        use_cases.search_memories("记录")
+    finally:
+        svc.retriever = original
+    assert limits == [200, 20]

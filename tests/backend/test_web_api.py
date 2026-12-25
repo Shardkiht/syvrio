@@ -562,6 +562,107 @@ def test_memory_edit_conflict_reloads_only_the_active_entry(client, backend):
     assert client.get("/api/memories/missing").status_code == 404
 
 
+def test_memory_detail_context_edit_deprecate_and_semantic_search(client, backend):
+    added = client.post(
+        "/api/memories",
+        json=dict(
+            topic="notes",
+            text="Synthetic detail fact",
+            request_id=uuid4().hex,
+            confirmed=True,
+        ),
+    ).json()
+    url = "/api/memories/" + added["id"]
+
+    detail = client.get(url + "/detail")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert (body["text"], body["status"], body["context"], body["source"]) == (
+        "Synthetic detail fact",
+        "active",
+        None,
+        None,
+    )
+    assert body["revision"] == added["revision"]
+
+    context_url = url + "/context"
+    patch = {"location": "Synthetic Hall", "event_time": "2026-01"}
+    unconfirmed = {"context": patch, "expected_revision": body["revision"], "confirmed": False}
+    assert client.put(context_url, json=unconfirmed).status_code == 409
+    saved = client.put(context_url, json={**unconfirmed, "confirmed": True})
+    assert saved.status_code == 200 and saved.json()["context"] == patch
+    revision = saved.json()["revision"]
+    assert revision > body["revision"]
+
+    stale = client.put(
+        context_url,
+        json={
+            "context": {"location": "Other"},
+            "expected_revision": body["revision"],
+            "confirmed": True,
+        },
+    )
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "memory_changed"
+    invalid = client.put(
+        context_url,
+        json={
+            "context": {"event_time": "2026-13"},
+            "expected_revision": revision,
+            "confirmed": True,
+        },
+    )
+    assert invalid.status_code == 422
+
+    cleared = client.put(
+        context_url,
+        json={"context": {"location": None}, "expected_revision": revision, "confirmed": True},
+    )
+    assert cleared.status_code == 200 and cleared.json()["context"] == {"event_time": "2026-01"}
+    revision = cleared.json()["revision"]
+
+    # 语义检索按检索器排序，支持按 topic 过滤；弃用后的事实不再出现。
+    search = client.get("/api/memories/search", params={"q": "Synthetic detail", "topic": "notes"})
+    assert search.status_code == 200
+    payload = search.json()
+    assert payload["mode"] == "keyword"
+    assert [hit["id"] for hit in payload["hits"]] == [added["id"]]
+    assert payload["hits"][0]["context"] == {"event_time": "2026-01"}
+    assert client.get("/api/memories/search", params={"q": "  "}).status_code == 422
+
+    # 详情包含版本历史（memory_versions）与 supersedes 演进链。
+    detail_after_edits = client.get(url + "/detail").json()
+    assert len(detail_after_edits["versions"]) >= 3
+    assert [node["id"] for node in detail_after_edits["chain"]] == [added["id"]]
+    assert detail_after_edits["chain"][0]["current"] is True
+
+    deprecate_url = url + "/deprecate"
+    assert (
+        client.post(
+            deprecate_url, json={"expected_revision": revision, "confirmed": False}
+        ).status_code
+        == 409
+    )
+    stale_deprecate = client.post(
+        deprecate_url, json={"expected_revision": added["revision"], "confirmed": True}
+    )
+    assert stale_deprecate.status_code == 409
+    assert stale_deprecate.json()["error"]["code"] == "memory_changed"
+    retired = client.post(deprecate_url, json={"expected_revision": revision, "confirmed": True})
+    assert retired.status_code == 200 and retired.json()["status"] == "deprecated"
+
+    # 已弃用条目仍可查看详情与历史，但不能再次弃用，且不出现在语义检索中。
+    retired_detail = client.get(url + "/detail")
+    assert retired_detail.status_code == 200
+    assert retired_detail.json()["status"] == "deprecated"
+    assert (
+        client.post(
+            deprecate_url, json={"expected_revision": revision, "confirmed": True}
+        ).status_code
+        == 404
+    )
+    assert client.get("/api/memories/search", params={"q": "Synthetic detail"}).json()["hits"] == []
+
+
 def test_soul_document_api_requires_confirmation_and_hot_reloads(client, backend):
     from syvrio.backend.modules.memory import DEFAULT_PERSONA, SOUL_MAX_TOKENS
 
@@ -1699,6 +1800,26 @@ def test_pending_evidence_and_chat_search_follow_saved_messages(client, backend)
     assert client.get(url).status_code == 404
     orphan = service.create_pending(draft, "Imported?", [])
     assert client.get(f"/api/pending/{orphan.id}/evidence").json()["state"] == "unrecorded"
+
+
+def test_archived_message_context_requires_include_archived(client, backend):
+    store = backend._sessions
+    session = store.create()
+    store.rename(session, "Archived source")
+    store.append(
+        session, {"type": "message", "id": "src", "role": "user", "content": "Saved source"}
+    )
+    store.append(session, {"type": "assistant", "id": "answer", "content": "Saved answer"})
+    ctx = f"/api/sessions/{session.id}/messages/src/context"
+    active = client.get(ctx)
+    assert active.status_code == 200 and active.json()["archived"] is False
+    assert client.post(f"/api/sessions/{session.id}/archive").status_code == 200
+    assert client.get(ctx).status_code == 404
+    archived = client.get(ctx, params={"include_archived": True})
+    assert archived.status_code == 200
+    body = archived.json()
+    assert body["archived"] is True and body["title"] == "Archived source"
+    assert [m["message_id"] for m in body["messages"]] == ["src", "answer"]
 
 
 def test_permanent_deletion_rechecks_pending_revision_and_saved_memory_sources(client, backend):
@@ -3274,3 +3395,167 @@ def test_topic_update_merge_and_memory_topic_change_api(client, backend):
         second.id,
         extra.id,
     }
+
+
+def test_llm_usage_api_ranges_and_validation(client, backend):
+    from datetime import datetime
+
+    from syvrio.backend.infra.persistence.llm_usage import record_llm_usage
+
+    today = datetime.now().date().isoformat()
+    other_day_same_month = f"{today[:7]}-{'02' if today.endswith('-01') else '01'}"
+    prev_month_day = "2020-01-15"
+
+    record_llm_usage(
+        backend._service.paths,
+        provider="openai",
+        model="gpt-4o",
+        source="chat",
+        prompt_tokens=100,
+        completion_tokens=20,
+        day=today,
+    )
+    record_llm_usage(
+        backend._service.paths,
+        provider="openai",
+        model="gpt-4o-mini",
+        source="title",
+        prompt_tokens=30,
+        completion_tokens=10,
+        day=other_day_same_month,
+    )
+    record_llm_usage(
+        backend._service.paths,
+        provider="deepseek",
+        model="deepseek-chat",
+        source="dream",
+        prompt_tokens=200,
+        completion_tokens=50,
+        day=prev_month_day,
+    )
+
+    resp_today = client.get("/api/usage/llm", params={"range": "today"})
+    assert resp_today.status_code == 200
+    assert resp_today.json()["range"] == "today"
+    assert resp_today.json()["total"]["total_tokens"] == 120
+    assert resp_today.json()["total"]["requests"] == 1
+
+    resp_month = client.get("/api/usage/llm", params={"range": "month"})
+    assert resp_month.status_code == 200
+    assert resp_month.json()["range"] == "month"
+    assert resp_month.json()["total"]["total_tokens"] == 160
+    assert resp_month.json()["total"]["requests"] == 2
+
+    resp_all = client.get("/api/usage/llm", params={"range": "all"})
+    assert resp_all.status_code == 200
+    assert resp_all.json()["range"] == "all"
+    assert resp_all.json()["total"]["total_tokens"] == 410
+    assert resp_all.json()["total"]["requests"] == 3
+    assert [row["provider"] for row in resp_all.json()["by_provider"]] == ["deepseek", "openai"]
+
+    resp_bad = client.get("/api/usage/llm", params={"range": "year"})
+    assert resp_bad.status_code == 422
+
+
+def test_export_session_and_documents_markdown(client, backend):
+    from syvrio.backend.modules.memory import MemoryContext
+
+    session = backend._sessions.create()
+    backend._sessions.rename(session, "咖啡笔记")
+    backend._sessions.append(session, user_msg("推荐一款手冲咖啡"))
+    backend._sessions.append(
+        session,
+        {
+            "type": "summary",
+            "content": "讨论了浅烘手冲偏好。",
+            "covered_records": 1,
+            "distilled_ids": [],
+        },
+    )
+    backend._sessions.append(
+        session,
+        {
+            **assistant_msg("可以试试耶加雪菲水洗。"),
+            "tool_calls": [{"id": "tc1", "name": "memory_recall", "arguments": {"q": "coffee"}}],
+        },
+    )
+    backend._sessions.append(
+        session,
+        {
+            "type": "tool",
+            "id": "tool-1",
+            "name": "memory_recall",
+            "content": "search result with ```fence``` inside",
+        },
+    )
+    backend._sessions.append(
+        session,
+        {
+            "type": "turn_failed",
+            "id": "failure-1",
+            "message_id": "msg-failed",
+            "content": "Upstream request timed out.",
+        },
+    )
+
+    resp = client.get(f"/api/sessions/{session.id}/export.md")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/markdown")
+    disposition = resp.headers["content-disposition"]
+    assert disposition.startswith("attachment;")
+    assert "filename*=UTF-8''" in disposition
+    assert resp.headers["cache-control"] == "no-store"
+    assert "# 咖啡笔记" in resp.text
+    assert "## Summary" in resp.text
+    assert "推荐一款手冲咖啡" in resp.text
+    assert "可以试试耶加雪菲水洗。" in resp.text
+    assert "memory_recall" in resp.text
+    assert '"arguments"' not in resp.text
+    assert "<details>\n<summary>Tool result: memory_recall</summary>" in resp.text
+    assert "````\nsearch result with ```fence``` inside\n````" in resp.text
+    assert "</details>" in resp.text
+    assert "### Turn Failed" in resp.text
+    assert "Upstream request timed out." in resp.text
+
+    missing = client.get("/api/sessions/s-20260101-000000-0000/export.md")
+    assert missing.status_code == 404
+
+    backend._service.memorize(
+        MemoryDraft(
+            topic="preferences",
+            text="偏好浅烘咖啡",
+            context=MemoryContext(event_time="2026-02-01", location="杭州"),
+        )
+    )
+    backend._service.note("工作目录是个人区", topic="work")
+    backend._service.profile.publish(
+        "喜欢清淡风味。",
+        {"generated_at": "2026-02-02T10:00:00Z", "fact_count": 2, "unique_count": 2},
+    )
+
+    all_doc = client.get("/api/documents/export.md", params={"scope": "all"})
+    assert all_doc.status_code == 200
+    assert all_doc.headers["content-type"].startswith("text/markdown")
+    assert "filename*=UTF-8''" in all_doc.headers["content-disposition"]
+    assert all_doc.headers["cache-control"] == "no-store"
+    assert "## Profile" in all_doc.text and "喜欢清淡风味。" in all_doc.text
+    assert "## Memories" in all_doc.text
+    assert "偏好浅烘咖啡" in all_doc.text and "location: 杭州" in all_doc.text
+
+    mem_doc = client.get("/api/documents/export.md", params={"scope": "memories"})
+    assert mem_doc.status_code == 200
+    assert "## Profile" not in mem_doc.text and "## Memories" in mem_doc.text
+
+    prof_doc = client.get("/api/documents/export.md", params={"scope": "profile"})
+    assert prof_doc.status_code == 200
+    assert "# Syvrio Profile" in prof_doc.text and "## Memories" not in prof_doc.text
+
+    topic_doc = client.get(
+        "/api/documents/export.md", params={"scope": "memories", "topic": "preferences"}
+    )
+    assert topic_doc.status_code == 200
+    assert "偏好浅烘咖啡" in topic_doc.text
+    assert "工作目录是个人区" not in topic_doc.text
+
+    bad_topic = client.get("/api/documents/export.md", params={"topic": "../bad"})
+    assert bad_topic.status_code == 422

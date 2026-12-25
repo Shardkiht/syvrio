@@ -201,6 +201,21 @@ def _is_reasoning_effort_error(exc: Exception) -> bool:
     )
 
 
+def _extract_usage_tokens(response) -> tuple[int, int]:
+    usage = (
+        response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
+    )
+    if usage is None:
+        return 0, 0
+    if isinstance(usage, dict):
+        prompt = usage.get("prompt_tokens", 0)
+        completion = usage.get("completion_tokens", 0)
+    else:
+        prompt = getattr(usage, "prompt_tokens", 0)
+        completion = getattr(usage, "completion_tokens", 0)
+    return max(0, int(prompt or 0)), max(0, int(completion or 0))
+
+
 def _call_complete(
     settings: Config,
     config,
@@ -211,6 +226,7 @@ def _call_complete(
     tools: list[dict] | None = None,
     json_mode: bool = True,
     complete_fn: Callable[..., object] | None = None,
+    on_usage: Callable[[int, int], None] | None = None,
 ):
     call = complete_fn or complete
     kwargs: dict = {"api_key": api_key}
@@ -220,14 +236,18 @@ def _call_complete(
         kwargs["tools"] = tools
     _pace_background_request(settings.background.min_request_interval)
     try:
-        return call(config, messages, **kwargs)
+        response = call(config, messages, **kwargs)
     except Exception as exc:
         if fast and config.reasoning_effort and _is_reasoning_effort_error(exc):
             # 某些端点不接受推断出的低思考档位时，去掉该参数重试一次。
             config.reasoning_effort = ""
             _pace_background_request(settings.background.min_request_interval)
-            return call(config, messages, **kwargs)
-        raise
+            response = call(config, messages, **kwargs)
+        else:
+            raise
+    if on_usage is not None:
+        on_usage(*_extract_usage_tokens(response))
+    return response
 
 
 def _read_choice_text(response, *, dream: bool) -> str:
@@ -294,6 +314,7 @@ def ask_structured(
     max_tool_rounds: int = 3,
     complete_fn: Callable[..., object] | None = None,
     window_fn: Callable[[object, int], int] | None = None,
+    on_usage: Callable[[int, int], None] | None = None,
 ) -> _SchemaT:
     """执行后台结构化 JSON 调用；可选支持有限轮次的只读工具核实。"""
     config = replace(settings.llm, num_retries=0)
@@ -326,6 +347,7 @@ def ask_structured(
                 tools=active_tools,
                 json_mode=False,
                 complete_fn=complete_fn,
+                on_usage=on_usage,
             )
             calls = _extract_tool_calls(response)
             if not calls:
@@ -382,6 +404,7 @@ def ask_structured(
                 fast=fast,
                 json_mode=True,
                 complete_fn=complete_fn,
+                on_usage=on_usage,
             )
         assert response is not None
     else:
@@ -392,6 +415,7 @@ def ask_structured(
             api_key,
             fast=fast,
             complete_fn=complete_fn,
+            on_usage=on_usage,
         )
 
     text = _read_choice_text(response, dream=dream)
@@ -403,6 +427,7 @@ def ask_structured(
             api_key,
             fast=fast,
             complete_fn=complete_fn,
+            on_usage=on_usage,
         )
         text = _read_choice_text(response, dream=dream)
         if not text:
@@ -434,6 +459,7 @@ def ask_structured(
             api_key,
             fast=fast,
             complete_fn=complete_fn,
+            on_usage=on_usage,
         )
         repaired_text = _read_choice_text(repaired_response, dream=dream)
         if not repaired_text:

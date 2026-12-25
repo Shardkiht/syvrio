@@ -442,6 +442,7 @@ class ContextManager:
                 SUMMARY_MAX_CHARS,
                 chat=self.config,
                 input_budget=self.input_budget,
+                paths=getattr(self.sessions, "paths", None),
             )
         else:
             summary_text = self.summarizer.summarize(previous, source, SUMMARY_MAX_CHARS)

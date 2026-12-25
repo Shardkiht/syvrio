@@ -331,6 +331,11 @@ class ErrorMessage:
     THE_MEMORY_CHANGED_REFRESH_BEFORE_CORRECTING_IT = (
         "The memory changed. Refresh before correcting it."
     )
+    THE_MEMORY_CHANGED_REFRESH_BEFORE_DEPRECATING_IT = (
+        "The memory changed. Refresh before deprecating it."
+    )
+    CHECK_THE_MEMORY_CONTEXT = "Check the memory context."
+    CONFIRM_BEFORE_DEPRECATING_A_MEMORY = "Confirm before deprecating a memory."
     THE_MEMORY_ID_ALREADY_IDENTIFIES_A_DIFFERENT_FACT = (
         "The memory ID already identifies a different fact."
     )

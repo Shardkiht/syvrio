@@ -788,3 +788,49 @@ def test_background_ask_degrades_gracefully_when_search_fails_or_disabled(servic
         {"api_key": None, "response_format": {"type": "json_object"}},
         {"api_key": None, "response_format": {"type": "json_object"}},
     ]
+
+
+def test_background_ask_records_llm_usage(service, monkeypatch):
+    from types import SimpleNamespace
+
+    from syvrio.backend.infra.persistence.llm_usage import summarize_llm_usage
+    from syvrio.backend.modules.memory.background import model as model
+    from syvrio.backend.modules.memory.models import Title
+
+    calls = 0
+
+    def fake_complete(config, messages, **kwargs):
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content='{"title":"测试标题"}' if calls == 2 else ""),
+                )
+            ],
+            usage={"prompt_tokens": 120, "completion_tokens": 30},
+        )
+
+    service.initialize_files()
+    monkeypatch.setattr(model, "complete", fake_complete)
+    out = model.ask(service.config, "prompt", {"question": "hi"}, Title, paths=service.paths)
+    assert out.title == "测试标题"
+    assert calls == 2
+
+    summary = summarize_llm_usage(service.paths, range_name="all")
+    assert summary["total"] == {
+        "prompt_tokens": 240,
+        "completion_tokens": 60,
+        "total_tokens": 300,
+        "requests": 2,
+    }
+    assert summary["by_source"] == [
+        {
+            "source": "title",
+            "prompt_tokens": 240,
+            "completion_tokens": 60,
+            "total_tokens": 300,
+            "requests": 2,
+        }
+    ]

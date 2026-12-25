@@ -24,8 +24,11 @@ _EXPORTS = {
     "SwitchSessionHistoryResponse": ".api",
     "SwitchSessionResponse": ".api",
     "ToolCallInfo": ".api",
+    "format_session_markdown": ".export",
+    "markdown_download_headers": ".export",
     "open_session_query": ".service",
     "register_sessions_routes": ".api",
+    "safe_markdown_filename": ".export",
 }
 __all__ = sorted(_EXPORTS)
 
