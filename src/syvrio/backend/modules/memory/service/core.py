@@ -238,6 +238,7 @@ class MemoryService:
         draft: MemoryCorrection | MemoryDraft,
         *,
         session_scoped: bool = False,
+        preserve_source: bool | None = None,
         **source,
     ) -> Entry:
         with self.work.write():
@@ -269,6 +270,8 @@ class MemoryService:
                 source=origin,
                 preserve_source=(
                     preview.draft.text == target.text and preview.draft.context == target.context
+                    if preserve_source is None
+                    else preserve_source
                 ),
             )
 
@@ -289,10 +292,18 @@ class MemoryService:
                 )
             return self.apply(draft, changes, supersedes=entry_id, **source)[0]
 
-    def deprecate(self, entry_id: str, **source) -> Entry:
-        return self.apply(updates=[MemoryUpdate(id=entry_id, status=STATUS_DEPRECATED)], **source)[
-            0
-        ]
+    def deprecate(self, entry_id: str, *, expected_revision: int | None = None, **source) -> Entry:
+        with self.work.write():
+            if expected_revision is not None:
+                # 手动弃用要求目标仍有效，并核对调用方审阅过的修订，避免误弃用刚被改写的事实。
+                target = self.require_entry(entry_id)
+                if expected_revision != target.revision:
+                    raise MemoryRevisionConflict(
+                        ErrorMessage.THE_MEMORY_CHANGED_REFRESH_BEFORE_DEPRECATING_IT
+                    )
+            return self.apply(
+                updates=[MemoryUpdate(id=entry_id, status=STATUS_DEPRECATED)], **source
+            )[0]
 
     def transition_existing(self, previous_id: str, current_id: str, end: str, start: str) -> Entry:
         """两条事实均存在时，沿用状态变化的有效期和前序关系，保留各自来源。"""

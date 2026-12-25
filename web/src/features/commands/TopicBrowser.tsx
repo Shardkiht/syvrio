@@ -42,7 +42,7 @@ const DOCUMENT_TABS = [
   { key: 'soul', label: 'Soul' },
 ] as const;
 
-export function TopicBrowser({ initialTopics, initialTopic, initialView, readTopics, loading, loadError, onRetryTopics, onRun, onClose }: {
+export function TopicBrowser({ initialTopics, initialTopic, initialView, readTopics, loading, loadError, onRetryTopics, onRun, onOpenSource, onClose }: {
   initialTopics?: TopicListItem[];
   initialTopic?: string;
   initialView?: 'profile' | 'inferences';
@@ -51,6 +51,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   loadError?: string;
   onRetryTopics?: () => void;
   onRun: (line: string) => void | Promise<unknown>;
+  onOpenSource?: (sessionId: string, messageId: string) => void;
   onClose: () => void;
 }) {
   const [directoryOpened, setDirectoryOpened] = useState(initialTopic === undefined && initialView === undefined);
@@ -314,7 +315,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
           )}
           {topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
         </header>
-        <MemoryEntries key={subview.topic} topic={subview.topic} topics={topics ?? undefined} onChanged={refreshTopics} />
+        <MemoryEntries key={subview.topic} topic={subview.topic} topics={topics ?? undefined} onChanged={refreshTopics} onOpenSource={onOpenSource} />
       </div>}
       {editorVisible && editingRow && <div className="topics-view topics-editor-view">
         <header className="topics-editor-head">

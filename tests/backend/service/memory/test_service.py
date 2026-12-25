@@ -10,6 +10,7 @@ from syvrio.backend.modules.memory import (
     Candidate,
     ExtractionResult,
     MemoryContext,
+    MemoryCorrection,
     MemoryDraft,
     MemoryService,
     PendingItem,
@@ -395,3 +396,25 @@ def test_failed_multi_file_operations_restore_every_file_and_can_retry(
         assert svc.store.find(old.id).text == "更正文" and svc.pending() == [pending]
     else:
         assert svc.store.find(old.id).status == "deprecated" and svc.pending() == [pending]
+
+
+def test_context_edit_keeps_source_and_manual_deprecate_checks_revision(tmp_path):
+    from syvrio.backend.modules.memory.service.core import MemoryRevisionConflict
+
+    svc = make_service(tmp_path)
+    source = message_source(svc, "2026年1月在展厅参加活动。")
+    entry = svc.memorize(draft("参加活动", "events", location="旧地点"), **source)
+
+    edited = svc.correct(
+        entry.id,
+        MemoryCorrection(context={"location": "新地点"}, expected_revision=entry.revision),
+        preserve_source=True,
+    )
+    assert edited.context.location == "新地点"
+    assert (edited.source_session_id, edited.source_message_id) == (
+        source["session_id"],
+        source["message_id"],
+    )
+    with pytest.raises(MemoryRevisionConflict):
+        svc.deprecate(entry.id, expected_revision=entry.revision)
+    assert svc.deprecate(entry.id, expected_revision=edited.revision).status == "deprecated"

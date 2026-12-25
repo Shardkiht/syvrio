@@ -408,11 +408,65 @@ export interface ChatSearchHit {
   excerpt: string;
 }
 
+export interface MessageContextSnippet {
+  message_id: string;
+  role: string;
+  content: string;
+  at: string;
+}
+
+export interface MessageContextResponse {
+  title: string;
+  messages: MessageContextSnippet[];
+}
+
+export interface MemoryEmotion {
+  event?: string | null;
+  recollection?: string | null;
+  unspecified?: string | null;
+}
+/** 事实上下文；日期字符串自身保留 YYYY / YYYY-MM / YYYY-MM-DD 精度。 */
+export interface MemoryContext {
+  event_time?: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  location?: string | null;
+  emotion?: MemoryEmotion | null;
+}
+export interface MemorySource {
+  session_id: string;
+  message_id: string;
+}
 export interface MemoryRow {
   id: string; text: string; topic: string; revision: number;
+  timestamp?: string | null;
+  context?: MemoryContext | null;
+  supersedes?: string | null;
+  source?: MemorySource | null;
 }
 export interface MemoryPage {
   entries: MemoryRow[]; next: string | null;
+}
+/** 语义检索命中：与列表行同构，附带检索得分；mode 为当前检索器模式。 */
+export interface MemorySearchHit extends MemoryRow {
+  score: number;
+}
+export interface MemorySearchResponse {
+  hits: MemorySearchHit[]; mode: string;
+}
+export interface MemoryVersion {
+  commit_id: number; revision: number; topic: string; status: string; text: string;
+  timestamp: string; context: MemoryContext | null; supersedes: string | null; changed_at: string;
+}
+/** supersedes 演进链节点，按旧 -> 新排列；current 标记本次查看的条目。 */
+export interface MemoryChainNode {
+  id: string; topic: string; status: string; text: string; revision: number;
+  timestamp: string; supersedes: string | null; current: boolean;
+}
+export interface MemoryDetail {
+  id: string; topic: string; topic_title: string; text: string; revision: number; status: string;
+  timestamp: string; context: MemoryContext | null; supersedes: string | null; source: MemorySource | null;
+  versions: MemoryVersion[]; chain: MemoryChainNode[];
 }
 export interface DocumentCounts {
   confirmed_inferences: number;

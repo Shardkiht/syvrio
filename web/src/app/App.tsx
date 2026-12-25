@@ -746,6 +746,10 @@ export default function App() {
                   return list.topics;
                 }}
                 onRun={runCommand}
+                onOpenSource={(sessionId, messageId) => {
+                  closeDialog();
+                  pickSession(sessionId, messageId);
+                }}
                 onClose={closeDialog} />
             </Suspense>
           </DialogBoundary>

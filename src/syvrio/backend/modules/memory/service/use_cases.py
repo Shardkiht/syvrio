@@ -11,6 +11,7 @@ from syvrio.backend.modules.memory.models import (
     ImportDocument,
     ImportResult,
     InferenceReview,
+    MemoryContextPatch,
     MemoryCorrection,
     MemoryDraft,
     PendingSnapshot,
@@ -164,6 +165,33 @@ class MemoryUseCases:
         entry = self.service.require_entry(entry_id)
         return entry.model_dump(include={"id", "topic", "text", "revision"})
 
+    def memory_detail(self, entry_id: str) -> dict:
+        """Documents 详情：补齐上下文、状态、来源、版本历史（memory_versions）与 supersedes 演进链。"""
+        with self.service.work.read():
+            entry = self.service.require_entry(entry_id, include_deprecated=True)
+            versions = self.service.store.memory_history(entry_id)
+            chain = self.service.store.evolution_chain(entry_id)
+        context = entry.context
+        source = (
+            {"session_id": entry.source_session_id, "message_id": entry.source_message_id}
+            if entry.source_session_id and entry.source_message_id
+            else None
+        )
+        return {
+            "id": entry.id,
+            "topic": entry.topic,
+            "topic_title": entry.topic_title,
+            "text": entry.text,
+            "revision": entry.revision,
+            "status": entry.status,
+            "timestamp": entry.timestamp,
+            "context": context.model_dump(exclude_none=True) if context else None,
+            "supersedes": entry.supersedes,
+            "source": source,
+            "versions": versions,
+            "chain": chain,
+        }
+
     def add_memory(self, topic: str, text: str, request_id: str):
         return self.service.memorize(
             MemoryDraft(topic=topic, text=text), entry_id=f"mem-{request_id}"
@@ -180,6 +208,74 @@ class MemoryUseCases:
         if topic is not None:
             patch["topic"] = topic
         return self.service.correct(entry_id, MemoryCorrection(**patch))
+
+    def edit_memory_context(
+        self,
+        entry_id: str,
+        context: MemoryContextPatch | dict | None,
+        expected_revision: int,
+    ):
+        # 只补充或清除上下文时保留原始对话出处：来源属于事实本身，不随补充说明丢失。
+        return self.service.correct(
+            entry_id,
+            MemoryCorrection(context=context, expected_revision=expected_revision),
+            preserve_source=True,
+        )
+
+    def deprecate_memory(self, entry_id: str, expected_revision: int):
+        return self.service.deprecate(entry_id, expected_revision=expected_revision)
+
+    def search_memories(self, query: str, limit: int = 20, topic: str = "") -> dict:
+        """按已提交快照做混合检索；支持按主题过滤并用字面子串兜底，弃用事实不出现。"""
+        query = query.strip()
+        if not query:
+            raise ValueError(ErrorMessage.SEARCH_QUERY_CANNOT_BE_EMPTY)
+        topic_name = self.service.store.topic_name(topic) if topic.strip() else ""
+        snapshot = self.service.store.snapshot()
+        entries = snapshot.by_id
+        candidate_limit = max(limit * 4, 80) if topic_name else limit
+        matched: list[tuple[object, float]] = []
+        seen: set[str] = set()
+
+        for hit in self.service.retriever.search(query, candidate_limit, snapshot=snapshot):
+            record = entries.get(hit.id)
+            if record is None or (topic_name and record.topic != topic_name):
+                continue
+            seen.add(record.id)
+            matched.append((record, hit.score))
+            if len(matched) >= limit:
+                break
+
+        if len(matched) < limit:
+            needle = query.lower()
+            for record in snapshot.records:
+                if record.id in seen or (topic_name and record.topic != topic_name):
+                    continue
+                if needle in record.text.lower():
+                    seen.add(record.id)
+                    matched.append((record, 0.0))
+                    if len(matched) >= limit:
+                        break
+
+        links = self.service.store.entry_links({record.id for record, _ in matched})
+        hits = []
+        for record, score in matched:
+            context = record.context
+            meta = links.get(record.id, {})
+            hits.append(
+                {
+                    "id": record.id,
+                    "topic": record.topic,
+                    "text": record.text,
+                    "revision": record.revision,
+                    "timestamp": record.timestamp,
+                    "score": score,
+                    "context": context.model_dump(exclude_none=True) if context else None,
+                    "supersedes": meta.get("supersedes"),
+                    "source": meta.get("source"),
+                }
+            )
+        return {"hits": hits, "mode": self.service.retrieval_mode}
 
     def inference_sources(self, item_id: str) -> list[dict]:
         with self.service.work.read():

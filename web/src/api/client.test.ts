@@ -113,3 +113,26 @@ describe('chat client', () => {
     expect(result.cancelled).toBe(true);
   });
 });
+
+describe('memory client', () => {
+  it('sends confirmed context patches and deprecations, and scopes searches', async () => {
+    const fetch = vi.fn(async () => jsonResponse({ id: 'mem-1', revision: 2 }));
+    vi.stubGlobal('fetch', fetch);
+    await api.editMemoryContext('mem-1', { location: null }, 1);
+    expect(fetch).toHaveBeenLastCalledWith('/api/memories/mem-1/context', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ context: { location: null }, expected_revision: 1, confirmed: true }),
+    }));
+    await api.deprecateMemory('mem-1', 2);
+    expect(fetch).toHaveBeenLastCalledWith('/api/memories/mem-1/deprecate', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ expected_revision: 2, confirmed: true }),
+    }));
+    const { signal } = new AbortController();
+    await api.searchMemories('a b', 'notes', signal);
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/memories/search?q=a+b&topic=notes',
+      expect.objectContaining({ signal }),
+    );
+  });
+});

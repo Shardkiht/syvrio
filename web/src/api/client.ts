@@ -17,6 +17,7 @@ import type {
   ProviderActionRequest,
   ProviderListResponse,
   HistoryResponse,
+  MessageContextResponse,
   MessageDraft,
   ModelSearchResponse,
   ModelType,
@@ -25,10 +26,13 @@ import type {
   MaintenanceDecision,
   MaintenanceJob,
   MaintenancePage,
+  MemoryContext,
+  MemoryDetail,
   MemoryRow,
   PendingEvidence,
   PendingPageResponse,
   MemoryPage,
+  MemorySearchResponse,
   ChatSearchHit,
   SearchQuotaResponse,
   SearchRoutingRequest,
@@ -120,6 +124,33 @@ export const api = {
     jsonRequest<MemoryPage>('/api/memories?' + new URLSearchParams({ topic, q, after }), { signal, cache: 'no-store' }),
   memory: (id: string, signal: AbortSignal) =>
     jsonRequest<MemoryRow>(`/api/memories/${encodeURIComponent(id)}`, { signal, cache: 'no-store' }),
+  memoryDetail: (id: string, signal: AbortSignal) =>
+    jsonRequest<MemoryDetail>(`/api/memories/${encodeURIComponent(id)}/detail`, { signal, cache: 'no-store' }),
+  /** 上下文按补丁合并：只提交改动过的键，清空的值以 null 显式清除。 */
+  editMemoryContext: (id: string, context: MemoryContext, expectedRevision: number) =>
+    jsonRequest<{ id: string; revision: number; context: MemoryContext | null }>(
+      `/api/memories/${encodeURIComponent(id)}/context`,
+      {
+        method: 'PUT',
+        headers: jsonHeaders,
+        body: JSON.stringify({ context, expected_revision: expectedRevision, confirmed: true }),
+      },
+    ),
+  deprecateMemory: (id: string, expectedRevision: number) =>
+    jsonRequest<{ id: string; revision: number; status: string }>(
+      `/api/memories/${encodeURIComponent(id)}/deprecate`,
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ expected_revision: expectedRevision, confirmed: true }),
+      },
+    ),
+  /** 语义检索：q 不能为空白，topic 为空表示跨全部主题。 */
+  searchMemories: (q: string, topic: string, signal: AbortSignal) =>
+    jsonRequest<MemorySearchResponse>(
+      '/api/memories/search?' + new URLSearchParams({ q, topic }),
+      { signal, cache: 'no-store' },
+    ),
   addMemory: (topic: string, text: string, requestId: string) =>
     jsonRequest<{ id: string }>('/api/memories', { method: 'POST', headers: jsonHeaders,
       body: JSON.stringify({ topic, text, request_id: requestId, confirmed: true }) }),
@@ -179,6 +210,11 @@ export const api = {
     jsonRequest<{ sources: InferenceSource[] }>(`/api/inferences/${encodeURIComponent(id)}/sources`, { signal, cache: 'no-store' }),
   searchChats: (q: string, signal: AbortSignal) =>
     jsonRequest<{ results: ChatSearchHit[] }>('/api/sessions/search?' + new URLSearchParams({ q }), { signal, cache: 'no-store' }),
+  messageContext: (sessionId: string, messageId: string, signal: AbortSignal) =>
+    jsonRequest<MessageContextResponse>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/context`,
+      { signal, cache: 'no-store' },
+    ),
   toolResult: (sessionId: string, recordId: string, archived: boolean, signal: AbortSignal) =>
     jsonRequest<{ content: string }>(
       `/api/sessions/${encodeURIComponent(sessionId)}/tools/${encodeURIComponent(recordId)}${archived ? '?archived=true' : ''}`,

@@ -562,6 +562,107 @@ def test_memory_edit_conflict_reloads_only_the_active_entry(client, backend):
     assert client.get("/api/memories/missing").status_code == 404
 
 
+def test_memory_detail_context_edit_deprecate_and_semantic_search(client, backend):
+    added = client.post(
+        "/api/memories",
+        json=dict(
+            topic="notes",
+            text="Synthetic detail fact",
+            request_id=uuid4().hex,
+            confirmed=True,
+        ),
+    ).json()
+    url = "/api/memories/" + added["id"]
+
+    detail = client.get(url + "/detail")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert (body["text"], body["status"], body["context"], body["source"]) == (
+        "Synthetic detail fact",
+        "active",
+        None,
+        None,
+    )
+    assert body["revision"] == added["revision"]
+
+    context_url = url + "/context"
+    patch = {"location": "Synthetic Hall", "event_time": "2026-01"}
+    unconfirmed = {"context": patch, "expected_revision": body["revision"], "confirmed": False}
+    assert client.put(context_url, json=unconfirmed).status_code == 409
+    saved = client.put(context_url, json={**unconfirmed, "confirmed": True})
+    assert saved.status_code == 200 and saved.json()["context"] == patch
+    revision = saved.json()["revision"]
+    assert revision > body["revision"]
+
+    stale = client.put(
+        context_url,
+        json={
+            "context": {"location": "Other"},
+            "expected_revision": body["revision"],
+            "confirmed": True,
+        },
+    )
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "memory_changed"
+    invalid = client.put(
+        context_url,
+        json={
+            "context": {"event_time": "2026-13"},
+            "expected_revision": revision,
+            "confirmed": True,
+        },
+    )
+    assert invalid.status_code == 422
+
+    cleared = client.put(
+        context_url,
+        json={"context": {"location": None}, "expected_revision": revision, "confirmed": True},
+    )
+    assert cleared.status_code == 200 and cleared.json()["context"] == {"event_time": "2026-01"}
+    revision = cleared.json()["revision"]
+
+    # 语义检索按检索器排序，支持按 topic 过滤；弃用后的事实不再出现。
+    search = client.get("/api/memories/search", params={"q": "Synthetic detail", "topic": "notes"})
+    assert search.status_code == 200
+    payload = search.json()
+    assert payload["mode"] == "keyword"
+    assert [hit["id"] for hit in payload["hits"]] == [added["id"]]
+    assert payload["hits"][0]["context"] == {"event_time": "2026-01"}
+    assert client.get("/api/memories/search", params={"q": "  "}).status_code == 422
+
+    # 详情包含版本历史（memory_versions）与 supersedes 演进链。
+    detail_after_edits = client.get(url + "/detail").json()
+    assert len(detail_after_edits["versions"]) >= 3
+    assert [node["id"] for node in detail_after_edits["chain"]] == [added["id"]]
+    assert detail_after_edits["chain"][0]["current"] is True
+
+    deprecate_url = url + "/deprecate"
+    assert (
+        client.post(
+            deprecate_url, json={"expected_revision": revision, "confirmed": False}
+        ).status_code
+        == 409
+    )
+    stale_deprecate = client.post(
+        deprecate_url, json={"expected_revision": added["revision"], "confirmed": True}
+    )
+    assert stale_deprecate.status_code == 409
+    assert stale_deprecate.json()["error"]["code"] == "memory_changed"
+    retired = client.post(deprecate_url, json={"expected_revision": revision, "confirmed": True})
+    assert retired.status_code == 200 and retired.json()["status"] == "deprecated"
+
+    # 已弃用条目仍可查看详情与历史，但不能再次弃用，且不出现在语义检索中。
+    retired_detail = client.get(url + "/detail")
+    assert retired_detail.status_code == 200
+    assert retired_detail.json()["status"] == "deprecated"
+    assert (
+        client.post(
+            deprecate_url, json={"expected_revision": revision, "confirmed": True}
+        ).status_code
+        == 404
+    )
+    assert client.get("/api/memories/search", params={"q": "Synthetic detail"}).json()["hits"] == []
+
+
 def test_soul_document_api_requires_confirmation_and_hot_reloads(client, backend):
     from syvrio.backend.modules.memory import DEFAULT_PERSONA, SOUL_MAX_TOKENS
 

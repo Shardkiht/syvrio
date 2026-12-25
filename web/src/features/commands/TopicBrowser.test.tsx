@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import type { MemoryPage } from '../../types';
@@ -141,24 +141,33 @@ describe('TopicBrowser', () => {
     expect(onRetryTopics).toHaveBeenCalledOnce();
   });
 
-  it('searches all memory text and requests only the selected page', async () => {
+  it('pages the list by cursor and switches to semantic search once a query is typed', async () => {
     const read = vi.spyOn(api, 'memories').mockReset().mockResolvedValue({ ...reading, next: 'cursor' });
+    const search = vi.spyOn(api, 'searchMemories').mockReset().mockResolvedValue({
+      mode: 'keyword', hits: [{ ...reading.entries[1], score: 1 }],
+    });
     render(<TopicBrowser onRun={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'seed' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
-    expect(read).toHaveBeenLastCalledWith('', 'seed', 'cursor', expect.any(AbortSignal));
+    expect(read).toHaveBeenLastCalledWith('', '', 'cursor', expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-    expect(read).toHaveBeenLastCalledWith('', 'seed', '', expect.any(AbortSignal));
+    expect(read).toHaveBeenLastCalledWith('', '', '', expect.any(AbortSignal));
     expect(await screen.findByText('Keep **literal markers**.')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' seed ' } });
+    await waitFor(() => expect(search).toHaveBeenCalledWith('seed', '', expect.any(AbortSignal)));
+    expect(await screen.findByText('Keep **literal markers**.')).toBeTruthy();
+    // 语义检索没有游标：结果不再分页。
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
   });
 
   it('marks literal memory matches in the original text and keeps editing plain text', async () => {
     const text = '玻璃[A].É\n  玻璃[a].É <mark>玻璃[a].é</mark>';
-    vi.spyOn(api, 'memories').mockReset().mockResolvedValue({
-      next: null, entries: [{ ...reading.entries[0], text }],
+    vi.spyOn(api, 'memories').mockReset().mockResolvedValue({ next: null, entries: [] });
+    const search = vi.spyOn(api, 'searchMemories').mockReset().mockResolvedValue({
+      mode: 'hybrid', hits: [{ ...reading.entries[0], text, score: 0.5 }],
     });
     render(<TopicBrowser onRun={vi.fn()} initialTopic="" readTopics={vi.fn()} onClose={vi.fn()} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' 玻璃[a].É ' } });
+    await waitFor(() => expect(search).toHaveBeenCalledWith('玻璃[a].É', '', expect.any(AbortSignal)));
     const item = await screen.findByRole('listitem');
     const body = item.querySelector('p')!;
     expect(body.textContent).toBe(text);

@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, ApiError } from '../../api/client';
-import type { MemoryRow } from '../../types';
+import type { MemoryDetail, MemoryRow } from '../../types';
 import { MemoryEntries } from './MemoryEntries';
 
 const original: MemoryRow = { id: 'mem-example', topic: 'notes', text: 'Original text', revision: 1 };
@@ -94,4 +94,44 @@ it('blocks a stale save during refresh and cancels the read when its editor clos
   await act(async () => finish({ ...original, text: 'Obsolete response', revision: 2 }));
   expect(screen.queryByText('Obsolete response')).toBeNull();
   expect(screen.queryByLabelText('Memory text')).toBeNull();
+});
+
+it('searches semantically inside the topic and marks literal matches in the hits', async () => {
+  const list = vi.spyOn(api, 'memories').mockResolvedValue({ entries: [original], next: null });
+  const search = vi.spyOn(api, 'searchMemories').mockResolvedValue({
+    mode: 'hybrid',
+    hits: [{ id: 'mem-hit', topic: 'notes', text: 'A semantic neighbour', revision: 1, score: 0.7 }],
+  });
+  render(<MemoryEntries topic="notes" onChanged={vi.fn()} />);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' neighbour ' } });
+  await waitFor(() => expect(search).toHaveBeenCalledWith('neighbour', 'notes', expect.any(AbortSignal)));
+  const row = await screen.findByRole('listitem');
+  expect(row.querySelector('p')?.textContent).toBe('A semantic neighbour');
+  expect(row.querySelector('mark')?.textContent).toBe('neighbour');
+  // 列表请求不再携带查询词：有查询时完全走语义检索。
+  expect(list).toHaveBeenCalledWith('notes', '', '', expect.any(AbortSignal));
+  expect(screen.queryByText('Original text')).toBeNull();
+});
+
+it('keeps a deprecated memory in place until its details close', async () => {
+  const detail: MemoryDetail = {
+    id: original.id, topic: 'notes', topic_title: 'Notes', text: original.text, revision: 1, status: 'active',
+    timestamp: '2026-01-05T10:00:00+00:00', context: null, supersedes: null, source: null, versions: [], chain: [],
+  };
+  const list = vi.spyOn(api, 'memories').mockResolvedValue({ entries: [original], next: null });
+  vi.spyOn(api, 'memoryDetail')
+    .mockResolvedValueOnce(detail)
+    .mockResolvedValue({ ...detail, revision: 2, status: 'deprecated' });
+  vi.spyOn(api, 'deprecateMemory').mockResolvedValue({ id: original.id, revision: 2, status: 'deprecated' });
+  const onChanged = vi.fn();
+  render(<MemoryEntries topic="notes" onChanged={onChanged} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Details' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Deprecate' }));
+  fireEvent.click(button('Confirm deprecate'));
+  expect(await screen.findByText('Memory deprecated.')).toBeTruthy();
+  expect(list).toHaveBeenCalledOnce();
+  expect(onChanged).toHaveBeenCalledOnce();
+  fireEvent.click(button('Details'));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole('region', { name: 'Memory details' })).toBeNull();
 });
