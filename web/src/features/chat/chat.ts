@@ -67,12 +67,27 @@ export const initialChatState: ChatState = {
   error: null,
 };
 
-export function startTurn(state: ChatState, text: string, sessionId: string | null, savedId?: string, submissionId?: string): ChatState {
+export function startTurn(
+  state: ChatState,
+  text: string,
+  sessionId: string | null,
+  savedId?: string,
+  submissionId?: string,
+  attachments?: HistoryItem['attachments'],
+): ChatState {
   return {
     ...state,
     messages: [
       ...state.messages,
-      { id: nextId('u'), role: 'user', content: text, savedId, submissionId, at: new Date().toISOString() },
+      {
+        id: nextId('u'),
+        role: 'user',
+        content: text,
+        savedId,
+        submissionId,
+        at: new Date().toISOString(),
+        ...(attachments?.length ? { attachments } : {}),
+      },
       { id: nextId('a'), role: 'assistant', segments: [], streaming: true, interrupted: false },
     ],
     busy: true,
@@ -161,8 +176,33 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
     }
 
     case 'message_inserted': {
-      const completed = finishLive(base, (live) => ({ ...live, streaming: false }));
-      return { ...startTurn(completed, event.text || '', sessionId, event.message_id), turnId: base.turnId };
+      // 同一安全边界连续插入多条消息时，前一条刚创建的空流式占位尚无任何内容；
+      // 移除空占位避免在连续两条用户气泡之间留下空白助手行。
+      const index = liveIndex(base.messages);
+      let completed: ChatState;
+      if (index >= 0) {
+        const live = base.messages[index];
+        if (live.role === 'assistant' && live.segments.length === 0) {
+          const messages = [...base.messages];
+          messages.splice(index, 1);
+          completed = { ...base, messages, busy: false, turnId: null };
+        } else {
+          completed = finishLive(base, (item) => ({ ...item, streaming: false }));
+        }
+      } else {
+        completed = { ...base, busy: false, turnId: null };
+      }
+      return {
+        ...startTurn(
+          completed,
+          event.text || '',
+          sessionId,
+          event.message_id,
+          event.submission_id,
+          event.attachments ?? undefined,
+        ),
+        turnId: base.turnId,
+      };
     }
 
     case 'progress':

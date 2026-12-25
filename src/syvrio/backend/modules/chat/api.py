@@ -6,7 +6,7 @@ import asyncio
 import re
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
@@ -217,13 +217,20 @@ def register_agent_routes(
     def queue_state(request: Request):
         return directory.queue_state(view_key(request))
 
+    @app.post("/api/chat/queue/resume", tags=["chat"])
+    def resume_queued(request: Request):
+        return channel(request).scheduling.resume_queued()
+
     @app.patch("/api/chat/queue/{turn_id}", tags=["chat"])
     def update_queued(request: Request, turn_id: int, body: QueuedEditRequest):
         return channel(request).scheduling.update_queued(turn_id, body.message)
 
     @app.post("/api/chat/queue/{turn_id}/insert", status_code=204, tags=["chat"])
     async def promote_queued(request: Request, turn_id: int):
-        await asyncio.to_thread(channel(request).scheduling.promote_queued, turn_id)
+        outcome = await asyncio.to_thread(channel(request).scheduling.promote_queued, turn_id)
+        if outcome == "queued":
+            return JSONResponse({"status": "queued"}, status_code=202)
+        return Response(status_code=204)
 
     @app.delete("/api/chat/queue/{turn_id}", status_code=204, tags=["chat"])
     def remove_queued(request: Request, turn_id: int):
@@ -247,9 +254,12 @@ def register_agent_routes(
 
     @app.post("/api/chat/insert", status_code=204, tags=["web"])
     async def insert(request: Request, body: InsertRequest):
-        await asyncio.to_thread(
+        outcome = await asyncio.to_thread(
             channel(request).scheduling.insert, body.turn_id, body.session_id, body.message
         )
+        if outcome == "queued":
+            return JSONResponse({"status": "queued"}, status_code=202)
+        return Response(status_code=204)
 
     @app.post("/api/chat/cancel", response_model=CancelResponse, tags=["web"])
     async def cancel(request: Request, body: CancelRequest):

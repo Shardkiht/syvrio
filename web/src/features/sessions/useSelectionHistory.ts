@@ -112,6 +112,27 @@ export function useSelectionHistory(
     }
   }, [chat, onRefresh, remember, update, version]);
 
+  const fetchHistorySnapshot = useCallback(async (id: string | null, reason: 'refresh' | 'stream-ended' = 'refresh') => {
+    if (!id || chat.current.sessionId !== id || (chat.current.busy && reason !== 'stream-ended')) return null;
+    const request = ++refreshSequence.current;
+    const selection = version.current;
+    try {
+      const data = await api.history(id);
+      return {
+        commit: () => {
+          if (request === refreshSequence.current && selection === version.current && chat.current.sessionId === id && data.session_id === id) {
+            update(() => remember(data));
+            onRefresh();
+            return true;
+          }
+          return false;
+        },
+      };
+    } catch {
+      return null;
+    }
+  }, [chat, onRefresh, remember, update, version]);
+
   const loadSelectionHistory = useCallback((id: string) => {
     const revision = version.current;
     const current = () => revision === version.current && chat.current.sessionId === id;
@@ -133,7 +154,7 @@ export function useSelectionHistory(
   }, [chat, history, remember, setRetry, update, version]);
   selfRef.current = loadSelectionHistory;
 
-  return { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory, reloadHistory, invalidateHistoryRefresh, committedKey, blankDraftId,
+  return { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory, reloadHistory, fetchHistorySnapshot, invalidateHistoryRefresh, committedKey, blankDraftId,
     cachedSelection: preview ? Boolean(preview.source) : committedCacheHit.current,
     loadingHistory: preview ? preview.chat.sessionId !== null && !preview.source : reading && history.current !== null };
 }

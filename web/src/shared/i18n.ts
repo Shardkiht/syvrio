@@ -165,6 +165,7 @@ const ZH: Record<string, string> = {
   'Single client': '单客户端',
   'yes — one Vault writer at a time': '是 — 同一时间仅一个 Vault 写入者',
   'Local-first personal AI agent with persistent memory': '本地优先、具有持久记忆的个人 AI 助手',
+  'Transparent, governable personal AI memory and chat': '透明、可治理的个人 AI 记忆与对话系统',
   'Service healthy': '服务正常',
   Application: '应用信息',
   Author: '作者',

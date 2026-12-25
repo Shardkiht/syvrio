@@ -13,6 +13,10 @@ export type Delivery = {
   error?: string;
   reconnect?: boolean;
   receipt?: TurnReceipt;
+  /** 正在等待当前回合安全边界注入的乐观插队消息。 */
+  inserting?: boolean;
+  /** 停止生成后正在平滑回落到下方排队条的过渡态。 */
+  returning?: boolean;
 };
 
 const key = 'syvrio.outbox.v1';

@@ -59,4 +59,32 @@ describe('QueuedStrip', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(editor.value).toBe('Edited');
   });
+
+  it('allows manually sending individual or all queued items when paused and idle', async () => {
+    const onInsert = vi.fn().mockResolvedValue(undefined);
+    const onResume = vi.fn().mockResolvedValue(undefined);
+    render(
+      <QueuedStrip
+        items={[
+          { turnId: 31, text: 'Paused one' },
+          { turnId: 32, text: 'Paused with file', hasAttachments: true },
+        ]}
+        paused
+        busy={false}
+        onInsert={onInsert}
+        onResume={onResume}
+      />,
+    );
+
+    const sendFirst = screen.getByLabelText('Send queued message 1 now') as HTMLButtonElement;
+    const sendSecond = screen.getByLabelText('Send queued message 2 now') as HTMLButtonElement;
+    expect(sendFirst.disabled).toBe(false);
+    expect(sendSecond.disabled).toBe(false);
+
+    fireEvent.click(sendSecond);
+    await waitFor(() => expect(onInsert).toHaveBeenCalledWith(32));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
+    await waitFor(() => expect(onResume).toHaveBeenCalledOnce());
+  });
 });

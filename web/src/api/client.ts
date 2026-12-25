@@ -369,13 +369,14 @@ export const api = {
     return version ? { ...data, history_version: version } : data;
   },
 
-  insertMessage: async (turnId: number, sessionId: string | null, message: string) => {
+  insertMessage: async (turnId: number, sessionId: string | null, message: string): Promise<'inserted' | 'queued'> => {
     const response = await fetchChecked('/api/chat/insert', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({ turn_id: turnId, session_id: sessionId, message }),
     });
     if (!response.ok) throw await readError(response);
+    return response.status === 202 ? 'queued' : 'inserted';
   },
 
   cancelTurn: (turnId: number) =>
@@ -488,9 +489,13 @@ export async function updateQueuedTurn(id: number, message: string): Promise<Tur
     body: JSON.stringify({ message }),
   });
 }
-export async function promoteQueuedTurn(id: number) {
+export async function promoteQueuedTurn(id: number): Promise<'inserted' | 'queued'> {
   const response = await fetchChecked(`/api/chat/queue/${id}/insert`, { method: 'POST' });
   if (!response.ok) throw await readError(response);
+  return response.status === 202 ? 'queued' : 'inserted';
+}
+export async function resumeQueuedTurns(): Promise<QueueState> {
+  return jsonRequest<QueueState>('/api/chat/queue/resume', { method: 'POST' });
 }
 export async function removeQueuedTurn(id: number) {
   const response = await fetchChecked(`/api/chat/queue/${id}`, { method: 'DELETE' });

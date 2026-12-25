@@ -152,6 +152,7 @@ export default function App() {
     removeQueued,
     editQueued,
     promoteQueued,
+    resumeQueued,
     undoDraft,
     undoing,
     actOnLastMessage,
@@ -635,6 +636,7 @@ export default function App() {
                 onRemoveQueued={removeQueued}
                 onEditQueued={editQueued}
                 onPromoteQueued={promoteQueued}
+                onResumeQueued={resumeQueued}
                 undoDraft={preview ? undefined : undoDraft}
                 onUndoDraftApplied={undoDraftApplied}
                 onStop={stopReply}

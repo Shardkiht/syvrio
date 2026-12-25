@@ -90,3 +90,4 @@ class ModelOption:
     label: str
     current: bool = False
     recent: bool = False
+    provider_label: str = ""

@@ -19,6 +19,9 @@ from syvrio.backend.modules.chat.models import (
     AgentReply,
     CompactionPhase,
     ContextPlan,
+    ExtraTurnInput,
+    InsertionRequest,
+    MessageAttachment,
     ThinkingUpdate,
     ToolOutcome,
 )
@@ -203,6 +206,7 @@ def run_turn(
     settings: TurnSettings,
     replace_message_id: str | None = None,
     delivery: tuple[str, int] | None = None,
+    extra_inputs: list[ExtraTurnInput] | None = None,
 ) -> AgentReply:
     model, context, recall_queries = settings.model, settings.context, settings.recall_queries
     config = context.config
@@ -232,12 +236,77 @@ def run_turn(
         # 立即上报本条用户消息 ID；生成期间 /undo 用它精确撤销当前回合。
         on_user_message(message_id)
 
+    additional_inputs: list[dict] = []
+    additional_plain: dict[int, str] = {}
+    recall_parts: list[str] = [text] if text else []
+    extra_paths: list = []
+    has_extra_attachments = False
+    if extra_inputs:
+        for extra in extra_inputs:
+            extra_text = redact_secrets(extra.text.strip())
+            extra_att: AttachmentBatch | None = extra.attachments
+            if not extra_text and not (extra_att and extra_att.files):
+                continue
+            extra_id = new_message_id()
+            extra_record: dict = {
+                "type": "message",
+                "id": extra_id,
+                "turn_root": message_id,
+                "role": "user",
+                "content": extra_text,
+            }
+            if extra_att:
+                has_extra_attachments = True
+                extra_record["attachments"] = [asdict(item) for item in extra_att.files]
+            with extra_att.sending(runtime.service.paths) if extra_att else nullcontext():
+                with runtime.service.work.write():
+                    if extra.delivery is not None:
+                        runtime.sessions.append_delivery(session, extra_record, *extra.delivery)
+                    else:
+                        runtime.sessions.append(session, extra_record)
+            if extra.on_saved is not None:
+                extra.on_saved(extra_id)
+            if on_inserted is not None:
+                if extra_att and extra_att.files:
+                    files = [
+                        MessageAttachment.model_validate(item, from_attributes=True)
+                        for item in extra_att.files
+                    ]
+                    try:
+                        on_inserted(extra_id, extra_text, attachments=files)  # type: ignore[call-arg]
+                    except TypeError:
+                        on_inserted(extra_id, extra_text)
+                else:
+                    on_inserted(extra_id, extra_text)
+            extra_at = next(
+                (
+                    item.get("at")
+                    for item in reversed(session.records)
+                    if item.get("id") == extra_id and item.get("at")
+                ),
+                None,
+            )
+            extra_plain = format_user_content(extra_text, extra_at)
+            extra_content = format_user_content(
+                extra_att.model_content(extra_text) if extra_att else extra_text, extra_at
+            )
+            additional_inputs.append({"role": "user", "content": extra_content})
+            if isinstance(extra_content, list):
+                additional_plain[id(extra_content)] = extra_plain
+            if extra_text:
+                recall_parts.append(extra_text)
+            if extra_att:
+                extra_paths.extend(extra_att.documents())
+            elif runtime.allow_local_paths and extra_text:
+                extra_paths.extend(document_paths(extra_text))
+
     progress("Preparing context")
     recall_events: list[str] = []
     started = time.monotonic()
     latency.event("recall.started")
+    recall_query_text = "\n\n".join(recall_parts) if recall_parts else text
     memory_context = auto_recall(
-        runtime.service, session, text, config, recall_queries, recall_events.append
+        runtime.service, session, recall_query_text, config, recall_queries, recall_events.append
     )
     latency.event("recall.finished", elapsed_ms=elapsed_ms(started))
     if cancel is not None and cancel.is_set():
@@ -251,6 +320,8 @@ def run_turn(
         if runtime.allow_local_paths
         else []
     )
+    if extra_paths:
+        paths = list(dict.fromkeys([*paths, *extra_paths]))
     evidence = RecallContext(runtime.service, session_id=session.id)
     session_entries = runtime.service.session_entries(session.id)
     if session_entries:
@@ -292,7 +363,6 @@ def run_turn(
     current_input = format_user_content(
         attachments.model_content(text) if attachments else text, current_at
     )
-    additional_inputs: list[dict] = []
 
     def _strip_cached_images(content: str | list[dict]) -> str:
         if isinstance(content, str):
@@ -315,7 +385,7 @@ def run_turn(
             active_plan=active_plan,
             additional_inputs=additional_inputs,
         )
-        if prepared is not active_plan or attachments:
+        if prepared is not active_plan or attachments or has_extra_attachments:
             runtime.last_plan = prepared
             if any(isinstance(msg.get("content"), list) for msg in prepared.messages):
                 # 保留用户原文，避免缓存当前或历史图片字节。
@@ -324,7 +394,9 @@ def run_turn(
                         **msg,
                         "content": user_text
                         if msg["content"] is current_input
-                        else _strip_cached_images(msg["content"]),
+                        else additional_plain.get(
+                            id(msg["content"]), _strip_cached_images(msg["content"])
+                        ),
                     }
                     if isinstance(msg.get("content"), list)
                     else msg
@@ -414,39 +486,81 @@ def run_turn(
 
     def apply_insertion() -> bool:
         nonlocal text, tools
-        pending = insertion.pending if insertion is not None else None
-        if pending is None or (cancel is not None and cancel.is_set()):
+        if insertion is None:
             return False
-        supplement = redact_secrets(pending.text)
-        candidate = {"role": "user", "content": supplement}
-        # 每次输入只授权访问该次输入提供的文件路径。
-        next_tools = build_tools(
-            runtime.service,
-            session,
-            config=app_config,
-            timeout=config.tool_timeout,
-            file_paths=document_paths(supplement) if runtime.allow_local_paths else [],
-            evidence=evidence,
-            llm_config=settings.llm_config,
-        )
-        next_schemas = next_tools.schemas() if steps < config.max_tool_steps else []
-        if not context.fits_input([*plan.messages, candidate], next_schemas):
-            insertion.settle()
+        # 若回合已收到取消信号，保留待插队请求交由外层统一退回暂停队列，不在此直接拒绝。
+        if cancel is not None and cancel.is_set():
             return False
-        text = supplement
-        message = runtime.sessions.append(
-            session,
-            {"type": "message", "id": new_message_id(), "turn_root": message_id, **candidate},
-        )
-        stamped = _message_from_record(message)
-        additional_inputs.append(stamped)
-        plan.messages.append(stamped)
-        insertion.settle(applied=True)
-        if on_inserted is not None:
-            on_inserted(message["id"], text)
-        evidence.invalidate(new_message=True)
-        tools = next_tools
-        return True
+        pending_items = insertion.take_pending()
+        if not pending_items:
+            return False
+
+        accepted: list[tuple[InsertionRequest, str]] = []
+        rejected: list[InsertionRequest] = []
+        collected_paths: list = []
+        preview_messages: list[dict] = list(plan.messages)
+        next_tools = tools
+
+        try:
+            for item in pending_items:
+                supplement = redact_secrets(item.text)
+                candidate = {"role": "user", "content": supplement}
+                item_paths = document_paths(supplement) if runtime.allow_local_paths else []
+                merged_paths = list(dict.fromkeys([*collected_paths, *item_paths]))
+                # 每次输入只授权访问该批插入提供的文件路径；同一边界的多条补充按顺序共同校验上下文预算。
+                candidate_tools = build_tools(
+                    runtime.service,
+                    session,
+                    config=app_config,
+                    timeout=config.tool_timeout,
+                    file_paths=merged_paths,
+                    evidence=evidence,
+                    llm_config=settings.llm_config,
+                )
+                next_schemas = candidate_tools.schemas() if steps < config.max_tool_steps else []
+                if not context.fits_input([*preview_messages, candidate], next_schemas):
+                    rejected.append(item)
+                    continue
+                accepted.append((item, supplement))
+                collected_paths = merged_paths
+                preview_messages.append(candidate)
+                next_tools = candidate_tools
+
+            for item in rejected:
+                item.applied = False
+                item.finished.set()
+
+            if not accepted:
+                return False
+
+            for item, supplement in accepted:
+                message = runtime.sessions.append(
+                    session,
+                    {
+                        "type": "message",
+                        "id": new_message_id(),
+                        "turn_root": message_id,
+                        "role": "user",
+                        "content": supplement,
+                    },
+                )
+                stamped = _message_from_record(message)
+                additional_inputs.append(stamped)
+                plan.messages.append(stamped)
+                item.applied = True
+                item.finished.set()
+                if on_inserted is not None:
+                    on_inserted(message["id"], supplement)
+
+            text = "\n\n".join(supplement for _, supplement in accepted)
+            evidence.invalidate(new_message=True)
+            tools = next_tools
+            return True
+        finally:
+            for item in pending_items:
+                if not item.finished.is_set():
+                    item.applied = False
+                    item.finished.set()
 
     while steps < config.max_tool_steps:
         progress("Waiting for model")

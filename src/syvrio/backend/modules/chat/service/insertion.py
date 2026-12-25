@@ -13,11 +13,11 @@ class TurnInsertion:
     def __init__(self) -> None:
         self._lock = Lock()
         self._accepting = False
-        self._pending: InsertionRequest | None = None
+        self._pending: list[InsertionRequest] = []
 
     @contextmanager
     def accepting(self) -> Iterator[None]:
-        """覆盖模型生成和工具批次执行期间，允许暂存一条补充消息。"""
+        """覆盖模型生成和工具批次执行期间，允许按顺序暂存多条补充消息。"""
         with self._lock:
             self._accepting = True
         try:
@@ -26,21 +26,30 @@ class TurnInsertion:
             with self._lock:
                 self._accepting = False
 
-    def offer(self, text: str) -> InsertionRequest | None:
+    def offer(self, text: str, *, queued_turn_id: int | None = None) -> InsertionRequest | None:
         with self._lock:
-            if not self._accepting or self._pending is not None:
+            if not self._accepting:
                 return None
-            self._pending = InsertionRequest(text)
-            return self._pending
+            request = InsertionRequest(text, queued_turn_id=queued_turn_id)
+            self._pending.append(request)
+            return request
+
+    def take_pending(self) -> list[InsertionRequest]:
+        """原子取出并清空当前已暂存的全部补充请求（保持到达顺序）。"""
+        with self._lock:
+            items = list(self._pending)
+            self._pending.clear()
+            return items
 
     @property
     def pending(self) -> InsertionRequest | None:
         with self._lock:
-            return self._pending
+            return self._pending[0] if self._pending else None
 
     def settle(self, *, applied: bool = False) -> None:
         with self._lock:
-            if self._pending is not None:
-                self._pending.applied = applied
-                self._pending.finished.set()
-                self._pending = None
+            items = list(self._pending)
+            self._pending.clear()
+        for item in items:
+            item.applied = applied
+            item.finished.set()

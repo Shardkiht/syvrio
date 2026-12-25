@@ -38,6 +38,7 @@ export const Composer = memo(function Composer({
   onRemoveQueued,
   onEditQueued,
   onPromoteQueued,
+  onResumeQueued,
   undoDraft,
   onUndoDraftApplied,
   onStop,
@@ -68,6 +69,7 @@ export const Composer = memo(function Composer({
   onRemoveQueued?: (turnId: number) => Promise<void>;
   onEditQueued?: (turnId: number, text: string) => Promise<void>;
   onPromoteQueued?: (turnId: number) => Promise<void>;
+  onResumeQueued?: () => Promise<void>;
   undoDraft?: string;
   onUndoDraftApplied?: () => void;
   onStop: () => void;
@@ -98,7 +100,6 @@ export const Composer = memo(function Composer({
   const [fileError, setFileError] = useState('');
   const localPicker = useRef<HTMLInputElement>(null);
   const picker = pickerRef ?? localPicker;
-  const [inserting, setInserting] = useState<string | null>(null);
   const deferredSend = useRef(false);
   const [waitingToSend, setWaitingToSend] = useState(false);
   const [index, setIndex] = useState(-1);
@@ -211,7 +212,6 @@ export const Composer = memo(function Composer({
         return;
       }
     }
-    if (text && text === inserting) return;
     if (checkingSelection && !canOpenDuringSelection(text)) {
       if (!onSendAfterSelection || isCommandLine(text)) return;
       deferredSend.current = true;
@@ -247,13 +247,12 @@ export const Composer = memo(function Composer({
       return;
     }
     const text = value.trim();
-    if (!text || isCommandLine(text) || inserting !== null || !onInsert) return;
-    setInserting(text);
-    try {
-      if (await onInsert(text)) setValue((draft) => draft.trim() === text ? '' : draft);
-    } finally {
-      setInserting(null);
-    }
+    if (!text || isCommandLine(text) || !onInsert) return;
+    // 立即清空输入框并交由外层乐观展示到对话流；允许在等待安全边界期间连续插入多条。
+    setValue('');
+    drafts?.delete(sessionId);
+    const ok = await onInsert(text);
+    if (!ok) setValue((draft) => (draft === '' ? text : draft));
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -317,7 +316,7 @@ export const Composer = memo(function Composer({
       || (busy
         ? (commandDraft
           ? (checkingSelection && !canOpenDuringSelection(value))
-          : (checkingSelection || (Boolean(value.trim()) && inserting === value.trim())))
+          : checkingSelection)
         : (checkingSelection && !canOpenDuringSelection(value) && (!onSendAfterSelection || commandDraft))));
   const primaryLabel = showStop
     ? (stopping ? 'Stopping' : 'Stop')
@@ -342,6 +341,7 @@ export const Composer = memo(function Composer({
         onEdit={onEditQueued}
         onInsert={onPromoteQueued}
         onRemove={onRemoveQueued}
+        onResume={onResumeQueued}
       />
       {files.length > 0 && (
         <ul className="attachment-list" aria-label="Attachments">

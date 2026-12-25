@@ -827,9 +827,9 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
             "first",
             "other session",
             "supplement",
-            "second",
             "third",
         ]
+        assert owner._sessions.load_snapshot(sid).user_texts()[-2:] == ["second", "third"]
         assert list(bob.events(first["turn_id"]))[0]["seq"] == 1
 
         async def pilot():
@@ -841,9 +841,9 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
                 await pilot.press("enter")
                 for _ in range(80):
                     await pilot.pause(0.05)
-                    if ui.query_one("#input", Input).value == "third":
+                    if ui.query_one("#input", Input).value == "second\n\nthird":
                         break
-                assert ui.query_one("#input", Input).value == "third"
+                assert ui.query_one("#input", Input).value == "second\n\nthird"
                 ui.query_one("#input", Input).value = "/import"
                 await pilot.press("enter")
                 from syvrio.clients.tui.screens.attachments import AttachmentScreen
@@ -872,7 +872,6 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
         assert [r["content"] for r in history["items"] if r["role"] == "user"] == [
             "first",
             "supplement",
-            "second",
         ]
     finally:
         model.release.set()

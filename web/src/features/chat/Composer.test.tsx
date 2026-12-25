@@ -308,12 +308,13 @@ describe('Composer model and thinking controls', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows recent models in a fully expanded menu and opens Settings via More models…', async () => {
+  it('shows recent models grouped by provider and opens Settings via More models…', async () => {
     const searchModels = vi.spyOn(api, 'searchModels').mockResolvedValue({
       items: [
-        { provider: 'openai', model: 'gpt-5', label: 'openai/gpt-5', current: true, recent: true },
-        { provider: 'deepseek', model: 'deepseek-chat', label: 'deepseek/deepseek-chat', current: false, recent: true },
-        { provider: 'openai', model: 'gpt-4o', label: 'openai/gpt-4o', current: false, recent: false },
+        { provider: 'openai', provider_label: 'OpenAI', model: 'gpt-5', label: 'openai/gpt-5', current: true, recent: true },
+        { provider: 'deepseek', provider_label: 'DeepSeek', model: 'deepseek-chat', label: 'DeepSeek · deepseek-chat', current: false, recent: true },
+        { provider: 'openai', provider_label: 'OpenAI', model: 'gpt-5-mini', label: 'OpenAI · gpt-5-mini', current: false, recent: true },
+        { provider: 'openai', provider_label: 'OpenAI', model: 'gpt-4o', label: 'OpenAI · gpt-4o', current: false, recent: false },
       ],
       unavailable_providers: [],
     });
@@ -346,16 +347,23 @@ describe('Composer model and thinking controls', () => {
     fireEvent.click(modelBtn);
     const menu = await screen.findByTestId('composer-model-menu');
     expect(searchModels).toHaveBeenCalledOnce();
-    expect(menu.textContent).toContain('deepseek/deepseek-chat');
+    const groupLabels = Array.from(menu.querySelectorAll('.composer-model-group-label')).map((el) => el.textContent);
+    expect(groupLabels).toEqual(['OpenAI', 'DeepSeek']);
+    const openaiGroup = menu.querySelectorAll('.composer-model-group')[0];
+    expect(Array.from(openaiGroup.querySelectorAll('button')).map((el) => el.textContent)).toEqual(['gpt-5', 'gpt-5-mini']);
+    expect(menu.textContent).toContain('deepseek-chat');
+    expect(menu.textContent).not.toContain('OpenAI ·');
     expect(menu.textContent).not.toContain('gpt-4o');
     const styles = readFileSync(resolve(process.cwd(), 'src/app/styles/composer.css'), 'utf8');
     expect(styles).toContain('max-block-size: none');
     expect(styles).toContain('overflow-y: visible');
     expect(styles).toContain('inline-size: max-content');
     expect(styles).toContain('white-space: nowrap');
+    // 手机端 fixed 定位必须覆盖 inset-block-end，不能沿用 absolute 的 calc(100% + 10px) 飞出视口。
+    expect(styles).toContain('inset-block-end: var(--composer-model-bottom');
     expect(menu.querySelector('.composer-popover-check')).toBeNull();
 
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'deepseek/deepseek-chat' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'DeepSeek · deepseek-chat' }));
     await waitFor(() => expect(onSettingsChanged).toHaveBeenCalledOnce());
     expect(modelBtn.textContent).toBe('deepseek-chat');
     expect(screen.queryByRole('status')).toBeNull();

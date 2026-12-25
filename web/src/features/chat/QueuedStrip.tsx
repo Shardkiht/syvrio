@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { describeError } from '../../shared/errors';
+import { SurfacePresence } from '../../shared/SurfacePresence';
 
 export interface QueuedMessage {
   turnId: number;
@@ -15,6 +16,7 @@ interface QueuedStripProps {
   onEdit?: (turnId: number, text: string) => Promise<void>;
   onInsert?: (turnId: number) => Promise<void>;
   onRemove?: (turnId: number) => Promise<void>;
+  onResume?: () => Promise<void>;
 }
 
 /** 输入框上方的排队消息轻量卡片条：支持就地编辑、一键安全边界插队与撤回。 */
@@ -26,12 +28,27 @@ export function QueuedStrip({
   onEdit,
   onInsert,
   onRemove,
+  onResume,
 }: QueuedStripProps) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<{ id: number; action: 'save' | 'insert' | 'remove' } | null>(null);
+  const [resuming, setResuming] = useState(false);
   const [error, setError] = useState<{ id: number; message: string } | null>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  // 仅在队列已展开后追加的新项才播放单行撑开动画；0→N 首次展开由外层统一过渡，避免双重挤压。
+  const seenIdsRef = useRef<Set<number>>(new Set());
+  const wasOpenRef = useRef(false);
+  const enteringIds = new Set<number>();
+  if (wasOpenRef.current) {
+    for (const item of items) {
+      if (!seenIdsRef.current.has(item.turnId)) enteringIds.add(item.turnId);
+    }
+  }
+  useEffect(() => {
+    wasOpenRef.current = items.length > 0;
+    seenIdsRef.current = new Set(items.map((item) => item.turnId));
+  }, [items]);
 
   useEffect(() => {
     if (editingId !== null && !items.some((item) => item.turnId === editingId)) {
@@ -49,8 +66,6 @@ export function QueuedStrip({
       }
     }
   }, [editingId]);
-
-  if (items.length === 0) return null;
 
   const beginEdit = (item: QueuedMessage) => {
     setError(null);
@@ -116,102 +131,149 @@ export function QueuedStrip({
     }
   };
 
+  const triggerResume = async () => {
+    if (!onResume || resuming) return;
+    setResuming(true);
+    try {
+      await onResume();
+    } finally {
+      setResuming(false);
+    }
+  };
+
   return (
-    <section className="web-send-queue" aria-label="Send queue">
-      <div className="web-send-queue-head" role="status">
-        {items.length} queued{paused ? ' · paused until you send again' : ''}
-      </div>
-      <ol>
-        {items.map((item, index) => {
-          const isEditing = editingId === item.turnId;
-          const itemPending = pending?.id === item.turnId ? pending.action : null;
-          const locked = disabled || itemPending !== null;
-          const itemError = error?.id === item.turnId ? error.message : null;
-          const canInsert = busy && !item.hasAttachments && !locked && Boolean(onInsert);
-          const insertTitle = item.hasAttachments
-            ? 'Queued messages with attachments cannot be inserted mid-turn'
-            : !busy
-              ? 'Insert is available while a reply is running'
-              : 'Insert at the next safe boundary (like Ctrl+Enter)';
-          return (
-            <li key={item.turnId} className={`queued-card${isEditing ? ' is-editing' : ''}`} data-testid={`queued-item-${index + 1}`}>
-              <span className="queued-index" aria-hidden="true">{index + 1}</span>
-              <div className="queued-body">
-                {isEditing ? (
-                  <div className="queued-editor">
-                    <textarea
-                      ref={editorRef}
-                      rows={2}
-                      value={draft}
-                      disabled={locked}
-                      aria-label={`Edit queued message ${index + 1}`}
-                      onChange={(event) => setDraft(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                          event.preventDefault();
-                          cancelEdit();
-                        } else if (event.key === 'Enter' && !event.shiftKey) {
-                          event.preventDefault();
-                          void saveEdit(item);
-                        }
-                      }}
-                    />
-                    <div className="queued-editor-actions">
-                      <button type="button" className="queued-save" disabled={locked || !draft.trim()}
-                        onClick={() => void saveEdit(item)}>
-                        {itemPending === 'save' ? 'Saving…' : 'Save'}
-                      </button>
-                      <button type="button" disabled={locked} onClick={cancelEdit}>Cancel</button>
-                    </div>
-                  </div>
-                ) : (
-                  <span className="queued-text" title={item.text || (item.hasAttachments ? 'Attachment' : '')}>
-                    {item.text || (item.hasAttachments ? 'Attachment' : '')}
-                  </span>
-                )}
-                {itemError && <div className="queued-error" role="alert">{itemError}</div>}
-              </div>
-              {!isEditing && (
-                <div className="queued-actions">
-                  {onInsert && (
-                    <button
-                      type="button"
-                      className="queued-action queued-insert"
-                      disabled={!canInsert}
-                      title={insertTitle}
-                      aria-label={`Insert queued message ${index + 1} now`}
-                      onClick={() => void triggerInsert(item)}
-                    >
-                      {itemPending === 'insert' ? 'Inserting…' : 'Insert now'}
-                    </button>
-                  )}
-                  {onEdit && (
-                    <button
-                      type="button"
-                      className="queued-action"
-                      disabled={locked}
-                      aria-label={`Edit queued message ${index + 1}`}
-                      onClick={() => beginEdit(item)}
-                    >
-                      Edit
-                    </button>
-                  )}
+    <SurfacePresence>
+      {items.length > 0 ? (
+        <section key="send-queue" className="web-send-queue" aria-label="Send queue">
+          <div className="web-send-queue-clip">
+            <div className="web-send-queue-body">
+              <div className="web-send-queue-head">
+                <span role="status">
+                  {items.length} queued{paused ? ' · paused until you send again' : ''}
+                </span>
+                {paused && !busy && onResume && (
                   <button
                     type="button"
-                    className="queued-action queued-remove"
-                    disabled={locked}
-                    aria-label={`Remove queued message ${index + 1}`}
-                    title="Remove from queue"
-                    onClick={() => void triggerRemove(item)}
+                    className="queued-resume"
+                    disabled={disabled || resuming}
+                    onClick={() => void triggerResume()}
                   >
-                    {itemPending === 'remove' ? '…' : '×'}
+                    {resuming ? 'Sending…' : 'Send queued'}
                   </button>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </section>
+                )}
+              </div>
+              <ol>
+                {items.map((item, index) => {
+                  const isEditing = editingId === item.turnId;
+                  const itemPending = pending?.id === item.turnId ? pending.action : null;
+                  const locked = disabled || resuming || itemPending !== null;
+                  const itemError = error?.id === item.turnId ? error.message : null;
+                  const canPromote = (!busy || !item.hasAttachments) && !locked && Boolean(onInsert);
+                  const promoteTitle = busy
+                    ? (item.hasAttachments
+                      ? 'Queued messages with attachments cannot be inserted mid-turn'
+                      : 'Insert at the next safe boundary (like Ctrl+Enter)')
+                    : 'Send this queued message now';
+                  const promoteLabel = busy
+                    ? (itemPending === 'insert' ? 'Inserting…' : 'Insert now')
+                    : (itemPending === 'insert' ? 'Sending…' : 'Send now');
+                  const promoteAria = busy
+                    ? `Insert queued message ${index + 1} now`
+                    : `Send queued message ${index + 1} now`;
+                  return (
+                    <li
+                      key={item.turnId}
+                      className="queued-slot"
+                      data-entering={enteringIds.has(item.turnId) ? 'true' : undefined}
+                      data-testid={`queued-item-${index + 1}`}
+                    >
+                      <div className="queued-slot-clip">
+                        <div className="queued-slot-pad">
+                          <div className={`queued-card${isEditing ? ' is-editing' : ''}`}>
+                            <span className="queued-index" aria-hidden="true">{index + 1}</span>
+                            <div className="queued-body">
+                              {isEditing ? (
+                                <div className="queued-editor">
+                                  <textarea
+                                    ref={editorRef}
+                                    rows={2}
+                                    value={draft}
+                                    disabled={locked}
+                                    aria-label={`Edit queued message ${index + 1}`}
+                                    onChange={(event) => setDraft(event.target.value)}
+                                    onKeyDown={(event) => {
+                                      if (event.key === 'Escape') {
+                                        event.preventDefault();
+                                        cancelEdit();
+                                      } else if (event.key === 'Enter' && !event.shiftKey) {
+                                        event.preventDefault();
+                                        void saveEdit(item);
+                                      }
+                                    }}
+                                  />
+                                  <div className="queued-editor-actions">
+                                    <button type="button" className="queued-save" disabled={locked || !draft.trim()}
+                                      onClick={() => void saveEdit(item)}>
+                                      {itemPending === 'save' ? 'Saving…' : 'Save'}
+                                    </button>
+                                    <button type="button" disabled={locked} onClick={cancelEdit}>Cancel</button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="queued-text" title={item.text || (item.hasAttachments ? 'Attachment' : '')}>
+                                  {item.text || (item.hasAttachments ? 'Attachment' : '')}
+                                </span>
+                              )}
+                              {itemError && <div className="queued-error" role="alert">{itemError}</div>}
+                            </div>
+                            {!isEditing && (
+                              <div className="queued-actions">
+                                {onInsert && (
+                                  <button
+                                    type="button"
+                                    className="queued-action queued-insert"
+                                    disabled={!canPromote}
+                                    title={promoteTitle}
+                                    aria-label={promoteAria}
+                                    onClick={() => void triggerInsert(item)}
+                                  >
+                                    {promoteLabel}
+                                  </button>
+                                )}
+                                {onEdit && (
+                                  <button
+                                    type="button"
+                                    className="queued-action"
+                                    disabled={locked}
+                                    aria-label={`Edit queued message ${index + 1}`}
+                                    onClick={() => beginEdit(item)}
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="queued-action queued-remove"
+                                  disabled={locked}
+                                  aria-label={`Remove queued message ${index + 1}`}
+                                  title="Remove from queue"
+                                  onClick={() => void triggerRemove(item)}
+                                >
+                                  {itemPending === 'remove' ? '…' : '×'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </SurfacePresence>
   );
 }

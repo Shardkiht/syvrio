@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, NetworkError } from '../../api/client';
 import { describeError } from '../../shared/errors';
 import { CheckIcon, ChevronDownIcon, SparkleIcon } from '../../shared/Icons';
@@ -10,12 +10,46 @@ import { catalogCacheKey, syncActiveModel, useModelCatalogCache } from '../setti
 
 type OpenMenu = 'model' | 'thinking' | null;
 type ModelItem = ModelSearchResponse['items'][number];
+interface ProviderModelGroup {
+  provider: string;
+  label: string;
+  items: ModelItem[];
+}
 
 const DEFAULT_CATALOG_KEY = catalogCacheKey(false, '');
 
 function pickRecentModels(result: ModelSearchResponse): ModelItem[] {
   const recent = result.items.filter((item) => item.recent).slice(0, 6);
   return recent.length > 0 ? recent : result.items.slice(0, 6);
+}
+
+function providerDisplayLabel(item: ModelItem): string {
+  const explicit = item.provider_label?.trim();
+  if (explicit) return explicit;
+  const suffix = ` · ${item.model}`;
+  if (item.label && item.label.endsWith(suffix)) {
+    const prefix = item.label.slice(0, -suffix.length).trim();
+    if (prefix) return prefix;
+  }
+  return item.provider;
+}
+
+function groupModelsByProvider(items: ModelItem[]): ProviderModelGroup[] {
+  const groups: ProviderModelGroup[] = [];
+  const byProvider = new Map<string, ProviderModelGroup>();
+  for (const item of items) {
+    const displayLabel = providerDisplayLabel(item);
+    let group = byProvider.get(item.provider);
+    if (!group) {
+      group = { provider: item.provider, label: displayLabel, items: [] };
+      byProvider.set(item.provider, group);
+      groups.push(group);
+    } else if (group.label === group.provider && displayLabel !== item.provider) {
+      group.label = displayLabel;
+    }
+    group.items.push(item);
+  }
+  return groups;
 }
 
 function effortDisplayLabel(value: string): string {
@@ -53,6 +87,7 @@ export function ComposerControls({
   const thinkTrigger = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const loadAbort = useRef<AbortController | null>(null);
+  const [modelPopoverBottom, setModelPopoverBottom] = useState<number | null>(null);
 
   const activeKey = `${health.provider}/${health.model}`;
   const modelLabel = optimisticModel && optimisticModel.key === activeKey
@@ -129,6 +164,26 @@ export function ComposerControls({
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
+  }, [openMenu]);
+
+  useLayoutEffect(() => {
+    if (openMenu !== 'model') return;
+    const syncPosition = () => {
+      const trigger = modelTrigger.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      // 窄屏下模型菜单采用 fixed 满宽定位，按触发按钮顶边实时锚定在按钮正上方 10px。
+      if (rect.height > 0 || rect.top > 0) {
+        setModelPopoverBottom(Math.max(16, Math.round(window.innerHeight - rect.top + 10)));
+      }
+    };
+    syncPosition();
+    window.addEventListener('resize', syncPosition);
+    window.addEventListener('scroll', syncPosition, true);
+    return () => {
+      window.removeEventListener('resize', syncPosition);
+      window.removeEventListener('scroll', syncPosition, true);
+    };
   }, [openMenu]);
 
   useLayoutEffect(() => {
@@ -254,43 +309,15 @@ export function ComposerControls({
               id="composer-model-menu"
               ref={menuRef}
               className="composer-popover composer-model-popover"
+              style={modelPopoverBottom != null ? ({ '--composer-model-bottom': `${modelPopoverBottom}px` } as CSSProperties) : undefined}
               data-testid="composer-model-menu"
               role="menu"
               aria-label="Recent models"
               onKeyDown={handleMenuKeyDown}
             >
-              <div className="composer-popover-title">Recent models</div>
-              {loadingModels && !models && (
-                <div className="composer-popover-status" role="status">Loading models…</div>
-              )}
-              {modelsError && (
-                <div className="composer-popover-error" role="alert">
-                  <span>{modelsError}</span>
-                  <button type="button" onClick={() => void loadRecentModels(true)}>Retry</button>
-                </div>
-              )}
-              {models && models.map((item) => {
-                const isCurrent = item.provider === health.provider && item.model === health.model;
-                const display = item.label || `${item.provider}/${item.model}`;
-                return (
-                  <button
-                    key={`${item.provider}/${item.model}`}
-                    type="button"
-                    role="menuitemradio"
-                    tabIndex={-1}
-                    aria-checked={isCurrent}
-                    onClick={() => void selectModel(item)}
-                  >
-                    <span className="composer-popover-label">{display}</span>
-                  </button>
-                );
-              })}
-              {models && models.length === 0 && !loadingModels && !modelsError && (
-                <div className="composer-popover-status" role="status">No models available.</div>
-              )}
-              {onOpenMoreModels && (
-                <>
-                  <div className="composer-popover-divider" role="separator" />
+              <div className="composer-popover-head">
+                <div className="composer-popover-title">Recent models</div>
+                {onOpenMoreModels && (
                   <button
                     type="button"
                     role="menuitem"
@@ -303,7 +330,48 @@ export function ComposerControls({
                   >
                     More models…
                   </button>
-                </>
+                )}
+              </div>
+              {loadingModels && !models && (
+                <div className="composer-popover-status" role="status">Loading models…</div>
+              )}
+              {modelsError && (
+                <div className="composer-popover-error" role="alert">
+                  <span>{modelsError}</span>
+                  <button type="button" onClick={() => void loadRecentModels(true)}>Retry</button>
+                </div>
+              )}
+              {models && groupModelsByProvider(models).map((group) => (
+                <div
+                  key={group.provider}
+                  className="composer-model-group"
+                  role="group"
+                  aria-label={group.label}
+                >
+                  <div className="composer-model-group-label" aria-hidden="true">
+                    {group.label}
+                  </div>
+                  {group.items.map((item) => {
+                    const isCurrent = item.provider === health.provider && item.model === health.model;
+                    const fullKey = `${item.provider}/${item.model}`;
+                    return (
+                      <button
+                        key={fullKey}
+                        type="button"
+                        role="menuitemradio"
+                        tabIndex={-1}
+                        aria-label={item.label || fullKey}
+                        aria-checked={isCurrent}
+                        onClick={() => void selectModel(item)}
+                      >
+                        <span className="composer-popover-label">{item.model}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+              {models && models.length === 0 && !loadingModels && !modelsError && (
+                <div className="composer-popover-status" role="status">No models available.</div>
               )}
             </div>
           )}

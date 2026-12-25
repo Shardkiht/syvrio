@@ -42,6 +42,18 @@ describe('chat reducer', () => {
     expect(state.messages.some((item) => item.role === 'info')).toBe(true);
   });
 
+  it('avoids empty assistant rows when multiple inserted messages arrive back-to-back', () => {
+    let state = startTurn(initialChatState, 'original', 's-1');
+    state = reduceChat(state, event('content_delta', { text: 'first step' }));
+    state = reduceChat(state, event('message_inserted', { session_id: 's-1', message_id: 'm-1', text: 'first extra', submission_id: 'insert-1' }));
+    state = reduceChat(state, event('message_inserted', { session_id: 's-1', message_id: 'm-2', text: 'second extra', submission_id: 'insert-2' }));
+    state = reduceChat(state, event('done', { session_id: 's-1', text: 'combined reply' }));
+    expect(state.messages.map((item) => item.role)).toEqual(['user', 'assistant', 'user', 'user', 'assistant']);
+    expect(state.messages[2]).toMatchObject({ role: 'user', content: 'first extra', savedId: 'm-1', submissionId: 'insert-1' });
+    expect(state.messages[3]).toMatchObject({ role: 'user', content: 'second extra', savedId: 'm-2', submissionId: 'insert-2' });
+    expect(textOf(state)).toBe('combined reply');
+  });
+
   it('starts a turn with a user bubble and a live assistant message', () => {
     const state = startTurn(initialChatState, 'hello', null);
     expect(state.busy).toBe(true);

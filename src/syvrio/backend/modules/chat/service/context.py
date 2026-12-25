@@ -336,7 +336,11 @@ class ContextManager:
                     ),
                     None,
                 )
-            history = [record for record in history if record.get("id") != current_id]
+            history = [
+                record
+                for record in history
+                if record.get("id") != current_id and record.get("turn_root") != current_id
+            ]
         summary_text = session.summary_text()
         system = [{"role": "system", "content": system_prompt}]
         formatted_current = (
