@@ -12,7 +12,7 @@ from ....infra.llm.client import ChatModelError, request_api_key
 from ....infra.observability.diagnostics import record_event
 from ....infra.persistence.database import transaction
 from ..prompts import TITLE_PROMPT as PROMPT
-from .model import ask
+from .model import ask, verification_scope
 
 
 def rename_session(sessions: SessionGateway, session: Session, title: str) -> None:
@@ -58,15 +58,15 @@ def generate(service, user: str, answer: str) -> str:
         "question": truncate_to_tokens(user, budget),
         "answer": truncate_to_tokens(answer, budget),
     }
-    result = ask(
-        service.config,
-        PROMPT,
-        payload,
-        Title,
-        api_key=api_key,
-        fast=True,
-        paths=service.paths,
-    )
+    with verification_scope(service.paths):
+        result = ask(
+            service.config,
+            PROMPT,
+            payload,
+            Title,
+            api_key=api_key,
+            fast=True,
+        )
     return " ".join(result.title.split())
 
 
