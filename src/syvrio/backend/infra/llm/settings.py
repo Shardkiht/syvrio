@@ -130,7 +130,8 @@ class SettingsManager:
                         pass
                 if "reasoning_effort" in supported_params(key):
                     caps.append("reasoning")
-            label = f"{provider_label(provider)} · {model}"
+            display_provider = provider_label(provider)
+            label = f"{display_provider} · {model}"
             if caps:
                 label += f"  ({', '.join(caps)})"
             options.append(
@@ -140,18 +141,29 @@ class SettingsManager:
                     label,
                     current=(provider, model) == (current.provider, current.model),
                     recent=(provider, model) in recent,
+                    provider_label=display_provider,
                 )
             )
         options.sort(key=lambda option: recent.get((option.provider, option.model), len(recent)))
         return options
 
     def model_choices(self, catalog: dict[str, list[str]]) -> list[ModelOption]:
+        from syvrio.backend.infra.llm.providers import provider_label
+
         options = self.model_options(catalog, capabilities=False)
         current = self.config.llm
         if not any(option.current for option in options):
             label = f"{current.provider}/{current.model}"
             options.insert(
-                0, ModelOption(current.provider, current.model, label, current=True, recent=True)
+                0,
+                ModelOption(
+                    current.provider,
+                    current.model,
+                    label,
+                    current=True,
+                    recent=True,
+                    provider_label=provider_label(current.provider),
+                ),
             )
         return options
 

@@ -102,7 +102,7 @@ function deferredStream(...initial: string[]) {
   };
 }
 
-function installFetch(overrides: Record<string, (init?: RequestInit) => Response> = {}) {
+function installFetch(overrides: Record<string, (init?: RequestInit) => Response | Promise<Response>> = {}) {
   const calls: string[] = [];
   type Receipt = { turn_id: number; session_id: string; text: string };
   type Job = { receipt: Receipt; start: () => Response; stream?: Response };
@@ -127,7 +127,7 @@ function installFetch(overrides: Record<string, (init?: RequestInit) => Response
       const body = JSON.parse(String(init?.body));
       session = body.session_id ?? 's-1';
       const receipt = { turn_id: jobs.size + 1, session_id: session as string, text: body.message };
-      const job: Job = { receipt, start: () => overrides[key](init) };
+      const job: Job = { receipt, start: () => overrides[key](init) as Response };
       jobs.set(receipt.turn_id, job);
       if (!active) {
         paused = false;
@@ -141,6 +141,17 @@ function installFetch(overrides: Record<string, (init?: RequestInit) => Response
     }
     if (key === '/api/chat/queue') {
       return json({ active: active?.receipt ?? null, waiting: waiting.map(j => j.receipt), paused, revision, session_id: session });
+    }
+    if (method === 'POST' && /^\/api\/chat\/queue\/\d+\/insert$/.test(key)) {
+      const response = overrides[`${method} ${key}`]
+        ? await overrides[`${method} ${key}`](init)
+        : json(null, 204);
+      if (response.ok) {
+        const id = Number(key.split('/')[4]);
+        const idx = waiting.findIndex(j => j.receipt.turn_id === id);
+        if (idx >= 0) { waiting.splice(idx, 1); revision++; }
+      }
+      return response;
     }
     if (key.startsWith('/api/chat/turns/')) {
       const job = jobs.get(Number(key.split('/').pop()));
@@ -533,12 +544,175 @@ describe('Web client interactions', () => {
 
     fireEvent.change(input, { target: { value: 'new instruction' } });
     fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    // 插队后立刻在消息列表中展示带加载点的气泡并清空输入框，不打断正在生成的回复。
+    expect(input.value).toBe('');
+    expect(screen.getByRole('status', { name: 'Inserting message' })).toBeTruthy();
+    expect(screen.getAllByTestId('user-message').some(el => el.textContent?.includes('new instruction'))).toBe(true);
     await waitFor(() => expect(inserted).toEqual([{ turn_id: 71, session_id: 's-1', message: 'new instruction' }]));
     first.finish(frame({ seq: 2, type: 'content_delta', text: 'Original response' })
       + frame({ seq: 3, type: 'message_inserted', session_id: 's-1', text: 'new instruction' })
       + frame({ seq: 4, type: 'done', session_id: 's-1', text: 'Supplement response' }));
     await waitFor(() => expect(sent).toEqual(['original', 'first queued', 'second queued']));
+    expect(screen.queryByRole('status', { name: 'Inserting message' })).toBeNull();
+    expect(screen.getAllByTestId('user-message').filter(el => el.textContent?.includes('new instruction'))).toHaveLength(1);
     expect(screen.getByTestId('message-list').textContent).toContain('Supplement response');
+  });
+
+  it('reverts optimistic insert bubble and restores draft when backend rejects mid-turn insertion', async () => {
+    const first = deferredStream(frame({ seq: 1, type: 'start', turn_id: 73, session_id: 's-1' }));
+    let rejectInsert!: () => void;
+    installFetch({
+      '/api/chat': () => first.response,
+      '/api/chat/insert': () => new Promise<Response>(resolve => {
+        rejectInsert = () => resolve(json({ error: { code: 'insertion_unavailable', message: 'The message was not inserted.' } }, 409));
+      }),
+    });
+    render(<App />);
+    await ready();
+    send('original');
+    await waitFor(() => expect(first.getReads()).toBe(2));
+
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'late supplement' } });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+
+    expect(input.value).toBe('');
+    expect(screen.getByRole('status', { name: 'Inserting message' })).toBeTruthy();
+    expect(screen.getAllByTestId('user-message').some(el => el.textContent?.includes('late supplement'))).toBe(true);
+
+    rejectInsert();
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Inserting message' })).toBeNull());
+    expect(screen.getAllByTestId('user-message').some(el => el.textContent?.includes('late supplement'))).toBe(false);
+    expect(input.value).toBe('late supplement');
+    expect(screen.getByTestId('error-banner').textContent).toContain('The message was not inserted.');
+    first.finish(frame({ seq: 2, type: 'done', session_id: 's-1', text: 'Done' }));
+  });
+
+  it('shows promoted queued message immediately with loading indicator without interrupting active reply', async () => {
+    const first = deferredStream(frame({ seq: 1, type: 'start', turn_id: 74, session_id: 's-1' }));
+    let resolvePromote!: () => void;
+    installFetch({
+      '/api/chat': () => first.response,
+      'POST /api/chat/queue/2/insert': () => new Promise<Response>(resolve => {
+        resolvePromote = () => resolve(json(null, 204));
+      }),
+    });
+    render(<App />);
+    await ready();
+    send('original');
+    await waitFor(() => expect(first.getReads()).toBe(2));
+
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'queued urgent' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Send queue' }).textContent).toContain('queued urgent'));
+
+    fireEvent.click(screen.getByLabelText('Insert queued message 1 now'));
+    expect(screen.queryByRole('region', { name: 'Send queue' })).toBeNull();
+    expect(screen.getByRole('status', { name: 'Inserting message' })).toBeTruthy();
+    expect(screen.getAllByTestId('user-message').some(el => el.textContent?.includes('queued urgent'))).toBe(true);
+
+    resolvePromote();
+    first.finish(frame({ seq: 2, type: 'content_delta', text: 'Still running' })
+      + frame({ seq: 3, type: 'message_inserted', session_id: 's-1', text: 'queued urgent' })
+      + frame({ seq: 4, type: 'done', session_id: 's-1', text: 'Merged answer' }));
+    await waitFor(() => expect(screen.getByTestId('message-list').textContent).toContain('Merged answer'));
+    expect(screen.queryByRole('status', { name: 'Inserting message' })).toBeNull();
+    expect(screen.getAllByTestId('user-message').filter(el => el.textContent?.includes('queued urgent'))).toHaveLength(1);
+  });
+
+  it('supports consecutive mid-turn inserts without blocking or creating empty assistant rows', async () => {
+    const first = deferredStream(frame({ seq: 1, type: 'start', turn_id: 75, session_id: 's-1' }));
+    const resolvers: Array<() => void> = [];
+    const inserted: string[] = [];
+    installFetch({
+      '/api/chat': () => first.response,
+      '/api/chat/insert': init => {
+        inserted.push(JSON.parse(String(init?.body)).message);
+        return new Promise<Response>(resolve => {
+          resolvers.push(() => resolve(json(null, 204)));
+        });
+      },
+    });
+    render(<App />);
+    await ready();
+    send('original');
+    await waitFor(() => expect(first.getReads()).toBe(2));
+
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'first insert' } });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    fireEvent.change(input, { target: { value: 'second insert' } });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+
+    expect(input.value).toBe('');
+    expect(screen.getAllByRole('status', { name: 'Inserting message' })).toHaveLength(2);
+    await waitFor(() => expect(inserted).toEqual(['first insert', 'second insert']));
+
+    resolvers.forEach(done => done());
+    first.finish(frame({ seq: 2, type: 'content_delta', text: 'Initial work' })
+      + frame({ seq: 3, type: 'message_inserted', session_id: 's-1', message_id: 'ins-1', text: 'first insert' })
+      + frame({ seq: 4, type: 'message_inserted', session_id: 's-1', message_id: 'ins-2', text: 'second insert' })
+      + frame({ seq: 5, type: 'done', session_id: 's-1', text: 'Combined reply' }));
+    await waitFor(() => expect(screen.getByTestId('message-list').textContent).toContain('Combined reply'));
+    expect(screen.queryByRole('status', { name: 'Inserting message' })).toBeNull();
+    expect(screen.getAllByTestId('user-message').map(el => el.textContent)).toEqual([
+      expect.stringContaining('original'),
+      expect.stringContaining('first insert'),
+      expect.stringContaining('second insert'),
+    ]);
+    expect(screen.getAllByTestId('assistant-message')).toHaveLength(2);
+  });
+
+  it('moves pending inserts back into paused queue on cancel without error and supports Send queued', async () => {
+    const first = deferredStream(frame({ seq: 1, type: 'start', turn_id: 76, session_id: 's-1' }));
+    let requeued = false;
+    let resumed = false;
+    const resolvers: Array<() => void> = [];
+    installFetch({
+      '/api/chat': () => first.response,
+      '/api/chat/insert': () => new Promise<Response>(resolve => {
+        resolvers.push(() => resolve(json({ status: 'queued' }, 202)));
+      }),
+      'GET /api/chat/queue': () => json({
+        active: null,
+        waiting: requeued && !resumed ? [
+          { turn_id: 81, session_id: 's-1', text: 'pending one' },
+          { turn_id: 82, session_id: 's-1', text: 'pending two' },
+        ] : [],
+        paused: requeued && !resumed,
+        revision: requeued ? 2 : 1,
+        session_id: 's-1',
+      }),
+      'POST /api/chat/queue/resume': () => {
+        resumed = true;
+        return json({ active: null, waiting: [], paused: false, revision: 3, session_id: 's-1' });
+      },
+    });
+    render(<App />);
+    await ready();
+    send('original');
+    await waitFor(() => expect(first.getReads()).toBe(2));
+
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'pending one' } });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    fireEvent.change(input, { target: { value: 'pending two' } });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    expect(screen.getAllByRole('status', { name: 'Inserting message' })).toHaveLength(2);
+
+    requeued = true;
+    first.finish(frame({ seq: 2, type: 'cancelled', session_id: 's-1' }));
+    resolvers.forEach(done => done());
+
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Send queue' }).textContent).toContain('2 queued · paused'));
+    expect(screen.queryByRole('status', { name: 'Inserting message' })).toBeNull();
+    expect(screen.queryByTestId('error-banner')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Send queue' }).textContent).toContain('pending one');
+    expect(screen.getByRole('region', { name: 'Send queue' }).textContent).toContain('pending two');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
+    await waitFor(() => expect(resumed).toBe(true));
   });
 
   it('restores the undone draft and pauses queued messages until the next explicit send', async () => {

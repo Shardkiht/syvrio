@@ -23,6 +23,7 @@ __all__ = [
     "ContextPlan",
     "Correction",
     "EventType",
+    "ExtraTurnInput",
     "InsertionRequest",
     "MessageAttachment",
     "MessageEdit",
@@ -91,10 +92,20 @@ class ReviewedEvidence:
 
 
 @dataclass
+class ExtraTurnInput:
+    text: str
+    attachments: Any = None
+    delivery: tuple[str, int] | None = None
+    on_saved: Callable[[str], None] | None = None
+
+
+@dataclass
 class InsertionRequest:
     text: str
     finished: Event = field(default_factory=Event)
     applied: bool = False
+    requeued: bool = False
+    queued_turn_id: int | None = None
 
 
 class Arguments(BaseModel):

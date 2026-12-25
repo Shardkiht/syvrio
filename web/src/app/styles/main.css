@@ -17,6 +17,9 @@
   --composer-radius: 20px;
   --chat-inset-start: clamp(16px, 4vw, 32px);
   --chat-inset-end: var(--chat-inset-start);
+  /* 队列展开/收起、退回气泡折叠与对话区让位共用同一时长与曲线，避免不同步抽动并放慢下移节奏。 */
+  --queue-motion-duration: 440ms;
+  --queue-motion-ease: cubic-bezier(0.22, 0.68, 0.36, 1);
   flex: 1;
   min-height: 0;
   container-type: size;
@@ -279,10 +282,17 @@
 /* 顶栏悬浮在对话区上方：滚动到顶部时首条消息仍要让出顶栏高度。 */
 .main:not(.is-empty) .messages { padding-block-start: calc(var(--topbar-height) + var(--space-4)); }
 
-/* 对话紧邻输入卡片时，滚动区域伸入圆角下方；末尾留出等量空间以完整显示最后一条消息。 */
-.main:not(.is-empty) .messages:has(+ .jump-to-bottom + .composer > .composer-lane:first-child) {
+/* 对话紧邻输入卡片时，滚动区域伸入圆角下方；退场中的排队条同步让位，避免两段抖动。 */
+.main:not(.is-empty) .messages:has(+ .jump-to-bottom + .composer > :is(.composer-lane:first-child, .surface-frame[data-closing]:first-child + .composer-lane)) {
   margin-bottom: calc(0px - var(--composer-radius));
   padding-bottom: calc(var(--message-bottom-gap) + var(--composer-radius));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .main:not(.is-empty) .messages {
+    transition:
+      margin-bottom var(--queue-motion-duration) var(--queue-motion-ease),
+      padding-bottom var(--queue-motion-duration) var(--queue-motion-ease);
+  }
 }
 
 .jump-to-bottom { position: relative; flex: 0 0 0; z-index: 1; }

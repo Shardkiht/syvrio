@@ -11,40 +11,54 @@ export function OutgoingMessage({ item, retry, discard }: {
   const errorId = `delivery-error-${item.id}`;
   // 刷新后从 outbox 恢复的失败消息一开始就带 error，不播放新发送弹出动画。
   const animateOnMount = useRef(!item.error).current;
-  return <div
-    className="turn user outgoing"
-    data-testid="user-message"
-    data-submission-id={item.id}
-    data-send-enter={animateOnMount ? 'true' : undefined}
-  >
-    <div className="delivery-line">
-      {item.error ? (
-        <button type="button" className="delivery-retry" aria-label="Retry delivery" aria-describedby={errorId}
-          title="Retry delivery" onClick={() => void retry(item)}><RefreshIcon size={16} /></button>
-      ) : !item.receipt && (
-        <span className="delivery-dots" role="status" aria-label="Sending message">
-          <i /><i /><i />
-        </span>
-      )}
-      {Boolean(item.text) && <div className="bubble">{item.text}</div>}
-    </div>
-    {item.attachments.length > 0 && <ul className="message-attachments" aria-label="Message attachments">
-      {item.attachments.map((file, index) => {
-        const localFile = item.files?.[index];
-        const previewImage = localFile && isPreviewableImageFile(localFile) && typeof URL.createObjectURL === 'function';
-        return <li key={file.id}>
-          {previewImage ? <DraftAttachmentIcon file={localFile} draft={false} /> : <span className="message-file-link">{file.name}</span>}
-        </li>;
-      })}
-    </ul>}
-    {item.error ? (
-      <div className="delivery-error">
-        <span id={errorId} role="status">{item.error}</span>
-        <button type="button" onClick={() => discard(item.id)}>Dismiss</button>
+  const returning = Boolean(item.returning);
+  const content = (
+    <div
+      className={`turn user outgoing${returning ? ' is-returning' : ''}`}
+      data-testid={returning ? 'returning-user-message' : 'user-message'}
+      data-submission-id={item.id}
+      data-send-enter={animateOnMount ? 'true' : undefined}
+      aria-hidden={returning || undefined}
+    >
+      <div className="delivery-line">
+        {item.error ? (
+          <button type="button" className="delivery-retry" aria-label="Retry delivery" aria-describedby={errorId}
+            title="Retry delivery" onClick={() => void retry(item)}><RefreshIcon size={16} /></button>
+        ) : !item.receipt && !returning && (
+          <span
+            className={`delivery-dots${item.inserting ? ' delivery-dots-immediate' : ''}`}
+            role="status"
+            aria-label={item.inserting ? 'Inserting message' : 'Sending message'}
+          >
+            <i /><i /><i />
+          </span>
+        )}
+        {Boolean(item.text) && <div className="bubble">{item.text}</div>}
       </div>
-    ) : (
-      /* 预留与正式 UserRow 底部 .message-meta 等高的占位，避免回执接管时气泡上下跳动。 */
-      <div className="message-meta message-meta-placeholder" aria-hidden="true" />
-    )}
-  </div>;
+      {item.attachments.length > 0 && <ul className="message-attachments" aria-label="Message attachments">
+        {item.attachments.map((file, index) => {
+          const localFile = item.files?.[index];
+          const previewImage = localFile && isPreviewableImageFile(localFile) && typeof URL.createObjectURL === 'function';
+          return <li key={file.id}>
+            {previewImage ? <DraftAttachmentIcon file={localFile} draft={false} /> : <span className="message-file-link">{file.name}</span>}
+          </li>;
+        })}
+      </ul>}
+      {item.error ? (
+        <div className="delivery-error">
+          <span id={errorId} role="status">{item.error}</span>
+          <button type="button" onClick={() => discard(item.id)}>Dismiss</button>
+        </div>
+      ) : (
+        /* 预留与正式 UserRow 底部 .message-meta 等高的占位，避免回执接管时气泡上下跳动。 */
+        <div className="message-meta message-meta-placeholder" aria-hidden="true" />
+      )}
+    </div>
+  );
+  if (!item.inserting) return content;
+  return (
+    <div className={`outgoing-slot${returning ? ' is-returning' : ''}`}>
+      <div className="outgoing-slot-clip">{content}</div>
+    </div>
+  );
 }

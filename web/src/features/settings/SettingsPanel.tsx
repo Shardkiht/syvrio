@@ -647,73 +647,119 @@ export function SettingsPanel({
             {section === 'about' && (
               <div className="settings-section settings-about" data-testid="settings-about">
                 <div className="settings-about-hero">
-                  <div className="settings-about-identity">
-                    <img className="settings-about-logo" src="/syvrio.svg" alt="" aria-hidden="true" width={44} height={44} />
-                    <div>
-                      <div className="settings-about-name">Syvrio</div>
-                      <p className="settings-about-description">{t('Local-first personal AI agent with persistent memory')}</p>
+                  <div className="settings-about-hero-top">
+                    <div className="settings-about-identity">
+                      <span className="settings-about-logo-box">
+                        <img className="settings-about-logo" src="/syvrio.svg" alt="" aria-hidden="true" width={30} height={30} />
+                      </span>
+                      <div className="settings-about-brand">
+                        <div className="settings-about-name">Syvrio</div>
+                        <p className="settings-about-description">{t('Transparent, governable personal AI memory and chat')}</p>
+                      </div>
+                    </div>
+                    <span className="settings-about-status" data-state={health?.status === 'ok' ? 'ok' : 'other'}>
+                      {health?.status === 'ok' ? t('Service healthy') : (health?.status ? t(health.status) : t('unknown'))}
+                    </span>
+                  </div>
+
+                  <div className="settings-about-version-row">
+                    <span className="settings-about-version-label">{t('Version')}</span>
+                    <div className="settings-about-version-body">
+                      <SoftwareUpdate version={health?.version} staticReady={health?.static_ready} onChanged={onChanged}
+                        checkOnOpen={selectedSection === null && initialSection === 'about'} />
                     </div>
                   </div>
-                  <span className="settings-about-status" data-state={health?.status === 'ok' ? 'ok' : 'other'}>
-                    {health?.status === 'ok' ? t('Service healthy') : (health?.status ? t(health.status) : t('unknown'))}
-                  </span>
+
+                  <div className="settings-about-meta">
+                    <span className="settings-about-meta-item">
+                      <span className="settings-about-meta-label">{t('Author')}</span>
+                      <a className="settings-about-link" href={ABOUT.authorUrl} target="_blank" rel="noreferrer">{ABOUT.author}</a>
+                    </span>
+                    <span className="settings-about-meta-dot" aria-hidden="true">·</span>
+                    <span className="settings-about-meta-item">
+                      <span className="settings-about-meta-label">{t('License')}</span>
+                      <a className="settings-about-link" href={`${ABOUT.repositoryUrl}/blob/main/LICENSE`} target="_blank" rel="noreferrer">{ABOUT.license}</a>
+                    </span>
+                    <span className="settings-about-meta-dot" aria-hidden="true">·</span>
+                    <span className="settings-about-meta-item">
+                      <span className="settings-about-meta-label">{t('Repository')}</span>
+                      <a className="settings-about-link" href={ABOUT.repositoryUrl} target="_blank" rel="noreferrer">github.com/Shardkiht/syvrio</a>
+                    </span>
+                  </div>
                 </div>
 
                 <div className="settings-about-grid">
-                  <section className="settings-about-card settings-about-card-wide">
-                    <h3>{t('Application')}</h3>
-                    <dl className="settings-facts">
-                      <dt>{t('Version')}</dt>
-                      <dd><SoftwareUpdate version={health?.version} staticReady={health?.static_ready} onChanged={onChanged}
-                        checkOnOpen={selectedSection === null && initialSection === 'about'} /></dd>
-                      <dt>{t('Author')}</dt>
-                      <dd><a className="settings-about-link" href={ABOUT.authorUrl} target="_blank" rel="noreferrer">{ABOUT.author}</a></dd>
-                      <dt>{t('License')}</dt>
-                      <dd><a className="settings-about-link" href={`${ABOUT.repositoryUrl}/blob/main/LICENSE`} target="_blank" rel="noreferrer">{ABOUT.license}</a></dd>
-                      <dt>{t('Repository')}</dt>
-                      <dd><a className="settings-about-link" href={ABOUT.repositoryUrl} target="_blank" rel="noreferrer">github.com/Shardkiht/syvrio</a></dd>
-                    </dl>
-                  </section>
-
                   <section className="settings-about-card">
                     <h3>{t('Current model')}</h3>
-                    <dl className="settings-facts">
-                      <dt>{t('Provider')}</dt>
-                      <dd>{health?.provider ?? t('unknown')}</dd>
-                      <dt>{t('Model')}</dt>
-                      <dd>{health?.model ?? t('unknown')}</dd>
-                      <dt>{t('Reasoning')}</dt>
-                      <dd>{health?.thinking_effort ? t(health.thinking_effort) : t('default')}</dd>
+                    <dl className="settings-about-list">
+                      <div className="settings-about-row">
+                        <dt>{t('Provider')}</dt>
+                        <dd>{health?.provider ?? t('unknown')}</dd>
+                      </div>
+                      <div className="settings-about-row">
+                        <dt>{t('Model')}</dt>
+                        <dd title={health?.model ?? undefined}>{health?.model ?? t('unknown')}</dd>
+                      </div>
+                      <div className="settings-about-row">
+                        <dt>{t('Reasoning')}</dt>
+                        <dd>{health?.thinking_effort ? t(health.thinking_effort) : t('default')}</dd>
+                      </div>
                     </dl>
                   </section>
 
                   <section className="settings-about-card">
                     <h3>{t('Attachments')}</h3>
-                    <dl className="settings-facts">
-                      <dt>{t('Max files')}</dt>
-                      <dd>{health?.attachment_policy?.max_files ?? t('unknown')}</dd>
-                      <dt>{t('Max file size')}</dt>
-                      <dd>{health?.attachment_policy ? formatBytes(health.attachment_policy.max_file_bytes) : t('unknown')}</dd>
-                      <dt>{t('Max batch size')}</dt>
-                      <dd>{health?.attachment_policy ? formatBytes(health.attachment_policy.max_batch_bytes) : t('unknown')}</dd>
+                    <dl className="settings-about-list">
+                      <div className="settings-about-row">
+                        <dt>{t('Max files')}</dt>
+                        <dd>{health?.attachment_policy?.max_files ?? t('unknown')}</dd>
+                      </div>
+                      <div className="settings-about-row">
+                        <dt>{t('Max file size')}</dt>
+                        <dd>{health?.attachment_policy ? formatBytes(health.attachment_policy.max_file_bytes) : t('unknown')}</dd>
+                      </div>
+                      <div className="settings-about-row">
+                        <dt>{t('Max batch size')}</dt>
+                        <dd>{health?.attachment_policy ? formatBytes(health.attachment_policy.max_batch_bytes) : t('unknown')}</dd>
+                      </div>
                     </dl>
                   </section>
 
                   <section className="settings-about-card settings-about-card-wide">
                     <h3>{t('Runtime')}</h3>
-                    <dl className="settings-facts settings-about-facts-compact">
-                      <dt>{t('Generating')}</dt>
-                      <dd>{health?.busy ? t('yes') : t('no')}</dd>
-                      <dt>{t('Active turn')}</dt>
-                      <dd>{health?.active_turn_id != null ? `#${health.active_turn_id}` : t('none')}</dd>
-                      <dt>{t('Pending review')}</dt>
-                      <dd>{health?.pending_count ?? 0}</dd>
-                      <dt>{t('Dream')}</dt>
-                      <dd>{health?.dream_state ? t(health.dream_state) : t('idle')}</dd>
-                      <dt>{t('Maintenance')}</dt>
-                      <dd>{health?.maintenance_state ? t(health.maintenance_state) : t('idle')}</dd>
-                      <dt>{t('Single client')}</dt>
-                      <dd>{health?.single_client ? t('yes — one Vault writer at a time') : t('no')}</dd>
+                    <dl className="settings-about-metrics">
+                      <div className="settings-about-metric">
+                        <dt>{t('Generating')}</dt>
+                        <dd data-tone={health?.busy ? 'active' : 'muted'}>{health?.busy ? t('yes') : t('no')}</dd>
+                      </div>
+                      <div className="settings-about-metric">
+                        <dt>{t('Active turn')}</dt>
+                        <dd data-tone={health?.active_turn_id != null ? 'active' : 'muted'}>
+                          {health?.active_turn_id != null ? `#${health.active_turn_id}` : t('none')}
+                        </dd>
+                      </div>
+                      <div className="settings-about-metric">
+                        <dt>{t('Pending review')}</dt>
+                        <dd data-tone={(health?.pending_count ?? 0) > 0 ? 'active' : 'muted'}>{health?.pending_count ?? 0}</dd>
+                      </div>
+                      <div className="settings-about-metric">
+                        <dt>{t('Dream')}</dt>
+                        <dd data-tone={health?.dream_state === 'running' ? 'active' : health?.dream_state === 'failed' || health?.dream_state === 'error' ? 'danger' : 'muted'}>
+                          {health?.dream_state ? t(health.dream_state) : t('idle')}
+                        </dd>
+                      </div>
+                      <div className="settings-about-metric">
+                        <dt>{t('Maintenance')}</dt>
+                        <dd data-tone={health?.maintenance_state === 'running' ? 'active' : health?.maintenance_state === 'failed' || health?.maintenance_state === 'error' ? 'danger' : 'muted'}>
+                          {health?.maintenance_state ? t(health.maintenance_state) : t('idle')}
+                        </dd>
+                      </div>
+                    </dl>
+                    <dl className="settings-about-list settings-about-runtime-foot">
+                      <div className="settings-about-row">
+                        <dt>{t('Single client')}</dt>
+                        <dd>{health?.single_client ? t('yes — one Vault writer at a time') : t('no')}</dd>
+                      </div>
                     </dl>
                   </section>
                 </div>

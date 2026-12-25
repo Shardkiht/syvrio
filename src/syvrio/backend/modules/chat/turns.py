@@ -67,6 +67,7 @@ class ConversationTurn:
         self.edit = edit
         self.submission_id = submission_id
         self.edit_conflict = edit_conflict
+        self.merged_turns: list[ConversationTurn] = []
         self._closed = False
         self._lock = threading.Lock()
         self._listeners: dict[asyncio.Event, asyncio.AbstractEventLoop] = {}
@@ -289,9 +290,17 @@ class TurnEvents:
             on_compaction=lambda phase: self.send("compaction", text=phase),
             on_session=lambda session: self.on_session(session.id),
             on_user_message=self.on_user_message,
-            on_inserted=lambda mid, content: self.send(
-                "message_inserted", message_id=mid, text=content
-            ),
+            on_inserted=self.on_inserted,
+        )
+
+    def on_inserted(
+        self, message_id: str, content: str, attachments: list[MessageAttachment] | None = None
+    ) -> None:
+        self.send(
+            "message_inserted",
+            message_id=message_id,
+            text=content,
+            **({"attachments": attachments} if attachments else {}),
         )
 
     def on_progress(self, text: str) -> None:

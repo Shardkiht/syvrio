@@ -87,6 +87,7 @@ export interface StreamEvent {
   turn_id?: number | null;
   session_id?: string | null;
   message_id?: string;
+  submission_id?: string;
   attachments?: HistoryItem['attachments'] | null;
   text?: string;
   name?: string | null;
@@ -210,7 +211,14 @@ export interface ProviderListResponse {
 export type ModelType = 'chat' | 'multimodal' | 'embedding' | 'rerank' | 'audio' | 'visual' | 'other' | 'unknown';
 
 export interface ModelSearchResponse {
-  items: Array<{ provider: string; model: string; label: string; current: boolean; recent?: boolean }>;
+  items: Array<{
+    provider: string;
+    provider_label?: string;
+    model: string;
+    label: string;
+    current: boolean;
+    recent?: boolean;
+  }>;
   unavailable_providers: string[];
 }
 

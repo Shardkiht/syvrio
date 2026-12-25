@@ -163,7 +163,9 @@ def test_application_owns_admitted_turns_across_views(tmp_path, monkeypatch, fai
     events = asyncio.run(replay(second))
     assert [event.seq for event in events] == list(range(1, len(events) + 1))
     assert events[-1].type == ("failed" if fail_queued_start else "done")
-    expected = ["first", "third"] if fail_queued_start else ["first", "second", "third"]
+    third_events = asyncio.run(replay(third))
+    assert third_events[-1].type == ("failed" if fail_queued_start else "done")
+    expected = ["first"] if fail_queued_start else ["first", "second", "third"]
     assert runtime.sessions.load(sid).user_texts() == expected
 
 

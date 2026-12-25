@@ -927,7 +927,8 @@ export function MessageList({
       setShowJump(false);
     } else {
       if (returnFrame.current !== null) return;
-      updateFollow(element);
+      // 视口因排队条/软键盘缩放而收缩且原本已在贴底跟随时，不要因单帧高度变化误判用户脱离底部。
+      if (!(instant && following.current)) updateFollow(element);
     }
     const bottom = element.scrollHeight - element.clientHeight;
     if (!following.current || (!sessionChanged && element.scrollTop >= bottom)) return;

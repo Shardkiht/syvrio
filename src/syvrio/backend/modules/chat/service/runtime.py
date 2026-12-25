@@ -14,6 +14,7 @@ from syvrio.backend.infra.llm.protocols import ChatModel
 from syvrio.backend.modules.chat.models import (
     AgentReply,
     CompactionPhase,
+    ExtraTurnInput,
     ThinkingUpdate,
 )
 from syvrio.backend.modules.memory import MemoryService, rename_session
@@ -227,6 +228,7 @@ class AgentRuntime:
         attachments: AttachmentBatch | None = None,
         replace_message_id: str | None = None,
         delivery: tuple[str, int] | None = None,
+        extra_inputs: list[ExtraTurnInput] | None = None,
         on_session: Callable[[Session], None] | None = None,
         on_user_message: Callable[[str], None] | None = None,
         on_event: Callable[[str], None] | None = None,
@@ -275,6 +277,7 @@ class AgentRuntime:
                     settings=settings,
                     replace_message_id=replace_message_id,
                     delivery=delivery,
+                    extra_inputs=extra_inputs,
                 )
         except GenerationCancelled as exc:
             partial = getattr(exc, "partial_content", "")

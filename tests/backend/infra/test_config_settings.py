@@ -491,17 +491,26 @@ def test_recent_models_survive_reload_and_prioritize_matching_catalog_entries(
         },
         capabilities=False,
     )
-    assert [(row.provider, row.model, row.recent, row.current) for row in options] == [
-        ("deepseek", "two", True, True),
-        ("dashscope", "shared", True, False),
-        ("deepseek", "four", True, False),
-        ("deepseek", "three", True, False),
-        ("deepseek", "shared", True, False),
-        ("deepseek", "oldest", False, False),
+    assert [
+        (row.provider, row.provider_label, row.model, row.recent, row.current) for row in options
+    ] == [
+        ("deepseek", "DeepSeek", "two", True, True),
+        ("dashscope", "百炼", "shared", True, False),
+        ("deepseek", "DeepSeek", "four", True, False),
+        ("deepseek", "DeepSeek", "three", True, False),
+        ("deepseek", "DeepSeek", "shared", True, False),
+        ("deepseek", "DeepSeek", "oldest", False, False),
     ]
     fallback = settings.model_choices({"dashscope": ["shared"]})
-    assert (fallback[0].provider, fallback[0].model, fallback[0].current, fallback[0].recent) == (
+    assert (
+        fallback[0].provider,
+        fallback[0].provider_label,
+        fallback[0].model,
+        fallback[0].current,
+        fallback[0].recent,
+    ) == (
         "deepseek",
+        "DeepSeek",
         "two",
         True,
         True,

@@ -1,8 +1,8 @@
 import { describeError, ErrorCode } from '../../shared/errors';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, NetworkError, newRequestId, promoteQueuedTurn, removeQueuedTurn, submitChat, updateQueuedTurn, type TurnReceipt } from '../../api/client';
+import { api, ApiError, NetworkError, newRequestId, promoteQueuedTurn, removeQueuedTurn, resumeQueuedTurns, submitChat, updateQueuedTurn, type TurnReceipt } from '../../api/client';
 import { useDialogNavigation, type DeleteTarget } from '../commands/useDialogNavigation';
-import { useDeliveries } from './useDeliveries';
+import { useDeliveries, type Delivery } from './useDeliveries';
 import { useSessionActivity } from '../sessions/useSessionActivity';
 import { useSessionNavigation } from '../sessions/useSessionNavigation';
 import { useSelectionHistory } from '../sessions/useSelectionHistory';
@@ -23,9 +23,20 @@ import { readEditFiles, saveEditFiles } from './editFiles';
 import { forgetEdit, loadEdits, missingFiles, persistEdit, tabOnly, type EditedDraft, type FailedEdit } from './editRecovery';
 
 type MessageAction = { sessionId: string; messageId: string };
+type PendingInsert = {
+  id: string;
+  sessionId: string | null;
+  turnId: number;
+  text: string;
+  queuedTurnId?: number;
+  inFlight: boolean;
+  returning?: boolean;
+};
 
 const BUSY_QUEUE_INTERVAL = 1_000;
 const IDLE_QUEUE_INTERVAL = 10_000;
+// 与 CSS --queue-motion-duration (440ms) 对齐并预留 80ms 缓冲，确保退回气泡完全折叠为 0px 后再卸载。
+const RETURN_CLEANUP_MS = 520;
 
 export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, sessionId: string) => void) {
   const [chat, setChat] = useState<ChatState>(initialChatState);
@@ -70,14 +81,111 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const [focusSignal, setFocusSignal] = useState(0);
   const [queued, setQueued] = useState<TurnReceipt[]>([]);
   const queueRef = useRef<TurnReceipt[]>([]);
-  const serverQueueBusy = useRef(false);
-  const accelerateQueuePolling = useRef<() => void>(() => {});
-  const [queuePaused, setQueuePaused] = useState(false);
-  const [undoDrafts, setUndoDrafts] = useState<Record<string, string>>({});
   const changeQueue = useCallback((items: TurnReceipt[]) => {
     queueRef.current = items;
     setQueued(items);
   }, []);
+  const [pendingInserts, setPendingInserts] = useState<PendingInsert[]>([]);
+  const pendingInsertsRef = useRef<PendingInsert[]>([]);
+  const insertSeq = useRef(0);
+  const requeueSyncs = useRef<Map<number, Promise<void>>>(new Map());
+  const returnTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  useEffect(() => {
+    const timers = returnTimers.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+  const updatePendingInserts = useCallback((fn: (prev: PendingInsert[]) => PendingInsert[]) => {
+    const next = fn(pendingInsertsRef.current);
+    pendingInsertsRef.current = next;
+    setPendingInserts(next);
+  }, []);
+  const addPendingInsert = useCallback((entry: Omit<PendingInsert, 'id' | 'inFlight'>) => {
+    const id = `insert-${++insertSeq.current}`;
+    updatePendingInserts(prev => [...prev, { ...entry, id, inFlight: true }]);
+    return id;
+  }, [updatePendingInserts]);
+  const settlePendingInsert = useCallback((id: string) => {
+    updatePendingInserts(prev => prev.map(item => (item.id === id ? { ...item, inFlight: false } : item)));
+  }, [updatePendingInserts]);
+  const removePendingInsert = useCallback((id: string) => {
+    updatePendingInserts(prev => (prev.some(item => item.id === id) ? prev.filter(item => item.id !== id) : prev));
+  }, [updatePendingInserts]);
+  const clearPendingInserts = useCallback(() => {
+    for (const timer of returnTimers.current) clearTimeout(timer);
+    returnTimers.current.clear();
+    requeueSyncs.current.clear();
+    if (!pendingInsertsRef.current.length) return;
+    pendingInsertsRef.current = [];
+    setPendingInserts([]);
+  }, []);
+  const markPendingReturning = useCallback((matcher: (item: PendingInsert) => boolean) => {
+    const targets = pendingInsertsRef.current
+      .filter(item => !item.returning && matcher(item))
+      .map(item => item.id);
+    if (!targets.length) return;
+    const targetSet = new Set(targets);
+    const animateReturn = Boolean(window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches);
+    if (!animateReturn) {
+      updatePendingInserts(prev => prev.filter(item => !targetSet.has(item.id)));
+      return;
+    }
+    updatePendingInserts(prev => prev.map(item => (
+      targetSet.has(item.id) ? { ...item, inFlight: false, returning: true } : item
+    )));
+    const timer = setTimeout(() => {
+      returnTimers.current.delete(timer);
+      updatePendingInserts(prev => prev.filter(item => !targetSet.has(item.id)));
+    }, RETURN_CLEANUP_MS);
+    returnTimers.current.add(timer);
+  }, [updatePendingInserts]);
+  const streamSettledRef = useRef<() => Promise<void> | undefined>(() => undefined);
+  const finishRequeuedTurn = useCallback(async (turnId: number, version: number) => {
+    // 同一被停止回合的多条待插队请求共享一次收尾：先等取消流并行拉完历史与队列并同帧提交，
+    // 避免队列条与历史刷新分帧抵达造成抽动；若流未在途则直接同步队列并同帧启动回落。
+    let sync = requeueSyncs.current.get(turnId);
+    if (!sync) {
+      sync = (async () => {
+        const settling = streamSettledRef.current();
+        if (settling) {
+          await Promise.race([settling, new Promise<void>(resolve => setTimeout(resolve, 180))]);
+        }
+        const stillPending = () => pendingInsertsRef.current.some(item => item.turnId === turnId && !item.returning);
+        if (stillPending() && version === navigationVersion.current) {
+          await syncRef.current().catch(() => undefined);
+        }
+        if (stillPending()) {
+          markPendingReturning(item => item.turnId === turnId);
+        }
+      })().finally(() => {
+        if (requeueSyncs.current.get(turnId) === sync) {
+          requeueSyncs.current.delete(turnId);
+        }
+      });
+      requeueSyncs.current.set(turnId, sync);
+    }
+    await sync;
+  }, [markPendingReturning]);
+  const consumePendingInsert = useCallback((sessionId: string | null, text: string) => {
+    const items = pendingInsertsRef.current;
+    if (!items.length) return undefined;
+    const trimmed = text.trim();
+    let index = items.findIndex(item => !item.returning && item.sessionId === sessionId && item.text.trim() === trimmed);
+    if (index < 0) index = items.findIndex(item => !item.returning && item.sessionId === sessionId);
+    if (index < 0) return undefined;
+    const matched = items[index];
+    updatePendingInserts(prev => prev.filter(item => item.id !== matched.id));
+    if (matched.queuedTurnId != null) {
+      changeQueue(queueRef.current.filter(entry => entry.turn_id !== matched.queuedTurnId));
+    }
+    return matched.id;
+  }, [changeQueue, updatePendingInserts]);
+  const serverQueueBusy = useRef(false);
+  const accelerateQueuePolling = useRef<() => void>(() => {});
+  const [queuePaused, setQueuePaused] = useState(false);
+  const [undoDrafts, setUndoDrafts] = useState<Record<string, string>>({});
   const acknowledgeDraft = useCallback((sessionId: string) => {
     setUndoDrafts((drafts) => {
       const next = { ...drafts };
@@ -216,13 +324,21 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const toggleChat = useCallback((id: string) => update(prev => toggleSegment(prev, id)), [update]);
   const onHistoryRefresh = useCallback(() => setHistoryRevision(value => value + 1), []);
   const { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory,
-    reloadHistory, invalidateHistoryRefresh, committedKey, blankDraftId, loadingHistory, cachedSelection } =
+    reloadHistory, fetchHistorySnapshot, invalidateHistoryRefresh, committedKey, blankDraftId, loadingHistory, cachedSelection } =
     useSelectionHistory(chatRef, navigationVersion, navigationHistory, update, onHistoryRefresh, setRetry);
+
+  const settleCancelledRef = useRef<(sessionId: string) => Promise<{ reloaded: boolean; queueSynced: boolean }>>(
+    async () => ({ reloaded: false, queueSynced: false }),
+  );
+  const onCancelledSettled = useCallback((sessionId: string) => settleCancelledRef.current(sessionId), []);
 
   const { stream, detach, observe, trackDelivery } = useTurnStream({
     chat: chatRef, selectionHistory: navigationHistory, syncQueue: syncRef, update,
     refreshSessions, reloadHistory, invalidateHistoryRefresh, setCompaction, setOnline,
+    onMessageInserted: consumePendingInsert,
+    onCancelledSettled,
   });
+  streamSettledRef.current = () => stream.current?.settled;
 
   const onRequested = useCallback((id: string | null, waiting: boolean) => {
     startPreview(id, waiting);
@@ -242,6 +358,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     offlineRecoverySession.current = null;
     revision.current = null;
     changeQueue([]);
+    clearPendingInserts();
     setQueuePaused(false);
     const keepWaitingPanel = commandWaitingForSwitch.current === commandSequence.current;
     setDialog(current => {
@@ -255,7 +372,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const snapshot = confirmed ?? prior;
     update(() => snapshot?.sessionId === sessionId ? snapshot : { ...initialChatState, sessionId });
     if (sessionId !== null && latest && !confirmed) loadSelectionHistory(sessionId);
-  }, [changeQueue, detach, finishPreview, loadSelectionHistory, setDialog, update]);
+  }, [changeQueue, clearPendingInserts, detach, finishPreview, loadSelectionHistory, setDialog, update]);
   const onNavigationFailure = useCallback((error: unknown) => {
     finishPreview(false);
     const selected = chatRef.current;
@@ -511,18 +628,11 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     }
   }, [beginEdit, catalog, dialog, editing, navigation, open, setPanel, checkingSelection, navigate, openFiles, openReview, openTopics, refreshHealth, refreshSessions, reloadHistory]);
 
-  const syncQueue = useCallback(async (receipt?: TurnReceipt) => {
-    if (navigation.current) return;
-    const version = navigationVersion.current;
-    const response = await readQueue().catch(error => {
-      if (!receipt) throw error;
-      if (version === navigationVersion.current && !navigation.current) void observe(receipt);
-      return null;
-    });
-    if (!response || (response.stale && !receipt)) return;
-    setOnline(true);
-    const { state } = response;
-    if (version !== navigationVersion.current || navigation.current) return;
+  const applyQueueState = useCallback((
+    state: Awaited<ReturnType<typeof readQueue>>['state'],
+    receipt?: TurnReceipt,
+    skipHistoryReload = false,
+  ) => {
     const wasBusy = serverQueueBusy.current;
     serverQueueBusy.current = Boolean(state.active || state.waiting.length || state.replying_session_ids?.length);
     if (!wasBusy && (serverQueueBusy.current || receipt)) accelerateQueuePolling.current();
@@ -540,14 +650,54 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     setQueuePaused(state.paused);
     const active = state.active ?? (receipt?.session_id === state.session_id &&
       !state.waiting.some(item => item.turn_id === receipt.turn_id) ? receipt : null);
+    if (!active) {
+      // 回合已结束（如停止退回队列）：与队列条展开同帧启动待插队气泡折叠动画，避免先顶再落抽动。
+      markPendingReturning(item => item.sessionId === state.session_id);
+    }
     if (active) void observe(active);
-    else if (!stream.current && revision.current?.session === state.session_id && revision.current.value !== state.revision) {
+    else if (!skipHistoryReload && !stream.current && revision.current?.session === state.session_id && revision.current.value !== state.revision) {
       revision.current = { session: state.session_id, value: state.revision };
-      await reloadHistory(state.session_id);
+      void reloadHistory(state.session_id);
       return;
     }
     revision.current = { session: state.session_id, value: state.revision };
-  }, [changeQueue, forget, navigation, observe, readQueue, reconcileSelection, refreshSessions, reloadHistory, setOnline, stream, update]);
+  }, [changeQueue, forget, markPendingReturning, observe, reconcileSelection, refreshSessions, reloadHistory, stream, update]);
+
+  const syncQueue = useCallback(async (receipt?: TurnReceipt) => {
+    if (navigation.current) return;
+    const version = navigationVersion.current;
+    const response = await readQueue().catch(error => {
+      if (!receipt) throw error;
+      if (version === navigationVersion.current && !navigation.current) void observe(receipt);
+      return null;
+    });
+    if (!response || (response.stale && !receipt)) return;
+    setOnline(true);
+    if (version !== navigationVersion.current || navigation.current) return;
+    applyQueueState(response.state, receipt);
+  }, [applyQueueState, navigation, observe, readQueue, setOnline]);
+
+  settleCancelledRef.current = async (sessionId: string) => {
+    const version = navigationVersion.current;
+    const [snapshot, queueResponse] = await Promise.all([
+      fetchHistorySnapshot(sessionId, 'stream-ended'),
+      readQueue().catch(() => null),
+    ]);
+    if (version !== navigationVersion.current || navigation.current) {
+      return { reloaded: false, queueSynced: false };
+    }
+    // 将最终历史、暂停队列条与待插队气泡回落动画在同一 React 提交中同步落地，彻底消除分帧抽动。
+    const reloaded = snapshot ? snapshot.commit() : false;
+    let queueSynced = false;
+    if (queueResponse && !queueResponse.stale) {
+      setOnline(true);
+      applyQueueState(queueResponse.state, undefined, true);
+      queueSynced = true;
+    } else if (reloaded) {
+      markPendingReturning(item => item.sessionId === sessionId);
+    }
+    return { reloaded, queueSynced };
+  };
 
   syncRef.current = syncQueue;
   const removeQueued = useCallback(async (turnId: number) => {
@@ -569,11 +719,49 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   }, [changeQueue, syncQueue]);
 
   const promoteQueued = useCallback(async (turnId: number) => {
-    await promoteQueuedTurn(turnId);
-    changeQueue(queueRef.current.filter(entry => entry.turn_id !== turnId));
+    const version = navigationVersion.current;
+    const target = queueRef.current.find(entry => entry.turn_id === turnId);
+    const activeTurnId = stream.current?.turnId ?? chatRef.current.turnId;
+    const sessionId = chatRef.current.sessionId;
+    const pendingId = target && chatRef.current.busy && activeTurnId != null
+      ? addPendingInsert({ sessionId, turnId: activeTurnId, text: target.text, queuedTurnId: turnId })
+      : null;
+    if (pendingId) setSendRevision(value => value + 1);
+    try {
+      const outcome = await promoteQueuedTurn(turnId);
+      if (version === navigationVersion.current) {
+        if (outcome === 'queued') {
+          if (activeTurnId != null) await finishRequeuedTurn(activeTurnId, version);
+          else {
+            await syncQueue().catch(() => undefined);
+            if (pendingId) removePendingInsert(pendingId);
+          }
+          return;
+        }
+        if (pendingId) settlePendingInsert(pendingId);
+        changeQueue(queueRef.current.filter(entry => entry.turn_id !== turnId));
+        if (!pendingId) {
+          setSendRevision(value => value + 1);
+          await syncQueue().catch(() => undefined);
+        } else {
+          void syncQueue().catch(() => undefined);
+        }
+      }
+    } catch (error) {
+      if (pendingId) removePendingInsert(pendingId);
+      if (version === navigationVersion.current) {
+        update(prev => ({ ...prev, error: describeError(error) }));
+        void syncQueue().catch(() => undefined);
+      }
+      throw error;
+    }
+  }, [addPendingInsert, changeQueue, finishRequeuedTurn, removePendingInsert, settlePendingInsert, stream, syncQueue, update]);
+
+  const resumeQueued = useCallback(async () => {
+    await resumeQueuedTurns();
     setSendRevision(value => value + 1);
-    void syncQueue().catch(() => undefined);
-  }, [changeQueue, syncQueue]);
+    await syncQueue().catch(() => undefined);
+  }, [syncQueue]);
 
   const draftHydration = useRef<Record<string, {
     token: number;
@@ -944,17 +1132,33 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       update((prev) => ({ ...prev, error: 'Cannot insert now. Enter queues the message while a reply is running.' }));
       return false;
     }
+    const sessionId = chatRef.current.sessionId;
+    const pendingId = addPendingInsert({ sessionId, turnId, text });
+    setSendRevision(value => value + 1);
     try {
-      await api.insertMessage(turnId, chatRef.current.sessionId, text);
-      if (version === navigationVersion.current) setSendRevision(value => value + 1);
+      const outcome = await api.insertMessage(turnId, sessionId, text);
+      if (outcome === 'queued') {
+        await finishRequeuedTurn(turnId, version);
+        return true;
+      }
+      settlePendingInsert(pendingId);
       return true;
     } catch (error) {
+      removePendingInsert(pendingId);
       if (version === navigationVersion.current) {
         update((prev) => ({ ...prev, error: describeError(error) }));
       }
       return false;
     }
-  }, [checkingSelection, editing, navigation, stream, update]);
+  }, [addPendingInsert, checkingSelection, editing, finishRequeuedTurn, navigation, removePendingInsert, settlePendingInsert, stream, update]);
+
+  // 回合结束后只清理请求已结束且不在回落动画中的占位；
+  // 仍在等待取消退回队列（inFlight=true）或正在平滑回落（returning=true）的占位交由回落计时器统一卸载。
+  useEffect(() => {
+    if (!chat.busy && pendingInsertsRef.current.some(item => !item.inFlight && !item.returning)) {
+      updatePendingInserts(prev => prev.filter(item => item.inFlight || item.returning));
+    }
+  }, [chat.busy, updatePendingInserts]);
 
   // 停止请求的在途状态：受理后按钮禁用，直到回合结束或请求失败。
   const [stopping, setStopping] = useState(false);
@@ -1262,12 +1466,35 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     void refreshHealth();
   }, [refreshHealth, runCommand]);
 
+  const visibleOutgoing = useMemo<Delivery[]>(() => [
+    ...outgoing,
+    ...pendingInserts.map((item): Delivery => ({
+      id: item.id,
+      sessionId: item.sessionId,
+      text: item.text,
+      attachments: [],
+      inserting: true,
+      returning: item.returning,
+    })),
+  ], [outgoing, pendingInserts]);
+
+  const visibleQueued = useMemo(() => {
+    const promotingIds = new Set(
+      pendingInserts
+        .filter(item => !item.returning && item.sessionId === chat.sessionId && item.queuedTurnId != null)
+        .map(item => item.queuedTurnId!),
+    );
+    return queued
+      .filter(item => !promotingIds.has(item.turn_id))
+      .map(item => ({ turnId: item.turn_id, text: item.text, hasAttachments: item.has_attachments }));
+  }, [queued, pendingInserts, chat.sessionId]);
+
   return {
     chat,
     sendRevision, preview: preview?.chat, loadingHistory, cachedSelection, selectionVersion: preview?.key ?? committedKey.current, sendAfterSelection,
     composerDraftId: preview?.draftId ?? chat.sessionId ?? blankDraftId.current,
     checkingSelection,
-    deliveries: { items: outgoing, retry: deliveries.retry, discard },
+    deliveries: { items: visibleOutgoing, retry: deliveries.retry, discard },
     contextUsage: usage?.sessionId === chat.sessionId ? usage.value : undefined,
     compaction,
     sessions,
@@ -1281,11 +1508,12 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     renameSession,
     send,
     insert,
-    queued: useMemo(() => queued.map(item => ({ turnId: item.turn_id, text: item.text, hasAttachments: item.has_attachments })), [queued]),
+    queued: visibleQueued,
     queuePaused,
     removeQueued,
     editQueued,
     promoteQueued,
+    resumeQueued,
     undoing,
     actOnLastMessage,
     retryLastTurn,

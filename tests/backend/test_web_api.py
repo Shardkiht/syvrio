@@ -1291,8 +1291,9 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
 ):
     model = backend._runtime.model = RecallOnceModel(gate=True)
     offer_reached, tool_entered, release_tool = gate_tools(monkeypatch, backend._conversation)
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         stream = pool.submit(collect, client, "original")
+        pending_second = None
         try:
             assert model.entered.wait(5)
             payload = {
@@ -1304,16 +1305,18 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
                     client.post, "/api/chat/insert", json={**payload, "message": "a supplement"}
                 )
                 assert offer_reached.wait(5) and not pending.done()
+                offer_reached.clear()
             model.release.set()
             assert tool_entered.wait(5)
             if reserve_before_tools:
-                # 同一批只能暂存一条：已在生成期间占位，工具期间第二条仍被拒绝。
-                rejected = client.post(
-                    "/api/chat/insert", json={**payload, "message": "must not interrupt the tool"}
+                # 同一批支持连续插入多条：两者都等整批工具结束后按顺序合并注入，不打断工具。
+                pending_second = pool.submit(
+                    client.post,
+                    "/api/chat/insert",
+                    json={**payload, "message": "second supplement"},
                 )
-                assert rejected.status_code == 409
-                assert rejected.json()["error"]["code"] == "insertion_unavailable"
-                assert not pending.done()
+                assert offer_reached.wait(5)
+                assert not pending.done() and not pending_second.done()
             else:
                 # 工具执行期间插入会被暂存，等整批工具结果写完才返回。
                 pending = pool.submit(
@@ -1325,18 +1328,35 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
             model.release.set()
             release_tool.set()
         assert pending.result(timeout=5).status_code == 204
+        if pending_second is not None:
+            assert pending_second.result(timeout=5).status_code == 204
         events = stream.result(timeout=5)
     assert types(events).index("tool_end") < types(events).index("message_inserted")
-    assert model.followup[-2]["role"] == "tool" and model.followup[-1]["role"] == "user"
-    assert model.followup[-1]["content"].endswith("\na supplement")
-    assert backend._conversation.current.user_texts() == ["original", "a supplement"]
-    inserted = next(item for item in events if item["type"] == "message_inserted")
+    inserted_events = [item for item in events if item["type"] == "message_inserted"]
+    if reserve_before_tools:
+        assert [item["text"] for item in inserted_events] == ["a supplement", "second supplement"]
+        assert [message["role"] for message in model.followup[-3:]] == ["tool", "user", "user"]
+        assert model.followup[-2]["content"].endswith("\na supplement")
+        assert model.followup[-1]["content"].endswith("\nsecond supplement")
+        assert backend._conversation.current.user_texts() == [
+            "original",
+            "a supplement",
+            "second supplement",
+        ]
+        expected_draft = "original\n\na supplement\n\nsecond supplement"
+    else:
+        assert model.followup[-2]["role"] == "tool" and model.followup[-1]["role"] == "user"
+        assert [item["text"] for item in inserted_events] == ["a supplement"]
+        assert model.followup[-1]["content"].endswith("\na supplement")
+        assert backend._conversation.current.user_texts() == ["original", "a supplement"]
+        expected_draft = "original\n\na supplement"
+    last_inserted = inserted_events[-1]
     draft = client.get(
-        f"/api/sessions/{inserted['session_id']}/messages/{inserted['message_id']}/draft"
+        f"/api/sessions/{last_inserted['session_id']}/messages/{last_inserted['message_id']}/draft"
     ).json()
-    assert draft["text"] == "original\n\na supplement"
+    assert draft["text"] == expected_draft
     undo = client.post("/api/commands", json={"line": "/undo"}).json()
-    assert undo["data"]["restored"] == "original\n\na supplement"
+    assert undo["data"]["restored"] == expected_draft
     assert backend._conversation.current.user_texts() == []
 
 
@@ -3266,6 +3286,149 @@ def test_queued_turn_can_be_edited_and_promoted_to_mid_turn_insertion(client, ba
         client.patch(f"/api/chat/queue/{queued_turn_id}", json={"message": "late"}).status_code
         == 409
     )
+
+
+def test_multiple_queued_messages_merge_into_single_next_turn(client, backend):
+    seen_calls: list[list[str]] = []
+
+    class RecordingGatedModel(GatedModel):
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            seen_calls.append([str(m["content"]) for m in messages if m.get("role") == "user"])
+            return super().chat(messages, tools, on_delta=on_delta, cancel=cancel)
+
+    model = RecordingGatedModel()
+    backend._runtime.model = model
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(collect, client, "initial")
+        try:
+            assert model.entered.wait(timeout=10)
+            sid = backend._conversation.current_id
+            q1 = client.post(
+                "/api/chat?receipt=1",
+                json={"session_id": sid, "message": "queued one", "submission_id": "a" * 32},
+            ).json()
+            q2 = client.post(
+                "/api/chat?receipt=1",
+                json={"session_id": sid, "message": "queued two", "submission_id": "b" * 32},
+            ).json()
+            q3 = client.post(
+                "/api/chat?receipt=1",
+                json={"session_id": sid, "message": "queued three", "submission_id": "c" * 32},
+            ).json()
+            assert [
+                item["turn_id"] for item in client.get("/api/chat/queue").json()["waiting"]
+            ] == [
+                q1["turn_id"],
+                q2["turn_id"],
+                q3["turn_id"],
+            ]
+        finally:
+            model.release.set()
+        first.result(timeout=10)
+        for receipt in (q1, q2, q3):
+            assert backend.scheduling.registry.get(receipt["turn_id"], sid).finished.wait(10)
+
+    # 三条排队消息在同一回合内一次送给模型，但各自作为独立用户气泡落盘与展示，不拼成同一条气泡。
+    assert len(seen_calls) == 2
+    assert [msg.splitlines()[-1] for msg in seen_calls[1][-3:]] == [
+        "queued one",
+        "queued two",
+        "queued three",
+    ]
+    assert backend._conversation.current.user_texts() == [
+        "initial",
+        "queued one",
+        "queued two",
+        "queued three",
+    ]
+    assert client.get("/api/chat/queue").json()["waiting"] == []
+    # 每条排队消息的提交编号各自完成送达登记，重复重试直接返回原已送达回合，不会再次入队。
+    retry_q2 = client.post(
+        "/api/chat?receipt=1",
+        json={"session_id": sid, "message": "queued two", "submission_id": "b" * 32},
+    )
+    assert retry_q2.status_code == 202 and retry_q2.json()["turn_id"] == q2["turn_id"]
+    assert len(seen_calls) == 2
+    undo = client.post("/api/commands", json={"line": "/undo"}).json()
+    assert undo["data"]["restored"] == "queued one\n\nqueued two\n\nqueued three"
+
+
+def test_cancelling_turn_returns_pending_inserts_to_paused_queue_and_resume_sends_merged(
+    client, backend
+):
+    seen_inputs: list[str] = []
+
+    class RecordingGatedModel(GatedModel):
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            seen_inputs.append(str(messages[-1]["content"]))
+            return super().chat(messages, tools, on_delta=on_delta, cancel=cancel)
+
+    model = RecordingGatedModel()
+    backend._runtime.model = model
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        first = pool.submit(collect, client, "initial")
+        try:
+            assert model.entered.wait(timeout=10)
+            sid = backend._conversation.current_id
+            turn_id = backend.active_turn_id()
+            ins1 = pool.submit(
+                client.post,
+                "/api/chat/insert",
+                json={"turn_id": turn_id, "session_id": sid, "message": "pending A"},
+            )
+            deadline = time.monotonic() + 5
+            while (
+                backend._conversation._insertion is None
+                or len(backend._conversation._insertion._pending) < 1
+            ) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            ins2 = pool.submit(
+                client.post,
+                "/api/chat/insert",
+                json={"turn_id": turn_id, "session_id": sid, "message": "pending B"},
+            )
+            deadline = time.monotonic() + 5
+            while (
+                backend._conversation._insertion is None
+                or len(backend._conversation._insertion._pending) < 2
+            ) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert len(backend._conversation._insertion._pending) == 2
+
+            cancel = client.post("/api/chat/cancel", json={"turn_id": turn_id})
+            assert cancel.status_code == 200 and cancel.json()["cancelled"] is True
+        finally:
+            model.release.set()
+
+        assert ins1.result(timeout=10).status_code == 202
+        assert ins2.result(timeout=10).status_code == 202
+        events = first.result(timeout=10)
+
+    assert events[-1]["type"] == "cancelled"
+    qstate = client.get("/api/chat/queue").json()
+    assert qstate["paused"] is True
+    assert [item["text"] for item in qstate["waiting"]] == ["pending A", "pending B"]
+    assert len(seen_inputs) == 1
+
+    # 也支持在暂停态下单独手动发送队列中的某一条，其余仍保留在暂停队列。
+    manual = client.post(f"/api/chat/queue/{qstate['waiting'][0]['turn_id']}/insert")
+    assert manual.status_code == 204
+    assert backend.scheduling.registry.get(qstate["waiting"][0]["turn_id"], sid).finished.wait(10)
+    after_manual = client.get("/api/chat/queue").json()
+    assert after_manual["paused"] is True
+    assert [item["text"] for item in after_manual["waiting"]] == ["pending B"]
+    assert len(seen_inputs) == 2
+    assert seen_inputs[1].endswith("\npending A")
+
+    # 点击恢复后，剩余暂停队列的消息发给模型。
+    resumed = client.post("/api/chat/queue/resume")
+    assert resumed.status_code == 200
+    assert resumed.json()["paused"] is False
+    for item in after_manual["waiting"]:
+        assert backend.scheduling.registry.get(item["turn_id"], sid).finished.wait(10)
+    assert len(seen_inputs) == 3
+    assert seen_inputs[2].endswith("\npending B")
+    assert backend._conversation.current.user_texts() == ["initial", "pending A", "pending B"]
 
 
 def test_pin_and_unpin_session_api(client, backend):

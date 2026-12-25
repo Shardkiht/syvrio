@@ -13,13 +13,15 @@ type Options = {
   refreshSessions: () => Promise<void>;
   setCompaction: Dispatch<SetStateAction<CompactionPhase | null>>;
   setOnline: (online: boolean) => void;
+  onMessageInserted?: (sessionId: string | null, text: string) => string | undefined;
+  onCancelledSettled?: (sessionId: string) => Promise<{ reloaded: boolean; queueSynced: boolean }>;
 };
 
 const terminal = new Set(['done', 'cancelled', 'failed']);
 
 export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloadHistory, invalidateHistoryRefresh,
-  refreshSessions, setCompaction, setOnline }: Options) {
-  const stream = useRef<{ controller: AbortController; turnId: number } | null>(null);
+  refreshSessions, setCompaction, setOnline, onMessageInserted, onCancelledSettled }: Options) {
+  const stream = useRef<{ controller: AbortController; turnId: number; settled: Promise<void> } | null>(null);
   // 只保留从提交到回执处理完毕的窗口。断流或切换会话都不代表生成结束。
   const deliveries = useRef(new Map<string, boolean>());
   const trackDelivery = useCallback((id: string) => {
@@ -36,11 +38,14 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
     if (stream.current || chat.current.sessionId !== receipt.session_id) return;
     if (receipt.submission_id && deliveries.current.get(receipt.submission_id)) return;
     const controller = new AbortController();
-    const subscription = { controller, turnId: receipt.turn_id };
+    let resolveSettled!: () => void;
+    const settled = new Promise<void>(resolve => { resolveSettled = resolve; });
+    const subscription = { controller, turnId: receipt.turn_id, settled };
     stream.current = subscription;
     const current = () => !controller.signal.aborted && chat.current.sessionId === receipt.session_id;
     let seq = 0;
     let ended = false;
+    let cancelled = false;
     let failedMessage: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending: StreamEvent[] = [];
@@ -49,7 +54,17 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
       timer = undefined;
       const batch = pending;
       pending = [];
-      if (current() && batch.length) update(prev => batch.reduce(reduceChat, prev));
+      if (current() && batch.length) {
+        const enriched = onMessageInserted
+          ? batch.map(event => {
+              if (event.type !== 'message_inserted') return event;
+              const sid = event.session_id ?? chat.current.sessionId;
+              const submissionId = onMessageInserted(sid, event.text || '');
+              return submissionId ? { ...event, submission_id: submissionId } : event;
+            })
+          : batch;
+        update(prev => enriched.reduce(reduceChat, prev));
+      }
     };
     const receive = (event: StreamEvent) => {
       if (!current() || event.seq <= seq) return;
@@ -68,17 +83,20 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
       if (event.type === 'failed') {
         failedMessage = event.message || 'Request failed';
       }
+      if (event.type === 'cancelled') {
+        cancelled = true;
+      }
       if (ended && receipt.submission_id && deliveries.current.has(receipt.submission_id)) {
         deliveries.current.set(receipt.submission_id, true);
       }
       pending.push(event);
-      if (event.type === 'failed') {
-        // 失败事件交给 finally 里的 reloadHistory 原子替换；取消未触发的 16ms 定时 flush，避免提前清空占位并闪红条。
+      if (event.type === 'failed' || event.type === 'cancelled') {
+        // 失败与取消事件交给 finally 里的原子历史+队列刷新，避免先闪一段临时状态再跳变。
         clearTimeout(timer);
         timer = undefined;
-      } else if (event.type === 'message_saved') {
+      } else if (event.type === 'message_saved' || event.type === 'message_inserted') {
         flush();
-        void refreshSessions();
+        if (event.type === 'message_saved') void refreshSessions();
       } else if (timer === undefined) {
         timer = setTimeout(flush, 16);
       }
@@ -142,9 +160,10 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         }
       }
     } finally {
-      // 后端落库的 Reply failed 马上会由 reloadHistory 原子替换进来；
-      // 若此时先 flush failed 事件，会把空的流式占位清成 0px 空节点并闪红条，导致页面先往下抽动再弹回。
-      // 但若 reloadHistory 失败（返回 false）或刷新后仍处于 busy，必须兜底 flush 以释放 busy 并展示错误。
+      // 后端落库的 Reply failed / 取消态马上会由历史与队列刷新原子替换进来；
+      // 若此时先 flush，会产生中间高度跳动，导致页面抽动。
+      // 但若 reloadHistory 失败（返回 false）或刷新后仍处于 busy，必须兜底 flush 以释放 busy 并展示状态。
+      let syncedQueue = false;
       if (failedMessage && current()) {
         clearTimeout(timer);
         timer = undefined;
@@ -171,6 +190,38 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
             }));
           }
         }
+      } else if (cancelled && current()) {
+        clearTimeout(timer);
+        timer = undefined;
+        let reloaded: boolean;
+        if (onCancelledSettled) {
+          try {
+            const outcome = await onCancelledSettled(receipt.session_id);
+            reloaded = outcome.reloaded;
+            syncedQueue = outcome.queueSynced;
+          } catch {
+            reloaded = false;
+          }
+        } else {
+          try {
+            reloaded = (await reloadHistory(receipt.session_id, 'stream-ended')) !== false;
+          } catch {
+            reloaded = false;
+          }
+        }
+        if (!current()) {
+          pending = [];
+        } else if (reloaded && !chat.current.busy) {
+          pending = [];
+          void refreshSessions();
+          setOnline(true);
+        } else {
+          flush();
+          if (current()) {
+            void refreshSessions();
+            setOnline(true);
+          }
+        }
       } else {
         flush();
         if (current()) {
@@ -181,9 +232,10 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
       }
       if (stream.current?.controller === controller) {
         stream.current = null;
-        if (current()) void syncQueue.current().catch(() => undefined);
+        if (current() && !syncedQueue) void syncQueue.current().catch(() => undefined);
       }
+      resolveSettled();
     }
-  }, [chat, selectionHistory, syncQueue, refreshSessions, reloadHistory, invalidateHistoryRefresh, setCompaction, setOnline, update]);
+  }, [chat, selectionHistory, syncQueue, refreshSessions, reloadHistory, invalidateHistoryRefresh, setCompaction, setOnline, update, onMessageInserted, onCancelledSettled]);
   return { stream, detach, observe, trackDelivery };
 }

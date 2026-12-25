@@ -33,56 +33,151 @@
   overflow-wrap: anywhere;
 }
 .web-send-queue {
+  display: grid;
+  grid-template-rows: 1fr;
   max-width: var(--content);
   margin: 0 auto var(--space-3);
   color: var(--muted);
   font-size: var(--text-xs);
 }
+.web-send-queue-clip {
+  min-height: 0;
+  overflow: hidden;
+  /* 裁剪层本身不设纵向 padding，确保 0fr 时高度严格为 0px，起止无 8px 跳变。 */
+  margin: 0 -3px;
+  padding: 0 3px;
+}
+.web-send-queue-body {
+  padding-bottom: 2px;
+}
 .web-send-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  /* 固定头部最小高度与 Send queued 按钮等高，避免按钮出现/消失时撑跳 8px。 */
+  min-height: 24px;
   margin-bottom: var(--space-1);
   padding-inline: var(--space-1);
+}
+.queued-resume {
+  min-height: 24px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--accent-soft);
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.queued-resume:hover:enabled {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--accent-soft));
+}
+.queued-resume:disabled {
+  opacity: .45;
+  cursor: default;
 }
 .web-send-queue ol {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 0;
   max-height: 240px;
   overflow-y: auto;
-  margin: 0;
+  margin: -2px -3px -6px;
   padding: 0;
   list-style: none;
+}
+.queued-slot {
+  flex: none;
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.queued-slot-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+.queued-slot-pad {
+  padding: 2px 3px 6px;
 }
 .queued-card {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-5);
+  min-height: 40px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-full);
   background: var(--panel);
   box-shadow: var(--shadow-sm);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .queued-card {
+  .web-send-queue {
+    animation: queued-strip-enter var(--queue-motion-duration, 440ms) var(--queue-motion-ease, cubic-bezier(0.22, 0.68, 0.36, 1)) both;
+  }
+  .surface-frame[data-closing] > .web-send-queue {
+    animation: queued-strip-leave var(--queue-motion-duration, 440ms) var(--queue-motion-ease, cubic-bezier(0.22, 0.68, 0.36, 1)) both;
+  }
+  .web-send-queue-head {
+    animation: queued-head-enter 320ms var(--queue-motion-ease, cubic-bezier(0.22, 0.68, 0.36, 1)) both;
+  }
+  .queued-slot[data-entering="true"] {
+    animation: queued-slot-enter var(--queue-motion-duration, 440ms) var(--queue-motion-ease, cubic-bezier(0.22, 0.68, 0.36, 1)) both;
+  }
+  .queued-slot[data-entering="true"] .queued-card {
     transform-origin: bottom center;
-    animation: queued-card-enter 200ms cubic-bezier(.22, 1, .36, 1) both;
+    animation: queued-card-enter var(--queue-motion-duration, 440ms) var(--queue-motion-ease, cubic-bezier(0.22, 0.68, 0.36, 1)) both;
   }
 }
-@keyframes queued-card-enter {
-  from { opacity: 0; transform: translateY(8px) scale(.97); }
+@keyframes queued-strip-enter {
+  from {
+    grid-template-rows: 0fr;
+    margin-bottom: 0;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    margin-bottom: var(--space-3);
+    opacity: 1;
+  }
+}
+@keyframes queued-strip-leave {
+  from {
+    grid-template-rows: 1fr;
+    margin-bottom: var(--space-3);
+    opacity: 1;
+  }
+  to {
+    grid-template-rows: 0fr;
+    margin-bottom: 0;
+    opacity: 0;
+  }
+}
+@keyframes queued-head-enter {
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
+}
+@keyframes queued-slot-enter {
+  from { grid-template-rows: 0fr; }
+  to { grid-template-rows: 1fr; }
+}
+@keyframes queued-card-enter {
+  from { opacity: 0; transform: translateY(10px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .queued-card.is-editing {
   align-items: flex-start;
   padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
 }
 .queued-index {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
+  min-width: 24px;
+  height: 24px;
   border-radius: var(--radius-full);
   background: var(--panel-2);
   color: var(--muted);
@@ -107,11 +202,11 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 .queued-action {
-  min-height: 30px;
-  padding: 0 var(--space-4);
+  min-height: 28px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   background: var(--panel-2);
@@ -128,8 +223,8 @@
   color: var(--accent);
 }
 .queued-action.queued-remove {
-  min-width: 30px;
-  height: 30px;
+  min-width: 28px;
+  height: 28px;
   padding: 0;
   border-color: transparent;
   background: transparent;
@@ -327,34 +422,6 @@
   box-shadow: var(--shadow-md);
   transform-origin: bottom left;
 }
-.composer-model-popover {
-  inline-size: max-content;
-  min-inline-size: 252px;
-  max-inline-size: calc(100vw - 32px);
-  max-block-size: none;
-  overflow-y: visible;
-}
-.composer-model-popover button { inline-size: max-content; min-inline-size: 100%; }
-.composer-model-popover .composer-popover-label {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: nowrap;
-}
-@media (max-width: 767px) {
-  .composer-model-popover {
-    position: fixed;
-    inset-inline: 16px;
-    inline-size: auto;
-    min-inline-size: 0;
-    max-inline-size: none;
-  }
-  .composer-model-popover button { inline-size: 100%; }
-  .composer-model-popover .composer-popover-label {
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
 @keyframes composer-popover-in {
   from { opacity: 0; transform: translateY(8px) scale(.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -428,6 +495,113 @@
   justify-content: center;
   border: 1px solid var(--border-strong);
   background: var(--panel-2);
+}
+.composer-model-popover {
+  inline-size: max-content;
+  min-inline-size: 236px;
+  max-inline-size: calc(100vw - 32px);
+  max-block-size: none;
+  overflow-y: visible;
+}
+.composer-model-popover button {
+  inline-size: max-content;
+  min-inline-size: 100%;
+  min-block-size: 32px;
+  padding: var(--space-1) var(--space-4);
+}
+.composer-model-popover .composer-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-1) var(--space-2) var(--space-4);
+  margin-bottom: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+.composer-model-popover .composer-popover-head .composer-popover-title {
+  padding: 0;
+  white-space: nowrap;
+}
+.composer-model-popover .composer-popover-head .composer-popover-more {
+  flex: none;
+  margin-inline-start: auto;
+  inline-size: auto;
+  min-inline-size: 0;
+  min-block-size: 24px;
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--accent);
+}
+.composer-model-popover .composer-popover-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+.composer-model-group + .composer-model-group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.composer-model-group-label {
+  padding: var(--space-1) var(--space-4) 2px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: var(--leading-snug);
+  letter-spacing: 0.01em;
+  color: var(--muted);
+  white-space: nowrap;
+  user-select: none;
+}
+@media (max-width: 767px) {
+  .composer-model-popover {
+    position: fixed;
+    inset-inline-start: 16px;
+    inset-inline-end: auto;
+    /* fixed 定位不能继承 absolute 的 calc(100% + 10px)，否则会飞到视口顶外；由触发按钮位置锚定。 */
+    inset-block-end: var(--composer-model-bottom, calc(120px + env(safe-area-inset-bottom)));
+    inline-size: min(280px, calc(100vw - 32px));
+    min-inline-size: 0;
+    max-inline-size: calc(100vw - 32px);
+    /* 仅受按钮上方可用视口高度约束，常规竖屏可一次完整展示最多 6 组/6 模型而不出现滚动条。 */
+    max-block-size: calc(100dvh - var(--composer-model-bottom, 120px) - 16px);
+    padding: var(--space-1);
+    overflow-y: auto;
+  }
+  .composer-model-popover .composer-popover-head {
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  }
+  .composer-model-popover .composer-model-group + .composer-model-group {
+    margin-top: 3px;
+    padding-top: 3px;
+  }
+  .composer-model-popover .composer-model-group-label {
+    padding: 3px var(--space-3) 1px;
+    line-height: var(--leading-tight);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .composer-model-popover button {
+    inline-size: 100%;
+    min-block-size: 30px;
+    padding: 3px var(--space-3);
+    font-size: var(--text-base);
+  }
+  .composer-model-popover .composer-popover-head .composer-popover-more {
+    inline-size: auto;
+    min-inline-size: 0;
+    min-block-size: 24px;
+    padding: 2px var(--space-2);
+    font-size: var(--text-xs);
+  }
+  .composer-model-popover .composer-popover-label {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 .composer-actions {
   --composer-control-size: 32px;

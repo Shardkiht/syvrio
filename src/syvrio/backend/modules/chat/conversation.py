@@ -24,6 +24,7 @@ from ...infra.persistence.errors import ConversationError, SessionProtectedError
 from ...infra.security.secrets import redact_secrets
 from .models import (
     ContextLimits,
+    ExtraTurnInput,
     QueuedItem,
     QueueSnapshot,
     Submission,
@@ -230,6 +231,22 @@ class ConversationUseCases:
         with self._lock:
             return self._pop_queued(0) if self._queue else None
 
+    def take_next_batch(self) -> list[QueuedLine]:
+        """取出下一批可同回合一起发送的排队消息（同一会话、非斜杠命令，保留各自独立气泡与附件）。"""
+        with self._lock:
+            if not self._queue:
+                return []
+            first = self._pop_queued(0)
+            batch = [first]
+            if first.line.strip().startswith("/"):
+                return batch
+            while self._queue:
+                nxt = self._queue[0]
+                if nxt.session_id != first.session_id or nxt.line.strip().startswith("/"):
+                    break
+                batch.append(self._pop_queued(0))
+            return batch
+
     def pause_after_undo(self, restored: bool) -> None:
         with self._lock:
             self._paused = restored and self.has_queued
@@ -291,6 +308,29 @@ class ConversationUseCases:
                 return None
             return self._insertion.offer(text)
 
+    def _requeue_cancelled_insertions(
+        self, insertion: TurnInsertion, session_id: str | None
+    ) -> None:
+        """用户停止当前回合时，把尚未注入的插队消息按序退回队列并暂停队列，不丢失也不抢跑。"""
+        pending_items = insertion.take_pending()
+        with self._lock:
+            target_sid = session_id or self.current_id
+            if target_sid and pending_items:
+                direct_turns: list[ConversationTurn] = []
+                for item in pending_items:
+                    if item.queued_turn_id is None:
+                        turn = ConversationTurn(target_sid, item.text)
+                        self.scheduling.registry.remember(turn)
+                        direct_turns.append(turn)
+                if direct_turns:
+                    self._queue = [*direct_turns, *self._queue]
+            if self.has_queued:
+                self._paused = True
+        for item in pending_items:
+            item.applied = False
+            item.requeued = True
+            item.finished.set()
+
     def bind_session(self, session: Session) -> None:
         with self._lock:
             if self.active_turn and self.active_turn.session_id is None:
@@ -337,6 +377,7 @@ class ConversationUseCases:
         *,
         replace_message_id: str | None = None,
         submission_id: str | None = None,
+        extra_inputs: list[ExtraTurnInput] | None = None,
     ) -> TurnResult:
         bound = {"session_id": session_id, "user_message_id": None}
 
@@ -354,10 +395,16 @@ class ConversationUseCases:
             if callbacks.on_user_message is not None:
                 callbacks.on_user_message(message_id)
 
-        def on_inserted(message_id: str, text: str) -> None:
+        def on_inserted(message_id: str, text: str, attachments=None) -> None:
             bound["user_message_id"] = message_id
             self.bind_user_message(message_id)
             if callbacks.on_inserted is not None:
+                if attachments:
+                    try:
+                        callbacks.on_inserted(message_id, text, attachments=attachments)
+                        return
+                    except TypeError:
+                        pass
                 callbacks.on_inserted(message_id, text)
 
         session = None
@@ -388,6 +435,7 @@ class ConversationUseCases:
                     else {}
                 ),
                 **({"delivery": (submission_id, turn_id)} if submission_id is not None else {}),
+                **({"extra_inputs": extra_inputs} if extra_inputs else {}),
                 on_session=on_session,
                 on_user_message=on_user_message,
                 on_event=callbacks.on_event,
@@ -415,7 +463,10 @@ class ConversationUseCases:
             record_event("chat.failed", exc)
         finally:
             if insertion is not None:
-                insertion.settle()
+                if status == "cancelled":
+                    self._requeue_cancelled_insertions(insertion, bound["session_id"])
+                else:
+                    insertion.settle()
 
         if status == "failed" and session is not None and bound["user_message_id"]:
             try:

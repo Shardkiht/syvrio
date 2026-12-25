@@ -14,7 +14,7 @@ from syvrio.backend.modules.sessions import SESSION_ID_RE
 from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.attachments import AttachmentBatch
 from ...infra.persistence.errors import ConversationError
-from .models import CommandResult, MessageEdit, TurnResult
+from .models import CommandResult, ExtraTurnInput, MessageEdit, TurnResult
 from .protocols import CommandExecutor
 from .turns import ConversationTurn, TurnEvents, TurnRegistry
 
@@ -38,6 +38,7 @@ class ConversationScheduler:
         self.on_idle: Callable[[], None] | None = None
         self._editing = False
         self._operation: str | None = None
+        self._promoting_turns: set[int] = set()
         self._closed = False
         self._revision = 0
 
@@ -379,6 +380,11 @@ class ConversationScheduler:
             self.conversation.end_turn(turn.turn_id)
             events.finish("failed", message="Could not start a request.")
             self._close_turn(turn, events)
+            for extra in turn.merged_turns:
+                extra_events = TurnEvents(extra)
+                extra_events.finish("failed", message="Could not start a request.")
+                self._close_turn(extra, extra_events)
+            turn.merged_turns.clear()
             record_event("web.worker_failed", exc)
             raise ConversationError(
                 ErrorCode.TURN_UNAVAILABLE, ErrorMessage.COULD_NOT_START_A_REQUEST
@@ -396,6 +402,17 @@ class ConversationScheduler:
             turn.finished.set()
 
     def _worker(self, turn: ConversationTurn, token: threading.Event, events: TurnEvents) -> None:
+        extra_inputs = [
+            ExtraTurnInput(
+                text=extra.line,
+                attachments=extra.attachments,
+                delivery=(extra.submission_id, extra.turn_id)
+                if extra.submission_id is not None
+                else None,
+                on_saved=lambda mid, target=extra: setattr(target, "message_id", mid),
+            )
+            for extra in turn.merged_turns
+        ]
         try:
             result = self.conversation.run_turn(
                 turn.line,
@@ -405,6 +422,7 @@ class ConversationScheduler:
                 **({"attachments": turn.attachments} if turn.attachments else {}),
                 **({"replace_message_id": turn.edit.message_id} if turn.edit else {}),
                 **({"submission_id": turn.submission_id} if turn.submission_id is not None else {}),
+                **({"extra_inputs": extra_inputs} if extra_inputs else {}),
             )
         except Exception as exc:
             record_event("web.turn_failed", exc)
@@ -416,6 +434,9 @@ class ConversationScheduler:
             except Exception as exc:
                 record_event("web.turn_failed", exc)
                 events.finish("failed", message="Request failed unexpectedly.")
+                self._finish_merged_turns(
+                    turn, TurnResult(status="failed", error="Request failed unexpectedly.")
+                )
             finally:
                 self.conversation.end_turn(turn.turn_id)
                 self._revision += 1
@@ -441,6 +462,38 @@ class ConversationScheduler:
             except (KeyError, OSError, ValueError) as exc:
                 record_event("web.history_unreadable", exc)
         events.finish_result(result)
+        self._finish_merged_turns(turn, result)
+
+    def _finish_merged_turns(self, turn: ConversationTurn, result: TurnResult) -> None:
+        for extra in turn.merged_turns:
+            if extra.message_id is None and result.status == "ok":
+                extra.message_id = turn.message_id
+            if (
+                extra.submission_id is not None
+                and result.session_id
+                and extra.message_id is not None
+            ):
+                try:
+                    self.conversation.sessions.receipts.complete(
+                        extra.submission_id, result.session_id, extra.turn_id
+                    )
+                except ValueError:
+                    pass
+            extra_events = TurnEvents(extra)
+            extra_events.start()
+            extra_events.finish_result(result)
+            self._close_turn(extra, extra_events)
+        turn.merged_turns.clear()
+
+    @staticmethod
+    def _merge_queued_batch(batch: list[ConversationTurn]) -> ConversationTurn:
+        primary = batch[0]
+        if len(batch) == 1:
+            return primary
+        # 多条排队消息在同一回合内一起送给模型，但各自保留独立的用户消息正文与附件，不拼成一条气泡。
+        for extra in batch[1:]:
+            primary.merged_turns.append(extra)
+        return primary
 
     def _start_next(self) -> None:
         if (
@@ -450,7 +503,8 @@ class ConversationScheduler:
             or self.conversation.queue_paused_after_undo
         ):
             return
-        while pending := self.conversation.take_next():
+        while batch := self.conversation.take_next_batch():
+            pending = self._merge_queued_batch(batch)
             try:
                 self._launch(pending)
             except ConversationError:
@@ -473,38 +527,65 @@ class ConversationScheduler:
             self._require_open()
             return self.conversation.update_queued(turn_id, message)
 
-    def promote_queued(self, turn_id: int) -> None:
-        """将排队消息原子地以安全边界插队注入当前运行中的回合；未生效时保留原队列项。"""
+    def resume_queued(self) -> dict:
         with self._lock:
             self._require_open()
+            self.conversation.resume_after_undo()
+            self._start_next()
+            return self.queue_state()
+
+    def promote_queued(self, turn_id: int) -> str:
+        """运行中将排队消息安全边界插队；空闲/暂停时直接手动发送该条排队消息。"""
+        with self._lock:
+            self._require_open()
+            if turn_id in self._promoting_turns:
+                raise ConversationError(
+                    ErrorCode.INSERTION_UNAVAILABLE,
+                    ErrorMessage.CANNOT_INSERT_NOW_ENTER_QUEUES_THE_MESSAGE,
+                )
             turn = self.conversation.find_queued(turn_id)
+            active_turn_id = self.conversation.active_turn_id
+            if active_turn_id is None:
+                if self._editing or self._operation:
+                    raise ConversationError(
+                        ErrorCode.BUSY,
+                        ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
+                    )
+                removed = self.conversation.remove_queued(turn_id)
+                self._launch(removed)
+                return "started"
             if turn.attachments:
                 raise ConversationError(
                     ErrorCode.INSERTION_UNAVAILABLE,
                     ErrorMessage.QUEUED_MESSAGES_WITH_ATTACHMENTS_CANNOT_BE_INSERTED_MID_TURN,
                 )
-            active_turn_id = self.conversation.active_turn_id
-            if active_turn_id is None:
-                raise ConversationError(
-                    ErrorCode.INACTIVE_TURN, ErrorMessage.THIS_REPLY_HAS_ALREADY_FINISHED
-                )
             request = self.conversation.insert_message(active_turn_id, turn.line)
+            if request is not None:
+                request.queued_turn_id = turn_id
+                self._promoting_turns.add(turn_id)
         if request is None:
             raise ConversationError(
                 ErrorCode.INSERTION_UNAVAILABLE,
                 ErrorMessage.CANNOT_INSERT_NOW_ENTER_QUEUES_THE_MESSAGE,
             )
-        request.finished.wait()
-        if not request.applied:
-            raise ConversationError(
-                ErrorCode.INSERTION_UNAVAILABLE, ErrorMessage.THE_MESSAGE_WAS_NOT_INSERTED
-            )
-        with self._lock:
-            try:
-                removed = self.conversation.remove_queued(turn_id)
-            except ConversationError:
-                return
-            self._cancel_queued(removed)
+        try:
+            request.finished.wait()
+            if request.requeued:
+                return "queued"
+            if not request.applied:
+                raise ConversationError(
+                    ErrorCode.INSERTION_UNAVAILABLE, ErrorMessage.THE_MESSAGE_WAS_NOT_INSERTED
+                )
+            with self._lock:
+                try:
+                    removed = self.conversation.remove_queued(turn_id)
+                except ConversationError:
+                    return "inserted"
+                self._cancel_queued(removed)
+            return "inserted"
+        finally:
+            with self._lock:
+                self._promoting_turns.discard(turn_id)
 
     def remove_queued(self, turn_id: int) -> None:
         with self._lock:
@@ -515,7 +596,7 @@ class ConversationScheduler:
         events.finish("cancelled")
         self._close_turn(turn, events)
 
-    def insert(self, turn_id: int, session_id: str | None, message: str) -> None:
+    def insert(self, turn_id: int, session_id: str | None, message: str) -> str:
         with self._lock:
             self._require_open()
             if self.conversation.active_turn_id != turn_id:
@@ -530,10 +611,13 @@ class ConversationScheduler:
                 ErrorMessage.CANNOT_INSERT_NOW_ENTER_QUEUES_THE_MESSAGE,
             )
         request.finished.wait()
+        if request.requeued:
+            return "queued"
         if not request.applied:
             raise ConversationError(
                 ErrorCode.INSERTION_UNAVAILABLE, ErrorMessage.THE_MESSAGE_WAS_NOT_INSERTED
             )
+        return "inserted"
 
     def cancel(self, turn_id: int) -> bool:
         with self._lock:
