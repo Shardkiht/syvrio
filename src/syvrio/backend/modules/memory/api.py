@@ -5,12 +5,13 @@ from __future__ import annotations
 from threading import Lock
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
 from syvrio.backend.infra.base.http_contracts import APIError
 from syvrio.backend.infra.base.tokens import estimate_tokens
+from syvrio.backend.modules.sessions import markdown_download_headers
 
 from ...infra.config import ConfigError
 from ...infra.persistence.work import VaultWork
@@ -129,6 +130,23 @@ def register_memory_routes(
             "deprecated_inferences": deprecated,
             "inferences": confirmed + deprecated,
         }
+
+    @app.get("/api/documents/export.md", tags=["web"])
+    def export_documents_markdown(
+        scope: Literal["all", "memories", "profile"] = "all",
+        topic: str = "",
+    ):
+        try:
+            markdown, filename = memory.export_documents_markdown(scope=scope, topic=topic)
+        except ValueError as exc:
+            raise APIError(
+                ErrorCode.INVALID_TOPIC, ErrorMessage.INVALID_OR_AMBIGUOUS_TOPIC, 422
+            ) from exc
+        return Response(
+            content=markdown,
+            media_type="text/markdown; charset=utf-8",
+            headers=markdown_download_headers(filename),
+        )
 
     @app.get("/api/inbox/counts", tags=["web"])
     def inbox_counts():

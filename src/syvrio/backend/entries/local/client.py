@@ -77,6 +77,12 @@ class ResidentClient:
             self._check(response)
             return response.json() if response.content else None
 
+    def request_text(self, method: str, path: str, **kwargs) -> str:
+        with self._http() as client:
+            response = client.request(method, path, **kwargs)
+            self._check(response)
+            return response.text
+
     def call(self, name: str, **kwargs):
         return self.request("POST", f"/api/resident/{name}", json=kwargs)
 

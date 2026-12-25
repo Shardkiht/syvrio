@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../../api/client';
+import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { usePanelRead } from './usePanelRead';
 import { topicLabels, type TopicListItem } from './commands';
 import { MemoryEntries } from './MemoryEntries';
@@ -7,7 +9,7 @@ import { SoulEditor } from './SoulEditor';
 import { TopicEditor } from './TopicEditor';
 import { CommandDialog, moveOption } from './CommandUI';
 import { DocumentResult, InferenceReview } from './documentTabs';
-import { ArrowUpIcon, EditIcon, FileIcon, SearchIcon } from '../../shared/Icons';
+import { ArrowUpIcon, DownloadIcon, EditIcon, FileIcon, SearchIcon } from '../../shared/Icons';
 import { Highlight, literalPattern } from '../../shared/Highlight';
 import { TabBar } from '../../shared/TabBar';
 import './topics.css';
@@ -54,6 +56,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   onOpenSource?: (sessionId: string, messageId: string) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const [directoryOpened, setDirectoryOpened] = useState(initialTopic === undefined && initialView === undefined);
   const [dirty, setDirty] = useState(false);
   const { value: topics, error, retry } = usePanelRead(dirty ? undefined : initialTopics, readTopics, directoryOpened);
@@ -64,6 +67,8 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   const [filter, setFilter] = useState('');
   const [editingTopic, setEditingTopic] = useState<string | null>(null);
   const [topicNotice, setTopicNotice] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [inferencesCount, setInferencesCount] = useState<number | undefined>(undefined);
   const back = useRef<HTMLButtonElement>(null);
   const inferenceKeys = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
@@ -111,7 +116,23 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
     setSubview(null);
     setEditingTopic(null);
     setTopicNotice('');
+    setExportError('');
     if (next === 'topics') setDirectoryOpened(true);
+  }
+
+  async function handleExport(scope: 'all' | 'memories' | 'profile', topic = '') {
+    if (exporting) return;
+    setExporting(true);
+    setTopicNotice('');
+    setExportError('');
+    try {
+      const filename = await api.exportDocumentsMarkdown(scope, topic);
+      setTopicNotice(t('Exported {filename}', { filename }));
+    } catch (failure) {
+      setExportError(describeError(failure));
+    } finally {
+      setExporting(false);
+    }
   }
 
   function refreshTopics() {
@@ -192,20 +213,32 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       </header>
       <TabBar tabs={documentTabs} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel="Document views" />
       <div className="topics-view" hidden={!catalogVisible}>
-        {topics && topics.length > 0 && (
+        {topics && (
           <div className="topics-toolbar">
-            <label className="review-search topics-search">
-              <SearchIcon size={16} />
-              <input type="search" aria-label="Filter topics" placeholder="Filter topics" value={filter}
-                onChange={(event) => {
-                  setFilter(event.target.value);
-                  if (list.current) list.current.scrollTop = 0;
-                }} />
-            </label>
+            {topics.length > 0 && (
+              <label className="review-search topics-search">
+                <SearchIcon size={16} />
+                <input type="search" aria-label="Filter topics" placeholder="Filter topics" value={filter}
+                  onChange={(event) => {
+                    setFilter(event.target.value);
+                    if (list.current) list.current.scrollTop = 0;
+                  }} />
+              </label>
+            )}
+            <button
+              type="button"
+              className="topics-all-btn"
+              disabled={exporting}
+              onClick={() => void handleExport('all')}
+            >
+              <DownloadIcon size={14} />
+              <span>{exporting ? t('Exporting…') : t('Export Markdown')}</span>
+            </button>
           </div>
         )}
         <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label="Topic list">
-          {topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
+          {catalogVisible && exportError && <p className="memory-notice topics-inline-notice topics-export-error" role="alert">{exportError}</p>}
+          {catalogVisible && topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
           {topics && !pattern && (
             <div className="topics-all-section">
               <button
@@ -288,7 +321,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       {tab === 'topics' && subview !== null && <div className="topics-view" hidden={!detailVisible}>
         <div className="topics-head topics-nav">
           <button type="button" className="topics-back" ref={back} aria-label="Back to documents"
-            onClick={() => { setDirectoryOpened(true); setEditingTopic(null); setTopicNotice(''); setSubview(null); }}><ArrowUpIcon size={16} />Documents</button>
+            onClick={() => { setDirectoryOpened(true); setEditingTopic(null); setTopicNotice(''); setExportError(''); setSubview(null); }}><ArrowUpIcon size={16} />Documents</button>
         </div>
         <header className="topics-reader-head">
           <div className="topics-reader-bar">
@@ -296,24 +329,37 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
               <h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2>
               {subviewCount !== undefined && <span className="topics-total-badge">{entryCount(subviewCount)}</span>}
             </div>
-            {subview.topic && selectedRow && (
+            <div className="topics-reader-actions">
               <button
                 type="button"
                 className="topics-all-btn"
-                onClick={() => {
-                  setTopicNotice('');
-                  setEditingTopic(subview.topic);
-                }}
+                disabled={exporting}
+                onClick={() => void handleExport('memories', subview.topic)}
               >
-                <EditIcon size={14} />
-                <span>Edit topic</span>
+                <DownloadIcon size={14} />
+                <span>{exporting ? t('Exporting…') : t('Export Markdown')}</span>
               </button>
-            )}
+              {subview.topic && selectedRow && (
+                <button
+                  type="button"
+                  className="topics-all-btn"
+                  onClick={() => {
+                    setTopicNotice('');
+                    setExportError('');
+                    setEditingTopic(subview.topic);
+                  }}
+                >
+                  <EditIcon size={14} />
+                  <span>Edit topic</span>
+                </button>
+              )}
+            </div>
           </div>
           {subview.topic && selectedRow?.description && (
             <p className="topics-reader-desc">{selectedRow.description}</p>
           )}
-          {topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
+          {detailVisible && exportError && <p className="memory-notice topics-inline-notice topics-export-error" role="alert">{exportError}</p>}
+          {detailVisible && topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
         </header>
         <MemoryEntries key={subview.topic} topic={subview.topic} topics={topics ?? undefined} onChanged={refreshTopics} onOpenSource={onOpenSource} />
       </div>}

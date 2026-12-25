@@ -1,4 +1,6 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
+import { DownloadIcon } from '../../shared/Icons';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../../api/client';
 import { resultPanelFor, type PendingAction, type ResultPanel, type ReviewPanel } from './commands';
@@ -29,9 +31,12 @@ function useDebounced(value: string, delayMs: number): string {
 }
 
 /** 结果面板的页签内视图：与弹窗版同源的结构与样式，不带返回与关闭按钮。 */
-function ResultView({ panel, onRun }: { panel: ResultPanel; onRun: (line: string) => void | Promise<unknown> }) {
+function ResultView({ panel, onRun, exportProfile }: { panel: ResultPanel; onRun: (line: string) => void | Promise<unknown>; exportProfile?: boolean }) {
+  const t = useT();
   const [working, setWorking] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState('');
   const actions = panel.actions ?? [];
   const grouped = Boolean(panel.groups?.length);
 
@@ -44,9 +49,38 @@ function ResultView({ panel, onRun }: { panel: ResultPanel; onRun: (line: string
     finally { setWorking(null); }
   }
 
+  async function handleExportProfile() {
+    if (exporting) return;
+    setExporting(true);
+    setActionError('');
+    setExportNotice('');
+    try {
+      const filename = await api.exportDocumentsMarkdown('profile');
+      setExportNotice(t('Exported {filename}', { filename }));
+    } catch (failure) {
+      setActionError(describeError(failure));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="result-embedded">
-      <header className="result-header"><h2>{panel.title}</h2></header>
+      <header className="result-header topics-reader-bar">
+        <h2>{panel.title}</h2>
+        {exportProfile && (
+          <button
+            type="button"
+            className="topics-all-btn"
+            disabled={exporting}
+            onClick={() => void handleExportProfile()}
+          >
+            <DownloadIcon size={14} />
+            <span>{exporting ? t('Exporting…') : t('Export Markdown')}</span>
+          </button>
+        )}
+      </header>
+      {exportNotice && <p className="memory-notice topics-inline-notice" role="status">{exportNotice}</p>}
       {panel.metadata && panel.metadata.length > 0 &&
         <ul className="result-metadata">{panel.metadata.map((item) => <li key={item}>{item}</li>)}</ul>}
       {(panel.message || grouped) && <div className="result-scroll" tabIndex={0}>
@@ -89,7 +123,7 @@ export function DocumentResult({ line, onRun }: { line: string; onRun: (line: st
     );
   }
   if (!panel) return <p className="topics-notice" role="status">Loading…</p>;
-  return <ResultView panel={panel} onRun={onRun} />;
+  return <ResultView panel={panel} onRun={onRun} exportProfile={line === '/profile'} />;
 }
 
 /** Documents 或 Inbox 的 Inferences 页签：按状态后端游标分页，滚动到底自动续加载。 */

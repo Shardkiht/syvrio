@@ -371,6 +371,49 @@ class SessionQuery:
                 rows[-1]["seq"] if has_earlier else None,
             )
 
+    def export_session(self, session_id: str, *, archived: bool = False) -> dict:
+        """只读读取单条会话的全部活跃可见记录（不分页），供 Markdown 导出使用。"""
+        self._validate_session_id(session_id)
+        with transaction(self.paths, write=False) as db:
+            session = db.execute(
+                "SELECT title, started_at, updated_at FROM sessions WHERE id=? AND archived=?",
+                (session_id, archived),
+            ).fetchone()
+            if session is None:
+                raise KeyError(session_id)
+            rows = db.execute(
+                """SELECT e.kind, e.message_id, e.role, e.at, e.content, e.payload, NULL AS body
+                FROM session_events e
+                WHERE e.session_id=? AND e.active=1 AND e.kind IN ('message','assistant','summary')
+                ORDER BY e.seq ASC""",
+                (session_id,),
+            ).fetchall()
+            message_ids = [row["message_id"] for row in rows if row["kind"] == "message"]
+            attachments: dict[str, list[dict]] = {}
+            if message_ids:
+                for item in db.execute(
+                    """SELECT a.message_id, a.id, a.name, a.media_type, a.sha256, a.size
+                    FROM attachments a WHERE a.session_id=?
+                    AND a.message_id IN (SELECT value FROM json_each(?)) ORDER BY a.rowid""",
+                    (session_id, json.dumps(message_ids)),
+                ):
+                    data = dict(item)
+                    attachments.setdefault(data.pop("message_id"), []).append(data)
+            summary = db.execute(
+                """SELECT content FROM session_events WHERE session_id=? AND active=1
+                AND kind='summary' ORDER BY seq DESC LIMIT 1""",
+                (session_id,),
+            ).fetchone()
+            records = [self._record(row, attachments) for row in rows]
+            return {
+                "session_id": session_id,
+                "title": session["title"] or "",
+                "started_at": session["started_at"] or "",
+                "updated_at": session["updated_at"] or "",
+                "summary": summary[0] if summary and summary[0] else None,
+                "items": records,
+            }
+
     def tool_content(self, session_id: str, record_id: str, *, archived: bool) -> str | None:
         with transaction(self.paths, write=False) as db:
             row = db.execute(

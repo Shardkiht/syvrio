@@ -21,6 +21,7 @@ from syvrio.backend.infra.base.http_contracts import HISTORY_ITEM_LIMIT, APIErro
 
 from ...infra.persistence.attachment_policy import IMAGE_TYPES
 from ...infra.persistence.documents import DocumentError
+from .export import format_session_markdown, markdown_download_headers, safe_markdown_filename
 
 if TYPE_CHECKING:
     from .protocols import SessionGateway, SessionRouteChannel, SessionRouteHost, SessionViews
@@ -289,6 +290,30 @@ def register_sessions_routes(
             return body
         return await asyncio.to_thread(
             channel(request).history, session_id, limit, archived=archived, before_seq=before_seq
+        )
+
+    @app.get("/api/sessions/{session_id}/export.md", tags=["web"])
+    def export_session_markdown(session_id: str, archived: bool = False):
+        host.validate_session_id(session_id)
+        try:
+            data = sessions.export_session(session_id, archived=archived)
+        except KeyError as exc:
+            raise APIError(
+                ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND, 404
+            ) from exc
+        markdown = format_session_markdown(
+            data["title"],
+            session_id=data["session_id"],
+            started_at=data["started_at"],
+            updated_at=data["updated_at"],
+            summary=data["summary"],
+            items=data["items"],
+        )
+        filename = safe_markdown_filename(data["title"], fallback=session_id)
+        return Response(
+            content=markdown,
+            media_type="text/markdown; charset=utf-8",
+            headers=markdown_download_headers(filename),
         )
 
     @app.get("/api/sessions/{session_id}/tools/{record_id}", tags=["sessions"])

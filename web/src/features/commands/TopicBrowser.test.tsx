@@ -363,4 +363,33 @@ describe('TopicBrowser', () => {
     expect(await screen.findByText('Memory saved.')).toBeTruthy();
     expect(edit).toHaveBeenCalledWith(reading.entries[0].id, reading.entries[0].text, 1, 'crafts/materials');
   });
+
+  it('exports markdown from the catalog, topic detail, and profile tab', async () => {
+    const exportDocs = vi.spyOn(api, 'exportDocumentsMarkdown').mockReset()
+      .mockResolvedValueOnce('documents.md')
+      .mockResolvedValueOnce('reading.md')
+      .mockResolvedValueOnce('profile.md');
+    vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
+    vi.spyOn(api, 'runCommand').mockReset().mockResolvedValue({
+      kind: 'result',
+      title: 'Profile',
+      message: 'Synthetic profile',
+      reading: true,
+    } as never);
+
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }));
+    expect(await screen.findByText('Exported documents.md')).toBeTruthy();
+    expect(exportDocs).toHaveBeenNthCalledWith(1, 'all', '');
+
+    fireEvent.click(screen.getByRole('button', { name: /Reading notes/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }));
+    expect(await screen.findByText('Exported reading.md')).toBeTruthy();
+    expect(exportDocs).toHaveBeenNthCalledWith(2, 'memories', 'library/reading');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Profile' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Markdown' }));
+    expect(await screen.findByText('Exported profile.md')).toBeTruthy();
+    expect(exportDocs).toHaveBeenNthCalledWith(3, 'profile');
+  });
 });

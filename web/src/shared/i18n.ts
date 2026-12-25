@@ -236,6 +236,12 @@ const ZH: Record<string, string> = {
   'Shift+Enter': 'Shift+Enter',
   'New line in the composer': '在输入框中换行',
   'C / R / E': 'C / R / E',
+
+  // Export
+  'Export Markdown': '导出 Markdown',
+  'Exporting…': '正在导出…',
+  'Exported {filename}': '已导出 {filename}',
+  Dismiss: '关闭',
 };
 
 /** 按当前语言翻译界面短语；未收录的短语保留英文原文。 */

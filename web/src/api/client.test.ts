@@ -135,4 +135,53 @@ describe('memory client', () => {
       expect.objectContaining({ signal }),
     );
   });
+
+  it('exports session and document markdown using RFC 5987 filenames and triggers download', async () => {
+    const createObjectURL = vi.fn(() => 'blob:mock-md');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    const clicked: Array<{ download: string; href: string }> = [];
+    const origClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) {
+      clicked.push({ download: this.download, href: this.href });
+    };
+    const fetch = vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({
+        'Content-Disposition': url.includes('/sessions/')
+          ? `attachment; filename="fallback.md"; filename*=UTF-8''%E4%BC%9A%E8%AF%9D.md`
+          : `attachment; filename="docs-export.md"`,
+      }),
+      blob: async () => new Blob(['# Hello'], { type: 'text/markdown' }),
+    }) as unknown as Response);
+    vi.stubGlobal('fetch', fetch);
+
+    try {
+      const sessionFile = await api.exportSessionMarkdown('chat/1', true);
+      expect(sessionFile).toBe('会话.md');
+      expect(fetch).toHaveBeenNthCalledWith(
+        1,
+        '/api/sessions/chat%2F1/export.md?archived=true',
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+
+      const docsFile = await api.exportDocumentsMarkdown('memories', 'library/reading');
+      expect(docsFile).toBe('docs-export.md');
+      expect(fetch).toHaveBeenNthCalledWith(
+        2,
+        '/api/documents/export.md?scope=memories&topic=library%2Freading',
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+
+      expect(clicked).toEqual([
+        { download: '会话.md', href: 'blob:mock-md' },
+        { download: 'docs-export.md', href: 'blob:mock-md' },
+      ]);
+      expect(createObjectURL).toHaveBeenCalledTimes(2);
+      expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    } finally {
+      HTMLAnchorElement.prototype.click = origClick;
+    }
+  });
 });

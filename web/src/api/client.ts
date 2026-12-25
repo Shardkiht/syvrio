@@ -89,6 +89,55 @@ async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** 从 Content-Disposition 响应头提取下载文件名，优先 RFC 5987 filename*。 */
+export function parseContentDispositionFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const extended = header.match(/filename\*\s*=\s*(?:UTF-8|utf-8)'[^']*'([^;\r\n]+)/i);
+  if (extended) {
+    const raw = extended[1].trim().replace(/^"(.*)"$/, '$1');
+    try {
+      const decoded = decodeURIComponent(raw).split(/[\\/]/).pop()?.trim();
+      if (decoded) return decoded;
+    } catch {
+      // 忽略损坏的百分号编码，继续回退到 filename 或默认名。
+    }
+  }
+  const quoted = header.match(/filename\s*=\s*"((?:[^"\\]|\\.)*)"/i);
+  if (quoted) {
+    const unescaped = quoted[1].replace(/\\(.)/g, '$1').split(/[\\/]/).pop()?.trim();
+    if (unescaped) return unescaped;
+  }
+  const plain = header.match(/filename\s*=\s*([^;\r\n]+)/i);
+  if (plain) {
+    const value = plain[1].trim().split(/[\\/]/).pop()?.trim();
+    if (value) return value;
+  }
+  return fallback;
+}
+
+async function downloadMarkdown(path: string, fallbackFilename: string): Promise<string> {
+  const response = await fetchChecked(path, { cache: 'no-store' });
+  if (!response.ok) throw await readError(response);
+  const filename = parseContentDispositionFilename(
+    response.headers?.get('Content-Disposition') ?? null,
+    fallbackFilename,
+  );
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return filename;
+}
+
 const jsonHeaders = { 'Content-Type': 'application/json' };
 
 function messagePath(sessionId: string, messageId: string): string {
@@ -186,6 +235,15 @@ export const api = {
       body: JSON.stringify({ text, confirmed: true }) }),
   documentCounts: (signal?: AbortSignal) =>
     jsonRequest<DocumentCounts>('/api/documents/counts', { signal, cache: 'no-store' }),
+  exportDocumentsMarkdown: (scope: 'all' | 'memories' | 'profile', topic = ''): Promise<string> => {
+    const fallback = scope === 'profile'
+      ? 'profile.md'
+      : scope === 'memories'
+        ? (topic ? `${topic.replace(/[\\/]+/g, '-')}.md` : 'memories.md')
+        : 'documents.md';
+    const query = new URLSearchParams({ scope, topic });
+    return downloadMarkdown(`/api/documents/export.md?${query}`, fallback);
+  },
   inboxCounts: (signal?: AbortSignal) =>
     jsonRequest<InboxCounts>('/api/inbox/counts', { signal, cache: 'no-store' }),
   pendingPage: (q: string, after: number, limit: number, signal?: AbortSignal) =>
@@ -277,6 +335,11 @@ export const api = {
       { signal, cache: 'no-store' },
     ),
   archivedHistory: (id: string) => jsonRequest<HistoryResponse>(`/api/sessions/${encodeURIComponent(id)}?archived=true`),
+  exportSessionMarkdown: (sessionId: string, archived = false): Promise<string> =>
+    downloadMarkdown(
+      `/api/sessions/${encodeURIComponent(sessionId)}/export.md?archived=${archived ? 'true' : 'false'}`,
+      `session-${sessionId}.md`,
+    ),
 
   createSession: () =>
     jsonRequest<CreateSessionResponse>('/api/sessions', { method: 'POST', headers: jsonHeaders }),

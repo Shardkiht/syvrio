@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { api } from '../../api/client';
 import { Sidebar } from './Sidebar';
 import { groupSessions, sessionGroupKey } from './sessionGroups';
 import type { SessionInfo } from '../../types';
@@ -130,5 +131,32 @@ describe('sidebar', () => {
     expect(onOpenCommands).toHaveBeenCalledOnce();
     expect(onOpenPending).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it('exports session markdown from the row action and surfaces failures', async () => {
+    const exportSpy = vi.spyOn(api, 'exportSessionMarkdown')
+      .mockResolvedValueOnce('chat.md')
+      .mockRejectedValueOnce(new Error('Export failed'));
+    const chat = session('export-chat', 0);
+    render(
+      <Sidebar
+        sessions={[chat]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId={null}
+        open
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    const exportBtn = screen.getByTestId('export-export-chat');
+    fireEvent.click(exportBtn);
+    await waitFor(() => expect(exportSpy).toHaveBeenNthCalledWith(1, 'export-chat', false));
+
+    fireEvent.click(exportBtn);
+    expect((await screen.findByRole('alert')).textContent).toContain('Export failed');
   });
 });

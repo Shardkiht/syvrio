@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sized
 from pathlib import Path
+from typing import Literal
 
 from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.modules.memory.models import (
@@ -17,6 +18,7 @@ from syvrio.backend.modules.memory.models import (
     PendingSnapshot,
     ProfileSnapshot,
 )
+from syvrio.backend.modules.sessions import safe_markdown_filename
 
 from ....infra.persistence.documents import DocumentError, read_document
 from ..repo.soul import (
@@ -41,6 +43,7 @@ from ..repo.soul import (
     save_soul_document as save_soul_document,
 )
 from .core import MemoryService
+from .export import format_documents_markdown
 from .extractor import split_chunks
 
 
@@ -400,3 +403,53 @@ class MemoryUseCases:
             fact_count=summary.fact_count,
             unique_count=summary.unique_count,
         )
+
+    def export_documents_markdown(
+        self,
+        scope: Literal["all", "memories", "profile"] = "all",
+        topic: str = "",
+    ) -> tuple[str, str]:
+        """导出画像和/或正式记忆为可读 Markdown，返回 (正文, 建议文件名)。"""
+        with self.service.work.read():
+            selected_topic = self.service.store.topic_name(topic) if topic.strip() else ""
+            profile_text: str | None = None
+            profile_generated_at = ""
+            if scope in ("all", "profile"):
+                summary = self.service.profile.profile_summary()
+                if summary is not None:
+                    profile_text = summary.text
+                    profile_generated_at = summary.generated_at
+
+            topics: list[dict] = []
+            entries_by_topic: dict[str, list] = {}
+            if scope in ("all", "memories"):
+                all_topics = self.service.store.topic_directory()
+                if selected_topic:
+                    topics = [item for item in all_topics if item["topic"] == selected_topic]
+                    entries_by_topic[selected_topic] = list(
+                        self.service.store.entries(topic=selected_topic)
+                    )
+                else:
+                    topics = all_topics
+                    for entry in self.service.store.entries():
+                        entries_by_topic.setdefault(entry.topic, []).append(entry)
+
+        markdown = format_documents_markdown(
+            scope=scope,
+            profile_text=profile_text,
+            profile_generated_at=profile_generated_at,
+            topics=topics,
+            entries_by_topic=entries_by_topic,
+            selected_topic=selected_topic,
+        )
+        if scope == "profile":
+            filename = "syvrio-profile.md"
+        elif selected_topic:
+            filename = safe_markdown_filename(
+                f"syvrio-{selected_topic}", fallback="syvrio-memories"
+            )
+        elif scope == "memories":
+            filename = "syvrio-memories.md"
+        else:
+            filename = "syvrio-documents.md"
+        return markdown, filename

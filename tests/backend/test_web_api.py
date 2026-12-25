@@ -3435,3 +3435,84 @@ def test_llm_usage_api_ranges_and_validation(client, backend):
 
     resp_bad = client.get("/api/usage/llm", params={"range": "year"})
     assert resp_bad.status_code == 422
+
+
+def test_export_session_and_documents_markdown(client, backend):
+    from syvrio.backend.modules.memory import MemoryContext
+
+    session = backend._sessions.create()
+    backend._sessions.rename(session, "咖啡笔记")
+    backend._sessions.append(session, user_msg("推荐一款手冲咖啡"))
+    backend._sessions.append(
+        session,
+        {
+            "type": "summary",
+            "content": "讨论了浅烘手冲偏好。",
+            "covered_records": 1,
+            "distilled_ids": [],
+        },
+    )
+    backend._sessions.append(
+        session,
+        {
+            **assistant_msg("可以试试耶加雪菲水洗。"),
+            "tool_calls": [{"id": "tc1", "name": "memory_recall", "arguments": {"q": "coffee"}}],
+        },
+    )
+
+    resp = client.get(f"/api/sessions/{session.id}/export.md")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/markdown")
+    disposition = resp.headers["content-disposition"]
+    assert disposition.startswith("attachment;")
+    assert "filename*=UTF-8''" in disposition
+    assert resp.headers["cache-control"] == "no-store"
+    assert "# 咖啡笔记" in resp.text
+    assert "## Summary" in resp.text
+    assert "推荐一款手冲咖啡" in resp.text
+    assert "可以试试耶加雪菲水洗。" in resp.text
+    assert "memory_recall" in resp.text
+    assert '"arguments"' not in resp.text
+
+    missing = client.get("/api/sessions/s-20260101-000000-0000/export.md")
+    assert missing.status_code == 404
+
+    backend._service.memorize(
+        MemoryDraft(
+            topic="preferences",
+            text="偏好浅烘咖啡",
+            context=MemoryContext(event_time="2026-02-01", location="杭州"),
+        )
+    )
+    backend._service.note("工作目录是个人区", topic="work")
+    backend._service.profile.publish(
+        "喜欢清淡风味。",
+        {"generated_at": "2026-02-02T10:00:00Z", "fact_count": 2, "unique_count": 2},
+    )
+
+    all_doc = client.get("/api/documents/export.md", params={"scope": "all"})
+    assert all_doc.status_code == 200
+    assert all_doc.headers["content-type"].startswith("text/markdown")
+    assert "filename*=UTF-8''" in all_doc.headers["content-disposition"]
+    assert all_doc.headers["cache-control"] == "no-store"
+    assert "## Profile" in all_doc.text and "喜欢清淡风味。" in all_doc.text
+    assert "## Memories" in all_doc.text
+    assert "偏好浅烘咖啡" in all_doc.text and "location: 杭州" in all_doc.text
+
+    mem_doc = client.get("/api/documents/export.md", params={"scope": "memories"})
+    assert mem_doc.status_code == 200
+    assert "## Profile" not in mem_doc.text and "## Memories" in mem_doc.text
+
+    prof_doc = client.get("/api/documents/export.md", params={"scope": "profile"})
+    assert prof_doc.status_code == 200
+    assert "# Syvrio Profile" in prof_doc.text and "## Memories" not in prof_doc.text
+
+    topic_doc = client.get(
+        "/api/documents/export.md", params={"scope": "memories", "topic": "preferences"}
+    )
+    assert topic_doc.status_code == 200
+    assert "偏好浅烘咖啡" in topic_doc.text
+    assert "工作目录是个人区" not in topic_doc.text
+
+    bad_topic = client.get("/api/documents/export.md", params={"topic": "../bad"})
+    assert bad_topic.status_code == 422
