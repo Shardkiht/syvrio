@@ -1406,7 +1406,7 @@ def test_overflowing_tool_batch_uses_session_summary_and_keeps_original(
     tmp_path, monkeypatch, max_steps
 ):
     path = tmp_path / "sample.txt"
-    page = "资料" * 1999 + "终点"
+    page = "资料" * 2600 + "终点"
     path.write_text(page + "续页", encoding="utf-8")
     model = FakeChatModel(
         [
