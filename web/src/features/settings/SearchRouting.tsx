@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type DragEvent } from 'react';
+import { useT } from '../../shared/i18n';
 import { ArrowDownIcon, ArrowUpIcon, GripIcon } from '../../shared/Icons';
 import type { SearchProviderInfo } from '../../types';
 
@@ -96,6 +97,7 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
   /** 整体替换顺序，用于取消拖动时回退。 */
   onReorder: (order: string[]) => void;
 }) {
+  const t = useT();
   const [dragging, setDragging] = useState<string | null>(null);
   const origin = useRef<string[] | null>(null);
   const flip = useRouteFlip(order, active);
@@ -163,7 +165,7 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
               <span
                 className="search-grip"
                 aria-hidden="true"
-                title="Drag to reorder"
+                title={t('Drag to reorder')}
                 draggable={!locked}
                 onDragStart={(event) => dragStart(event, id)}
                 onDragEnd={dragEnd}
@@ -176,25 +178,25 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
         </span>
         <span className="search-route-name">
           {label}
-          {!provider.configured && <small>{SETUP_HINTS[provider.unconfigured]}</small>}
+          {!provider.configured && SETUP_HINTS[provider.unconfigured] && <small>{t(SETUP_HINTS[provider.unconfigured])}</small>}
           {id === 'searxng' && provider.configured && (
-            <small>Configured in search.toml</small>
+            <small>{t('Configured in search.toml')}</small>
           )}
           {id === 'open_websearch' && daemon?.fetch_reason === 'mcp_transport' && (
-            <small>MCP (stdio): search only</small>
+            <small>{t('MCP (stdio): search only')}</small>
           )}
         </span>
         <span className="search-route-tags">
-          {searchOnly && <span className="search-tag">Search only</span>}
-          <span className="search-tag" data-kind={tagKind(provider)}>{searchStatusTag(provider)}</span>
+          {searchOnly && <span className="search-tag">{t('Search only')}</span>}
+          <span className="search-tag" data-kind={tagKind(provider)}>{t(searchStatusTag(provider))}</span>
         </span>
         <span className="search-route-actions">
           <span className="search-steps">
-            <button type="button" className="search-step" aria-label={`Move ${label} up`} title="Move up"
+            <button type="button" className="search-step" aria-label={t('Move {provider} up', { provider: label })} title={t('Move up')}
               disabled={locked || Boolean(dragging) || index === 0} onClick={() => onMove(id, -1)}>
               <ArrowUpIcon size={18} />
             </button>
-            <button type="button" className="search-step" aria-label={`Move ${label} down`} title="Move down"
+            <button type="button" className="search-step" aria-label={t('Move {provider} down', { provider: label })} title={t('Move down')}
               disabled={locked || Boolean(dragging) || index === enabled.length - 1}
               onClick={() => onMove(id, 1)}>
               <ArrowDownIcon size={18} />
@@ -205,7 +207,7 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
             role="switch"
             className="search-switch"
             aria-checked={on}
-            aria-label={`${on ? 'Disable' : 'Enable'} ${label}`}
+            aria-label={on ? t('Disable {provider}', { provider: label }) : t('Enable {provider}', { provider: label })}
             // 未配置的本地服务不能手动打开；已经在路由里的即使当前不可用，也仍然可以关掉。
             disabled={locked || Boolean(dragging) || (!on && !provider.configured)}
             onClick={() => toggle(provider, on)}
@@ -223,9 +225,9 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
       onDragOver={dragging ? (event) => event.preventDefault() : undefined}
       onDrop={dragging ? drop : undefined}
     >
-      <div className="search-route-list" role="list" aria-label="Providers by priority" data-testid="search-routes">
+      <div className="search-route-list" role="list" aria-label={t('Providers by priority')} data-testid="search-routes">
         {enabled.map((id, index) => render(byId.get(id) as SearchProviderInfo, index))}
-        {parked.length > 0 && <div className="search-route-divider" aria-hidden="true">Not enabled</div>}
+        {parked.length > 0 && <div className="search-route-divider" aria-hidden="true">{t('Not enabled')}</div>}
         {parked.map((provider) => render(provider))}
       </div>
     </div>

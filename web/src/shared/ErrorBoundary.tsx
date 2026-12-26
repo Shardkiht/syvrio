@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { describeError } from './errors';
+import { useT } from './i18n';
 
 type Props = {
   children: ReactNode;
@@ -11,6 +12,32 @@ type Props = {
 };
 
 type State = { error: Error | null };
+
+function ErrorFallback({
+  error,
+  label,
+  onRetry,
+  onDismiss,
+  dismissLabel,
+}: {
+  error: Error;
+  label?: string;
+  onRetry: () => void;
+  onDismiss?: () => void;
+  dismissLabel: string;
+}) {
+  const t = useT();
+  return (
+    <div className="panel-error" role="alert">
+      <p>{label ? t('{label} could not be shown.', { label: t(label) }) : t('This part of the interface could not be shown.')}</p>
+      <p className="panel-error-detail">{describeError(error)}</p>
+      <div className="panel-error-actions">
+        <button type="button" onClick={onRetry}>{t('Retry')}</button>
+        {onDismiss && <button type="button" onClick={onDismiss}>{t(dismissLabel)}</button>}
+      </div>
+    </div>
+  );
+}
 
 /**
  * 渲染期出错时把影响限制在当前区域：其余界面继续可用，用户可以只重试这一块，
@@ -35,14 +62,13 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children;
     const { label, onDismiss, dismissLabel = 'Close' } = this.props;
     return (
-      <div className="panel-error" role="alert">
-        <p>{label ? `${label} could not be shown.` : 'This part of the interface could not be shown.'}</p>
-        <p className="panel-error-detail">{describeError(error)}</p>
-        <div className="panel-error-actions">
-          <button type="button" onClick={this.retry}>Retry</button>
-          {onDismiss && <button type="button" onClick={onDismiss}>{dismissLabel}</button>}
-        </div>
-      </div>
+      <ErrorFallback
+        error={error}
+        label={label}
+        onRetry={this.retry}
+        onDismiss={onDismiss}
+        dismissLabel={dismissLabel}
+      />
     );
   }
 }

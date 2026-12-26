@@ -1,3 +1,5 @@
+import { tNow } from '../../shared/i18n';
+
 /** 保存编辑所需的二进制副本，因为原件可能从聊天历史中消失。 */
 const database = 'syvrio-edit-recovery';
 const storeName = 'attachments';
@@ -42,7 +44,7 @@ export async function readEditFiles(id: string, items: { id: string; name: strin
   const batch: Batch | undefined = await access('readonly', store => store.get(id));
   return items.map(item => {
     const blob = batch?.files[item.id];
-    if (!blob) throw new Error('Saved attachment unavailable');
+    if (!blob) throw new Error(tNow('Saved attachment unavailable'));
     return new File([blob], item.name, { type: item.media_type });
   });
 }

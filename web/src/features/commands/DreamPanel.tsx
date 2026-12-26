@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { DreamPanelState } from './commands';
 import { formatLocalTimestamp } from '../../shared/time';
@@ -24,24 +25,27 @@ const failureReason: Record<string, string> = {
   RateLimitError: 'The provider rate-limited the last request.',
 };
 
-function describeRun(panel: DreamPanelState): string {
+type TFunc = (text: string, params?: Record<string, string | number>) => string;
+
+function describeRun(panel: DreamPanelState, t: TFunc): string {
   if (panel.runHint) return panel.runHint;
-  const reason = failureReason[panel.errorKind ?? ''] ?? 'The last attempt failed.';
+  const reason = t(failureReason[panel.errorKind ?? ''] ?? 'The last attempt failed.');
   const retry = panel.state === 'queued' && (panel.retryAt || panel.failures || panel.errorKind);
-  if (panel.state !== 'failed' && !retry) return runStatus[panel.state] ?? '';
+  if (panel.state !== 'failed' && !retry) return runStatus[panel.state] ? t(runStatus[panel.state]) : '';
 
   if (panel.state === 'failed') {
-    const attempts = panel.failures && panel.failures > 1 ? ` after ${panel.failures} failed attempts` : '';
-    return `Dream stopped${attempts}. ${reason}`;
+    return panel.failures && panel.failures > 1
+      ? t('Dream stopped after {count} failed attempts. {reason}', { count: panel.failures, reason })
+      : t('Dream stopped. {reason}', { reason });
   }
   if (panel.retryAt && panel.retryAt * 1000 > Date.now()) {
     const next = formatLocalTimestamp(new Date(panel.retryAt * 1000).toISOString());
-    return `${reason} Next retry at ${next}.`;
+    return t('{reason} Next retry at {next}.', { reason, next });
   }
-  return `${reason} A retry is pending.`;
+  return t('{reason} A retry is pending.', { reason });
 }
 
-function dreamProgress(panel: DreamPanelState): {
+function dreamProgress(panel: DreamPanelState, t: TFunc): {
   visible: boolean;
   percent: number;
   indeterminate: boolean;
@@ -80,17 +84,17 @@ function dreamProgress(panel: DreamPanelState): {
   const indeterminate = active && percent === 0;
   const parts: string[] = [];
   if (itemsTotal > 0) {
-    parts.push(`${completed ? itemsTotal : itemsDone} / ${itemsTotal} items`);
+    parts.push(t('{done} / {total} items', { done: completed ? itemsTotal : itemsDone, total: itemsTotal }));
   } else if (phaseTotal > 0) {
-    parts.push(`${completed ? phaseTotal : phaseDone} / ${phaseTotal} items`);
+    parts.push(t('{done} / {total} items', { done: completed ? phaseTotal : phaseDone, total: phaseTotal }));
   } else {
-    parts.push('0 items');
+    parts.push(t('0 items'));
   }
   if (panel.requests) {
-    parts.push(`${panel.requests} ${panel.requests === 1 ? 'request' : 'requests'}`);
+    parts.push(panel.requests === 1 ? t('1 request') : t('{count} requests', { count: panel.requests }));
   }
   if (panel.proposed) {
-    parts.push(`${panel.proposed} ${panel.proposed === 1 ? 'proposal' : 'proposals'}`);
+    parts.push(panel.proposed === 1 ? t('1 proposal') : t('{count} proposals', { count: panel.proposed }));
   }
   return { visible: true, percent, indeterminate, active, profileDone, inferencesDone, summary: parts.join(' · ') };
 }
@@ -100,12 +104,13 @@ export function DreamPanel({ panel, onPick, onClose }: {
   onPick: (line: string, confirmed?: boolean) => Promise<unknown>;
   onClose: () => void;
 }) {
+  const t = useT();
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
-  const status = describeRun(panel);
+  const status = describeRun(panel, t);
   const loading = panel.state === 'loading';
-  const progress = dreamProgress(panel);
+  const progress = dreamProgress(panel, t);
   const onPickRef = useRef(onPick);
   const submittingRef = useRef(submitting);
   onPickRef.current = onPick;
@@ -116,15 +121,15 @@ export function DreamPanel({ panel, onPick, onClose }: {
   const shouldPoll = (panel.state === 'running' || panel.state === 'queued') && !waitingRetry;
   const activeRun = panel.state === 'running' || (panel.state === 'queued' && !queuedRetry);
   const actionLabel = panel.state === 'paused'
-    ? 'Resume Dream'
+    ? t('Resume Dream')
     : (panel.state === 'failed' || queuedRetry)
-      ? 'Retry now'
-      : 'Run Dream';
+      ? t('Retry now')
+      : t('Run Dream');
   const confirmPrompt = panel.state === 'paused'
-    ? 'Resume the paused Dream run in the background?'
+    ? t('Resume the paused Dream run in the background?')
     : (panel.state === 'failed' || queuedRetry)
-      ? 'Retry the existing Dream run now?'
-      : 'Use your saved memories to update your profile and suggest inferences?';
+      ? t('Retry the existing Dream run now?')
+      : t('Use your saved memories to update your profile and suggest inferences?');
 
   useEffect(() => {
     if (!shouldPoll) return;
@@ -154,19 +159,19 @@ export function DreamPanel({ panel, onPick, onClose }: {
   }
 
   return (
-    <CommandDialog title="Dream" className="command-panel dream-panel" onClose={onClose}>
+    <CommandDialog title={t('Dream')} className="command-panel dream-panel" onClose={onClose}>
       <header className="dream-heading">
-        <strong>Dream</strong>
-        <button type="button" className="icon-button dream-refresh" aria-label="Refresh Dream status"
-          title="Refresh Dream status" aria-busy={submitting === 'status' || undefined}
+        <strong>{t('Dream')}</strong>
+        <button type="button" className="icon-button dream-refresh" aria-label={t('Refresh Dream status')}
+          title={t('Refresh Dream status')} aria-busy={submitting === 'status' || undefined}
           disabled={loading} onClick={() => void pick('status')}>
           <RefreshIcon size={18} />
         </button>
       </header>
-      {loading && <span role="status">Checking status…</span>}
-      {submitting === 'status' && <span className="sr-only" role="status">Checking status…</span>}
+      {loading && <span role="status">{t('Checking status…')}</span>}
+      {submitting === 'status' && <span className="sr-only" role="status">{t('Checking status…')}</span>}
       <div className="command-result-body">
-        Dream uses your saved memories to update your profile and suggest inferences for review.
+        {t('Dream uses your saved memories to update your profile and suggest inferences for review.')}
       </div>
       {progress.visible && (
         <div className="dream-progress" data-testid="dream-progress" data-state={panel.state}>
@@ -174,12 +179,12 @@ export function DreamPanel({ panel, onPick, onClose }: {
             <div className="dream-steps" aria-hidden="true">
               <span className="dream-step" data-done={progress.profileDone || undefined} data-active={(!progress.profileDone && progress.active) || undefined}>
                 {progress.profileDone ? <CheckIcon size={13} /> : <span className="dream-step-num">1</span>}
-                Profile
+                {t('Profile')}
               </span>
               <span className="dream-step-arrow">→</span>
               <span className="dream-step" data-done={progress.inferencesDone || undefined} data-active={(progress.profileDone && !progress.inferencesDone && progress.active) || undefined}>
                 {progress.inferencesDone ? <CheckIcon size={13} /> : <span className="dream-step-num">2</span>}
-                Inferences
+                {t('Inferences')}
               </span>
             </div>
             <span className="dream-progress-pct" data-testid="dream-progress-pct">{progress.percent}%</span>
@@ -187,7 +192,7 @@ export function DreamPanel({ panel, onPick, onClose }: {
           <div
             className="dream-progress-bar"
             role="progressbar"
-            aria-label="Dream progress"
+            aria-label={t('Dream progress')}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progress.percent}
@@ -204,7 +209,7 @@ export function DreamPanel({ panel, onPick, onClose }: {
       {status && <div className="confirm-message" aria-live="polite">{status}</div>}
       {error && <div role="alert" className="confirm-message">{error}</div>}
       <div className="confirm-actions">
-        <button type="button" onClick={onClose}>Close</button>
+        <button type="button" onClick={onClose}>{t('Close')}</button>
         {!activeRun && (
           <span className="confirm-anchor">
             <button type="button" className="dream-run" autoFocus disabled={loading || submitting !== null || panel.canRun === false}
@@ -218,15 +223,15 @@ export function DreamPanel({ panel, onPick, onClose }: {
               busy={submitting !== null}
               placement="top"
               align="end"
-              ariaLabel={`Confirm ${actionLabel}`}
+              ariaLabel={t('Confirm {action}', { action: actionLabel })}
               ariaDescribedBy="dream-confirm-message"
             >
               <span id="dream-confirm-message">{confirmPrompt}</span>
               <div className="confirm-popover-actions">
-                <button type="button" disabled={submitting !== null} onClick={() => setConfirming(false)}>Cancel</button>
+                <button type="button" disabled={submitting !== null} onClick={() => setConfirming(false)}>{t('Cancel')}</button>
                 <button type="button" className="is-primary" autoFocus disabled={submitting !== null}
                   onClick={() => void pick('run')}>
-                  {submitting === 'run' ? <span role="status">Submitting…</span> : 'Confirm'}
+                  {submitting === 'run' ? <span role="status">{t('Submitting…')}</span> : t('Confirm')}
                 </button>
               </div>
             </ConfirmPopover>

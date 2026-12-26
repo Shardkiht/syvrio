@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { searchCommands, type ResultAction, type ResultPanel, type Suggestion } from './commands';
 import { isComposing } from '../../shared/shortcuts';
@@ -31,6 +32,7 @@ export function CommandSuggestions({
   index: number;
   onPick: (suggestion: Suggestion) => void;
 }) {
+  const t = useT();
   const listRef = useRef<HTMLDivElement>(null);
   const selectedKey = suggestions[index]?.key;
   useEffect(() => {
@@ -52,7 +54,7 @@ export function CommandSuggestions({
           onClick={() => onPick(suggestion)}
         >
           <span className="command-suggestion-label">{suggestion.label}</span>
-          <span className="command-suggestion-desc">{suggestion.description}</span>
+          <span className="command-suggestion-desc">{t(suggestion.description)}</span>
         </button>
       ))}
     </div>
@@ -69,6 +71,7 @@ export function CommandPalette({
   onRun: (line: string) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -84,13 +87,13 @@ export function CommandPalette({
   }, [selectedName]);
 
   return (
-    <CommandDialog title="Command palette" className="command-palette"
+    <CommandDialog title={t('Command palette')} className="command-palette"
       testId="command-palette-overlay" onClose={onClose}>
         <input
           ref={inputRef}
           data-testid="palette-input"
           className="palette-input"
-          placeholder="Search commands"
+          placeholder={t('Search commands')}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -122,13 +125,13 @@ export function CommandPalette({
               onClick={() => onRun(`/${command.name}`)}
             >
               <span className="palette-usage">/{command.name}</span>
-              <span className="palette-description">{command.description}</span>
+              <span className="palette-description">{t(command.description)}</span>
               {command.support === 'unsupported' && (
-                <span className="palette-note">unsupported</span>
+                <span className="palette-note">{t('unsupported')}</span>
               )}
             </button>
           ))}
-          {!matches.length && <div className="palette-empty">No matching commands</div>}
+          {!matches.length && <div className="palette-empty">{t('No matching commands')}</div>}
         </div>
     </CommandDialog>
   );
@@ -156,20 +159,21 @@ export function ConfirmDialog({
   children?: ReactNode;
   testId?: string;
 }) {
+  const t = useT();
   return (
-    <CommandDialog title={title} className="confirm-dialog" testId={testId} role="alertdialog"
+    <CommandDialog title={t(title)} className="confirm-dialog" testId={testId} role="alertdialog"
       onClose={onCancel} onKeyDown={(event) => {
         if (!focusCancel && !confirmDisabled && event.key === 'Enter' && event.target === event.currentTarget) {
           event.preventDefault();
           onConfirm();
         }
       }}>
-        <div className="confirm-title">{title}</div>
+        <div className="confirm-title">{t(title)}</div>
         <div className="confirm-message" data-testid="confirm-message">{message}</div>
         {children}
         <div className="confirm-actions">
-          <button type="button" autoFocus={focusCancel} onClick={onCancel}>Cancel</button>
-          <button type="button" className="confirm-ok" disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</button>
+          <button type="button" autoFocus={focusCancel} onClick={onCancel}>{t('Cancel')}</button>
+          <button type="button" className="confirm-ok" disabled={confirmDisabled} onClick={onConfirm}>{t(confirmLabel)}</button>
         </div>
     </CommandDialog>
   );
@@ -181,10 +185,11 @@ export function DocumentNavigation({ onBack, onClose, backDisabled, closeDisable
   backDisabled?: boolean;
   closeDisabled?: boolean;
 }) {
+  const t = useT();
   return <div className="topics-head topics-nav document-nav">
-    <button type="button" className="topics-back" aria-label="Back to documents" disabled={backDisabled}
-      onClick={onBack}><ArrowUpIcon size={16} />Documents</button>
-    <button type="button" className="icon-button topics-close" aria-label="Close documents"
+    <button type="button" className="topics-back" aria-label={t('Back to documents')} disabled={backDisabled}
+      onClick={onBack}><ArrowUpIcon size={16} />{t('Documents')}</button>
+    <button type="button" className="icon-button topics-close" aria-label={t('Close documents')}
       disabled={closeDisabled} onClick={onClose}>×</button>
   </div>;
 }
@@ -196,6 +201,7 @@ export function CommandResultDialog({ panel, title, onRun, onClose, onBack }: {
   onClose: () => void;
   onBack?: () => void;
 }) {
+  const t = useT();
   const [draft, setDraft] = useState(panel.draft ?? title);
   const [working, setWorking] = useState<string | null>(null);
   const [refreshSource, setRefreshSource] = useState<ResultPanel | null>(null);
@@ -221,11 +227,11 @@ export function CommandResultDialog({ panel, title, onRun, onClose, onBack }: {
       className={inline ? 'result-field-button' : action.primary ? 'result-primary' : undefined}
       disabled={working !== null} aria-busy={working === action.line}
       onClick={() => void run(action.line, action.refresh)}>
-      {working === action.line ? 'Working…' : action.label}
+      {working === action.line ? t('Working…') : t(action.label)}
     </button>
   );
   return (
-    <CommandDialog title={panel.title} className={`command-panel command-result result-sheet${onBack ? ' document-subview' : receipt ? ' result-receipt' : ''}`}
+    <CommandDialog title={t(panel.title)} className={`command-panel command-result result-sheet${onBack ? ' document-subview' : receipt ? ' result-receipt' : ''}`}
       overlayClass={onBack ? 'fixed-panel-overlay' : ''}
       testId="command-result-overlay" onClose={onClose} onKeyDown={(event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's'
@@ -247,35 +253,35 @@ export function CommandResultDialog({ panel, title, onRun, onClose, onBack }: {
         {receipt && panel.feedback && <span className="result-symbol" data-feedback={panel.feedback} aria-hidden="true">
           {panel.feedback === 'success' ? <CheckIcon size={15} /> : panel.feedback === 'error' ? '!' : 'i'}
         </span>}
-        <h2>{panel.title}</h2>
+        <h2>{t(panel.title)}</h2>
       </header>
       {panel.metadata && panel.metadata.length > 0 &&
         <ul className="result-metadata">{panel.metadata.map((item) => <li key={item}>{item}</li>)}</ul>}
       {panel.rename ? (
-        <input aria-label="Session title" className="palette-input" autoFocus readOnly={working !== null}
+        <input aria-label={t('Session title')} className="palette-input" autoFocus readOnly={working !== null}
           value={draft} onChange={(event) => setDraft(event.target.value)} />
       ) : (panel.message || grouped) && <div ref={body} className="result-scroll" tabIndex={0}>
         {grouped ? panel.groups?.map((group) => <section className="result-group" key={group.title}>
-          <h3>{group.title}</h3>
+          <h3>{t(group.title)}</h3>
           <dl>{group.fields.map(({ label, value }) => {
             const action = actions.find((item) => item.field === label);
-            return <div key={label}><dt>{label}</dt><dd>
-              <span>{value}</span>{action && actionButton(action, true)}
+            return <div key={label}><dt>{t(label)}</dt><dd>
+              <span>{t(value)}</span>{action && actionButton(action, true)}
             </dd></div>;
           })}</dl>
         </section>) : panel.reading
           ? <article className="result-article"><Markdown text={panel.message} reading /></article>
-          : <div className="result-text" role={panel.feedback === 'error' ? 'alert' : 'status'}>{panel.message}</div>}
+          : <div className="result-text" role={panel.feedback === 'error' ? 'alert' : 'status'}>{t(panel.message)}</div>}
       </div>}
-      {panel.rename && panel.message && <p className="result-error" role="alert">{panel.message}</p>}
+      {panel.rename && panel.message && <p className="result-error" role="alert">{t(panel.message)}</p>}
       {actionError && <p className="result-error" role="alert">{actionError}</p>}
       <div className="confirm-actions result-actions">
-        {refreshSource && refreshSource !== panel && <span className="result-updated" role="status">Refreshed</span>}
-        {!onBack && <button type="button" onClick={onClose}>{panel.rename ? 'Cancel' : 'Close'}</button>}
+        {refreshSource && refreshSource !== panel && <span className="result-updated" role="status">{t('Refreshed')}</span>}
+        {!onBack && <button type="button" onClick={onClose}>{panel.rename ? t('Cancel') : t('Close')}</button>}
         {actions.filter((action) => !action.field || !inlineFields.has(action.field)).map((action) => actionButton(action))}
         {panel.rename && <button type="button" className="result-primary" onClick={() => void run(saveLine)}
           disabled={working !== null || !draft.trim()} aria-busy={working !== null}>
-          {working !== null ? 'Saving…' : 'Save'}
+          {working !== null ? t('Saving…') : t('Save')}
         </button>}
       </div>
     </CommandDialog>
@@ -290,8 +296,9 @@ export function SessionCommandDialog({ sessions, currentId, onSelect, onNew, onA
   onArchive: () => void;
   onClose: () => void;
 }) {
+  const t = useT();
   return (
-    <CommandDialog title="Sessions" className="command-panel" onClose={onClose}
+    <CommandDialog title={t('Sessions')} className="command-panel" onClose={onClose}
       onKeyDown={(event) => {
         const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.panel-options button'));
         moveOption(event, buttons);
@@ -300,7 +307,7 @@ export function SessionCommandDialog({ sessions, currentId, onSelect, onNew, onA
           (buttons.find((item) => item.getAttribute('aria-current') === 'true') ?? buttons[0])?.click();
         }
       }}>
-      <div className="confirm-title">Sessions</div>
+      <div className="confirm-title">{t('Sessions')}</div>
       <div className="panel-options">
         {sessions.map((session) => (
           <button key={session.id} type="button" aria-current={session.id === currentId}
@@ -308,12 +315,12 @@ export function SessionCommandDialog({ sessions, currentId, onSelect, onNew, onA
             {session.title}
           </button>
         ))}
-        {!sessions.length && <div className="command-result-body">No conversations yet</div>}
+        {!sessions.length && <div className="command-result-body">{t('No conversations yet')}</div>}
       </div>
       <div className="confirm-actions">
-        <button type="button" onClick={onNew}>New chat</button>
-        <button type="button" onClick={onArchive}>Browse archive</button>
-        <button type="button" onClick={onClose}>Close</button>
+        <button type="button" onClick={onNew}>{t('New chat')}</button>
+        <button type="button" onClick={onArchive}>{t('Browse archive')}</button>
+        <button type="button" onClick={onClose}>{t('Close')}</button>
       </div>
     </CommandDialog>
   );

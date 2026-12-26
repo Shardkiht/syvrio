@@ -1,4 +1,5 @@
 import { describeError, ErrorCode } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { TabBar } from '../../shared/TabBar';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
@@ -76,6 +77,7 @@ function mergeSharedCredentialCards(providers: SearchProviderInfo[]): SearchProv
 }
 
 export function SearchSection({ active }: { active: boolean }) {
+  const t = useT();
   const { settings, loaded, loadError, accept, patch, reload } = useSearchSettings();
   const [tab, setTab] = useState<SearchTab>('routing');
   const [draft, setDraft] = useState<SearchDraft | null>(null);
@@ -160,7 +162,9 @@ export function SearchSection({ active }: { active: boolean }) {
       setTab('quota');
       setKeyPrompt({
         id,
-        note: `${byId.get(id)?.label} needs an API key first. Saving one adds it to the end of the routing.`,
+        note: t('{provider} needs an API key first. Saving one adds it to the end of the routing.', {
+          provider: byId.get(id)?.label ?? id,
+        }),
       });
       return;
     }
@@ -255,16 +259,17 @@ export function SearchSection({ active }: { active: boolean }) {
   }
 
   const notice = draft && blocked.length > 0
-    ? `${byId.get(blocked[0])?.label} needs an API key before it can be enabled.`
+    ? t('{provider} needs an API key before it can be enabled.', { provider: byId.get(blocked[0])?.label ?? blocked[0] })
     : draft && draft.order.length === 0
-      ? 'Enable at least one provider.'
-      : 'Unsaved routing changes. They are kept while Settings stays open.';
+      ? t('Enable at least one provider.')
+      : t('Unsaved routing changes. They are kept while Settings stays open.');
+  const tabs = TABS.map((item) => ({ key: item.key, label: t(item.label) }));
 
   return (
     <div className="settings-section search-section" data-testid="settings-search" hidden={!active}>
       <div className="search-body">
-        <div className="settings-section-title">Web search</div>
-        {!loaded && <div className="empty" role="status">Loading search settings…</div>}
+        <div className="settings-section-title">{t('Web search')}</div>
+        {!loaded && <div className="empty" role="status">{t('Loading search settings…')}</div>}
         {loadError && <p className="provider-error" role="alert">{loadError}</p>}
         {draft && (
           <>
@@ -275,51 +280,50 @@ export function SearchSection({ active }: { active: boolean }) {
                   role="switch"
                   className="search-switch search-switch-lg"
                   aria-checked={draft.enabled}
-                  aria-label="Enable web search"
+                  aria-label={t('Enable web search')}
                   disabled={busy}
                   onClick={() => setDraft({ ...draft, enabled: !draft.enabled })}
                 />
-                <span>Enable web search</span>
+                <span>{t('Enable web search')}</span>
               </span>
               <span className="confirm-anchor">
                 <button type="button" className="search-reset" disabled={busy} aria-expanded={confirmReset}
-                  onClick={() => { setError(''); setConfirmReset(open => !open); }}>Restore defaults</button>
+                  onClick={() => { setError(''); setConfirmReset(open => !open); }}>{t('Restore defaults')}</button>
                 <ConfirmPopover
                   open={confirmReset}
                   onDismiss={() => setConfirmReset(false)}
                   busy={busy}
                   placement="bottom"
                   align="end"
-                  ariaLabel="Restore default routing"
+                  ariaLabel={t('Restore default routing')}
                   ariaDescribedBy="search-reset-warning"
                   testId="search-reset-confirm"
                 >
                   <span id="search-reset-warning">
-                    Restoring defaults resets the switch and the order, and discards unsaved changes.
+                    {t('Restoring defaults resets the switch and the order, and discards unsaved changes.')}
                   </span>
                   <div className="confirm-popover-actions">
                     <button type="button" autoFocus disabled={busy} onClick={() => setConfirmReset(false)}>
-                      Cancel
+                      {t('Cancel')}
                     </button>
                     <button type="button" className="danger" disabled={busy} onClick={() => void reset()}>
-                      Restore defaults
+                      {t('Restore defaults')}
                     </button>
                   </div>
                 </ConfirmPopover>
               </span>
             </div>
             {!draft.enabled && (
-              <p className="settings-hint search-off-hint">When off, conversations and MCP no longer register search tools.</p>
+              <p className="settings-hint search-off-hint">{t('When off, conversations and MCP no longer register search tools.')}</p>
             )}
 
-            <TabBar tabs={TABS} active={tab} onChange={setTab} idPrefix="search" ariaLabel="Search settings views" />
+            <TabBar tabs={tabs} active={tab} onChange={setTab} idPrefix="search" ariaLabel={t('Search settings views')} />
             <div id="search-tabpanel" role="tabpanel" aria-labelledby={`search-tab-${tab}`} data-testid="search-tabpanel">
               <div className="search-tab-body" key={tab}>
                 {tab === 'routing' ? (
                   <>
                     <p className="settings-hint">
-                      Providers are tried from top to bottom. Enabling one adds it to both Search and Fetch;
-                      a local service can be enabled only once it is configured or running.
+                      {t('Providers are tried from top to bottom. Enabling one adds it to both Search and Fetch; a local service can be enabled only once it is configured or running.')}
                     </p>
                     <SearchRouting
                       active={active}
@@ -335,10 +339,7 @@ export function SearchSection({ active }: { active: boolean }) {
                 ) : (
                   <>
                     <p className="settings-hint">
-                      API keys are stored in the system credential store and take effect on the next turn. Quota
-                      refreshes automatically for providers with an official API, or updates from rate-limit
-                      headers after a request. Usage counts real requests sent from this device (cache hits
-                      excluded).
+                      {t('API keys are stored in the system credential store and take effect on the next turn. Quota refreshes automatically for providers with an official API, or updates from rate-limit headers after a request. Usage counts real requests sent from this device (cache hits excluded).')}
                     </p>
                     <SearchCredentials
                       providers={cloud}
@@ -356,13 +357,13 @@ export function SearchSection({ active }: { active: boolean }) {
 
             <div className="search-dock">
               {error && <p className="provider-error search-dock-error" role="alert">{error}</p>}
-              <div className="search-unsaved" role="region" aria-label="Unsaved routing changes" aria-hidden={!dirty}
+              <div className="search-unsaved" role="region" aria-label={t('Unsaved routing changes')} aria-hidden={!dirty}
                 data-open={dirty} data-testid="search-unsaved">
                 <span>{notice}</span>
                 <span className="confirm-actions">
-                  <button type="button" disabled={busy} onClick={discard}>Discard</button>
+                  <button type="button" disabled={busy} onClick={discard}>{t('Discard')}</button>
                   <button type="button" className="search-save" disabled={busy || !canSave} onClick={() => void save()}>
-                    {busy ? 'Saving…' : 'Save'}
+                    {busy ? t('Saving…') : t('Save')}
                   </button>
                 </span>
               </div>

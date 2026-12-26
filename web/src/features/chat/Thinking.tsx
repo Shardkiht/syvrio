@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Segment } from './chat';
 import { Collapsible } from '../../shared/Collapsible';
+import { useT } from '../../shared/i18n';
 
 type ThinkingSegment = Extract<Segment, { kind: 'thinking' }>;
 
@@ -20,6 +21,7 @@ export function Thinking({
   onToggle: () => void;
   live?: boolean;
 }) {
+  const t = useT();
   // 设有高度上限的折叠正文容器负责滚动，内部文本节点只显示内容。
   const bodyRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -55,9 +57,9 @@ export function Thinking({
 
   const label = segment.done
     ? segment.seconds != null
-      ? `Thought for ${segment.seconds.toFixed(1)}s`
-      : 'Thought'
-    : 'Thinking...';
+      ? t('Thought for {seconds}s', { seconds: segment.seconds.toFixed(1) })
+      : t('Thought')
+    : t('Thinking...');
 
   const className = ['thinking', segment.expanded ? 'thinking-expanded' : '', live ? 'fold-live' : '']
     .filter(Boolean)

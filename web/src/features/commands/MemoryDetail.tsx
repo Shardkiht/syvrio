@@ -151,7 +151,7 @@ function ContextEditor({ id, detail, busy, refreshing, conflict, onCancel, onSav
             {t(label)}
             <input
               value={draft[key]}
-              placeholder={hint}
+              placeholder={hint ? t(hint) : undefined}
               readOnly={confirm || busy}
               onChange={(event) => setDraft((value) => ({ ...value, [key]: event.target.value }))}
             />

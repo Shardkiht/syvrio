@@ -1,3 +1,4 @@
+import { tNow } from '../../shared/i18n';
 import type { AttachmentPolicy } from '../../types';
 
 const imageExtensions: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
@@ -22,7 +23,10 @@ const MiB = 1024 * 1024;
 
 function validateBatch(files: File[], policy: AttachmentPolicy) {
   if (files.length > policy.max_files || files.reduce((sum, file) => sum + file.size, 0) > policy.max_batch_bytes) {
-    throw new Error(`Attach at most ${policy.max_files} files and ${policy.max_batch_bytes / MiB} MiB per message.`);
+    throw new Error(tNow('Attach at most {maxFiles} files and {maxMiB} MiB per message.', {
+      maxFiles: policy.max_files,
+      maxMiB: policy.max_batch_bytes / MiB,
+    }));
   }
   return files;
 }
@@ -31,7 +35,7 @@ function readBytes(file: File): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
-    reader.onerror = () => reject(new Error('Could not read the selected file. Select it again.'));
+    reader.onerror = () => reject(new Error(tNow('Could not read the selected file. Select it again.')));
     reader.readAsArrayBuffer(file);
   });
 }
@@ -75,11 +79,11 @@ export function uniqueDraftFiles(selection: File[], policy: AttachmentPolicy): F
     if (dot < 1 || name.includes('/') || name.includes('\\') || /^[a-z]:/i.test(name)
       || chars.length > policy.max_name_length || chars.some(char => char.charCodeAt(0) < 32)
       || !policy.extensions.includes(name.slice(dot).toLowerCase())) {
-      throw new Error('Unsupported attachment name or format.');
+      throw new Error(tNow('Unsupported attachment name or format.'));
     }
-    if (!file.size) throw new Error('Empty attachments cannot be read.');
+    if (!file.size) throw new Error(tNow('Empty attachments cannot be read.'));
     if (file.size > policy.max_file_bytes) {
-      throw new Error(`Attach files of at most ${policy.max_file_bytes / MiB} MiB each.`);
+      throw new Error(tNow('Attach files of at most {maxMiB} MiB each.', { maxMiB: policy.max_file_bytes / MiB }));
     }
   }
   // 长度不同必定不是同一份内容，普通选择无需读取文件或等待异步比较。

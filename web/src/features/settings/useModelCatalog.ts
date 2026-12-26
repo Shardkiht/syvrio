@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { tNow } from '../../shared/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, NetworkError } from '../../api/client';
 import type { ActionFeedback } from '../../shared/ActionFeedback';
@@ -35,7 +36,7 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
     active.current = request;
     refreshActive.current = refresh;
     setError('');
-    if (refresh) setFeedback({ kind: 'pending', message: 'Refreshing model list…' });
+    if (refresh) setFeedback({ kind: 'pending', message: tNow('Refreshing model list…') });
     try {
       const fetchCatalog = () => (showAll || modelType
         ? api.searchModels('', refresh, request.signal, showAll, modelType)
@@ -55,13 +56,13 @@ export function useModelCatalog(visible: boolean, query: string, health: HealthR
       if (refresh) {
         const unavailable = result.unavailable_providers;
         setFeedback(unavailable.length
-          ? { kind: 'warning', message: `Catalog unavailable for ${unavailable.join(', ')}. Try refreshing again.` }
-          : { kind: 'success', message: 'Model list refreshed.' });
+          ? { kind: 'warning', message: tNow('Catalog unavailable for {providers}. Try refreshing again.', { providers: unavailable.join(', ') }) }
+          : { kind: 'success', message: tNow('Model list refreshed.') });
       }
     } catch (failure) {
       if (request.signal.aborted) return;
       const message = describeError(failure);
-      if (refresh) setFeedback({ kind: 'error', message: `Could not refresh the model list. ${message}` });
+      if (refresh) setFeedback({ kind: 'error', message: tNow('Could not refresh the model list. {detail}', { detail: message }) });
       else setError(message);
     } finally {
       if (!request.signal.aborted) {

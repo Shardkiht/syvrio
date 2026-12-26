@@ -83,33 +83,33 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, fo
     }
   }
   return (
-    <CommandDialog title="Archive" className="command-panel archive-panel" onClose={onClose}>
+    <CommandDialog title={t('Archive')} className="command-panel archive-panel" onClose={onClose}>
       <header className="pending-header">
-        <strong>Archive</strong>
-        <button type="button" className="icon-button" aria-label="Close Archive" onClick={onClose}>×</button>
+        <strong>{t('Archive')}</strong>
+        <button type="button" className="icon-button" aria-label={t('Close Archive')} onClick={onClose}>×</button>
       </header>
       {error && <div role="alert">{error}</div>}
       {exportNotice && <div className="archive-notice" role="status">{exportNotice}</div>}
       {selected ? <>
         <div className="archive-controls">
-          <button type="button" onClick={() => { setSelected(null); setError(''); setExportNotice(''); }}>Back</button>
+          <button type="button" onClick={() => { setSelected(null); setError(''); setExportNotice(''); }}>{t('Back')}</button>
           <strong>{selected.title}</strong>
         </div>
         {(history || !error) && <MessageList archived loading={!history}
           messages={history?.messages ?? initialChatState.messages} sessionId={selected.id}
           onToggle={id => setHistory(prev => prev && toggleSegment(prev, id))} />}
         <footer className="archive-controls">
-          <button type="button" disabled={restoring} onClick={() => void restore()}>Restore to chats</button>
+          <button type="button" disabled={restoring} onClick={() => void restore()}>{t('Restore to chats')}</button>
           <button type="button" disabled={restoring || exporting} onClick={() => void exportMarkdown()}>
             {exporting ? t('Exporting…') : t('Export Markdown')}
           </button>
-          <button type="button" className="archive-purge" autoFocus={!!initialSelected && focusDelete} disabled={restoring} onClick={() => onDelete(selected)}>Delete permanently…</button>
+          <button type="button" className="archive-purge" autoFocus={!!initialSelected && focusDelete} disabled={restoring} onClick={() => onDelete(selected)}>{t('Delete permanently…')}</button>
         </footer>
       </> : <div className="archive-list">
-        {loading && !rows.length ? <p>Loading…</p> : !rows.length && !error && <p>No archived conversations.</p>}
+        {loading && !rows.length ? <p>{t('Loading…')}</p> : !rows.length && !error && <p>{t('No archived conversations.')}</p>}
         {rows.map(row => <button type="button" className="session" key={row.id}
           onClick={() => { setHistory(null); setSelected(row); setError(''); setExportNotice(''); }}>{row.title}</button>)}
-        {more && <button type="button" disabled={loading} onClick={() => void loadMore()}>Load more</button>}
+        {more && <button type="button" disabled={loading} onClick={() => void loadMore()}>{t('Load more')}</button>}
       </div>}
     </CommandDialog>
   );

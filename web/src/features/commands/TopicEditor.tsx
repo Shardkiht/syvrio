@@ -2,6 +2,7 @@ import { useId, useState, type KeyboardEvent } from 'react';
 import { api } from '../../api/client';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { sortTopicsByEntries, topicLabels, type TopicListItem } from './commands';
 import { TopicSelect } from './TopicSelect';
 
@@ -18,6 +19,7 @@ export function TopicEditor({
   onSaved: (updated: TopicListItem) => void;
   onMerged: (targetTopic: string, moved: number) => void;
 }) {
+  const t = useT();
   const initial = topicLabels(item.topic, item.title);
   const [title, setTitle] = useState(initial.title);
   const [category, setCategory] = useState(initial.category);
@@ -96,14 +98,14 @@ export function TopicEditor({
     <div
       className="topic-editor-page"
       role="region"
-      aria-label="Edit topic"
+      aria-label={t('Edit topic')}
       onKeyDown={handleKeyDown}
     >
       <div className="topic-editor-body">
         <div className="topic-editor-fields">
           <div className="topic-editor-row">
             <label className="topic-field">
-              <span>Title</span>
+              <span>{t('Title')}</span>
               <input
                 autoFocus
                 maxLength={120}
@@ -116,11 +118,11 @@ export function TopicEditor({
               />
             </label>
             <label className="topic-field">
-              <span>Category (optional)</span>
+              <span>{t('Category (optional)')}</span>
               <input
                 list={categoriesListId}
                 maxLength={120}
-                placeholder="Leave blank for ungrouped"
+                placeholder={t('Leave blank for ungrouped')}
                 value={category}
                 disabled={confirm !== null || busy}
                 onChange={(event) => {
@@ -136,11 +138,11 @@ export function TopicEditor({
             ))}
           </datalist>
           <label className="topic-field topic-field-desc">
-            <span>Description</span>
+            <span>{t('Description')}</span>
             <textarea
               rows={3}
               maxLength={500}
-              placeholder="Describe what memories belong in this topic to guide AI classification"
+              placeholder={t('Describe what memories belong in this topic to guide AI classification')}
               value={description}
               readOnly={confirm !== null || busy}
               onChange={(event) => {
@@ -157,16 +159,16 @@ export function TopicEditor({
           <section className="topic-merge-box">
             <div className="topic-merge-head">
               <label className="topic-merge-label" htmlFor={`${categoriesListId}-merge`}>
-                Merge into another topic
+                {t('Merge into another topic')}
               </label>
               <p className="topic-merge-hint">
-                Move all memories from this topic into the target topic and remove this one.
+                {t('Move all memories from this topic into the target topic and remove this one.')}
               </p>
             </div>
             <div className="topic-merge-row">
               <TopicSelect
                 id={`${categoriesListId}-merge`}
-                ariaLabel="Merge target"
+                ariaLabel={t('Merge target')}
                 value={mergeTarget}
                 options={otherTopics}
                 disabled={confirm !== null || busy}
@@ -183,7 +185,7 @@ export function TopicEditor({
                   aria-expanded={confirm === 'merge'}
                   onClick={() => setConfirm((current) => (current === 'merge' ? null : 'merge'))}
                 >
-                  Merge topic
+                  {t('Merge topic')}
                 </button>
                 <ConfirmPopover
                   open={confirm === 'merge'}
@@ -192,17 +194,18 @@ export function TopicEditor({
                   placement="top"
                   align="end"
                   role="group"
-                  ariaLabel="Confirm topic merge"
+                  ariaLabel={t('Confirm topic merge')}
                 >
                   <p>
-                    Move all memories from <strong>{initial.title}</strong> into{' '}
-                    <strong>{selectedTarget ? topicLabels(selectedTarget.topic, selectedTarget.title).title : mergeTarget}</strong>{' '}
-                    and remove this topic?
+                    {t('Move all memories from {source} into {target} and remove this topic?', {
+                      source: initial.title,
+                      target: selectedTarget ? topicLabels(selectedTarget.topic, selectedTarget.title).title : mergeTarget,
+                    })}
                   </p>
                   <div className="confirm-popover-actions">
-                    <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
+                    <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>{t('Back')}</button>
                     <button type="button" className="is-danger" disabled={busy} onClick={() => void merge()}>
-                      {busy ? 'Merging…' : 'Confirm merge'}
+                      {busy ? t('Merging…') : t('Confirm merge')}
                     </button>
                   </div>
                 </ConfirmPopover>
@@ -214,7 +217,7 @@ export function TopicEditor({
 
       <footer className="topic-editor-footer">
         <button type="button" className="topic-btn" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t('Cancel')}
         </button>
         <span className="confirm-anchor">
           <button
@@ -224,7 +227,7 @@ export function TopicEditor({
             aria-expanded={confirm === 'save'}
             onClick={() => setConfirm((current) => (current === 'save' ? null : 'save'))}
           >
-            Save
+            {t('Save')}
           </button>
           <ConfirmPopover
             open={confirm === 'save'}
@@ -233,13 +236,13 @@ export function TopicEditor({
             placement="top"
             align="end"
             role="group"
-            ariaLabel="Confirm topic save"
+            ariaLabel={t('Confirm topic save')}
           >
-            <p>Save changes to this topic?</p>
+            <p>{t('Save changes to this topic?')}</p>
             <div className="confirm-popover-actions">
-              <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
+              <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>{t('Back')}</button>
               <button type="button" className="is-primary" disabled={busy} onClick={() => void save()}>
-                {busy ? 'Saving…' : 'Confirm save'}
+                {busy ? t('Saving…') : t('Confirm save')}
               </button>
             </div>
           </ConfirmPopover>

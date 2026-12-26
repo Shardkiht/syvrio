@@ -1,4 +1,5 @@
 import { describeError, ErrorCode } from '../../shared/errors';
+import { tNow } from '../../shared/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, NetworkError, newRequestId, submitChat, type TurnReceipt } from '../../api/client';
 import { readEditFiles, removeEditFiles, saveEditFiles } from './editFiles';
@@ -85,7 +86,7 @@ export function useDeliveries(
           item = { ...item, sessionId: currentSession() };
           update(item);
         } else if ((item.displaySessionId ?? item.sessionId) !== currentSession()) {
-          throw new Error('Return to this conversation to retry delivery.');
+          throw new Error(tNow('Return to this conversation to retry delivery.'));
         }
         await backup;
         const files = item.files ?? (item.attachments.length ? await readEditFiles(item.id, item.attachments) : []);

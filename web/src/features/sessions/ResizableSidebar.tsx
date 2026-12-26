@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useT } from '../../shared/i18n';
 
 const DEFAULT_WIDTH = 300;
 const MIN_WIDTH = 240;
@@ -17,6 +18,7 @@ function readWidth() {
 type Drag = { pointerId: number; startX: number; startWidth: number; width: number };
 
 export function ResizableSidebar({ open, children }: { open: boolean; children: ReactNode }) {
+  const t = useT();
   const [preferred, setPreferred] = useState(readWidth);
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -43,8 +45,8 @@ export function ResizableSidebar({ open, children }: { open: boolean; children: 
     ref={node => { node?.toggleAttribute('inert', !open); }} data-testid="sidebar">
     {children}
     {resizable && <div className="sidebar-divider" role="separator" tabIndex={0}
-      aria-label="Chat sidebar width" aria-orientation="vertical" aria-controls="session-sidebar"
-      aria-valuemin={MIN_WIDTH} aria-valuemax={max} aria-valuenow={width} aria-valuetext={`${width} pixels`}
+      aria-label={t('Chat sidebar width')} aria-orientation="vertical" aria-controls="session-sidebar"
+      aria-valuemin={MIN_WIDTH} aria-valuemax={max} aria-valuenow={width} aria-valuetext={t('{width} pixels', { width })}
       data-dragging={!!drag || undefined}
       onPointerDown={event => {
         if (drag || !event.isPrimary || event.button !== 0) return;

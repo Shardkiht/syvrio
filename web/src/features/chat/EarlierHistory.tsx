@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import { initialChatState, loadHistory, toggleSegment, type ChatMessage } from './chat';
@@ -9,6 +10,7 @@ export function EarlierHistory({ sessionId, archived, cursor, children }: {
   cursor: number;
   children: (message: ChatMessage, toggle: (id: string) => void) => ReactNode;
 }) {
+  const t = useT();
   const [before, setBefore] = useState<number | null>(cursor);
   const [history, setHistory] = useState(initialChatState);
   const [error, setError] = useState('');
@@ -55,7 +57,7 @@ export function EarlierHistory({ sessionId, archived, cursor, children }: {
   return <div className="history-pages">
     {before !== null && <div className="history-page-actions">
       <button type="button" className="chat-search-action" disabled={loading} onClick={() => void load()}>
-        {loading ? 'Loading…' : 'Load earlier messages'}
+        {loading ? t('Loading…') : t('Load earlier messages')}
       </button>
       {error && <span role="alert">{error}</span>}
     </div>}

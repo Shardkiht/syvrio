@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandDialog } from '../commands/CommandDialog';
+import { useT } from '../../shared/i18n';
 import { FileIcon } from '../../shared/Icons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 
@@ -15,6 +16,7 @@ export function isPreviewableImageFile(file: File) {
 export function ImagePreview({ src, name, draft = false, linked = false, title, downloadHref }: {
   src: string; name: string; draft?: boolean; linked?: boolean; title?: string; downloadHref?: string;
 }) {
+  const t = useT();
   const trigger = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -26,7 +28,7 @@ export function ImagePreview({ src, name, draft = false, linked = false, title, 
   };
   if (failed) {
     return <>
-      <span className="image-unavailable" title={name}>Preview unavailable</span>
+      <span className="image-unavailable" title={name}>{t('Preview unavailable')}</span>
       {downloadHref && <a className="message-file-link" download={name} href={downloadHref}>{name}</a>}
     </>;
   }
@@ -35,21 +37,21 @@ export function ImagePreview({ src, name, draft = false, linked = false, title, 
   if (linked) return <span className="message-image">{image}</span>;
   return <>
     <button type="button" className={draft ? 'draft-image' : 'message-image'} ref={trigger}
-      aria-haspopup="dialog" aria-label={`Preview ${name}`}
+      aria-haspopup="dialog" aria-label={t('Preview {name}', { name })}
       onClick={() => { setActualSize(false); setVisited(true); setOpen(true); }}>
       {image}
     </button>
     {visited && createPortal(<SurfacePresence modal>
-      {open && <CommandDialog title={`Preview ${name}`} className="command-panel attachment-viewer"
+      {open && <CommandDialog title={t('Preview {name}', { name })} className="command-panel attachment-viewer"
         onKeyDown={event => event.stopPropagation()} onClose={close}>
         <header><strong title={name}>{name}</strong>
-          {downloadHref && <a className="image-download" download={name} href={downloadHref}>Download</a>}
+          {downloadHref && <a className="image-download" download={name} href={downloadHref}>{t('Download')}</a>}
           <button type="button" className="image-size-toggle" aria-pressed={actualSize}
-            onClick={() => setActualSize(value => !value)}>{actualSize ? 'Fit to screen' : 'Actual size'}</button>
-          <button type="button" className="icon-button" aria-label="Close image preview" onClick={close}>×</button>
+            onClick={() => setActualSize(value => !value)}>{actualSize ? t('Fit to screen') : t('Actual size')}</button>
+          <button type="button" className="icon-button" aria-label={t('Close image preview')} onClick={close}>×</button>
         </header>
         <div className="image-viewport" data-actual-size={actualSize || undefined}
-          tabIndex={actualSize ? 0 : undefined} aria-label={actualSize ? 'Scrollable image' : undefined}
+          tabIndex={actualSize ? 0 : undefined} aria-label={actualSize ? t('Scrollable image') : undefined}
           role={actualSize ? 'region' : undefined}>
           <img src={src} alt={name} onError={() => { close(); setFailed(true); }} />
         </div>

@@ -1,4 +1,5 @@
 /** 共享服务端命令目录的补全和命令面板逻辑，无外部副作用。 */
+import { tNow } from '../../shared/i18n';
 import { formatLocalTimestamp } from '../../shared/time';
 import type { CommandInfo, CommandResponse } from '../../types';
 
@@ -50,7 +51,8 @@ export function searchCommands(query: string, catalog: CommandInfo[]): CommandIn
   return catalog.filter((command) =>
     command.name.includes(needle)
     || command.usage.toLowerCase().includes(needle)
-    || command.description.toLowerCase().includes(needle));
+    || command.description.toLowerCase().includes(needle)
+    || tNow(command.description).toLowerCase().includes(needle));
 }
 
 export function isCommandLine(value: string): boolean {
@@ -218,7 +220,7 @@ function localTimestamp(value: string): string {
 
 function profileStatus(data: CommandResponse['data']): string {
   if (typeof data?.generated_at === 'string' && data.generated_at) {
-    return 'Last generated ' + localTimestamp(data.generated_at);
+    return tNow('Last generated {time}', { time: localTimestamp(data.generated_at) });
   }
   return typeof data?.status === 'string' ? data.status : '';
 }
@@ -227,10 +229,10 @@ function commandHeading(result: CommandResponse): string {
   const heading: Record<string, string> = {
     ok: `/${result.command}`,
     client: `/${result.command}`,
-    unsupported: `/${result.command} is not available on the Web`,
-    busy: 'Busy',
-    confirm_required: 'Confirmation required',
-    error: `/${result.command} failed`,
+    unsupported: tNow('/{command} is not available on the Web', { command: result.command }),
+    busy: tNow('Busy'),
+    confirm_required: tNow('Confirmation required'),
+    error: tNow('/{command} failed', { command: result.command }),
   };
   return heading[result.status] ?? result.status;
 }
@@ -358,8 +360,8 @@ export function resultPanelFor(result: CommandResponse): ResultPanel {
     const data = result.data ?? {};
     const status = profileStatus(data);
     const metadata = status ? [status] : [];
-    if (typeof data.fact_count === 'number') metadata.push(data.fact_count === 1 ? '1 fact' : `${data.fact_count} facts`);
-    if (typeof data.unique_count === 'number') metadata.push(`${data.unique_count} unique`);
+    if (typeof data.fact_count === 'number') metadata.push(data.fact_count === 1 ? tNow('1 fact') : tNow('{count} facts', { count: data.fact_count }));
+    if (typeof data.unique_count === 'number') metadata.push(tNow('{count} unique', { count: data.unique_count }));
     panel.metadata = metadata;
   } else if (result.intent === 'summary') {
     panel.reading = true;

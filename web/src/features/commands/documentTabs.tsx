@@ -67,7 +67,7 @@ function ResultView({ panel, onRun, exportProfile }: { panel: ResultPanel; onRun
   return (
     <div className="result-embedded">
       <header className="result-header topics-reader-bar">
-        <h2>{panel.title}</h2>
+        <h2>{t(panel.title)}</h2>
         {exportProfile && (
           <button
             type="button"
@@ -85,11 +85,11 @@ function ResultView({ panel, onRun, exportProfile }: { panel: ResultPanel; onRun
         <ul className="result-metadata">{panel.metadata.map((item) => <li key={item}>{item}</li>)}</ul>}
       {(panel.message || grouped) && <div className="result-scroll" tabIndex={0}>
         {grouped ? panel.groups?.map((group) => <section className="result-group" key={group.title}>
-          <h3>{group.title}</h3>
-          <dl>{group.fields.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd><span>{value}</span></dd></div>)}</dl>
+          <h3>{t(group.title)}</h3>
+          <dl>{group.fields.map(({ label, value }) => <div key={label}><dt>{t(label)}</dt><dd><span>{t(value)}</span></dd></div>)}</dl>
         </section>) : panel.reading
           ? <article className="result-article"><Markdown text={panel.message} reading /></article>
-          : <div className="result-text" role={panel.feedback === 'error' ? 'alert' : 'status'}>{panel.message}</div>}
+          : <div className="result-text" role={panel.feedback === 'error' ? 'alert' : 'status'}>{t(panel.message)}</div>}
       </div>}
       {actionError && <p className="result-error" role="alert">{actionError}</p>}
       {actions.length > 0 && (
@@ -98,7 +98,7 @@ function ResultView({ panel, onRun, exportProfile }: { panel: ResultPanel; onRun
             <button type="button" key={action.line} className={action.primary ? 'result-primary' : undefined}
               disabled={working !== null} aria-busy={working === action.line}
               onClick={() => void run(action.line)}>
-              {working === action.line ? 'Working…' : action.label}
+              {working === action.line ? t('Working…') : t(action.label)}
             </button>
           ))}
         </div>
@@ -109,6 +109,7 @@ function ResultView({ panel, onRun, exportProfile }: { panel: ResultPanel; onRun
 
 /** Documents 的 Profile 页签：在窗口内读取并展示命令结果，不另开弹窗。 */
 export function DocumentResult({ line, onRun }: { line: string; onRun: (line: string) => void | Promise<unknown> }) {
+  const t = useT();
   const read = useCallback(
     async () => resultPanelFor(await api.runCommand({ line, session_id: null, confirmed: false })),
     [line],
@@ -118,11 +119,11 @@ export function DocumentResult({ line, onRun }: { line: string; onRun: (line: st
     return (
       <div className="topics-error">
         <p role="alert">{error}</p>
-        <button type="button" onClick={retry}>Retry</button>
+        <button type="button" onClick={retry}>{t('Retry')}</button>
       </div>
     );
   }
-  if (!panel) return <p className="topics-notice" role="status">Loading…</p>;
+  if (!panel) return <p className="topics-notice" role="status">{t('Loading…')}</p>;
   return <ResultView panel={panel} onRun={onRun} exportProfile={line === '/profile'} />;
 }
 
@@ -253,6 +254,7 @@ export function InboxPanel({
   onClose: () => void;
   onChanged?: () => void;
 }) {
+  const t = useT();
   const [tab, setTab] = useState<InboxTab>(initialTab);
   const [counts, setCounts] = useState<{ facts: number; inferences: number; suggestions: number } | null>(null);
   const [query, setQuery] = useState('');
@@ -345,7 +347,7 @@ export function InboxPanel({
   const grandTotal = counts ? counts.facts + counts.inferences + counts.suggestions : null;
   const inboxTabs = INBOX_TABS.map((item) => ({
     key: item.key,
-    label: item.label,
+    label: t(item.label),
     count: counts ? counts[item.key] : undefined,
   }));
 
@@ -360,7 +362,7 @@ export function InboxPanel({
 
   return (
     <CommandDialog
-      title="Inbox"
+      title={t('Inbox')}
       className="command-panel pending-review inbox-dialog"
       overlayClass="fixed-panel-overlay"
       onClose={onClose}
@@ -378,17 +380,17 @@ export function InboxPanel({
     >
       <header className="pending-header">
         <div className="inbox-title-row">
-          <div className="confirm-title">Inbox</div>
+          <div className="confirm-title">{t('Inbox')}</div>
           {grandTotal !== null && <span className="inbox-total-count" aria-live="polite">{grandTotal}</span>}
         </div>
-        <button type="button" className="icon-button" aria-label="Close pending review" onClick={onClose}>×</button>
+        <button type="button" className="icon-button" aria-label={t('Close pending review')} onClick={onClose}>×</button>
       </header>
       <TabBar
         tabs={inboxTabs}
         active={tab}
         onChange={setTab}
         idPrefix="inbox"
-        ariaLabel="Inbox sections"
+        ariaLabel={t('Inbox sections')}
       />
       {tab === 'inferences' ? (
         <InferenceReview

@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useLanguage, useT } from '../../shared/i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { FeedbackMessage, type ActionFeedback } from '../../shared/ActionFeedback';
@@ -28,9 +29,11 @@ const PAUSE_REASONS: Record<string, string> = {
 };
 
 /** 后端记录的暂停原因是稳定标识：认识的译成短语，其余去掉下划线直接展示。 */
-function pauseText(reason: string): string {
-  const text = PAUSE_REASONS[reason] ?? reason.replaceAll('_', ' ');
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Paused';
+function pauseText(reason: string, t: (text: string) => string): string {
+  const known = PAUSE_REASONS[reason];
+  if (known) return t(known);
+  const text = reason.replaceAll('_', ' ');
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : t('Paused');
 }
 
 function clock(seconds: number): string {
@@ -52,6 +55,8 @@ function QuotaBlock({ provider, busy, onRefresh }: {
   busy: boolean;
   onRefresh: () => void;
 }) {
+  const t = useT();
+  const language = useLanguage();
   const quota = provider.quota;
   const showQuota = provider.quota_supported || quota !== null;
   // 只返回余额、没有总额（limit）的接口（如 You.com 预付余额、仅响应头给出剩余额度）
@@ -66,10 +71,10 @@ function QuotaBlock({ provider, busy, onRefresh }: {
   const low = percent !== null && percent <= 10;
   const state: QuotaState = quota ? 'known' : 'ready';
   const waitingText = busy
-    ? 'Fetching quota…'
+    ? t('Fetching quota…')
     : !provider.has_key
-      ? 'Add an API key to view quota.'
-      : 'Quota not fetched yet.';
+      ? t('Add an API key to view quota.')
+      : t('Quota not fetched yet.');
 
   return (
     <div className="search-metrics" data-has-quota={showQuota} data-testid={`search-quota-${provider.id}`}>
@@ -78,12 +83,12 @@ function QuotaBlock({ provider, busy, onRefresh }: {
           <div className="search-quota-head">
             {quota ? (
               <div className="search-quota-summary">
-                <span className="search-quota-label">Remaining</span>{' '}
+                <span className="search-quota-label">{t('Remaining')}</span>{' '}
                 <strong className="search-quota-value">{amount(quota.remaining)}</strong>
                 {hasLimit && <span className="search-quota-total"> / {amount(quota.limit)}</span>}
-                {quota.window && <span className="search-quota-extra"> · window {quota.window}</span>}
+                {quota.window && <span className="search-quota-extra">{t(' · window {window}', { window: quota.window })}</span>}
                 {quota.reset_at !== null && (
-                  <span className="search-quota-extra"> · resets at {clock(quota.reset_at)}</span>
+                  <span className="search-quota-extra">{t(' · resets at {time}', { time: clock(quota.reset_at) })}</span>
                 )}
               </div>
             ) : (
@@ -97,12 +102,12 @@ function QuotaBlock({ provider, busy, onRefresh }: {
                 className="search-refresh"
                 disabled={busy || !provider.has_key}
                 aria-busy={busy}
-                aria-label={`Refresh ${provider.label} quota`}
-                title={provider.has_key ? undefined : 'Add an API key to query the official quota API'}
+                aria-label={t('Refresh {provider} quota', { provider: provider.label })}
+                title={provider.has_key ? undefined : t('Add an API key to query the official quota API')}
                 onClick={onRefresh}
               >
                 <RefreshIcon size={13} />
-                <span>Refresh</span>
+                <span>{t('Refresh')}</span>
               </button>
             )}
           </div>
@@ -110,7 +115,7 @@ function QuotaBlock({ provider, busy, onRefresh }: {
             <div
               className="search-quota-bar"
               role="progressbar"
-              aria-label="Remaining quota"
+              aria-label={t('Remaining quota')}
               data-state={state}
               data-low={low || undefined}
               aria-valuemin={0}
@@ -125,18 +130,22 @@ function QuotaBlock({ provider, busy, onRefresh }: {
       )}
       <div className="search-usage-row">
         <div className="search-usage" data-testid={`search-usage-${provider.id}`}>
-          <span className="search-usage-label">This month</span>
+          <span className="search-usage-label">{t('This month')}</span>
           <span className="search-usage-metric">
-            <strong>{provider.usage.search}</strong> {noun(provider.usage.search, 'search')}
+            {language === 'zh'
+              ? <><strong>{provider.usage.search}</strong> 次搜索</>
+              : <><strong>{provider.usage.search}</strong> {noun(provider.usage.search, 'search')}</>}
           </span>
           <span className="search-usage-sep" aria-hidden="true">·</span>
           <span className="search-usage-metric">
-            <strong>{provider.usage.fetch}</strong> {noun(provider.usage.fetch, 'fetch')}
+            {language === 'zh'
+              ? <><strong>{provider.usage.fetch}</strong> 次抓取</>
+              : <><strong>{provider.usage.fetch}</strong> {noun(provider.usage.fetch, 'fetch')}</>}
           </span>
         </div>
         {quota && (
           <div className="search-quota-meta" data-testid={`search-quota-meta-${provider.id}`}>
-            {quota.source === 'upstream' ? 'Official quota API' : 'Rate-limit headers'} · updated {clock(quota.at)}
+            {quota.source === 'upstream' ? t('Official quota API') : t('Rate-limit headers')} · {t('updated {time}', { time: clock(quota.at) })}
           </div>
         )}
       </div>
@@ -157,6 +166,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
   onKeyRemoved: (id: string, update: SearchSettingsUpdate) => void;
   onProvider: (provider: SearchProviderInfo) => void;
 }) {
+  const t = useT();
   const [opened, setOpened] = useState<KeyEditor | null>(null);
   const [feedback, setFeedback] = useState<(ActionFeedback & { target: string }) | null>(null);
   const [refreshingIds, setRefreshingIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -207,7 +217,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
   async function apply(provider: SearchProviderInfo, mode: KeyMode) {
     const { id, label } = provider;
     if (busy || (mode !== 'remove' && !value.trim())) return;
-    setFeedback({ target: id, kind: 'pending', message: keyLabels[mode].pending });
+    setFeedback({ target: id, kind: 'pending', message: t(keyLabels[mode].pending) });
     try {
       if (mode === 'remove') {
         const update = await api.deleteSearchProviderKey(id);
@@ -219,7 +229,11 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
       }
       closeEditor();
       setFeedback({
-        target: id, kind: 'success', message: `${label} API key ${mode === 'remove' ? 'removed' : 'saved'}.`,
+        target: id,
+        kind: 'success',
+        message: mode === 'remove'
+          ? t('{provider} API key removed.', { provider: label })
+          : t('{provider} API key saved.', { provider: label }),
       });
     } catch (failure) {
       setFeedback({ target: id, kind: 'error', message: describeError(failure) });
@@ -228,10 +242,10 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
 
   async function resume(provider: SearchProviderInfo) {
     if (busy) return;
-    setFeedback({ target: provider.id, kind: 'pending', message: 'Resuming…' });
+    setFeedback({ target: provider.id, kind: 'pending', message: t('Resuming…') });
     try {
       onSaved(await api.resumeSearchProvider(provider.id), provider.id);
-      setFeedback({ target: provider.id, kind: 'success', message: `${provider.label} resumed.` });
+      setFeedback({ target: provider.id, kind: 'success', message: t('{provider} resumed.', { provider: provider.label }) });
     } catch (failure) {
       setFeedback({ target: provider.id, kind: 'error', message: describeError(failure) });
     }
@@ -252,7 +266,9 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
       setFeedback({
         target: id,
         kind: result.supported ? 'success' : 'warning',
-        message: result.supported ? 'Quota updated.' : 'This provider has no official quota API, so nothing was queried.',
+        message: result.supported
+          ? t('Quota updated.')
+          : t('This provider has no official quota API, so nothing was queried.'),
       });
     } catch (failure) {
       if (mounted.current) {
@@ -286,8 +302,8 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                 <div className="search-card-title-row">
                   <span className="search-card-name">{label}</span>
                   <span className="search-tag" data-kind={tag}>
-                    {provider.paused ? 'Paused' : provider.has_key ? 'Key set'
-                      : provider.key_required ? 'Key required' : 'Anonymous'}
+                    {provider.paused ? t('Paused') : provider.has_key ? t('Key set')
+                      : provider.key_required ? t('Key required') : t('Anonymous')}
                   </span>
                 </div>
               </div>
@@ -295,13 +311,13 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                 <button type="button" disabled={busy} aria-expanded={keyField}
                   aria-controls={keyField ? editorId : undefined}
                   onClick={(event) => openEditor(provider, provider.has_key ? 'update' : 'set', event.currentTarget)}>
-                  {provider.has_key ? 'Update key' : 'Add key'}
+                  {provider.has_key ? t('Update key') : t('Add key')}
                 </button>
                 {provider.has_key && (
                   <span className="confirm-anchor">
                     <button type="button" className="danger" disabled={busy} aria-expanded={mode === 'remove'}
                       aria-controls={mode === 'remove' ? editorId : undefined}
-                      onClick={(event) => openEditor(provider, 'remove', event.currentTarget)}>Remove API key</button>
+                      onClick={(event) => openEditor(provider, 'remove', event.currentTarget)}>{t('Remove API key')}</button>
                     <ConfirmPopover
                       open={mode === 'remove'}
                       onDismiss={() => { closeEditor(); setFeedback(null); }}
@@ -309,20 +325,20 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                       busy={busy}
                       placement="bottom"
                       align="end"
-                      ariaLabel={`Remove API key for ${label}`}
+                      ariaLabel={t('Remove API key for {provider}', { provider: label })}
                       ariaDescribedBy={`${editorId}-warning`}
                       testId="search-remove-key"
                     >
                       <div id={`${editorId}-warning`}>
                         {provider.key_required
-                          ? `Remove the saved API key for ${label}? It will also be removed from routing.`
-                          : `Remove the saved API key for ${label}? It will keep running anonymously with a lower quota.`}
+                          ? t('Remove the saved API key for {provider}? It will also be removed from routing.', { provider: label })
+                          : t('Remove the saved API key for {provider}? It will keep running anonymously with a lower quota.', { provider: label })}
                       </div>
                       <div className="confirm-popover-actions">
                         <button type="button" autoFocus disabled={busy}
-                          onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
+                          onClick={() => { closeEditor(); setFeedback(null); }}>{t('Cancel')}</button>
                         <button type="submit" className="danger" disabled={busy}>
-                          {busy ? keyLabels.remove.pending : keyLabels.remove.submit}
+                          {busy ? t(keyLabels.remove.pending) : t(keyLabels.remove.submit)}
                         </button>
                       </div>
                     </ConfirmPopover>
@@ -333,18 +349,19 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
             {provider.paused && (
               <div className="search-pause" role="status" data-testid={`search-pause-${id}`}>
                 <span>
-                  Paused: {pauseText(provider.pause_reason)}.
+                  {t('Paused: {reason}.', { reason: pauseText(provider.pause_reason, t) })}
+                  {' '}
                   {provider.resume_at !== null
-                    ? ` Resumes automatically at ${clock(provider.resume_at)}.`
-                    : ' Stays paused until resumed manually.'}
+                    ? t('Resumes automatically at {time}.', { time: clock(provider.resume_at) })
+                    : t('Stays paused until resumed manually.')}
                 </span>
-                <button type="button" disabled={busy} onClick={() => void resume(provider)}>Resume now</button>
+                <button type="button" disabled={busy} onClick={() => void resume(provider)}>{t('Resume now')}</button>
               </div>
             )}
             {prompt?.id === id && <p className="settings-hint">{prompt.note}</p>}
             {mode && mode !== 'remove' && (
               <form key={editorKey} id={editorId} className="provider-form provider-editor"
-                aria-label={`Edit ${label} API key`}
+                aria-label={t('Edit {provider} API key', { provider: label })}
                 data-testid="search-key-form"
                 onKeyDown={(event) => {
                   if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
@@ -354,15 +371,15 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                 }}
                 onSubmit={(event) => { event.preventDefault(); void apply(provider, mode); }}>
                 <label>
-                  {label} API key
+                  {t('{provider} API key', { provider: label })}
                   <input autoFocus type="password" value={value} readOnly={busy} autoComplete="off" spellCheck={false}
                     onChange={(event) => setEntry({ key: editorKey, value: event.target.value })} />
                 </label>
                 <div className="confirm-actions">
                   <button type="button" disabled={busy}
-                    onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
+                    onClick={() => { closeEditor(); setFeedback(null); }}>{t('Cancel')}</button>
                   <button type="submit" disabled={busy || !value.trim()}>
-                    {busy ? keyLabels[mode].pending : keyLabels[mode].submit}
+                    {busy ? t(keyLabels[mode].pending) : t(keyLabels[mode].submit)}
                   </button>
                 </div>
               </form>

@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import { api, attachmentUrl } from '../../api/client';
@@ -41,6 +42,7 @@ function toolState(segment: ToolSegment): string {
 }
 
 function ToolBody({ segment }: { segment: ToolSegment }) {
+  const t = useT();
   const detail = segment.detail;
   const [content, setContent] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -56,8 +58,8 @@ function ToolBody({ segment }: { segment: ToolSegment }) {
   return <>
     {content ?? segment.display}
     {detail && content === null && (error
-      ? <div role="alert">{error} <button type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>Retry</button></div>
-      : <div role="status">Loading full result ({detail.length} characters)…</div>)}
+      ? <div role="alert">{error} <button type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>{t('Retry')}</button></div>
+      : <div role="status">{t('Loading full result ({count} characters)…', { count: detail.length })}</div>)}
   </>;
 }
 
@@ -71,7 +73,8 @@ function ToolView({
   onToggle: () => void;
   live?: boolean;
 }) {
-  const state = toolState(segment);
+  const t = useT();
+  const state = t(toolState(segment));
   const running = !segment.done;
   if (!segment.display) {
     const cls = ['fold', 'fold-static', live ? 'fold-live' : '', running ? 'fold-running' : '']
@@ -113,6 +116,7 @@ function ToolGroup({
   onToggle: (segmentId: string) => void;
   live?: boolean;
 }) {
+  const t = useT();
   if (segments.length === 1) {
     return <ToolView segment={segments[0]} onToggle={() => onToggle(segments[0].id)} live={live} />;
   }
@@ -121,8 +125,8 @@ function ToolGroup({
   const running = segments.some((segment) => !segment.done);
   return (
     <Collapsible
-      label={`${segments.length} tool calls`}
-      meta={running ? 'Running' : 'Done'}
+      label={t('{count} tool calls', { count: segments.length })}
+      meta={running ? t('Running') : t('Done')}
       running={running}
       expanded={expanded}
       onToggle={() => segments.forEach((segment) => onToggle(segment.id))}
@@ -136,7 +140,7 @@ function ToolGroup({
             <span className="tool-item-name">{segment.name}</span>
             <span className={`tool-item-state${segment.done ? '' : ' tool-item-running'}`}>
               {!segment.done && <span className="fold-pulse" aria-hidden="true" />}
-              {toolState(segment)}
+              {t(toolState(segment))}
             </span>
           </div>
           {segment.display && <div className="tool-item-body"><ToolBody segment={segment} /></div>}
@@ -161,6 +165,7 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
   onMessageAction?: MessageActionHandler;
   onEdit?: OpenEditor;
 }) {
+  const t = useT();
   const hasActions = Boolean(actionMessageId && sessionId && onMessageAction);
   const canTapEdit = Boolean(hasActions && onEdit && !undoing);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -276,7 +281,7 @@ const UserRow = memo(function UserRow({ message, sessionId, archived, editor, ac
         </div>
       ) : null)}
       {!editor && sessionId && !!message.attachments?.length && (
-        <ul className="message-attachments" aria-label="Message attachments">
+        <ul className="message-attachments" aria-label={t('Message attachments')}>
           {message.attachments.map(file => {
             const messageId = message.savedId || message.id;
             const downloadHref = attachmentUrl(sessionId, messageId, file.id, archived);
@@ -324,13 +329,14 @@ const InfoLine = memo(function InfoLine({
   undoing?: boolean;
   onRetry?: RetryTurnHandler;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   if (!message.folded) {
     const showRetry = Boolean(retrySessionId && retryMessageId && onRetry);
-    if (!showRetry) return <div className="info-line">{message.content}</div>;
+    if (!showRetry) return <div className="info-line">{t(message.content)}</div>;
     return (
       <div className="info-line info-line-retryable">
-        <div>{message.content}</div>
+        <div>{t(message.content)}</div>
         <div className="assistant-meta">
           {retrySessionId && retryMessageId && onRetry && (
             <RetryAction
@@ -347,7 +353,7 @@ const InfoLine = memo(function InfoLine({
   }
   return (
     <Collapsible
-      label={message.title || 'Summary'}
+      label={message.title ? t(message.title) : t('Summary')}
       expanded={open}
       onToggle={() => setOpen((value) => !value)}
       className="info-fold"
@@ -376,6 +382,7 @@ const AssistantRow = memo(function AssistantRow({
   undoing?: boolean;
   onRetry?: RetryTurnHandler;
 }) {
+  const t = useT();
   const showPendingPill = message.streaming && message.segments.length === 0;
   const showCompactingPill = message.streaming && compacting && !showPendingPill;
   const showTime = !message.streaming && (message.interrupted || message.segments.some(segment => segment.kind === 'text'));
@@ -392,7 +399,7 @@ const AssistantRow = memo(function AssistantRow({
         <div className="fold fold-static fold-live fold-running" data-testid="reply-pending" role="status">
           <span className="fold-row">
             <span className="fold-pulse" aria-hidden="true" />
-            <span className="fold-label">{compacting ? 'Compacting context…' : 'Responding…'}</span>
+            <span className="fold-label">{compacting ? t('Compacting context…') : t('Responding…')}</span>
           </span>
         </div>
       ) : (
@@ -402,13 +409,13 @@ const AssistantRow = memo(function AssistantRow({
             <div className="fold fold-static fold-live fold-running" data-testid="reply-compacting" role="status">
               <span className="fold-row">
                 <span className="fold-pulse" aria-hidden="true" />
-                <span className="fold-label">Compacting context…</span>
+                <span className="fold-label">{t('Compacting context…')}</span>
               </span>
             </div>
           )}
         </>
       )}
-      {message.interrupted && <div className="stopped">Stopped</div>}
+      {message.interrupted && <div className="stopped">{t('Stopped')}</div>}
       {showMeta && (
         <div className="assistant-meta">
           {showTime && <MessageTime at={message.at} />}
@@ -494,12 +501,13 @@ function renderSegments(segments: Segment[], onToggle: (id: string) => void, liv
 }
 
 function HistoryLoading() {
+  const t = useT();
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const timer = window.setTimeout(() => setVisible(true), 200);
     return () => window.clearTimeout(timer);
   }, []);
-  return visible ? <p className="history-loading" role="status">Loading conversation…</p> : null;
+  return visible ? <p className="history-loading" role="status">{t('Loading conversation…')}</p> : null;
 }
 
 /** 定位目标不在已加载窗口时，最多再翻多少页更早的历史。 */
@@ -626,6 +634,7 @@ export function MessageList({
   /** 外部请求定位到某条消息：搜索命中点击后带着后端消息 id 进来。 */
   locate?: { sessionId: string; messageId: string; query?: string; nonce: number } | null;
 }) {
+  const t = useT();
   const latestUser = findLastUserMessage(messages);
   let latestReplyTarget: ChatMessage | null = null;
   if (latestUser) {
@@ -1150,7 +1159,7 @@ export function MessageList({
         const giveUp = () => {
           if (pendingLocate.current !== target) return false;
           pendingLocate.current = null;
-          setAnnouncement("Couldn't find that message in this conversation");
+          setAnnouncement(t("Couldn't find that message in this conversation"));
           return true;
         };
         if (!button || pages >= MAX_REVEAL_PAGES) {
@@ -1168,7 +1177,7 @@ export function MessageList({
     } finally {
       revealing.current = false;
     }
-  }, [locateMessage]);
+  }, [locateMessage, t]);
 
   useEffect(() => {
     if (!locate || locate.sessionId !== sessionId) {
@@ -1269,7 +1278,7 @@ export function MessageList({
       <div className="jump-to-bottom">
         <SurfacePresence>
           {showJump && (
-            <button type="button" aria-label="Scroll to bottom" title="Scroll to bottom"
+            <button type="button" aria-label={t('Scroll to bottom')} title={t('Scroll to bottom')}
               onClick={event => jumpToBottom(event.currentTarget)}>
               <ArrowUpIcon size={20} />
             </button>

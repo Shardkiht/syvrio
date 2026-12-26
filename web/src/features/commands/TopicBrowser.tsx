@@ -14,22 +14,25 @@ import { Highlight, literalPattern } from '../../shared/Highlight';
 import { TabBar } from '../../shared/TabBar';
 import './topics.css';
 
-function memoryCount(n: number) {
-  return n === 1 ? '1 memory' : `${n} memories`;
+type TFunc = (text: string, params?: Record<string, string | number>) => string;
+
+function memoryCount(n: number, t: TFunc) {
+  return n === 1 ? t('1 memory') : t('{count} memories', { count: n });
 }
 
-function entryCount(n: number) {
-  return n === 1 ? '1 entry' : `${n} entries`;
+function entryCount(n: number, t: TFunc) {
+  return n === 1 ? t('1 entry') : t('{count} entries', { count: n });
 }
 
 function ReadError({ label, detail, retry }: { label: string; detail: string; retry: () => void }) {
+  const t = useT();
   return (
     <div className="topics-error">
       <p role="alert">{label}{detail && ` ${detail}`}</p>
       <button type="button" onClick={(event) => {
         event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
         retry();
-      }}>Retry</button>
+      }}>{t('Retry')}</button>
     </div>
   );
 }
@@ -142,7 +145,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
 
   function handleTopicSaved(updated: TopicListItem, inDetail: boolean) {
     setEditingTopic(null);
-    setTopicNotice('Topic updated.');
+    setTopicNotice(t('Topic updated.'));
     if (inDetail && subview && updated.topic !== subview.topic) {
       setSubview({ kind: 'memories', topic: updated.topic });
     }
@@ -151,7 +154,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
 
   function handleTopicMerged(target: string, moved: number, inDetail: boolean) {
     setEditingTopic(null);
-    setTopicNotice(`Merged ${moved} memor${moved === 1 ? 'y' : 'ies'}.`);
+    setTopicNotice(moved === 1 ? t('Merged 1 memory.') : t('Merged {count} memories.', { count: moved }));
     if (inDetail) setSubview({ kind: 'memories', topic: target });
     refreshTopics();
   }
@@ -179,19 +182,19 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
     : undefined;
   const subviewCount = selected === null ? undefined
     : selected ? selectedRow?.entries : totalEntries ?? undefined;
-  const closeButton = <button type="button" className="icon-button topics-close" aria-label="Close documents"
-    title="Close documents" onClick={onClose}>×</button>;
+  const closeButton = <button type="button" className="icon-button topics-close" aria-label={t('Close documents')}
+    title={t('Close documents')} onClick={onClose}>×</button>;
   const editorVisible = tab === 'topics' && editingRow !== undefined;
   const catalogVisible = tab === 'topics' && subview === null && !editorVisible;
   const detailVisible = tab === 'topics' && subview !== null && !editorVisible;
   const documentTabs = DOCUMENT_TABS.map((item) => ({
     key: item.key,
-    label: item.label,
+    label: t(item.label),
     count: item.key === 'topics' ? topics?.length : item.key === 'inferences' ? inferencesCount : undefined,
   }));
 
   return (
-    <CommandDialog title="Documents" className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
+    <CommandDialog title={t('Documents')} className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
       onKeyDown={(event) => {
         if (catalogVisible && editingTopic === null) {
           moveOption(event, Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.topics-row') ?? []));
@@ -202,23 +205,23 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       }}>
       <header className="topics-head">
         <div className="topics-title">
-          <h2>Documents</h2>
+          <h2>{t('Documents')}</h2>
           {catalogVisible && topics && (
             <span className="topics-total-badge" aria-live="polite">
-              {loading ? 'Refreshing…' : pattern ? `${matches} of ${topics.length}` : totalEntries !== null ? memoryCount(totalEntries) : topics.length}
+              {loading ? t('Refreshing…') : pattern ? t('{matches} of {total}', { matches, total: topics.length }) : totalEntries !== null ? memoryCount(totalEntries, t) : topics.length}
             </span>
           )}
         </div>
         {closeButton}
       </header>
-      <TabBar tabs={documentTabs} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel="Document views" />
+      <TabBar tabs={documentTabs} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel={t('Document views')} />
       <div className="topics-view" hidden={!catalogVisible}>
         {topics && (
           <div className="topics-toolbar">
             {topics.length > 0 && (
               <label className="review-search topics-search">
                 <SearchIcon size={16} />
-                <input type="search" aria-label="Filter topics" placeholder="Filter topics" value={filter}
+                <input type="search" aria-label={t('Filter topics')} placeholder={t('Filter topics')} value={filter}
                   onChange={(event) => {
                     setFilter(event.target.value);
                     if (list.current) list.current.scrollTop = 0;
@@ -236,7 +239,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
             </button>
           </div>
         )}
-        <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label="Topic list">
+        <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label={t('Topic list')}>
           {catalogVisible && exportError && <p className="memory-notice topics-inline-notice topics-export-error" role="alert">{exportError}</p>}
           {catalogVisible && topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
           {topics && !pattern && (
@@ -251,17 +254,17 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                 }}
               >
                 <SearchIcon size={16} />
-                <span className="topics-row-title">All memories</span>
-                {totalEntries !== null && <span className="topics-count">{entryCount(totalEntries)}</span>}
+                <span className="topics-row-title">{t('All memories')}</span>
+                {totalEntries !== null && <span className="topics-count">{entryCount(totalEntries, t)}</span>}
                 <span className="topics-chevron" aria-hidden="true" />
               </button>
             </div>
           )}
           {loadError && onRetryTopics && <ReadError label={loadError} detail="" retry={onRetryTopics} />}
-          {error !== null ? <ReadError label="Couldn’t load topics." detail={error} retry={retry} />
-            : !topics ? loadError ? null : <p className="topics-notice" role="status">Loading topics…</p>
+          {error !== null ? <ReadError label={t('Couldn’t load topics.')} detail={error} retry={retry} />
+            : !topics ? loadError ? null : <p className="topics-notice" role="status">{t('Loading topics…')}</p>
             : !matches ? <p className="topics-notice" role="status">
-              {topics.length ? 'No matching topics.' : 'No topics yet.'}
+              {topics.length ? t('No matching topics.') : t('No topics yet.')}
             </p>
             : Array.from(groups, ([category, rows]) => (
               <section className="topics-group" key={category}>
@@ -294,14 +297,14 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                               <small className="topics-match-path"><Highlight text={path} pattern={pattern} /></small>
                             )}
                           </span>
-                          {row.entries !== undefined && <span className="topics-count">{entryCount(row.entries)}</span>}
+                          {row.entries !== undefined && <span className="topics-count">{entryCount(row.entries, t)}</span>}
                           <span className="topics-chevron" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           className="topics-row-edit"
-                          aria-label="Edit topic"
-                          title={`Edit topic ${title}`}
+                          aria-label={t('Edit topic')}
+                          title={t('Edit topic {title}', { title })}
                           onClick={() => {
                             scrollPosition.current = list.current?.scrollTop ?? 0;
                             setTopicNotice('');
@@ -320,14 +323,14 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       </div>
       {tab === 'topics' && subview !== null && <div className="topics-view" hidden={!detailVisible}>
         <div className="topics-head topics-nav">
-          <button type="button" className="topics-back" ref={back} aria-label="Back to documents"
-            onClick={() => { setDirectoryOpened(true); setEditingTopic(null); setTopicNotice(''); setExportError(''); setSubview(null); }}><ArrowUpIcon size={16} />Documents</button>
+          <button type="button" className="topics-back" ref={back} aria-label={t('Back to documents')}
+            onClick={() => { setDirectoryOpened(true); setEditingTopic(null); setTopicNotice(''); setExportError(''); setSubview(null); }}><ArrowUpIcon size={16} />{t('Documents')}</button>
         </div>
         <header className="topics-reader-head">
           <div className="topics-reader-bar">
             <div className="topics-reader-title">
-              <h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : 'All memories'}</h2>
-              {subviewCount !== undefined && <span className="topics-total-badge">{entryCount(subviewCount)}</span>}
+              <h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : t('All memories')}</h2>
+              {subviewCount !== undefined && <span className="topics-total-badge">{entryCount(subviewCount, t)}</span>}
             </div>
             <div className="topics-reader-actions">
               <button
@@ -350,7 +353,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                   }}
                 >
                   <EditIcon size={14} />
-                  <span>Edit topic</span>
+                  <span>{t('Edit topic')}</span>
                 </button>
               )}
             </div>
@@ -368,15 +371,15 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
           <button
             type="button"
             className="topics-back"
-            aria-label="Back from edit topic"
+            aria-label={t('Back from edit topic')}
             onClick={() => setEditingTopic(null)}
           >
             <ArrowUpIcon size={16} />
-            {subview ? 'Back' : 'Topics'}
+            {subview ? t('Back') : t('Topics')}
           </button>
           <div className="topics-editor-heading">
             <h2>{topicLabels(editingRow.topic, editingRow.title).title}</h2>
-            {editingRow.entries !== undefined && <span className="topics-total-badge">{entryCount(editingRow.entries)}</span>}
+            {editingRow.entries !== undefined && <span className="topics-total-badge">{entryCount(editingRow.entries, t)}</span>}
           </div>
         </header>
         <TopicEditor
@@ -389,7 +392,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
         />
       </div>}
       {tab === 'soul' && <div className="topics-view">
-        <header className="topics-reader-head"><h2>Soul</h2></header>
+        <header className="topics-reader-head"><h2>{t('Soul')}</h2></header>
         <SoulEditor />
       </div>}
       {tab === 'profile' && <div className="topics-view documents-tab-view">

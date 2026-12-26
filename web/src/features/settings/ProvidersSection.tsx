@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import type { ProviderAction, ProviderActionRequest, ProviderInfo } from '../../types';
@@ -30,6 +31,7 @@ async function submitProviderEdit(provider: string, action: ProviderAction, valu
 export function ProvidersSection({ onChanged }: {
   onChanged: () => void;
 }) {
+  const t = useT();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -90,7 +92,7 @@ export function ProvidersSection({ onChanged }: {
   async function apply(provider: ProviderInfo, action: ProviderAction) {
     if (busy || (action !== 'remove_key' && !value.trim())) return;
     const target = provider.key;
-    setFeedback({ target, kind: 'pending', message: editorLabels[action].pending });
+    setFeedback({ target, kind: 'pending', message: t(editorLabels[action].pending) });
     try {
       const message = await submitProviderEdit(target, action, value.trim());
       if (action === 'remove_key') {
@@ -115,41 +117,41 @@ export function ProvidersSection({ onChanged }: {
   return (
     <div className="settings-section" data-testid="providers-section">
       <p className="settings-hint">
-        API keys are saved in the system credential store.
+        {t('API keys are saved in the system credential store.')}
       </p>
       {providers.length > 0 && (
         <label className="review-search providers-search">
           <SearchIcon size={16} />
           <input
             type="search"
-            aria-label="Search providers"
-            placeholder="Search providers"
+            aria-label={t('Search providers')}
+            placeholder={t('Search providers')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
       )}
       <div className="providers-list" data-testid="providers-list">
-        {!loaded && <div className="empty" role="status">Loading providers…</div>}
+        {!loaded && <div className="empty" role="status">{t('Loading providers…')}</div>}
         {loadError && <p className="provider-error" role="alert">{loadError}</p>}
-        {loaded && !loadError && providers.length === 0 && <div className="empty">No providers available.</div>}
+        {loaded && !loadError && providers.length === 0 && <div className="empty">{t('No providers available.')}</div>}
         {loaded && !loadError && providers.length > 0 && filtered.length === 0 && (
-          <div className="empty" role="status">No matching providers.</div>
+          <div className="empty" role="status">{t('No matching providers.')}</div>
         )}
         {filtered.map((provider) => {
           const action = editor?.key === provider.key ? editor.action : null;
           const editorId = `provider-editor-${provider.key}`;
           const actions: [ProviderAction, string][] = [
-            provider.configured ? ['update_key', 'Update key'] : ['set_key', 'Add key'],
-            ['set_endpoint', 'Base URL'],
+            provider.configured ? ['update_key', t('Update key')] : ['set_key', t('Add key')],
+            ['set_endpoint', t('Base URL')],
           ];
-          if (provider.can_remove_key) actions.push(['remove_key', 'Remove API key']);
+          if (provider.can_remove_key) actions.push(['remove_key', t('Remove API key')]);
           const keyField = action === 'set_key' || action === 'update_key';
           return (
             <div className="provider-row" key={provider.key} data-testid={`provider-${provider.key}`}>
               <div className="provider-head">
-                <span><Highlight text={provider.label} pattern={pattern} />{provider.current ? ' · current' : ''}</span>
-                <span className="provider-state">{provider.configured ? 'configured' : 'no key'}</span>
+                <span><Highlight text={provider.label} pattern={pattern} />{provider.current ? t(' · current') : ''}</span>
+                <span className="provider-state">{provider.configured ? t('configured') : t('no key')}</span>
               </div>
               <div className="provider-endpoint"><Highlight text={provider.endpoint} pattern={pattern} /></div>
               <div className="provider-buttons">
@@ -168,16 +170,16 @@ export function ProvidersSection({ onChanged }: {
                         busy={busy}
                         placement="bottom"
                         align="end"
-                        ariaLabel={`Remove API key for ${provider.label}`}
+                        ariaLabel={t('Remove API key for {provider}', { provider: provider.label })}
                         ariaDescribedBy={`${editorId}-warning`}
                         testId="provider-remove-key"
                       >
-                        <div id={`${editorId}-warning`}>Remove the saved API key for {provider.label}?</div>
+                        <div id={`${editorId}-warning`}>{t('Remove the saved API key for {provider}?', { provider: provider.label })}</div>
                         <div className="confirm-popover-actions">
                           <button type="button" autoFocus disabled={busy}
-                            onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
+                            onClick={() => { closeEditor(); setFeedback(null); }}>{t('Cancel')}</button>
                           <button type="submit" className="danger" disabled={busy}>
-                            {busy ? editorLabels.remove_key.pending : editorLabels.remove_key.submit}
+                            {busy ? t(editorLabels.remove_key.pending) : t(editorLabels.remove_key.submit)}
                           </button>
                         </div>
                       </ConfirmPopover>
@@ -193,11 +195,11 @@ export function ProvidersSection({ onChanged }: {
                 ))}
               </div>
               {provider.configured && !provider.can_remove_key && (
-                <p className="settings-hint">Switch to a model that uses a different API key before removing this one.</p>
+                <p className="settings-hint">{t('Switch to a model that uses a different API key before removing this one.')}</p>
               )}
               {action && action !== 'remove_key' && (
                 <form key={action} id={editorId} className="provider-form provider-editor"
-                  aria-label={`Edit ${provider.label}`}
+                  aria-label={t('Edit {provider}', { provider: provider.label })}
                   data-testid="provider-form"
                   onKeyDown={(event) => {
                     if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
@@ -207,17 +209,17 @@ export function ProvidersSection({ onChanged }: {
                   }}
                   onSubmit={(event) => { event.preventDefault(); void apply(provider, action); }}>
                   <label>
-                    {provider.label} {editorLabels[action].field}
+                    {t('{provider} {field}', { provider: provider.label, field: t(editorLabels[action].field) })}
                     <input autoFocus type={keyField ? 'password' : 'text'}
                       value={value} readOnly={busy} autoComplete="off" spellCheck={false}
                       onChange={(event) => setValue(event.target.value)} />
                   </label>
                   <div className="confirm-actions">
                     <button type="button" disabled={busy}
-                      onClick={() => { closeEditor(); setFeedback(null); }}>Cancel</button>
+                      onClick={() => { closeEditor(); setFeedback(null); }}>{t('Cancel')}</button>
                     <button type="submit"
                       disabled={!value.trim()} aria-disabled={busy || !value.trim()}>
-                      {busy ? editorLabels[action].pending : editorLabels[action].submit}
+                      {busy ? t(editorLabels[action].pending) : t(editorLabels[action].submit)}
                     </button>
                   </div>
                 </form>

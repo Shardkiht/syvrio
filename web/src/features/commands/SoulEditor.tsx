@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import type { SoulDocument } from '../../types';
 import { usePanelRead } from './usePanelRead';
 
@@ -17,6 +18,7 @@ function estimateTokens(text: string): number {
 type ConfirmAction = 'save' | 'reset' | null;
 
 function SoulForm({ initial }: { initial: SoulDocument }) {
+  const t = useT();
   const [saved, setSaved] = useState<SoulDocument>(initial);
   const [draft, setDraft] = useState(initial.text);
   const [confirm, setConfirm] = useState<ConfirmAction>(null);
@@ -67,8 +69,8 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
       setConfirm(null);
       setNotice(
         action === 'reset'
-          ? 'Soul reset to default. Changes take effect on the next turn.'
-          : 'Soul saved. Changes take effect on the next turn.',
+          ? t('Soul reset to default. Changes take effect on the next turn.')
+          : t('Soul saved. Changes take effect on the next turn.'),
       );
     } catch (err) {
       setError(describeError(err));
@@ -79,27 +81,27 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
   }
 
   return (
-    <div className="topics-scroll topics-reader-body" role="region" aria-label="Soul editor">
+    <div className="topics-scroll topics-reader-body" role="region" aria-label={t('Soul editor')}>
       <div className="memory-editor soul-editor">
         <div className="soul-meta">
           <span className={truncated ? 'soul-tokens soul-tokens-over' : 'soul-tokens'}>
             {dirty ? `~${tokens}` : tokens} / {saved.max_tokens} tokens
           </span>
-          {!saved.exists && !dirty && <span className="soul-hint">Not created yet (using default persona)</span>}
+          {!saved.exists && !dirty && <span className="soul-hint">{t('Not created yet (using default persona)')}</span>}
         </div>
         {truncated && (
           <p className="soul-warning" role="status">
-            Exceeds {saved.max_tokens} tokens; extra content will be truncated in chat prompts.
+            {t('Exceeds {count} tokens; extra content will be truncated in chat prompts.', { count: saved.max_tokens })}
           </p>
         )}
         {empty && (
-          <p className="soul-hint">Empty content falls back to the default persona.</p>
+          <p className="soul-hint">{t('Empty content falls back to the default persona.')}</p>
         )}
         <label>
-          <span>Persona instructions (Soul)</span>
+          <span>{t('Persona instructions (Soul)')}</span>
           <textarea
             ref={textarea}
-            aria-label="Soul content"
+            aria-label={t('Soul content')}
             rows={3}
             value={draft}
             readOnly={confirm !== null || busy}
@@ -116,7 +118,7 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
           <span className="confirm-anchor">
             <button type="button" disabled={busy || isDefault} aria-expanded={confirm === 'reset'}
               onClick={() => setConfirm(current => (current === 'reset' ? null : 'reset'))}>
-              Reset to default
+              {t('Reset to default')}
             </button>
             <ConfirmPopover
               open={confirm === 'reset'}
@@ -125,13 +127,13 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
               placement="top"
               align="start"
               role="group"
-              ariaLabel="Confirm reset"
+              ariaLabel={t('Confirm reset')}
             >
-              <p>Reset Soul to the default persona? This will replace the saved persona.</p>
+              <p>{t('Reset Soul to the default persona? This will replace the saved persona.')}</p>
               <div className="confirm-popover-actions">
-                <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
+                <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>{t('Back')}</button>
                 <button type="button" className="is-danger" disabled={busy} onClick={() => void commit('reset')}>
-                  {busy ? 'Saving…' : 'Confirm reset'}
+                  {busy ? t('Saving…') : t('Confirm reset')}
                 </button>
               </div>
             </ConfirmPopover>
@@ -147,13 +149,13 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
                   setNotice('');
                 }}
               >
-                Revert
+                {t('Revert')}
               </button>
             )}
             <span className="confirm-anchor">
               <button type="button" disabled={busy || !dirty} aria-expanded={confirm === 'save'}
                 onClick={() => setConfirm(current => (current === 'save' ? null : 'save'))}>
-                Save
+                {t('Save')}
               </button>
               <ConfirmPopover
                 open={confirm === 'save'}
@@ -162,17 +164,17 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
                 placement="top"
                 align="end"
                 role="group"
-                ariaLabel="Confirm save"
+                ariaLabel={t('Confirm save')}
               >
                 <p>
                   {empty
-                    ? 'Save empty Soul? Chat prompts will fall back to the default persona.'
-                    : 'Save changes to Soul? Changes take effect on the next turn.'}
+                    ? t('Save empty Soul? Chat prompts will fall back to the default persona.')
+                    : t('Save changes to Soul? Changes take effect on the next turn.')}
                 </p>
                 <div className="confirm-popover-actions">
-                  <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>Back</button>
+                  <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>{t('Back')}</button>
                   <button type="button" className="is-primary" disabled={busy} onClick={() => void commit('save')}>
-                    {busy ? 'Saving…' : 'Confirm save'}
+                    {busy ? t('Saving…') : t('Confirm save')}
                   </button>
                 </div>
               </ConfirmPopover>
@@ -185,13 +187,14 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
 }
 
 export function SoulEditor() {
+  const t = useT();
   const { value, error, retry } = usePanelRead(undefined, api.soul);
   if (error !== null) {
     return (
       <div className="topics-scroll topics-reader-body">
         <div className="topics-error">
-          <p role="alert">Couldn’t load Soul. {error}</p>
-          <button type="button" onClick={retry}>Retry</button>
+          <p role="alert">{t('Couldn’t load Soul.')} {error}</p>
+          <button type="button" onClick={retry}>{t('Retry')}</button>
         </div>
       </div>
     );
@@ -199,7 +202,7 @@ export function SoulEditor() {
   if (!value) {
     return (
       <div className="topics-scroll topics-reader-body">
-        <p className="topics-notice" role="status">Loading Soul…</p>
+        <p className="topics-notice" role="status">{t('Loading Soul…')}</p>
       </div>
     );
   }

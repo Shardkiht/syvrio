@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useT } from '../../shared/i18n';
 import './message-rail.css';
 
 /** 列表行只取开头一段，够认出是哪条消息即可。 */
@@ -57,6 +58,7 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
   measureRef: { current: (() => void) | null };
   onJump: (messageId: string) => void;
 }) {
+  const t = useT();
   const [rail, setRail] = useState<Rail | null>(null);
   const [range, setRange] = useState<Range>([-1, -1]);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -446,7 +448,7 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
   return (
     <nav
       className="message-rail"
-      aria-label="Message navigation"
+      aria-label={t('Message navigation')}
       data-phase={phase}
       onPointerEnter={() => show(false)}
       onPointerLeave={hide}
@@ -469,7 +471,11 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
             data-active={isActive(index) ? '' : undefined}
             data-hover={hovered === index ? '' : undefined}
             aria-current={isActive(index) ? 'true' : undefined}
-            aria-label={`Message ${index + 1} of ${rail.items.length}: ${item.preview}`}
+            aria-label={t('Message {index} of {total}: {preview}', {
+              index: index + 1,
+              total: rail.items.length,
+              preview: item.preview,
+            })}
             tabIndex={index === focusIndex ? 0 : -1}
             onPointerEnter={() => setHovered(index)}
             onPointerLeave={() => setHovered(current => current === index ? null : current)}
@@ -478,7 +484,7 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
         ))}
       </div>
       {phase !== 'idle' && (
-        <div className="message-rail-panel" role="group" aria-label="Messages in this conversation" ref={panelRef}>
+        <div className="message-rail-panel" role="group" aria-label={t('Messages in this conversation')} ref={panelRef}>
           {/* 内层才是滚动容器：外层用 overflow: hidden 把滚动条裁在圆角之内。 */}
           <div className="message-rail-panel-scroll" ref={scrollRef} onScroll={() => {
             if (ignoreScroll.current) {
@@ -502,7 +508,7 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
                 data-active={isActive(index) ? '' : undefined}
                 data-hover={hovered === index ? '' : undefined}
                 aria-current={isActive(index) ? 'true' : undefined}
-                aria-label={`Message ${index + 1} of ${rail.items.length}`}
+                aria-label={t('Message {index} of {total}', { index: index + 1, total: rail.items.length })}
                 onPointerEnter={() => setHovered(index)}
                 onPointerLeave={() => setHovered(current => current === index ? null : current)}
                 onFocus={() => setHovered(index)}
