@@ -1,55 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, NetworkError } from '../../api/client';
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { CheckIcon, ChevronDownIcon, SparkleIcon } from '../../shared/Icons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 import type { HealthResponse, ModelSearchResponse } from '../../types';
 import { moveOption } from '../commands/CommandUI';
 import { thinkingOptions } from '../commands/commands';
 import { catalogCacheKey, syncActiveModel, useModelCatalogCache } from '../settings/modelCatalogCache';
+import { groupModelsByProvider, type ModelCatalogItem } from '../settings/modelGroups';
 
 type OpenMenu = 'model' | 'thinking' | null;
-type ModelItem = ModelSearchResponse['items'][number];
-interface ProviderModelGroup {
-  provider: string;
-  label: string;
-  items: ModelItem[];
-}
 
 const DEFAULT_CATALOG_KEY = catalogCacheKey(false, '');
 
-function pickRecentModels(result: ModelSearchResponse): ModelItem[] {
+function pickRecentModels(result: ModelSearchResponse): ModelCatalogItem[] {
   const recent = result.items.filter((item) => item.recent).slice(0, 6);
   return recent.length > 0 ? recent : result.items.slice(0, 6);
-}
-
-function providerDisplayLabel(item: ModelItem): string {
-  const explicit = item.provider_label?.trim();
-  if (explicit) return explicit;
-  const suffix = ` · ${item.model}`;
-  if (item.label && item.label.endsWith(suffix)) {
-    const prefix = item.label.slice(0, -suffix.length).trim();
-    if (prefix) return prefix;
-  }
-  return item.provider;
-}
-
-function groupModelsByProvider(items: ModelItem[]): ProviderModelGroup[] {
-  const groups: ProviderModelGroup[] = [];
-  const byProvider = new Map<string, ProviderModelGroup>();
-  for (const item of items) {
-    const displayLabel = providerDisplayLabel(item);
-    let group = byProvider.get(item.provider);
-    if (!group) {
-      group = { provider: item.provider, label: displayLabel, items: [] };
-      byProvider.set(item.provider, group);
-      groups.push(group);
-    } else if (group.label === group.provider && displayLabel !== item.provider) {
-      group.label = displayLabel;
-    }
-    group.items.push(item);
-  }
-  return groups;
 }
 
 function effortDisplayLabel(value: string): string {
@@ -69,13 +36,14 @@ export function ComposerControls({
   onSettingsChanged?: () => void;
   onError?: (message: string) => void;
 }) {
+  const t = useT();
   const cache = useModelCatalogCache();
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [saving, setSaving] = useState<'model' | 'thinking' | null>(null);
   const [optimisticModel, setOptimisticModel] = useState<{ key: string; label: string } | null>(null);
   const [optimisticEffort, setOptimisticEffort] = useState<{ key: string; value: string } | null>(null);
 
-  const [models, setModels] = useState<ModelItem[] | null>(() => {
+  const [models, setModels] = useState<ModelCatalogItem[] | null>(() => {
     const cached = syncActiveModel(cache.get(DEFAULT_CATALOG_KEY) ?? null, health);
     return cached ? pickRecentModels(cached) : null;
   });
@@ -99,7 +67,7 @@ export function ComposerControls({
   const currentEffort = optimisticEffort && optimisticEffort.key === activeKey
     ? optimisticEffort.value
     : (health.thinking_effort ?? '');
-  const effortLabel = effortDisplayLabel(currentEffort);
+  const effortLabel = t(effortDisplayLabel(currentEffort));
 
   useEffect(() => {
     setOptimisticModel(null);
@@ -201,7 +169,7 @@ export function ComposerControls({
     }
   }
 
-  async function selectModel(item: ModelItem) {
+  async function selectModel(item: ModelCatalogItem) {
     if (saving !== null) return;
     close(false);
     if (item.provider === health.provider && item.model === health.model) return;
@@ -270,6 +238,18 @@ export function ComposerControls({
     }
   }
 
+  function syncModelTriggerTooltip(button: HTMLButtonElement) {
+    const labelEl = button.querySelector<HTMLSpanElement>('.composer-chip-label');
+    if (openMenu !== 'model' && labelEl && labelEl.scrollWidth > labelEl.clientWidth + 1) {
+      if (button.getAttribute('data-tooltip') !== modelLabel) {
+        button.setAttribute('title', modelLabel);
+      }
+    } else {
+      button.removeAttribute('title');
+      button.removeAttribute('data-tooltip');
+    }
+  }
+
   return (
     <div
       ref={root}
@@ -284,12 +264,14 @@ export function ComposerControls({
           type="button"
           className="composer-chip composer-model-chip"
           data-testid="composer-model-trigger"
-          aria-label={`Model: ${activeKey}`}
+          aria-label={t('Model: {model}', { model: activeKey })}
           aria-haspopup="menu"
           aria-expanded={openMenu === 'model'}
           aria-controls={openMenu === 'model' ? 'composer-model-menu' : undefined}
           aria-busy={saving === 'model'}
           disabled={saving !== null}
+          onPointerOver={(event) => syncModelTriggerTooltip(event.currentTarget)}
+          onFocus={(event) => syncModelTriggerTooltip(event.currentTarget)}
           onClick={() => setOpenMenu((current) => (current === 'model' ? null : 'model'))}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -312,11 +294,11 @@ export function ComposerControls({
               style={modelPopoverBottom != null ? ({ '--composer-model-bottom': `${modelPopoverBottom}px` } as CSSProperties) : undefined}
               data-testid="composer-model-menu"
               role="menu"
-              aria-label="Recent models"
+              aria-label={t('Recent models')}
               onKeyDown={handleMenuKeyDown}
             >
               <div className="composer-popover-head">
-                <div className="composer-popover-title">Recent models</div>
+                <div className="composer-popover-title">{t('Recent models')}</div>
                 {onOpenMoreModels && (
                   <button
                     type="button"
@@ -328,17 +310,17 @@ export function ComposerControls({
                       onOpenMoreModels();
                     }}
                   >
-                    More models…
+                    {t('More models…')}
                   </button>
                 )}
               </div>
               {loadingModels && !models && (
-                <div className="composer-popover-status" role="status">Loading models…</div>
+                <div className="composer-popover-status" role="status">{t('Loading models…')}</div>
               )}
               {modelsError && (
                 <div className="composer-popover-error" role="alert">
                   <span>{modelsError}</span>
-                  <button type="button" onClick={() => void loadRecentModels(true)}>Retry</button>
+                  <button type="button" onClick={() => void loadRecentModels(true)}>{t('Retry')}</button>
                 </div>
               )}
               {models && groupModelsByProvider(models).map((group) => (
@@ -371,7 +353,7 @@ export function ComposerControls({
                 </div>
               ))}
               {models && models.length === 0 && !loadingModels && !modelsError && (
-                <div className="composer-popover-status" role="status">No models available.</div>
+                <div className="composer-popover-status" role="status">{t('No models available.')}</div>
               )}
             </div>
           )}
@@ -385,7 +367,7 @@ export function ComposerControls({
             type="button"
             className="composer-chip composer-think-chip"
             data-testid="composer-think-trigger"
-            aria-label={`Reasoning effort: ${effortLabel}`}
+            aria-label={t('Reasoning effort: {effort}', { effort: effortLabel })}
             aria-haspopup="menu"
             aria-expanded={openMenu === 'thinking'}
             aria-controls={openMenu === 'thinking' ? 'composer-think-menu' : undefined}
@@ -415,16 +397,17 @@ export function ComposerControls({
                 className="composer-popover composer-think-popover"
                 data-testid="composer-think-menu"
                 role="menu"
-                aria-label="Reasoning effort"
+                aria-label={t('Reasoning effort')}
                 onKeyDown={handleMenuKeyDown}
               >
-                <div className="composer-popover-title">Reasoning effort</div>
+                <div className="composer-popover-title">{t('Reasoning effort')}</div>
                 {options.map((value) => {
-                  const label = effortDisplayLabel(value);
+                  const rawLabel = effortDisplayLabel(value);
+                  const label = t(rawLabel);
                   const isCurrent = currentEffort === value;
                   return (
                     <button
-                      key={label}
+                      key={rawLabel}
                       type="button"
                       role="menuitemradio"
                       tabIndex={-1}

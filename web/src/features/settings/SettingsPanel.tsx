@@ -9,12 +9,13 @@ import type { ThemeMode } from '../../shared/theme';
 import { LANGUAGES, setLanguage, useLanguage, useT } from '../../shared/i18n';
 import type { CommandResponse, HealthResponse, ModelSearchResponse, ModelType } from '../../types';
 import { useModelCatalog } from './useModelCatalog';
+import { groupModelsByProvider, modelDisplayName, sortProviderGroups, type ProviderModelGroup } from './modelGroups';
 import { FeedbackMessage } from '../../shared/ActionFeedback';
 import { ProvidersSection } from './ProvidersSection';
 import { SearchSection } from './SearchSection';
 import { SoftwareUpdate } from './SoftwareUpdate';
 import { UsageSection } from './UsageSection';
-import { CheckIcon, FilterIcon, RefreshIcon, SearchIcon } from '../../shared/Icons';
+import { CheckIcon, ChevronDownIcon, FilterIcon, RefreshIcon, SearchIcon } from '../../shared/Icons';
 
 const MODEL_TYPES: { value: ModelType; label: string; chatView?: boolean }[] = [
   { value: 'chat', label: 'Chat', chatView: true },
@@ -248,6 +249,10 @@ export function SettingsPanel({
   const [modelQuery, setModelQuery] = useState('');
   const [showAllModels, setShowAllModels] = useState(false);
   const [modelType, setModelType] = useState<ModelType | ''>('');
+  const [collapsedProviders, setCollapsedProviders] = useState<Record<string, boolean>>({});
+  const toggleProvider = (provider: string) => {
+    setCollapsedProviders((current) => ({ ...current, [provider]: !current[provider] }));
+  };
   const isSpecialized = (value: string) => MODEL_TYPES.some(item => item.value === value && !item.chatView);
   function setType(value: ModelType | '') {
     setModelType(value);
@@ -265,6 +270,8 @@ export function SettingsPanel({
   const otherModels = recentModels.length
     ? modelItems.filter((item) => !recentModels.includes(item))
     : modelItems;
+  const recentGroups = groupModelsByProvider(recentModels);
+  const otherGroups = sortProviderGroups(groupModelsByProvider(otherModels));
   const refreshing = catalog.feedback?.kind === 'pending';
   const refreshControl = useRef<HTMLButtonElement>(null);
   const earliestStop = useRef(1);
@@ -349,26 +356,91 @@ export function SettingsPanel({
   const validCustomContext = /^\d+$/.test(customContext.trim())
     && Number.isSafeInteger(customContextValue) && customContextValue >= minimumContext;
 
-  const renderModelOption = (item: ModelSearchResponse['items'][number]) => {
+  const syncModelTooltip = (button: HTMLButtonElement, label: string) => {
+    const span = button.querySelector<HTMLSpanElement>(':scope > span');
+    if (span && span.scrollWidth > span.clientWidth + 1) {
+      if (button.getAttribute('data-tooltip') !== label) {
+        button.setAttribute('title', label);
+      }
+    } else {
+      button.removeAttribute('title');
+      button.removeAttribute('data-tooltip');
+    }
+  };
+
+  const renderModelOption = (item: ModelSearchResponse['items'][number], hidden = false) => {
     const key = `${item.provider}/${item.model}`;
+    const fullLabel = item.label || key;
+    const displayName = modelDisplayName(item);
     const selected = optimisticModel ? optimisticModel === key : item.current;
     return (
       <button
         key={key}
         type="button"
         className="model-choice"
+        aria-label={fullLabel}
         aria-pressed={selected}
         aria-busy={busy && selected ? true : undefined}
+        tabIndex={hidden ? -1 : undefined}
         data-testid={`model-${item.provider}-${item.model}`}
+        onPointerOver={(event) => syncModelTooltip(event.currentTarget, displayName)}
+        onFocus={(event) => syncModelTooltip(event.currentTarget, displayName)}
         onClick={() => {
           if (busy || selected) return;
           setOptimisticModel(key);
           void run(`/model ${key}`, () => { void loadThinking(); }, () => setOptimisticModel(null));
         }}
       >
+        <span>{displayName}</span>
         {selected && <CheckIcon size={15} />}
-        <span>{item.label || key}</span>
       </button>
+    );
+  };
+
+  const renderProviderSection = (group: ProviderModelGroup, collapsible: boolean) => {
+    const forceExpanded = Boolean(query || modelType);
+    const collapsed = collapsible && !forceExpanded && Boolean(collapsedProviders[group.provider]);
+    const hasCurrent = group.items.some((item) => (
+      optimisticModel ? optimisticModel === `${item.provider}/${item.model}` : item.current
+    ));
+    return (
+      <div
+        key={group.provider}
+        className="model-provider-section"
+        role="group"
+        aria-label={group.label}
+        data-testid={`model-provider-${collapsible ? 'all' : 'recent'}-${group.provider}`}
+      >
+        {collapsible ? (
+          <button
+            type="button"
+            className="model-provider-toggle"
+            aria-expanded={!collapsed}
+            data-testid={`model-provider-toggle-${group.provider}`}
+            onClick={() => toggleProvider(group.provider)}
+          >
+            <ChevronDownIcon size={14} className="model-provider-chevron" />
+            <span className="model-provider-name">{group.label}</span>
+            {collapsed && hasCurrent && <span className="model-provider-active-dot" aria-hidden="true" />}
+            <span className="model-provider-count">{group.items.length}</span>
+          </button>
+        ) : (
+          <div className="model-provider-head" aria-hidden="true">
+            <span className="model-provider-name">{group.label}</span>
+          </div>
+        )}
+        <div
+          className="model-provider-body"
+          data-collapsed={collapsed ? 'true' : undefined}
+          aria-hidden={collapsed || undefined}
+        >
+          <div className="model-provider-body-inner">
+            <div className="model-provider-items">
+              {group.items.map((item) => renderModelOption(item, collapsed))}
+            </div>
+          </div>
+        </div>
+      </div>
     );
   };
   const refreshButton = (
@@ -386,10 +458,10 @@ export function SettingsPanel({
           event.preventDefault();
           setSection('providers');
         } else if (event.target === event.currentTarget || (event.target as Element).closest('.model-choices, .setting-options')) {
-          const choices = event.currentTarget.querySelectorAll<HTMLButtonElement>(
+          const choices = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(
             '.model-choices button:not(:disabled), .setting-options button:not(:disabled)',
-          );
-          moveOption(event, Array.from(choices));
+          )).filter((button) => !button.closest('[data-collapsed="true"]'));
+          moveOption(event, choices);
         }
       }}>
         <div className="settings-head">
@@ -579,14 +651,14 @@ export function SettingsPanel({
                   {catalog.error && <p className="provider-error" role="alert">{catalog.error}</p>}
                   <div className="model-choices" id="settings-model-list" data-testid="settings-models">
                     {loadingModel && !refreshing && !results && <div className="empty" role="status">{t('Searching models…')}</div>}
-                    {recentModels.length > 0 && (
+                    {recentGroups.length > 0 && (
                       <div className="model-group" data-testid="settings-models-recent">
                         <div className="model-group-head">
                           <span className="model-group-label">{t('Recent')}</span>
                           <span className="model-group-count">{recentModels.length}</span>
                         </div>
-                        <div className="model-group-items">
-                          {recentModels.map(renderModelOption)}
+                        <div className="model-provider-list">
+                          {recentGroups.map((group) => renderProviderSection(group, false))}
                         </div>
                       </div>
                     )}
@@ -606,11 +678,13 @@ export function SettingsPanel({
                         </button>
                       </div>
                     )}
-                    <div className="model-group" data-testid="settings-models-other">
-                      <div className="model-group-items">
-                        {otherModels.map(renderModelOption)}
+                    {otherGroups.length > 0 && (
+                      <div className="model-group" data-testid="settings-models-other">
+                        <div className="model-provider-list">
+                          {otherGroups.map((group) => renderProviderSection(group, true))}
+                        </div>
                       </div>
-                    </div>
+                    )}
                     {!loadingModel && results && results.items.length === 0 && (
                       <div className="empty" role="status">
                         {query || modelType ? t('No matching models.') : t('No models available.')}
@@ -766,8 +840,8 @@ export function SettingsPanel({
               </div>
             )}
 
-            {notice && <div role="status" className="command-result-body">{notice}</div>}
-            {error && <div className="provider-error" data-testid="settings-error">{error}</div>}
+            {notice && <div role="status" className="command-result-body">{t(notice)}</div>}
+            {error && <div className="provider-error" data-testid="settings-error">{t(error)}</div>}
           </div>
         </div>
     </CommandDialog>
