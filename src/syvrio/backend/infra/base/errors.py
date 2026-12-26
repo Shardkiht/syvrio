@@ -414,6 +414,17 @@ class ErrorMessage:
         "Use --github-id to provide the numeric GitHub account allowed to sign in."
     )
     USE_RUN_OR_STATUS = "Use run or status."
+    INVALID_SESSION_DATE_FORMAT = "Date must use YYYY, YYYY-MM, or YYYY-MM-DD format."
+    INVALID_SESSION_DATE_RANGE = "start_date must not be later than end_date."
+    INVALID_SESSION_LIST_LIMIT = "limit must be between 1 and 50."
+    INVALID_SESSION_LIST_OFFSET = "offset must be 0 or greater."
+    INVALID_SESSION_QUERY_LENGTH = "query must be at most 160 characters."
+    INVALID_SESSION_READ_CURSOR_COMBINATION = (
+        "Provide at most one of anchor_message_id, before_seq, or after_seq."
+    )
+    INVALID_SESSION_READ_LIMIT = "max_messages must be between 1 and 20."
+    INVALID_SESSION_READ_CHARS = "max_chars must be between 200 and 8000."
+    INVALID_SESSION_READ_ORDER = "order must be latest or oldest."
     VAULT_DATABASE_IS_CURRENTLY_BUSY = "The Vault database is busy. Try again later."
     WAIT_FOR_ACTIVE_WORK_TO_FINISH_BEFORE_UPDATING = (
         "Wait for active work to finish before updating."

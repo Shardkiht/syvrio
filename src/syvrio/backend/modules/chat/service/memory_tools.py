@@ -12,6 +12,8 @@ from syvrio.backend.modules.chat.models import (
     ChatSearch,
     Correction,
     Pending,
+    SessionList,
+    SessionRead,
     Source,
     Target,
     ToolOutcome,
@@ -82,6 +84,15 @@ def register_memory_tools(
                 display = f'Read topic "{payload["topic"]}": {len(payload["entries"])} entries'
             elif name == "list_topics":
                 display = f"Listed {len(payload['topics'])} topics"
+            elif name == "list_sessions":
+                display = f"Listed {len(payload['sessions'])} sessions"
+            elif name == "search_chats":
+                display = f'Searched chats "{request.query}": {len(payload["results"])} hits'
+            elif name == "read_session":
+                display = (
+                    f'Read session "{payload["title"]}": '
+                    f"{payload['returned_messages']}/{payload['total_messages']} messages"
+                )
             return ToolOutcome(True, json.dumps(payload, ensure_ascii=False), display, data=payload)
 
         schema = _schema(model)
@@ -108,11 +119,48 @@ def register_memory_tools(
         },
     )
     register(
+        "list_sessions",
+        "列出未归档会话的目录（ID、标题、起止时间与消息数，不含正文），支持按日期范围和标题关键词筛选，用于定位要查阅的会话。",
+        SessionList,
+        lambda r: service.session_query.list_sessions(
+            query=r.query,
+            start_date=r.start_date,
+            end_date=r.end_date,
+            limit=r.limit,
+            offset=r.offset,
+            current_session_id=get_session().id,
+        ),
+    )
+    register(
         "search_chats",
-        "按一个关键词或连续原文片段搜索其他未归档会话的标题和对话正文。返回原文片段、角色和来源 ID；没有命中时可换词。",
+        "按关键词或连续原文片段搜索未归档会话的标题和对话正文，可按 start_date/end_date 筛日期或传 session_id 限定单条会话。"
+        "返回原文片段、角色、时间、seq 和来源 ID；需要展开上下文时再用 read_session。",
         ChatSearch,
         lambda r: service.session_query.search_chats(
-            r.query, r.limit, exclude_session=get_session().id
+            r.query,
+            r.limit,
+            exclude_session="" if r.session_id else get_session().id,
+            session_id=r.session_id,
+            start_date=r.start_date,
+            end_date=r.end_date,
+            excerpt_before=80,
+            excerpt_after=160,
+            include_meta=True,
+        ),
+    )
+    register(
+        "read_session",
+        "分段只读查看指定未归档会话的部分对话正文（受单次条数与字符预算硬限制，不会一次返回整条长会话）。"
+        "可用 anchor_message_id 围绕命中消息展开，或用 before_seq/after_seq 按需翻页；默认读取最近一段。",
+        SessionRead,
+        lambda r: service.session_query.read_session(
+            r.session_id,
+            anchor_message_id=r.anchor_message_id,
+            before_seq=r.before_seq,
+            after_seq=r.after_seq,
+            order=r.order,
+            max_messages=r.max_messages,
+            max_chars=r.max_chars,
         ),
     )
     register(

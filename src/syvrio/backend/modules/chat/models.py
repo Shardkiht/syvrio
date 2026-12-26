@@ -32,6 +32,8 @@ __all__ = [
     "QueuedItem",
     "RecallQuery",
     "ReviewedEvidence",
+    "SessionList",
+    "SessionRead",
     "SessionSnapshot",
     "Source",
     "Submission",
@@ -123,9 +125,60 @@ class Source(Arguments):
     )
 
 
+class SessionList(Arguments):
+    query: str | None = Field(
+        default=None, max_length=160, description="可选，按会话标题关键词筛选"
+    )
+    start_date: str | None = Field(
+        default=None, description="可选，起始本地日期（YYYY、YYYY-MM 或 YYYY-MM-DD，闭区间）"
+    )
+    end_date: str | None = Field(
+        default=None, description="可选，结束本地日期（YYYY、YYYY-MM 或 YYYY-MM-DD，闭区间）"
+    )
+    limit: int = Field(default=20, ge=1, le=50, description="每页最多返回会话数")
+    offset: int = Field(default=0, ge=0, description="分页偏移量")
+
+
 class ChatSearch(Arguments):
     query: str = Field(min_length=1, max_length=160, description="关键词或连续原文片段")
     limit: int = Field(default=10, ge=1, le=50, description="最多返回条数")
+    session_id: str | None = Field(
+        default=None, min_length=1, description="可选，仅在指定未归档会话内搜索"
+    )
+    start_date: str | None = Field(
+        default=None, description="可选，起始本地日期（YYYY、YYYY-MM 或 YYYY-MM-DD，闭区间）"
+    )
+    end_date: str | None = Field(
+        default=None, description="可选，结束本地日期（YYYY、YYYY-MM 或 YYYY-MM-DD，闭区间）"
+    )
+
+
+class SessionRead(Arguments):
+    session_id: str = Field(
+        min_length=1, description="目标未归档会话 ID（来自 list_sessions 或 search_chats）"
+    )
+    anchor_message_id: str | None = Field(
+        default=None, min_length=1, description="可选，围绕某条命中消息 ID 读取前后上下文"
+    )
+    before_seq: int | None = Field(
+        default=None,
+        ge=1,
+        description="可选，向前翻页读取早于该 seq 的消息（与 after_seq/anchor_message_id 互斥）",
+    )
+    after_seq: int | None = Field(
+        default=None,
+        ge=1,
+        description="可选，向后翻页读取晚于该 seq 的消息（与 before_seq/anchor_message_id 互斥）",
+    )
+    order: Literal["latest", "oldest"] = Field(
+        default="latest", description="未指定游标时读取最新一段（latest）还是最早一段（oldest）"
+    )
+    max_messages: int = Field(
+        default=12, ge=1, le=20, description="单次最多返回消息条数（上限 20）"
+    )
+    max_chars: int = Field(
+        default=6000, ge=200, le=8000, description="单次返回正文的字符预算上限（硬顶 8000）"
+    )
 
 
 class Target(Arguments):

@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
-from contextlib import closing, contextmanager
-from heapq import merge
-from itertools import islice
+from contextlib import contextmanager
+from datetime import tzinfo
 from pathlib import Path
+from typing import Literal
 
 from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.infra.base.paths import SyvrioPaths
@@ -17,10 +16,16 @@ from syvrio.backend.infra.persistence.paths import SESSION_ID_RE, vault_paths
 from syvrio.backend.infra.persistence.session_indexes import (
     PENDING_USER,
     TOOL_PREVIEW_SIZE,
-    search_signature,
 )
 
 from ..models import HistoryWindow, Session, first_title_exchange
+from .browse import (
+    SESSION_READ_DEFAULT_CHARS,
+    SESSION_READ_DEFAULT_MESSAGES,
+    list_sessions_page,
+    read_session_slice,
+    search_chats_filtered,
+)
 
 
 class SessionQuery:
@@ -529,55 +534,79 @@ class SessionQuery:
                 ORDER BY updated_at DESC,id DESC""")
             ]
 
-    def search_chats(self, query: str, limit: int = 20, *, exclude_session: str = "") -> dict:
-        keyword = query.strip()
-        if not 1 <= len(keyword) <= 160 or not 1 <= limit <= 50:
-            raise ValueError(ErrorMessage.ENTER_1_160_CHARACTERS_AND_REQUEST_1_50_MATCHES)
-        pattern = re.compile(re.escape(keyword), re.IGNORECASE)
-        hits = []
-        with transaction(self.paths, write=False) as db:
-            db.create_function(
-                "matches_keyword", 1, lambda text: bool(pattern.search(text)), deterministic=True
-            )
-            c0, c1, p0, p1 = search_signature(keyword)
-            titles = db.execute(
-                """SELECT started_at,id,1,0,coalesce(nullif(title,''),'未命名会话'),
-                          '', 'title', coalesce(nullif(title,''),'未命名会话')
-                   FROM sessions WHERE archived=0 AND id<>?
-                     AND matches_keyword(coalesce(nullif(title,''),'未命名会话'))
-                   ORDER BY started_at DESC,id DESC LIMIT ?""",
-                (exclude_session, limit),
-            )
-            # 签名按展示顺序存放。全库只走一个游标，先筛候选再读正文，凑齐即可停。
-            messages = db.execute(
-                """SELECT g.started_at,g.session_id,0,g.event_id,coalesce(nullif(s.title,''),'未命名会话'),
-                          e.message_id,coalesce(e.role,'assistant'),e.content
-                   FROM search_signatures g CROSS JOIN sessions s ON s.id=g.session_id
-                   CROSS JOIN session_events e ON e.seq=g.event_id
-                   WHERE g.session_id<>?1 AND (g.c0 & ?2)=?2 AND (g.c1 & ?3)=?3
-                     AND (g.p0 & ?4)=?4 AND (g.p1 & ?5)=?5 AND s.archived=0
-                     AND e.session_id=s.id AND e.active=1 AND e.content IS NOT NULL
-                     AND e.kind IN ('message','assistant') AND matches_keyword(e.content)
-                   ORDER BY g.started_at DESC,g.session_id DESC,g.event_id DESC LIMIT ?6""",
-                (exclude_session, c0, c1, p0, p1, limit),
-            )
-            with closing(merge(titles, messages, key=lambda row: row[:4], reverse=True)) as ordered:
-                for _, sid, heading, _, title, mid, role, content in islice(ordered, limit):
-                    excerpt = content
-                    if not heading:
-                        match = pattern.search(content)
-                        start, end = max(0, match.start() - 48), min(len(content), match.end() + 80)
-                        excerpt = (
-                            ("…" if start else "")
-                            + content[start:end]
-                            + ("…" if end < len(content) else "")
-                        )
-                    hits.append(
-                        dict(
-                            session_id=sid, title=title, message_id=mid, role=role, excerpt=excerpt
-                        )
-                    )
-        return {"results": hits}
+    def list_sessions(
+        self,
+        *,
+        query: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+        current_session_id: str | None = None,
+        zone: tzinfo | None = None,
+    ) -> dict:
+        return list_sessions_page(
+            self.paths,
+            query=query,
+            start_date=start_date,
+            end_date=end_date,
+            limit=limit,
+            offset=offset,
+            current_session_id=current_session_id,
+            zone=zone,
+        )
+
+    def search_chats(
+        self,
+        query: str,
+        limit: int = 20,
+        *,
+        exclude_session: str = "",
+        session_id: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        excerpt_before: int = 48,
+        excerpt_after: int = 80,
+        include_meta: bool = False,
+        zone: tzinfo | None = None,
+    ) -> dict:
+        return search_chats_filtered(
+            self.paths,
+            query,
+            limit,
+            exclude_session=exclude_session,
+            session_id=session_id,
+            start_date=start_date,
+            end_date=end_date,
+            excerpt_before=excerpt_before,
+            excerpt_after=excerpt_after,
+            include_meta=include_meta,
+            zone=zone,
+        )
+
+    def read_session(
+        self,
+        session_id: str,
+        *,
+        anchor_message_id: str | None = None,
+        before_seq: int | None = None,
+        after_seq: int | None = None,
+        order: Literal["latest", "oldest"] = "latest",
+        max_messages: int = SESSION_READ_DEFAULT_MESSAGES,
+        max_chars: int = SESSION_READ_DEFAULT_CHARS,
+        zone: tzinfo | None = None,
+    ) -> dict:
+        return read_session_slice(
+            self.paths,
+            session_id,
+            anchor_message_id=anchor_message_id,
+            before_seq=before_seq,
+            after_seq=after_seq,
+            order=order,
+            max_messages=max_messages,
+            max_chars=max_chars,
+            zone=zone,
+        )
 
     def search_message(
         self, session_id: str, message_id: str, *, include_archived: bool = False
