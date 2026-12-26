@@ -2,6 +2,7 @@ import { testAttachmentPolicy } from '../../test/attachmentPolicy';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../../shared/i18n';
+import { TooltipLayer } from '../../shared/TooltipLayer';
 import { SettingsPanel } from './SettingsPanel';
 import { api } from '../../api/client';
 import { SHORTCUT_HELP } from '../../shared/shortcuts';
@@ -615,10 +616,11 @@ describe('settings panel', () => {
     const recentGroup = await screen.findByTestId('settings-models-recent');
     const otherGroup = screen.getByTestId('settings-models-other');
     const recentLabels = within(recentGroup).getAllByRole('button').map((button) => button.textContent);
-    const otherLabels = within(otherGroup).getAllByRole('button').map((button) => button.textContent);
+    const otherLabels = Array.from(otherGroup.querySelectorAll<HTMLButtonElement>('.model-choice'))
+      .map((button) => button.textContent);
 
     expect(recentLabels).toEqual(['Current', 'Prev 1', 'Prev 2', 'Prev 3', 'Prev 4', 'Prev 5']);
-    expect(otherLabels).toEqual(['Prev 6', 'Other A']);
+    expect(otherLabels).toEqual(['Other A', 'Prev 6']);
 
     // 搜索时切回直接匹配列表，不显示空分组标题
     const search = screen.getByRole('searchbox', { name: 'Search models by name' });
@@ -683,5 +685,89 @@ describe('settings panel', () => {
     expect(screen.queryByTestId('provider-sensenova')).toBeNull();
     fireEvent.change(search, { target: { value: 'missing-provider' } });
     expect(screen.getByText('No matching providers.')).toBeTruthy();
+  });
+
+  it('shows full model name tooltip on hover only when the label is truncated', async () => {
+    installFetch();
+    render(
+      <>
+        <TooltipLayer />
+        <SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />
+      </>,
+    );
+    const longButton = await screen.findByTestId('model-deepseek-deepseek-pro');
+    const shortButton = screen.getByTestId('model-other-distant');
+    const longSpan = longButton.querySelector('span')!;
+    const shortSpan = shortButton.querySelector('span')!;
+
+    Object.defineProperty(longSpan, 'clientWidth', { configurable: true, value: 120 });
+    Object.defineProperty(longSpan, 'scrollWidth', { configurable: true, value: 260 });
+    Object.defineProperty(shortSpan, 'clientWidth', { configurable: true, value: 180 });
+    Object.defineProperty(shortSpan, 'scrollWidth', { configurable: true, value: 120 });
+
+    fireEvent.pointerOver(longButton);
+    expect(screen.getByRole('tooltip').textContent).toBe('deepseek-pro');
+
+    fireEvent.pointerOut(longButton);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    fireEvent.pointerOver(shortButton);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('groups models by provider with clean model names and supports collapsing provider sections', async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/settings/models?')) {
+        return json({
+          items: [
+            { provider: 'siliconflow', provider_label: 'SiliconFlow', model: 'Qwen2.5-72B', label: 'SiliconFlow · Qwen2.5-72B', current: false, recent: false },
+            { provider: 'siliconflow', provider_label: 'SiliconFlow', model: 'Qwen2.5-7B', label: 'SiliconFlow · Qwen2.5-7B', current: false, recent: false },
+            { provider: 'sensenova', provider_label: '商汤 SenseNova', model: 'kimi-k3', label: '商汤 SenseNova · kimi-k3', current: false, recent: false },
+            { provider: 'amd', provider_label: 'AMD Radeon Cloud', model: 'Qwen3.8-27B', label: 'AMD Radeon Cloud · Qwen3.8-27B', current: false, recent: false },
+            { provider: 'amd', provider_label: 'AMD Radeon Cloud', model: 'DeepSeek-V4.1-Flash', label: 'AMD Radeon Cloud · DeepSeek-V4.1-Flash', current: true, recent: false },
+          ],
+          unavailable_providers: [],
+        });
+      }
+      if (url === '/api/commands' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body ?? '{}')) as { line: string };
+        if (body.line === '/think') {
+          return json(commandResult({ command: 'think', data: { current: '', options: [] } }));
+        }
+        return json(commandResult({ command: 'context', data: { current: 100000, options: [100000] } }));
+      }
+      return json({ items: [] });
+    });
+
+    render(
+      <SettingsPanel health={{ ...HEALTH, provider: 'amd', model: 'DeepSeek-V4.1-Flash' }} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />,
+    );
+
+    const amdToggle = await screen.findByTestId('model-provider-toggle-amd');
+    expect(amdToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(amdToggle.textContent).toContain('AMD Radeon Cloud');
+
+    // 供应商按首字母排序（英文 A–Z 在前，中文按拼音在后），组内模型按 A–Z 自然排序
+    const otherSection = screen.getByTestId('settings-models-other');
+    const providerOrder = Array.from(otherSection.querySelectorAll<HTMLElement>('.model-provider-name'))
+      .map((el) => el.textContent);
+    expect(providerOrder).toEqual(['AMD Radeon Cloud', 'SiliconFlow', '商汤 SenseNova']);
+
+    const amdModels = Array.from(screen.getByTestId('model-provider-all-amd').querySelectorAll<HTMLButtonElement>('.model-choice'))
+      .map((btn) => btn.textContent);
+    expect(amdModels).toEqual(['DeepSeek-V4.1-Flash', 'Qwen3.8-27B']);
+
+    const sfModels = Array.from(screen.getByTestId('model-provider-all-siliconflow').querySelectorAll<HTMLButtonElement>('.model-choice'))
+      .map((btn) => btn.textContent);
+    expect(sfModels).toEqual(['Qwen2.5-7B', 'Qwen2.5-72B']);
+
+    // 点击供应商分组标题可收起，再点展开
+    fireEvent.click(amdToggle);
+    expect(amdToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByTestId('model-amd-DeepSeek-V4.1-Flash').getAttribute('tabindex')).toBe('-1');
+
+    fireEvent.click(amdToggle);
+    expect(amdToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('model-amd-DeepSeek-V4.1-Flash').getAttribute('tabindex')).toBeNull();
   });
 });
