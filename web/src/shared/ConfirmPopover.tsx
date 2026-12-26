@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { SurfacePresence } from './SurfacePresence';
 import './confirm-popover.css';
 
 export type PopoverPlacement = 'top' | 'bottom';
@@ -43,7 +44,7 @@ export function ConfirmPopover({
   useLayoutEffect(() => {
     if (!open || !ref.current) return;
     const pop = ref.current;
-    const anchor = pop.parentElement;
+    const anchor = pop.closest<HTMLElement>('.confirm-anchor') ?? pop.parentElement;
     if (!anchor) return;
     const anchorRect = anchor.getBoundingClientRect();
     const popRect = pop.getBoundingClientRect();
@@ -70,15 +71,13 @@ export function ConfirmPopover({
     function onPointerDown(event: PointerEvent) {
       if (busy) return;
       const target = event.target as Node | null;
-      const anchor = ref.current?.parentElement;
+      const anchor = ref.current?.closest<HTMLElement>('.confirm-anchor') ?? ref.current?.parentElement;
       if (target && (ref.current?.contains(target) || anchor?.contains(target))) return;
       onDismiss();
     }
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open, busy, onDismiss]);
-
-  if (!open) return null;
 
   const sharedProps = {
     role,
@@ -96,24 +95,23 @@ export function ConfirmPopover({
     },
   };
 
-  if (onSubmit) {
-    return (
-      <form
-        ref={ref}
-        {...sharedProps}
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSubmit();
-        }}
-      >
-        {children}
-      </form>
-    );
-  }
-
-  return (
-    <div ref={ref} {...sharedProps}>
+  const surface = !open ? null : onSubmit ? (
+    <form
+      key="confirm-popover"
+      ref={ref}
+      {...sharedProps}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      {children}
+    </form>
+  ) : (
+    <div key="confirm-popover" ref={ref} {...sharedProps}>
       {children}
     </div>
   );
+
+  return <SurfacePresence>{surface}</SurfacePresence>;
 }

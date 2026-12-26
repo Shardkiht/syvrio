@@ -198,7 +198,7 @@
   line-height: var(--leading-tight);
   font-weight: 500;
   white-space: nowrap;
-  transition: border-color var(--control-motion), background-color var(--control-motion);
+  transition: border-color var(--control-motion), background-color var(--control-motion), scale var(--scale-motion);
 }
 .topics-all-btn:hover:not(:disabled) {
   border-color: var(--border-strong);
@@ -290,7 +290,8 @@
   background: transparent;
   color: var(--muted);
   opacity: 0;
-  transition: opacity var(--control-motion), background .15s ease, color .15s ease;
+  transition: opacity var(--control-motion), background-color var(--control-motion),
+    color var(--control-motion), scale var(--scale-motion);
 }
 .topics-row-item:hover > .topics-row-edit,
 .topics-row-item:focus-within > .topics-row-edit { opacity: 1; }
@@ -537,7 +538,8 @@
   line-height: var(--leading-tight);
   font-weight: 500;
   white-space: nowrap;
-  transition: border-color var(--control-motion), background-color var(--control-motion), opacity var(--control-motion);
+  transition: border-color var(--control-motion), background-color var(--control-motion),
+    opacity var(--control-motion), scale var(--scale-motion);
 }
 .topic-btn:hover:not(:disabled) {
   border-color: var(--border-strong);
@@ -717,7 +719,8 @@
   background: transparent;
   color: var(--muted);
   opacity: 0;
-  transition: opacity var(--control-motion), background .15s ease, color .15s ease;
+  transition: opacity var(--control-motion), background-color var(--control-motion),
+    color var(--control-motion), scale var(--scale-motion);
 }
 .topics-entries li:hover > button,
 .topics-entries li:focus-within > button { opacity: 1; }

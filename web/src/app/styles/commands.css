@@ -193,9 +193,8 @@
 .dream-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .dream-heading strong { font-size: 22px; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 @media (prefers-reduced-motion: no-preference) {
-  .dream-refresh[aria-busy="true"] svg { animation: dream-spin .85s linear infinite; }
+  .dream-refresh[aria-busy="true"] svg { animation: syvrio-spin var(--spin-duration) linear infinite; }
 }
-@keyframes dream-spin { to { transform: rotate(360deg); } }
 .dream-panel .dream-run {
   border-color: var(--accent);
   background: var(--accent-soft);

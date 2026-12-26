@@ -238,7 +238,7 @@
   .search-tab-body { animation: search-rise-in var(--view-motion); }
   .search-switch { transition: background-color var(--control-motion), border-color var(--control-motion); }
   .search-switch::before {
-    transition: transform 180ms cubic-bezier(.2, .8, .2, 1), width var(--control-motion);
+    transition: transform 180ms var(--ease-out), width var(--control-motion);
   }
   .search-route { transition: opacity var(--control-motion), border-color var(--control-motion), background-color var(--control-motion); }
   .search-routes { transition: opacity var(--view-motion); }
@@ -250,14 +250,13 @@
     transition: opacity 160ms ease-out, transform 220ms cubic-bezier(.2, .8, .2, 1), visibility 220ms;
   }
   .search-quota-bar > span { transition: width 360ms ease-out, background-color var(--view-motion); }
-  .search-refresh[aria-busy="true"] svg { animation: search-spin .9s linear infinite; }
+  .search-refresh[aria-busy="true"] svg { animation: syvrio-spin var(--spin-duration) linear infinite; }
 }
 
 @keyframes search-rise-in {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
-@keyframes search-spin { to { transform: rotate(360deg); } }
 
 @media (forced-colors: active) {
   .search-switch[aria-checked="true"] { border-color: ButtonText; }

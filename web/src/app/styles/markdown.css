@@ -117,7 +117,8 @@
   font-size: var(--text-base);
   line-height: var(--leading-snug);
   text-align: left;
-  transition: background .2s ease, color .2s ease, border-color .2s ease;
+  transition: background-color var(--control-motion), color var(--control-motion),
+    border-color var(--control-motion), scale var(--scale-motion);
 }
 
 button.fold-summary:hover {
