@@ -42,7 +42,8 @@
   font-size: var(--text-sm);
   line-height: var(--leading-none);
   cursor: pointer;
-  transition: background var(--control-motion), color var(--control-motion), box-shadow var(--control-motion);
+  transition: background-color var(--control-motion), color var(--control-motion),
+    box-shadow var(--control-motion), scale var(--scale-motion);
 }
 .usage-range-btn:hover { color: var(--text); }
 .usage-range-btn.is-active {
@@ -55,9 +56,8 @@
 .usage-refresh[aria-busy="true"] { color: var(--accent); }
 .usage-refresh:disabled { opacity: .6; }
 @media (prefers-reduced-motion: no-preference) {
-  .usage-refresh svg { animation: usage-refresh-spin .9s linear both paused; }
+  .usage-refresh svg { animation: syvrio-spin var(--spin-duration) linear both paused; }
 }
-@keyframes usage-refresh-spin { to { transform: rotate(360deg); } }
 
 .usage-body {
   display: flex;

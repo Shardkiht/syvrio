@@ -2,20 +2,20 @@
 /* 统一按下反馈：用轻量缩放替代 filter: brightness()，避免按钮与图标发灰闪烁。 */
 @media (prefers-reduced-motion: no-preference) {
   :where(body) :where(button, summary, a[href], select, input, textarea) {
-    transition: background-color 140ms ease-out, border-color 140ms ease-out,
-      color 140ms ease-out, box-shadow 140ms ease-out, scale 180ms cubic-bezier(.22, 1, .36, 1);
+    transition: background-color var(--control-motion), border-color var(--control-motion),
+      color var(--control-motion), box-shadow var(--control-motion), scale var(--scale-motion);
   }
   :where(body) :where(button:not(.icon-button):not([role="switch"]):not(.message-rail-tick):not(.session):enabled, summary):active {
     scale: .95;
-    transition-duration: 70ms;
+    transition-duration: var(--press-duration);
   }
   :where(body) :where(.session:enabled):active {
     scale: .975;
-    transition-duration: 70ms;
+    transition-duration: var(--press-duration);
   }
   :where(body) :where(.icon-button:enabled):active {
     scale: .86;
-    transition-duration: 70ms;
+    transition-duration: var(--press-duration);
   }
   .archive-list,
   .archive-controls,
@@ -362,11 +362,12 @@
   /* 首页静态 “New chat”：不可聚焦，用按下缩小 + 松手过渡回弹。 */
   .topbar-identity > .topbar-title:not(.session-name) {
     scale: 1;
-    transition: background-color 140ms ease-out,
-      scale 240ms cubic-bezier(.34, 1.56, .64, 1);
+    transition: background-color var(--control-motion),
+      scale var(--scale-spring);
   }
   .topbar-identity > .topbar-title:not(.session-name):active {
     scale: .88;
+    transition-duration: var(--press-duration);
   }
 
   /* 会话页可编辑标题：点击聚焦输入框，用关键帧播一次“缩小→放大过冲→归位”。 */
@@ -377,11 +378,12 @@
   /* + 新建按钮：按下缩小、松手回弹。 */
   .topbar-new-chat {
     scale: 1;
-    transition: background-color 140ms ease-out, color 140ms ease-out,
-      scale 240ms cubic-bezier(.34, 1.56, .64, 1);
+    transition: background-color var(--control-motion), color var(--control-motion),
+      scale var(--scale-spring);
   }
   .topbar-new-chat:enabled:active {
     scale: .86;
+    transition-duration: var(--press-duration);
   }
 }
 

@@ -91,13 +91,28 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .confirm-popover {
-    animation: confirm-pop-in 140ms cubic-bezier(.22, 1, .36, 1) both;
+    --pop-travel: 4px;
+    animation: confirm-pop-in var(--popover-enter) both;
   }
-  .confirm-popover[data-placement='top'] { transform-origin: bottom; }
-  .confirm-popover[data-placement='bottom'] { transform-origin: top; }
+  .confirm-popover[data-placement='top'] {
+    --pop-travel: 4px;
+    transform-origin: bottom;
+  }
+  .confirm-popover[data-placement='bottom'] {
+    --pop-travel: -4px;
+    transform-origin: top;
+  }
+  .surface-frame[data-closing] > .confirm-popover {
+    animation: confirm-pop-out var(--popover-exit) both;
+  }
 }
 
 @keyframes confirm-pop-in {
-  from { opacity: 0; transform: scale(.96); }
-  to { opacity: 1; transform: scale(1); }
+  from { opacity: 0; transform: translateY(var(--pop-travel, 4px)) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes confirm-pop-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(var(--pop-travel, 4px)) scale(.96); }
 }
