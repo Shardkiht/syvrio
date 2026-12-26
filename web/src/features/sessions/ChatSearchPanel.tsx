@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { usePanelRead } from '../commands/usePanelRead';
 import { isComposing } from '../../shared/shortcuts';
 import { Highlight, literalPattern } from '../../shared/Highlight';
+import { useT } from '../../shared/i18n';
 import type { ChatSearchHit } from '../../types';
 import './chat-search.css';
 
@@ -17,24 +18,28 @@ function ResultTitle({ text, pattern }: { text: string; pattern: RegExp | null }
 }
 
 function ReadNotice({ message, retry }: { message: string; retry: () => void }) {
+  const t = useT();
   return <div className="chat-search-notice">
     <span role="status">{message}</span>
-    <button type="button" className="chat-search-action" onClick={retry}>Retry</button>
+    <button type="button" className="chat-search-action" onClick={retry}>{t('Retry')}</button>
   </div>;
 }
 
 function Matches({ query, onSelect }: { query: string; onSelect: (hit: ChatSearchHit) => void }) {
+  const t = useT();
   const { value, error, retry } = usePanelRead(undefined, signal => api.searchChats(query, signal));
-  if (error || value?.results.length === 0) return <ReadNotice message="No results to display." retry={retry} />;
-  if (!value) return <p className="chat-search-status" role="status">Searching…</p>;
+  if (error || value?.results.length === 0) return <ReadNotice message={t('No results to display.')} retry={retry} />;
+  if (!value) return <p className="chat-search-status" role="status">{t('Searching…')}</p>;
   const pattern = literalPattern(query);
   return <>
-    <p className="chat-search-status" role="status">{value.results.length} {value.results.length === 1 ? 'match' : 'matches'}</p>
-    <ul className="chat-search-results" aria-label="Search results">{value.results.map(hit =>
+    <p className="chat-search-status" role="status">
+      {value.results.length === 1 ? t('1 match') : t('{count} matches', { count: value.results.length })}
+    </p>
+    <ul className="chat-search-results" aria-label={t('Search results')}>{value.results.map(hit =>
       <li key={hit.session_id + ':' + hit.message_id}><button type="button" className="chat-search-result" onClick={() => onSelect(hit)}>
         <span className="chat-search-result-head">
           <ResultTitle text={hit.title} pattern={pattern} />
-          <small>{hit.role === 'title' ? 'Title' : hit.role === 'user' ? 'You' : 'Syvrio'}</small>
+          <small>{hit.role === 'title' ? t('Title') : hit.role === 'user' ? t('You') : 'Syvrio'}</small>
         </span>
         {hit.role !== 'title' && <span className="chat-search-excerpt"><Highlight text={hit.excerpt} pattern={pattern} /></span>}
       </button></li>)}</ul>
@@ -105,19 +110,21 @@ export function useChatSearch() {
 type SearchState = ReturnType<typeof useChatSearch>;
 
 export function ChatSearchField({ search }: { search: SearchState }) {
+  const t = useT();
   return <form id="sidebar-chat-search-field" className="chat-search-field" aria-hidden={!search.expanded}
     onSubmit={event => { event.preventDefault(); search.submit(); }}>
-    <input ref={search.input} disabled={!search.expanded} type="search" maxLength={160} aria-label="Search chats"
-      placeholder="Search chats" value={search.draft ?? ''} onChange={event => search.setDraft(event.target.value)}
+    <input ref={search.input} disabled={!search.expanded} type="search" maxLength={160} aria-label={t('Search chats')}
+      placeholder={t('Search chats')} value={search.draft ?? ''} onChange={event => search.setDraft(event.target.value)}
       onCompositionStart={() => search.setComposing(true)} onCompositionEnd={() => search.setComposing(false)} />
-    {search.draft && <button type="button" className="icon-button" aria-label="Clear search" onClick={search.clear}>×</button>}
+    {search.draft && <button type="button" className="icon-button" aria-label={t('Clear search')} onClick={search.clear}>×</button>}
   </form>;
 }
 
 export function ChatSearchPanel({ children, onOpen, search }: {
   children: ReactNode; onOpen: (hit: ChatSearchHit) => void; search: SearchState;
 }) {
-  return <section className="sidebar-chat-search" aria-label="Chat history" onKeyDown={search.onKeyDown}>
+  const t = useT();
+  return <section className="sidebar-chat-search" aria-label={t('Chat history')} onKeyDown={search.onKeyDown}>
     <div className="chat-browse" hidden={!!search.keyword}>{children}</div>
     {search.resultQuery && <div className="chat-search-matches" ref={search.matches}>
       <Matches key={search.resultQuery} query={search.resultQuery} onSelect={onOpen} />

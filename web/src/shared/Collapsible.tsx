@@ -1,4 +1,5 @@
 import { useId, type ReactNode, type Ref } from 'react';
+import { useT } from './i18n';
 
 /**
  * 可折叠内容占一行，由胶囊状摘要和可选正文组成。
@@ -29,6 +30,7 @@ export function Collapsible({
   /** 返回设有高度上限的滚动区域，供调用方跟随流式内容。 */
   bodyRef?: Ref<HTMLDivElement>;
 }) {
+  const t = useT();
   const root = ['fold', expanded ? 'fold-open' : '', running ? 'fold-running' : '', className ?? '']
     .filter(Boolean)
     .join(' ');
@@ -45,7 +47,7 @@ export function Collapsible({
         {running && <span className="fold-pulse" aria-hidden="true" />}
         <span className="fold-label">{label}</span>
         {meta != null && <span className="fold-meta">{meta}</span>}
-        <span className="fold-hint">{expanded ? 'Collapse' : 'Expand'}</span>
+        <span className="fold-hint">{expanded ? t('Collapse') : t('Expand')}</span>
         <svg
           className="fold-chevron"
           width="13"

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useT } from '../../shared/i18n';
 import { topicLabels, type TopicListItem } from './commands';
 
 export interface TopicSelectProps {
@@ -31,6 +32,7 @@ export function TopicSelect({
   onChange,
   onCreateNew,
 }: TopicSelectProps) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [pos, setPos] = useState<{
@@ -122,7 +124,7 @@ export function TopicSelect({
 
   const displayLabel = selected
     ? `${optionLabel(selected)} (${selected.entries ?? 0})`
-    : value || 'Select topic';
+    : value || t('Select topic');
 
   return (
     <>
@@ -159,8 +161,8 @@ export function TopicSelect({
             <input
               ref={searchRef}
               type="search"
-              aria-label="Filter topic options"
-              placeholder="Filter topics…"
+              aria-label={t('Filter topic options')}
+              placeholder={t('Filter topics…')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -172,7 +174,7 @@ export function TopicSelect({
             style={{ maxHeight: pos.maxListHeight }}
           >
             {filtered.length === 0 ? (
-              <li className="topic-select-empty">No matching topics</li>
+              <li className="topic-select-empty">{t('No matching topics')}</li>
             ) : (
               filtered.map((item) => {
                 const active = item.topic === value;
@@ -203,7 +205,7 @@ export function TopicSelect({
                     onCreateNew();
                   }}
                 >
-                  + New topic…
+                  {t('+ New topic…')}
                 </button>
               </li>
             )}

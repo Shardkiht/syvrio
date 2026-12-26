@@ -24,6 +24,7 @@ const SEARCH_MODES: Record<string, string> = {
 function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
   entry?: MemoryRow; topic: string; topics?: TopicListItem[]; onCancel: (refresh: boolean) => void; onSaved: () => void;
 }) {
+  const t = useT();
   const orderedTopics = useMemo(() => sortTopicsByEntries(topics ?? []), [topics]);
   const hasKnownTopics = orderedTopics.length > 0;
   const initialTopic = entry?.topic ?? topic;
@@ -82,25 +83,25 @@ function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
   }
   const matchesLatest = !!latest && text === latest.text && trimmedTopic === latest.topic;
   return <div className="memory-editor" onKeyDown={handleKeyDown}>
-    {unavailable && <p role="alert">This memory is no longer available to edit. You can copy your draft before closing.</p>}
+    {unavailable && <p role="alert">{t('This memory is no longer available to edit. You can copy your draft before closing.')}</p>}
     {conflict && !unavailable && <section className="memory-conflict">
       {latest ? <>
-        <p role="alert">This memory changed while you were editing. {matchesLatest
-          ? `Your draft already matches saved revision ${latest.revision}.`
-          : `Compare your draft with revision ${latest.revision} before saving.`}</p>
-        <strong>Latest saved text</strong>
+        <p role="alert">{t('This memory changed while you were editing.')} {matchesLatest
+          ? t('Your draft already matches saved revision {revision}.', { revision: latest.revision })
+          : t('Compare your draft with revision {revision} before saving.', { revision: latest.revision })}</p>
+        <strong>{t('Latest saved text')}</strong>
         <p>{latest.text}</p>
       </> : loadError ? <>
-        <p role="alert">Could not load the latest text. {loadError}</p>
-        <button type="button" onClick={retry}>Retry loading</button>
-      </> : <p role="status">Memory changed. Loading the latest text…</p>}
+        <p role="alert">{t('Could not load the latest text.')} {loadError}</p>
+        <button type="button" onClick={retry}>{t('Retry loading')}</button>
+      </> : <p role="status">{t('Memory changed. Loading the latest text…')}</p>}
     </section>}
     {hasKnownTopics && !customTopic ? (
       <div className="memory-topic-field">
-        <label htmlFor={topicFieldId}>Topic</label>
+        <label htmlFor={topicFieldId}>{t('Topic')}</label>
         <TopicSelect
           id={topicFieldId}
-          ariaLabel="Topic"
+          ariaLabel={t('Topic')}
           value={name}
           options={orderedTopics}
           disabled={confirm || busy}
@@ -114,13 +115,13 @@ function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
       </div>
     ) : (
       <label>
-        <span>Topic</span>
+        <span>{t('Topic')}</span>
         <div className="memory-topic-custom">
           <input
             autoFocus={!entry || customTopic}
             value={name}
             disabled={confirm || busy}
-            placeholder="e.g. 饮食或分类/主题"
+            placeholder={t('e.g. 饮食或分类/主题')}
             onChange={e => setName(e.target.value)}
           />
           {hasKnownTopics && (
@@ -132,21 +133,21 @@ function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
                 setName(orderedTopics.some(item => item.topic === initialTopic) ? initialTopic : orderedTopics[0].topic);
               }}
             >
-              Existing
+              {t('Existing')}
             </button>
           )}
         </div>
       </label>
     )}
-    <label>Memory text<textarea autoFocus={!!entry} rows={4} value={text} readOnly={confirm}
+    <label>{t('Memory text')}<textarea autoFocus={!!entry} rows={4} value={text} readOnly={confirm}
       onChange={e => setText(e.target.value)} /></label>
     {error && <p role="alert">{error}</p>}
     <div className="memory-editor-actions">
-      <button type="button" disabled={busy} onClick={() => onCancel(conflict || unavailable)}>Cancel</button>
+      <button type="button" disabled={busy} onClick={() => onCancel(conflict || unavailable)}>{t('Cancel')}</button>
       <span className="confirm-anchor">
         <button type="button" disabled={busy || unavailable || (conflict && !latest) || !trimmedTopic || !text.trim() || unchanged}
           aria-expanded={confirm}
-          onClick={() => setConfirm(open => !open)}>Save</button>
+          onClick={() => setConfirm(open => !open)}>{t('Save')}</button>
         <ConfirmPopover
           open={confirm}
           onDismiss={() => setConfirm(false)}
@@ -154,12 +155,12 @@ function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
           placement="top"
           align="start"
           role="group"
-          ariaLabel="Confirm save"
+          ariaLabel={t('Confirm save')}
         >
-          <p>{entry ? 'Save this change to the existing memory?' : 'Add this memory to'} {!entry && <strong>{name}?</strong>}</p>
+          <p>{entry ? t('Save this change to the existing memory?') : t('Add this memory to {topic}?', { topic: name })}</p>
           <div className="confirm-popover-actions">
-            <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(false)}>Back</button>
-            <button type="button" className="is-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Confirm save'}</button>
+            <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(false)}>{t('Back')}</button>
+            <button type="button" className="is-primary" disabled={busy} onClick={() => void save()}>{busy ? t('Saving…') : t('Confirm save')}</button>
           </div>
         </ConfirmPopover>
       </span>
@@ -218,7 +219,7 @@ function MemoryPage({ topic, topics, search, after, page, editing, setEditing, d
                   aria-expanded={detailId === row.id}
                   aria-controls={detailId === row.id ? detailDomId(row.id) : undefined}
                   onClick={() => toggleDetail(row.id)}><ChevronDownIcon size={16} /></button>
-                <button type="button" disabled={editing !== null} aria-label="Edit" title="Edit"
+                <button type="button" disabled={editing !== null} aria-label={t('Edit')} title={t('Edit')}
                   onClick={() => setEditing(row.id)}><EditIcon size={16} /></button>
                 {detailId === row.id && (
                   <MemoryDetail

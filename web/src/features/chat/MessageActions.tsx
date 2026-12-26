@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { attachmentUrl } from '../../api/client';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { useT } from '../../shared/i18n';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import type { EditedDraft, FailedEdit } from './editRecovery';
 import { EditIcon, RefreshIcon, UndoIcon } from '../../shared/Icons';
@@ -18,6 +19,7 @@ export function RetryAction({ sessionId, messageId, undoing, onRetry }: {
   undoing: boolean;
   onRetry: RetryTurnHandler;
 }) {
+  const t = useT();
   const [retryPending, setRetryPending] = useState(false);
   const disabled = undoing || retryPending;
 
@@ -34,15 +36,15 @@ export function RetryAction({ sessionId, messageId, undoing, onRetry }: {
     <button
       type="button"
       className="icon-button assistant-retry"
-      aria-label="Retry last turn"
-      title="Retry last turn"
+      aria-label={t('Retry last turn')}
+      title={t('Retry last turn')}
       disabled={disabled}
       aria-busy={retryPending}
       onClick={() => void retry()}
     >
       {retryPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <RefreshIcon size={16} />}
     </button>
-    {retryPending && <div className="sr-only" role="status">Retrying last turn…</div>}
+    {retryPending && <div className="sr-only" role="status">{t('Retrying last turn…')}</div>}
   </>;
 }
 
@@ -54,6 +56,7 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
   onEdit?: OpenEditor;
   onAfterAction?: () => void;
 }) {
+  const t = useT();
   const [undoPending, setUndoPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -82,23 +85,23 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
   }
 
   return <>
-    <div className="message-actions" role="group" aria-label="Last message actions">
-      <button type="button" className="icon-button" aria-label="Edit and resend last message"
-        title="Edit and resend last message" disabled={disabled} onClick={() => {
+    <div className="message-actions" role="group" aria-label={t('Last message actions')}>
+      <button type="button" className="icon-button" aria-label={t('Edit and resend last message')}
+        title={t('Edit and resend last message')} disabled={disabled} onClick={() => {
           setConfirmOpen(false);
           onAfterAction?.();
           onEdit?.(sessionId, messageId);
         }}>
         <EditIcon size={16} />
-        <span className="message-action-label" aria-hidden="true">Edit</span>
+        <span className="message-action-label" aria-hidden="true">{t('Edit')}</span>
       </button>
       <span className="confirm-anchor">
         <button
           ref={undoButtonRef}
           type="button"
           className="icon-button"
-          aria-label="Undo last turn"
-          title="Undo last turn"
+          aria-label={t('Undo last turn')}
+          title={t('Undo last turn')}
           aria-expanded={confirmOpen}
           aria-haspopup="dialog"
           disabled={disabled}
@@ -106,7 +109,7 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
           onClick={() => setConfirmOpen(open => !open)}
         >
           {undoPending ? <span className="message-draft-spinner" aria-hidden="true" /> : <UndoIcon size={16} />}
-          <span className="message-action-label" aria-hidden="true">{undoPending ? 'Undoing…' : 'Undo'}</span>
+          <span className="message-action-label" aria-hidden="true">{undoPending ? t('Undoing…') : t('Undo')}</span>
         </button>
         <ConfirmPopover
           open={confirmOpen}
@@ -114,17 +117,17 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
           busy={disabled}
           placement="top"
           align="end"
-          ariaLabel="Confirm undo last turn"
+          ariaLabel={t('Confirm undo last turn')}
         >
-          <p>Undo the last turn and restore your message to the input?</p>
+          <p>{t('Undo the last turn and restore your message to the input?')}</p>
           <div className="confirm-popover-actions">
-            <button ref={cancelRef} type="button" disabled={disabled} onClick={() => dismissConfirm(true)}>Cancel</button>
-            <button type="button" className="is-danger" disabled={disabled} onClick={() => void undo()}>Undo</button>
+            <button ref={cancelRef} type="button" disabled={disabled} onClick={() => dismissConfirm(true)}>{t('Cancel')}</button>
+            <button type="button" className="is-danger" disabled={disabled} onClick={() => void undo()}>{t('Undo')}</button>
           </div>
         </ConfirmPopover>
       </span>
     </div>
-    {undoPending && <div className="sr-only" role="status">Undoing last turn…</div>}
+    {undoPending && <div className="sr-only" role="status">{t('Undoing last turn…')}</div>}
   </>;
 }
 
@@ -172,6 +175,7 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
   onRetry: () => void;
   onDiscard: () => void;
 }) {
+  const t = useT();
   const { draft, mode } = edit;
   const composing = mode === 'compose';
   const text = draft.text.trim();
@@ -185,7 +189,7 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
     const end = field.value.length;
     field.setSelectionRange(end, end);
   }, [composing]);
-  const input = <textarea ref={inputRef} aria-label={composing ? 'Edit last message' : 'Saved edit text'}
+  const input = <textarea ref={inputRef} aria-label={composing ? t('Edit last message') : t('Saved edit text')}
       onKeyDown={event => {
         if (composing && event.key === 'Escape' && !busy && !event.nativeEvent.isComposing) {
           event.stopPropagation();
@@ -195,21 +199,21 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
       readOnly={mode === 'retry'} rows={composing ? 1 : 2} maxLength={100000}
       disabled={busy} value={draft.text} onChange={event => onChange({ ...draft, text: event.target.value })} />;
   return <section className={composing ? 'message-editor-inline' : 'message-editor'}
-    aria-label={composing ? 'Edit last message' : 'Saved message edit'}>
+    aria-label={composing ? t('Edit last message') : t('Saved message edit')}>
     {composing && <div className="bubble bubble-editing">
       {/* 用实际文字撑出气泡大小，透明输入层负责光标、换行与输入法。 */}
       <span className="bubble-edit-measure" aria-hidden="true">{draft.text || '\u00a0'}{draft.text.endsWith('\n') && '\u200b'}</span>
       {input}
     </div>}
-    {edit.error && <div role="alert">{edit.error}</div>}
-    {edit.warning && <div role="status">{edit.warning}</div>}
+    {edit.error && <div role="alert">{t(edit.error)}</div>}
+    {edit.warning && <div role="status">{t(edit.warning)}</div>}
     {!composing && input}
     {draft.attachments.length > 0 && (
       <div className="message-editor-attachments">
         {draft.attachments.map((file, index) => {
           const isImage = isPreviewImage(file.media_type);
           const removeButton = mode !== 'retry' && (
-            <button type="button" className="attachment-remove" disabled={busy} aria-label={`Remove ${file.name}`}
+            <button type="button" className="attachment-remove" disabled={busy} aria-label={t('Remove {name}', { name: file.name })}
               onClick={() => onChange({ ...draft, attachments: draft.attachments.filter((_, i) => i !== index),
                 files: draft.files?.filter((_, i) => i !== index) })}>
               <span aria-hidden="true">×</span>
@@ -241,10 +245,10 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
       </div>
     )}
     <div className="message-editor-buttons">
-      <button type="button" disabled={busy} onClick={onDiscard}>{composing ? 'Cancel' : 'Discard edit'}</button>
+      <button type="button" disabled={busy} onClick={onDiscard}>{composing ? t('Cancel') : t('Discard edit')}</button>
       {!composing && navigator.clipboard && <button type="button" onClick={() =>
         void navigator.clipboard.writeText(draft.text).then(() => setCopied(true)).catch(() => setCopied(false))
-      }>{copied ? 'Copied' : 'Copy text'}</button>}
+      }>{copied ? t('Copied') : t('Copy text')}</button>}
       {mode !== 'stale' && (
         <button
           type="button"
@@ -254,7 +258,7 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
           onClick={onRetry}
         >
           {busy && <span className="message-draft-spinner" aria-hidden="true" />}
-          {composing ? (busy ? 'Resending…' : 'Resend') : (busy ? 'Retrying…' : 'Retry edit')}
+          {composing ? (busy ? t('Resending…') : t('Resend')) : (busy ? t('Retrying…') : t('Retry edit'))}
         </button>
       )}
     </div>

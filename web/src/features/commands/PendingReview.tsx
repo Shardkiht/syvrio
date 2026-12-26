@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PendingAction, ReviewPanel } from './commands';
 import { CommandDialog, DocumentNavigation, moveOption } from './CommandUI';
@@ -30,56 +31,60 @@ const INFERENCE_FILTERS_DOCUMENTS = [
 ] as const;
 
 function EvidenceDetails({ id }: { id: string }) {
+  const t = useT();
   const { value: result, error, retry } = usePanelRead(undefined, signal => api.pendingEvidence(id, signal));
   if (error) return <div className="review-load-error"><span role="alert">{error}</span>
-    <button type="button" onClick={retry}>Retry</button></div>;
-  if (!result) return <p className="pending-meta" role="status">Loading evidence…</p>;
+    <button type="button" onClick={retry}>{t('Retry')}</button></div>;
+  if (!result) return <p className="pending-meta" role="status">{t('Loading evidence…')}</p>;
   const { source, related } = result;
   return <>
     {source ? <>
-      <div className="pending-meta">{source.title}{source.archived && ' · Archived'}
+      <div className="pending-meta">{source.title}{source.archived && ` · ${t('Archived')}`}
         {source.at && <> · <time dateTime={source.at}>{formatLocalTimestamp(source.at)}</time></>}</div>
-      <blockquote>{source.content || 'This message contains no text.'}</blockquote>
+      <blockquote>{source.content || t('This message contains no text.')}</blockquote>
     </> : <p className="pending-meta">{result.state === 'unrecorded'
-      ? 'No original message was recorded.' : 'The original message is unavailable.'}</p>}
-    {related.length > 0 && <><strong>Related memories</strong><ul>
-      {related.map(item => <li key={item.id}>{item.text ?? `Memory unavailable (${item.id})`}</li>)}
+      ? t('No original message was recorded.') : t('The original message is unavailable.')}</p>}
+    {related.length > 0 && <><strong>{t('Related memories')}</strong><ul>
+      {related.map(item => <li key={item.id}>{item.text ?? t('Memory unavailable ({id})', { id: item.id })}</li>)}
     </ul></>}
   </>;
 }
 
 function SourceFact({ value }: { value: SourceVersion }) {
+  const t = useT();
   return <div className="source-fact">
-    <small>{value.topic} · {value.status} · v{value.commit}</small>
+    <small>{value.topic} · {t(value.status)} · v{value.commit}</small>
     <p>{value.text}</p>
-    {value.context && <details><summary>Context</summary><pre>{JSON.stringify(value.context, null, 2)}</pre></details>}
+    {value.context && <details><summary>{t('Context')}</summary><pre>{JSON.stringify(value.context, null, 2)}</pre></details>}
   </div>;
 }
 
 function SourceComparison({ id }: { id: string }) {
+  const t = useT();
   const { value, error, retry } = usePanelRead(undefined, signal => api.inferenceSources(id, signal));
-  if (error) return <div role="alert">{error} <button type="button" onClick={retry}>Retry</button></div>;
-  if (!value) return <p role="status">Loading sources…</p>;
-  if (!value.sources.length) return <p>No sources recorded.</p>;
+  if (error) return <div role="alert">{error} <button type="button" onClick={retry}>{t('Retry')}</button></div>;
+  if (!value) return <p role="status">{t('Loading sources…')}</p>;
+  if (!value.sources.length) return <p>{t('No sources recorded.')}</p>;
   return <ul className="inference-sources">{value.sources.map(source => {
     const unchanged = source.cited && source.current && source.cited.commit === source.current.commit;
     return <li key={source.id}>
       <small>{source.id}</small>
-      {unchanged && source.current ? <><strong>Unchanged source</strong><SourceFact value={source.current} /></>
+      {unchanged && source.current ? <><strong>{t('Unchanged source')}</strong><SourceFact value={source.current} /></>
         : <div className="source-comparison">
-          <section><strong>When cited</strong>{source.cited ? <SourceFact value={source.cited} />
-            : <p>{source.cited_commit == null ? 'Version was not recorded.' : 'Cited version unavailable.'}</p>}</section>
-          <section><strong>Current</strong>{source.current ? <SourceFact value={source.current} />
-            : <p>Current memory unavailable.</p>}</section>
+          <section><strong>{t('When cited')}</strong>{source.cited ? <SourceFact value={source.cited} />
+            : <p>{source.cited_commit == null ? t('Version was not recorded.') : t('Cited version unavailable.')}</p>}</section>
+          <section><strong>{t('Current')}</strong>{source.current ? <SourceFact value={source.current} />
+            : <p>{t('Current memory unavailable.')}</p>}</section>
         </div>}
     </li>;
   })}</ul>;
 }
 
 function CandidateEvidence({ id, inference }: { id: string; inference: boolean }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   return <details className="candidate-evidence" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary tabIndex={0}>{inference ? 'Compare sources' : 'View evidence'}</summary>
+    <summary tabIndex={0}>{inference ? t('Compare sources') : t('View evidence')}</summary>
     {open && (inference ? <SourceComparison id={id} /> : <EvidenceDetails id={id} />)}
   </details>;
 }
@@ -126,6 +131,7 @@ export function PendingReview({
   /** 供外层窗口转发键盘事件：焦点停在窗口上时也能操作内嵌的审核区。 */
   keyHandler?: { current: ((event: KeyboardEvent<HTMLDivElement>) => void) | null };
 }) {
+  const t = useT();
   const [selectedId, setSelectedId] = useState<string | null>(panel.edit?.id ?? null);
   const [draft, setDraft] = useState<string | null>(() => panel.edit
     ? panel.edit.text ?? panel.rows.find(row => row.id === panel.edit?.id)?.text ?? null : null);
@@ -295,33 +301,33 @@ export function PendingReview({
       {panel.loadError && (
         <div className="review-load-error">
           <span role="alert">{panel.loadError}</span>
-          <button type="button" onClick={onRetry}>Retry</button>
+          <button type="button" onClick={onRetry}>{t('Retry')}</button>
         </div>
       )}
       {showControls && (
         <label className="review-search">
           <SearchIcon size={16} />
-          <input type="search" value={query} aria-label={pending ? 'Search pending' : 'Search inferences'}
-            placeholder={pending ? 'Search pending' : 'Search inferences'} disabled={inboxBusy}
+          <input type="search" value={query} aria-label={pending ? t('Search pending') : t('Search inferences')}
+            placeholder={pending ? t('Search pending') : t('Search inferences')} disabled={inboxBusy}
             onChange={event => { setQuery(event.target.value); setSelectedId(null); setError(''); }} />
         </label>
       )}
       {!pending && inferenceScope !== 'inbox' && showControls && (
-        <div className="review-filters" role="group" aria-label="Inference status">
+        <div className="review-filters" role="group" aria-label={t('Inference status')}>
           {inferenceFilters.map(([key, label], index) => (
             <button type="button" key={key} aria-pressed={filter === index}
-              disabled={inboxBusy} onClick={() => chooseFilter(index)}>{label}</button>
+              disabled={inboxBusy} onClick={() => chooseFilter(index)}>{t(label)}</button>
           ))}
         </div>
       )}
       {embedded && pending && panel.loading && (
-        <p className="pending-meta" role="status">Loading candidates…</p>
+        <p className="pending-meta" role="status">{t('Loading candidates…')}</p>
       )}
       {showBody && (
         <div className={`pending-body${selected ? ' has-selection' : ''}`}>
           <div
             className="panel-options pending-list"
-            aria-label={pending ? 'Candidates' : 'Inferences'}
+            aria-label={pending ? t('Candidates') : t('Inferences')}
             role="group"
             ref={list}
             onScroll={(event) => {
@@ -335,7 +341,7 @@ export function PendingReview({
           >
             {!rows.length && !panel.loading && (
               <p className="pending-meta">
-                {needle ? 'No matches.' : pending ? 'No pending candidates.' : 'No inferences match this status.'}
+                {needle ? t('No matches.') : pending ? t('No pending candidates.') : t('No inferences match this status.')}
               </p>
             )}
             {visibleRows.map((row) => (
@@ -346,7 +352,7 @@ export function PendingReview({
                 <span className="pending-preview">{row.text}</span>
               </button>
             ))}
-            {loadingMore && <p className="pending-meta pending-load-more" role="status">Loading more…</p>}
+            {loadingMore && <p className="pending-meta pending-load-more" role="status">{t('Loading more…')}</p>}
             {!loadingMore && canLoadMore && (
               <button type="button" className="pending-load-more"
                 disabled={busy || draft !== null || action !== null}
@@ -354,7 +360,7 @@ export function PendingReview({
                   if (serverPaginated) onLoadMore?.();
                   else setVisibleLimit(current => current + PAGE_SIZE);
                 }}>
-                {remainingCount > 0 ? `Load more (${remainingCount} remaining)` : 'Load more'}
+                {remainingCount > 0 ? t('Load more ({count} remaining)', { count: remainingCount }) : t('Load more')}
               </button>
             )}
           </div>
@@ -366,14 +372,14 @@ export function PendingReview({
                 <div className="pending-text-field" data-editing={editing || undefined}>
                   <p className="pending-text" aria-hidden={editing || undefined}>{draft ?? selected.text}</p>
                   {draft !== null && (
-                    <textarea aria-label={pending ? 'Edit candidate' : 'Edit inference'} ref={editor} rows={1}
+                    <textarea aria-label={pending ? t('Edit candidate') : t('Edit inference')} ref={editor} rows={1}
                       value={draft} readOnly={busy || action !== null}
                       onChange={(event) => setDraft(event.target.value)} />
                   )}
                 </div>
                 <CandidateEvidence key={selected.id} id={selected.id} inference={!pending} />
               </>
-            ) : <p className="pending-meta">Select an item to review.</p>}
+            ) : <p className="pending-meta">{t('Select an item to review.')}</p>}
           </div>}
         </div>
       )}
@@ -383,12 +389,12 @@ export function PendingReview({
           <div className="confirm-actions">
             {draft !== null ? (
               <>
-                <button type="button" disabled={busy} onClick={() => { setAction(null); setDraft(null); }}>Cancel edit</button>
+                <button type="button" disabled={busy} onClick={() => { setAction(null); setDraft(null); }}>{t('Cancel edit')}</button>
                 <span className="confirm-anchor">
                   <button type="button" className="confirm-ok" disabled={busy || !draft.trim()}
                     aria-expanded={action === 'edit'}
                     onClick={() => setAction(current => (current === 'edit' ? null : 'edit'))}>
-                    {pending ? 'Save and approve' : 'Save correction'}
+                    {pending ? t('Save and approve') : t('Save correction')}
                   </button>
                   <ConfirmPopover
                     open={action === 'edit'}
@@ -396,48 +402,48 @@ export function PendingReview({
                     busy={busy}
                     placement="top"
                     align="end"
-                    ariaLabel="Confirm save"
+                    ariaLabel={t('Confirm save')}
                   >
                     <div role="status">
-                      {unchanged ? 'No changes. Save the original text to memory?'
-                        : pending ? 'Save this candidate to memory?'
-                        : 'Save the correction as a confirmed inference?'}
+                      {unchanged ? t('No changes. Save the original text to memory?')
+                        : pending ? t('Save this candidate to memory?')
+                        : t('Save the correction as a confirmed inference?')}
                     </div>
                     <div className="confirm-popover-actions">
                       <button type="button" disabled={busy} ref={unchanged ? confirm : undefined}
-                        onClick={() => { setAction(null); setError(''); }}>Back</button>
+                        onClick={() => { setAction(null); setError(''); }}>{t('Back')}</button>
                       <button type="button" className="is-primary" disabled={busy} ref={unchanged ? undefined : confirm}
-                        onClick={() => void resolve()}>{busy ? 'Working…' : unchanged ? 'Save unchanged' : 'Confirm'}</button>
+                        onClick={() => void resolve()}>{busy ? t('Working…') : unchanged ? t('Save unchanged') : t('Confirm')}</button>
                     </div>
                   </ConfirmPopover>
                 </span>
               </>
             ) : (
               <>
-                <button type="button" ref={editButton} disabled={busy} onClick={() => { setAction(null); setDraft(selected.text); }}>Edit</button>
+                <button type="button" ref={editButton} disabled={busy} onClick={() => { setAction(null); setDraft(selected.text); }}>{t('Edit')}</button>
                 <span className="confirm-anchor">
                   <button type="button" disabled={busy} aria-expanded={action === 'reject'}
-                    onClick={() => setAction(current => (current === 'reject' ? null : 'reject'))}>Reject</button>
+                    onClick={() => setAction(current => (current === 'reject' ? null : 'reject'))}>{t('Reject')}</button>
                   <ConfirmPopover
                     open={action === 'reject'}
                     onDismiss={() => { setAction(null); setError(''); }}
                     busy={busy}
                     placement="top"
                     align="end"
-                    ariaLabel="Confirm reject"
+                    ariaLabel={t('Confirm reject')}
                   >
-                    <div role="status">Reject this item?</div>
+                    <div role="status">{t('Reject this item?')}</div>
                     <div className="confirm-popover-actions">
-                      <button type="button" disabled={busy} onClick={() => { setAction(null); setError(''); }}>Back</button>
+                      <button type="button" disabled={busy} onClick={() => { setAction(null); setError(''); }}>{t('Back')}</button>
                       <button type="button" className="is-danger" disabled={busy} ref={action === 'reject' ? confirm : undefined}
-                        onClick={() => void resolve()}>{busy ? 'Working…' : 'Confirm'}</button>
+                        onClick={() => void resolve()}>{busy ? t('Working…') : t('Confirm')}</button>
                     </div>
                   </ConfirmPopover>
                 </span>
                 <span className="confirm-anchor">
                   <button type="button" className="confirm-ok" disabled={busy} aria-expanded={action === 'approve'}
                     onClick={() => setAction(current => (current === 'approve' ? null : 'approve'))}>
-                    {pending ? 'Approve' : 'Confirm inference'}
+                    {pending ? t('Approve') : t('Confirm inference')}
                   </button>
                   <ConfirmPopover
                     open={action === 'approve'}
@@ -445,13 +451,13 @@ export function PendingReview({
                     busy={busy}
                     placement="top"
                     align="end"
-                    ariaLabel="Confirm approve"
+                    ariaLabel={t('Confirm approve')}
                   >
-                    <div role="status">{pending ? 'Save this candidate to memory?' : 'Confirm this inference?'}</div>
+                    <div role="status">{pending ? t('Save this candidate to memory?') : t('Confirm this inference?')}</div>
                     <div className="confirm-popover-actions">
-                      <button type="button" disabled={busy} onClick={() => { setAction(null); setError(''); }}>Back</button>
+                      <button type="button" disabled={busy} onClick={() => { setAction(null); setError(''); }}>{t('Back')}</button>
                       <button type="button" className="is-primary" disabled={busy} ref={action === 'approve' ? confirm : undefined}
-                        onClick={() => void resolve()}>{busy ? 'Working…' : 'Confirm'}</button>
+                        onClick={() => void resolve()}>{busy ? t('Working…') : t('Confirm')}</button>
                     </div>
                   </ConfirmPopover>
                 </span>
@@ -463,6 +469,9 @@ export function PendingReview({
     </>
   );
 
+  const inboxTabs = INBOX_TABS.map((item) => ({ key: item.key, label: t(item.label) }));
+  const closeAriaLabel = pending ? t('Close pending review') : t('Close inference review');
+
   const content = (
     <>
       {onBack && <DocumentNavigation onBack={onBack} onClose={onClose}
@@ -471,30 +480,30 @@ export function PendingReview({
         <header className="pending-header">
           <div>
             <div className="confirm-title">
-              {inboxMode ? 'Inbox' : onBack || embedded ? (inferenceScope === 'inbox' ? 'Pending inferences' : 'Inferences') : panel.title}
+              {inboxMode ? t('Inbox') : onBack || embedded ? (inferenceScope === 'inbox' ? t('Pending inferences') : t('Inferences')) : t(panel.title)}
             </div>
             {(!inboxMode || inboxTab === 'facts') && (
               <div className="pending-meta" role="status">
-                {panel.loading ? (pending ? 'Loading candidates…' : 'Loading inferences…')
+                {panel.loading ? (pending ? t('Loading candidates…') : t('Loading inferences…'))
                   : panel.loadError && !panel.rows.length ? null : pending
-                  ? (visibleCount === 0 ? 'No pending candidates' : `${visibleCount} pending`)
+                  ? (visibleCount === 0 ? t('No pending candidates') : t('{count} pending', { count: visibleCount }))
                   : (visibleCount === 0
-                    ? (inferenceScope === 'inbox' ? 'No pending inferences' : 'No confirmed inferences')
-                    : `${visibleCount} ${visibleCount === 1 ? 'inference' : 'inferences'}`)}
+                    ? (inferenceScope === 'inbox' ? t('No pending inferences') : t('No confirmed inferences'))
+                    : (visibleCount === 1 ? t('1 inference') : t('{count} inferences', { count: visibleCount })))}
               </div>
             )}
           </div>
-          {!onBack && !embedded && <button type="button" className="icon-button" aria-label={`Close ${panel.title.toLowerCase()}`}
+          {!onBack && !embedded && <button type="button" className="icon-button" aria-label={closeAriaLabel}
             disabled={busy} onClick={onClose}>×</button>}
         </header>
       )}
       {inboxMode && (
         <TabBar
-          tabs={INBOX_TABS}
+          tabs={inboxTabs}
           active={inboxTab}
           onChange={(next) => { if (!inboxBusy) setInboxTab(next); }}
           idPrefix="inbox"
-          ariaLabel="Inbox sections"
+          ariaLabel={t('Inbox sections')}
         />
       )}
       {inboxMode && inboxTab === 'inferences' ? (
@@ -511,7 +520,7 @@ export function PendingReview({
     return <div className="pending-review pending-embedded" onKeyDown={onKeyDown}>{content}</div>;
   }
   return (
-    <CommandDialog title={inboxMode ? 'Inbox' : panel.title} className={`command-panel pending-review${inboxMode ? ' inbox-dialog' : onBack ? ' document-subview' : ''}`}
+    <CommandDialog title={inboxMode ? t('Inbox') : t(panel.title)} className={`command-panel pending-review${inboxMode ? ' inbox-dialog' : onBack ? ' document-subview' : ''}`}
       overlayClass={inboxMode || onBack ? 'fixed-panel-overlay' : ''}
       onClose={() => { if (!busy && !editing && !action) onClose(); }} onKeyDown={onKeyDown}>
       {content}

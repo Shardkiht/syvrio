@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
+import { useT } from '../../shared/i18n';
 import type { CompactionPhase, ContextUsage } from '../../types';
 
 function formatPercent(value: number) {
@@ -63,6 +64,7 @@ export function ContextMeter({ usage, compaction, reading, newChat = false }: {
   reading?: MutableRefObject<MeterReading | null>;
   newChat?: boolean;
 }) {
+  const t = useT();
   const percent = usage && (usage.limit > 0 ? Math.min(100, 100 * usage.used / usage.limit) : 0);
   const shown = useMeterReading(newChat ? 0 : percent, newChat, reading);
   const orb = useRef<HTMLSpanElement>(null);
@@ -77,13 +79,17 @@ export function ContextMeter({ usage, compaction, reading, newChat = false }: {
     usage.used >= (usage.compaction_trigger_tokens ?? usage.limit * usage.compact_threshold);
   const waveCeiling = compaction === 'running' ? 99 : 85;
   const detail = usage
-    ? `${usage.used.toLocaleString()} / ${usage.limit.toLocaleString()} tokens (${formatPercent(percent ?? 0)})`
-    : newChat ? (usage === null ? '0 tokens (0%) · Limit unavailable' : '0 tokens (0%)')
-    : usage === undefined ? 'Loading estimate…' : 'Estimate unavailable';
+    ? t('{used} / {limit} tokens ({percent})', {
+      used: usage.used.toLocaleString(),
+      limit: usage.limit.toLocaleString(),
+      percent: formatPercent(percent ?? 0),
+    })
+    : newChat ? (usage === null ? t('0 tokens (0%) · Limit unavailable') : t('0 tokens (0%)'))
+    : usage === undefined ? t('Loading estimate…') : t('Estimate unavailable');
   return (
     <div className="context-meter" data-compaction={compaction ?? undefined}>
       <button type="button" className="context-dial"
-        aria-label={`Context estimate: ${detail}`}
+        aria-label={t('Context estimate: {detail}', { detail })}
         data-fill={fill === 0 ? 'empty' : fill === 100 ? 'full' : 'partial'}
         data-wave={fill > 0 && fill <= waveCeiling ? 'moving' : 'still'}
         style={{ '--context-fill': `${waterHeight}%` } as CSSProperties}
@@ -130,11 +136,11 @@ export function ContextMeter({ usage, compaction, reading, newChat = false }: {
         </span>
       </button>
       <div className="context-detail" aria-hidden="true">
-        <strong>{compaction ? COMPACTION_LABEL[compaction] : 'Context estimate'}</strong>
+        <strong>{compaction ? t(COMPACTION_LABEL[compaction]) : t('Context estimate')}</strong>
         <span>{detail}</span>
-        {nearLimit && <span className="context-warning">Near the compaction threshold</span>}
+        {nearLimit && <span className="context-warning">{t('Near the compaction threshold')}</span>}
       </div>
-      {compaction && <span className="sr-only" role="status">{COMPACTION_LABEL[compaction]}</span>}
+      {compaction && <span className="sr-only" role="status">{t(COMPACTION_LABEL[compaction])}</span>}
     </div>
   );
 }

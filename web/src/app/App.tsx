@@ -19,6 +19,7 @@ import type { SessionInfo } from '../types';
 import { panelFor, readPanelTitle } from '../features/commands/commands';
 import { useChat } from '../features/chat/useChat';
 import { isComposing, matchShortcut, type ShortcutOverrides } from '../shared/shortcuts';
+import { tNow, useT } from '../shared/i18n';
 import { applyTheme, readTheme, watchSystemTheme, type ThemeMode } from '../shared/theme';
 
 // 这些面板只在用户主动打开时才需要：按需加载，首屏不必下载它们的代码与样式。
@@ -42,7 +43,7 @@ async function readTopicPanel(line: string, session: string | null) {
   const response = await api.runCommand({ line, session_id: session, confirmed: false });
   const panel = panelFor(response);
   if (panel && 'kind' in panel && panel.kind === 'topics') return panel;
-  throw new Error(response.message || 'Could not read topics.');
+  throw new Error(response.message || tNow('Could not read topics.'));
 }
 
 // Move only the composer when crossing between home and a chat, without reflowing messages.
@@ -101,10 +102,12 @@ function DialogBoundary({ children, onDismiss }: { children: ReactNode; onDismis
 
 /** 面板代码按需加载期间的占位：保留弹层层级与遮罩，点击后立刻有反馈。 */
 function PanelLoading() {
-  return <div className="overlay panel-loading" role="status">Loading…</div>;
+  const t = useT();
+  return <div className="overlay panel-loading" role="status">{t('Loading…')}</div>;
 }
 
 export default function App() {
+  const t = useT();
   const picker = useRef<HTMLInputElement>(null);
   const drafts = useRef(loadDrafts());
   const meterReading = useRef<MeterReading | null>(null);
@@ -195,7 +198,7 @@ export default function App() {
   const home = chat.sessionId === null && chat.messages.length === 0 && !loadingHistory && !outgoing.length;
   const thread = useComposerTransition(home, selectionVersion);
   const currentSession = sessions.find(session => session.id === chat.sessionId);
-  const title = currentSession?.title || 'New chat';
+  const title = currentSession?.title || t('New chat');
   const titleEditor = useSessionTitleEdits(renameSession);
   const [titlePreviews, setTitlePreviews] = useState<Record<string, string>>({});
   const [shortcutOverrides, setShortcutOverrides] = useState<ShortcutOverrides>({});
@@ -244,7 +247,7 @@ export default function App() {
         focusDelete: false,
         selected: {
           id: sessionId,
-          title: title || options?.title || 'Archived conversation',
+          title: title || options?.title || t('Archived conversation'),
           messages: 0,
           started_at: '',
           updated_at: '',
@@ -267,7 +270,7 @@ export default function App() {
       },
       () => pickSession(sessionId, messageId),
     );
-  }, [closeDialog, openDialog, pickSession, sessions]);
+  }, [closeDialog, openDialog, pickSession, sessions, t]);
   const togglePin = useCallback((session: SessionInfo) => {
     void pinSession(session);
   }, [pinSession]);
@@ -416,22 +419,22 @@ export default function App() {
 
   const jobPill = (() => {
     if (dreamState === 'running' || dreamState === 'queued') {
-      return { label: 'Dreaming…', tone: 'running' as const, target: 'dream' as const };
+      return { label: t('Dreaming…'), tone: 'running' as const, target: 'dream' as const };
     }
     if (maintenanceState === 'running' || maintenanceState === 'queued') {
-      return { label: 'Maintaining…', tone: 'running' as const, target: 'maintenance' as const };
+      return { label: t('Maintaining…'), tone: 'running' as const, target: 'maintenance' as const };
     }
     if (dreamState === 'failed' || dreamState === 'paused') {
-      return { label: dreamState === 'paused' ? 'Dream paused' : 'Dream attention', tone: 'attention' as const, target: 'dream' as const };
+      return { label: dreamState === 'paused' ? t('Dream paused') : t('Dream attention'), tone: 'attention' as const, target: 'dream' as const };
     }
     if (maintenanceState === 'failed') {
-      return { label: 'Maintenance attention', tone: 'attention' as const, target: 'maintenance' as const };
+      return { label: t('Maintenance attention'), tone: 'attention' as const, target: 'maintenance' as const };
     }
     if (completedJob === 'dream') {
-      return { label: 'Dream done', tone: 'done' as const, target: 'dream' as const };
+      return { label: t('Dream done'), tone: 'done' as const, target: 'dream' as const };
     }
     if (completedJob === 'maintenance') {
-      return { label: 'Maintenance done', tone: 'done' as const, target: 'maintenance' as const };
+      return { label: t('Maintenance done'), tone: 'done' as const, target: 'maintenance' as const };
     }
     return null;
   })();
@@ -511,11 +514,11 @@ export default function App() {
               type="button"
               className="icon-button sessions-toggle"
               onClick={() => setSidebarOpen(true)}
-              aria-label="Open sessions"
+              aria-label={t('Open sessions')}
               aria-controls="session-sidebar"
               aria-expanded={sidebarOpen}
               disabled={sidebarOpen}
-              title="Show sidebar (Ctrl+B)"
+              title={t('Show sidebar (Ctrl+B)')}
             >
               <PanelIcon size={20} />
             </button>
@@ -530,8 +533,8 @@ export default function App() {
                 className={`icon-button bg-job-pill${jobPill ? ` is-${jobPill.tone}` : ''}`}
                 data-testid="bg-job-pill"
                 aria-haspopup="dialog"
-                aria-label={jobPill ? jobPill.label : 'Background tasks'}
-                title={jobPill ? jobPill.label : 'Background tasks'}
+                aria-label={jobPill ? jobPill.label : t('Background tasks')}
+                title={jobPill ? jobPill.label : t('Background tasks')}
                 onClick={() => {
                   if (jobPill?.tone === 'done') setCompletedJob(null);
                   openDialog({ kind: 'background' });
@@ -540,14 +543,14 @@ export default function App() {
                 <BellIcon size={22} />
                 {jobPill && <span className="bg-job-dot" aria-hidden="true" />}
               </button>
-              <button type="button" className="icon-button" aria-haspopup="dialog" aria-label="Read documents"
-                title="Read documents" onClick={() => void runCommand('/topics')}><FileIcon size={22} /></button>
+              <button type="button" className="icon-button" aria-haspopup="dialog" aria-label={t('Read documents')}
+                title={t('Read documents')} onClick={() => void runCommand('/topics')}><FileIcon size={22} /></button>
               <button
                 type="button"
                 className="icon-button commands-toggle"
                 onClick={() => openDialog({ kind: 'palette' })}
-                aria-label="Open commands"
-                title="Commands (Alt+P)"
+                aria-label={t('Open commands')}
+                title={t('Commands (Alt+P)')}
                 data-testid="commands-toggle"
               >
                 <CommandsIcon size={24} />
@@ -556,15 +559,15 @@ export default function App() {
                 type="button"
                 className="icon-button commands-toggle"
                 onClick={() => openDialog({ kind: 'settings', section: 'model' })}
-                aria-label="Open settings"
-                title="Settings (Alt+S)"
+                aria-label={t('Open settings')}
+                title={t('Settings (Alt+S)')}
                 data-testid="settings-toggle"
               >
                 <SettingsIcon size={24} />
               </button>
               <button type="button" className="icon-button pending-toggle" aria-haspopup="dialog"
-                aria-label={pendingCount > 0 ? `Open pending review (${pendingCount} pending)` : 'Open pending review'}
-                title={pendingCount > 0 ? `Inbox (${pendingCount})` : 'Inbox'}
+                aria-label={pendingCount > 0 ? t('Open pending review ({count} pending)', { count: pendingCount }) : t('Open pending review')}
+                title={pendingCount > 0 ? t('Inbox ({count})', { count: pendingCount }) : t('Inbox')}
                 onClick={() => openInbox('facts')}>
                 <InboxIcon size={22} />
                 {pendingCount > 0 && (
@@ -588,18 +591,18 @@ export default function App() {
                 }
               }}
               onClick={startNewSession}
-              aria-label="Start new chat"
-              title="New chat (Alt+N)"
+              aria-label={t('Start new chat')}
+              title={t('New chat (Alt+N)')}
             >
               <PlusIcon size={22} />
             </button>
           </header>
           {chat.error && (
             <div className="error-banner" role="alert" data-testid="error-banner">
-              <span>{chat.error}</span>
+              <span>{t(chat.error)}</span>
               <span className="error-banner-actions">
-                <button type="button" onClick={retryError}>Retry</button>
-                <button type="button" onClick={dismissError}>Dismiss</button>
+                <button type="button" onClick={retryError}>{t('Retry')}</button>
+                <button type="button" onClick={dismissError}>{t('Dismiss')}</button>
               </span>
             </div>
           )}
@@ -657,11 +660,11 @@ export default function App() {
         {dialog?.kind === 'archive-confirm' && (
           <DialogBoundary key="archive-confirm" onDismiss={closeDialog}>
             <ConfirmDialog
-              title="Archive conversation?"
+              title={t('Archive conversation?')}
               testId="archive-confirm-overlay"
-              message={`Move “${dialog.session.title}” to Archive? You can restore it later.`}
+              message={t('Move “{title}” to Archive? You can restore it later.', { title: dialog.session.title })}
               focusCancel
-              confirmLabel="Archive"
+              confirmLabel={t('Archive')}
               onCancel={closeDialog}
               onConfirm={() => {
                 closeDialog();
@@ -703,20 +706,20 @@ export default function App() {
         {deleteTarget && (
           <DialogBoundary key="delete" onDismiss={closeDialog}>
             <ConfirmDialog
-              title="Delete session"
+              title={t('Delete session')}
               testId="delete-overlay"
               focusCancel
-              confirmLabel="Delete permanently"
+              confirmLabel={t('Delete permanently')}
               confirmDisabled={!deleteTarget.preview}
-              message={`Permanently delete "${deleteTarget.title}" and its uploaded files from Archive? This cannot be undone.`}
+              message={t('Permanently delete "{title}" and its uploaded files from Archive? This cannot be undone.', { title: deleteTarget.title })}
               onConfirm={() => { void confirmDeleteSession(); }}
               onCancel={closeDialog}
             >
-              {deleteTarget.notice && <div role="status">{deleteTarget.notice}</div>}
-              {!deleteTarget.preview && !deleteTarget.notice && <div role="status">Reading related pending items…</div>}
+              {deleteTarget.notice && <div role="status">{t(deleteTarget.notice)}</div>}
+              {!deleteTarget.preview && !deleteTarget.notice && <div role="status">{t('Reading related pending items…')}</div>}
               {deleteTarget.preview && deleteTarget.preview.pending.length > 0 && (
                 <div className="deletion-pending" tabIndex={0}>
-                  <strong>Pending items that will also be deleted ({deleteTarget.preview.pending.length})</strong>
+                  <strong>{t('Pending items that will also be deleted ({count})', { count: deleteTarget.preview.pending.length })}</strong>
                   <ul>{deleteTarget.preview.pending.map(item => <li key={item.id}>{item.text}</li>)}</ul>
                 </div>
               )}
@@ -780,7 +783,7 @@ export default function App() {
                 loading={panel.loading} loadError={panel.loadError} onRetryTopics={() => void runCommand('/topics')}
                 readTopics={async () => {
                   const list = await readTopicPanel('/topics', null);
-                  if (!list.topics) throw new Error('The topic list is unavailable.');
+                  if (!list.topics) throw new Error(t('The topic list is unavailable.'));
                   saveTopics(list.topics);
                   return list.topics;
                 }}

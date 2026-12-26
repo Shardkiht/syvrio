@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useRef, useState } from 'react';
 import { isComposing } from '../../shared/shortcuts';
 import type { SessionInfo } from '../../types';
@@ -54,13 +55,14 @@ export function useSessionTitleEdits(rename: (id: string, title: string) => Prom
 export function SessionTitle({ session, editor }: {
   session: SessionInfo; editor: ReturnType<typeof useSessionTitleEdits>;
 }) {
+  const t = useT();
   const cancelBlur = useRef(false);
   const edit = editor.edits[session.id];
   const value = edit?.value ?? session.title;
   return <div className="topbar-title session-name">
     <label className="session-name-field">
       <span className="session-name-width" aria-hidden="true">{value}</span>
-      <input type="text" aria-label="Conversation title"
+      <input type="text" aria-label={t('Conversation title')}
         autoComplete="off" enterKeyHint="done" value={value}
         readOnly={edit?.saving} aria-invalid={!!edit?.error}
         aria-describedby={edit?.error ? 'session-title-error' : undefined}
@@ -81,7 +83,7 @@ export function SessionTitle({ session, editor }: {
           event.currentTarget.blur();
         }} />
     </label>
-    {edit?.saving && <small role="status">Saving…</small>}
+    {edit?.saving && <small role="status">{t('Saving…')}</small>}
     {edit?.error && <small role="alert" id="session-title-error">{edit.error}</small>}
   </div>;
 }

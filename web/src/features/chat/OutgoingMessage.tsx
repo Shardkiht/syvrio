@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { useT } from '../../shared/i18n';
 import { RefreshIcon } from '../../shared/Icons';
 import { DraftAttachmentIcon, isPreviewableImageFile } from './AttachmentImage';
 import type { Delivery } from './useDeliveries';
@@ -8,6 +9,7 @@ export function OutgoingMessage({ item, retry, discard }: {
   retry: (item: Delivery) => Promise<void>;
   discard: (id: string) => void;
 }) {
+  const t = useT();
   const errorId = `delivery-error-${item.id}`;
   // 刷新后从 outbox 恢复的失败消息一开始就带 error，不播放新发送弹出动画。
   const animateOnMount = useRef(!item.error).current;
@@ -22,20 +24,20 @@ export function OutgoingMessage({ item, retry, discard }: {
     >
       <div className="delivery-line">
         {item.error ? (
-          <button type="button" className="delivery-retry" aria-label="Retry delivery" aria-describedby={errorId}
-            title="Retry delivery" onClick={() => void retry(item)}><RefreshIcon size={16} /></button>
+          <button type="button" className="delivery-retry" aria-label={t('Retry delivery')} aria-describedby={errorId}
+            title={t('Retry delivery')} onClick={() => void retry(item)}><RefreshIcon size={16} /></button>
         ) : !item.receipt && !returning && (
           <span
             className={`delivery-dots${item.inserting ? ' delivery-dots-immediate' : ''}`}
             role="status"
-            aria-label={item.inserting ? 'Inserting message' : 'Sending message'}
+            aria-label={item.inserting ? t('Inserting message') : t('Sending message')}
           >
             <i /><i /><i />
           </span>
         )}
         {Boolean(item.text) && <div className="bubble">{item.text}</div>}
       </div>
-      {item.attachments.length > 0 && <ul className="message-attachments" aria-label="Message attachments">
+      {item.attachments.length > 0 && <ul className="message-attachments" aria-label={t('Message attachments')}>
         {item.attachments.map((file, index) => {
           const localFile = item.files?.[index];
           const previewImage = localFile && isPreviewableImageFile(localFile) && typeof URL.createObjectURL === 'function';
@@ -46,8 +48,8 @@ export function OutgoingMessage({ item, retry, discard }: {
       </ul>}
       {item.error ? (
         <div className="delivery-error">
-          <span id={errorId} role="status">{item.error}</span>
-          <button type="button" onClick={() => discard(item.id)}>Dismiss</button>
+          <span id={errorId} role="status">{t(item.error)}</span>
+          <button type="button" onClick={() => discard(item.id)}>{t('Dismiss')}</button>
         </div>
       ) : (
         /* 预留与正式 UserRow 底部 .message-meta 等高的占位，避免回执接管时气泡上下跳动。 */

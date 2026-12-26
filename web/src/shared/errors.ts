@@ -1,4 +1,5 @@
 import { NetworkError } from '../api/client';
+import { tNow } from './i18n';
 
 const UNKNOWN_ERROR = 'Unknown error';
 const NETWORK_ERROR = 'Network error. Check your connection and retry.';
@@ -30,7 +31,7 @@ export const ErrorCode = {
  * status/code 仍保留在错误对象上供重连、在线状态与冲突处理使用。
  */
 export function describeError(error: unknown): string {
-  if (error instanceof NetworkError) return NETWORK_ERROR;
+  if (error instanceof NetworkError) return tNow(NETWORK_ERROR);
   if (error instanceof Error && error.message) return error.message;
-  return UNKNOWN_ERROR;
+  return tNow(UNKNOWN_ERROR);
 }

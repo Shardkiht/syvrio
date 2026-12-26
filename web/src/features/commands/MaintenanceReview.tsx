@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { usePageHidden } from '../../shared/usePageHidden';
@@ -26,17 +27,22 @@ function formatUnix(seconds?: number | null): string | null {
   return formatLocalTimestamp(new Date(seconds * 1000).toISOString());
 }
 
-function describeJob(job: MaintenanceJob): string {
+type TFunc = (text: string, params?: Record<string, string | number>) => string;
+
+function describeJob(job: MaintenanceJob, t: TFunc): string {
   if (job.state === 'queued') {
-    return job.through != null ? `Checking memories · Audit ${job.cursor} / ${job.through}` : 'Checking memories…';
+    return job.through != null
+      ? t('Checking memories · Audit {cursor} / {through}', { cursor: job.cursor, through: job.through })
+      : t('Checking memories…');
   }
   if (job.state === 'failed') {
-    const reason = (job.error && maintenanceErrorText[job.error]) || (job.error ? `Check failed (${job.error}).` : 'The last check failed.');
+    const reason = (job.error && maintenanceErrorText[job.error] ? t(maintenanceErrorText[job.error]) : null)
+      || (job.error ? t('Check failed ({error}).', { error: job.error }) : t('The last check failed.'));
     const retry = job.next_at && job.next_at * 1000 > Date.now() ? formatUnix(job.next_at) : null;
-    return retry ? `${reason} Next retry at ${retry}.` : `${reason} A retry is pending.`;
+    return retry ? t('{reason} Next retry at {next}.', { reason, next: retry }) : t('{reason} A retry is pending.', { reason });
   }
-  if (job.state === 'completed') return 'The last check finished.';
-  return 'Ready to check saved memories for duplicates and conflicts.';
+  if (job.state === 'completed') return t('The last check finished.');
+  return t('Ready to check saved memories for duplicates and conflicts.');
 }
 
 function jobProgress(job: MaintenanceJob): { visible: boolean; percent: number; indeterminate: boolean } {
@@ -54,6 +60,7 @@ function jobProgress(job: MaintenanceJob): { visible: boolean; percent: number; 
 }
 
 function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResolved: () => void }) {
+  const t = useT();
   const [mode, setMode] = useState<'deprecate' | 'transition'>('deprecate');
   const [selected, select] = useState('');
   const [end, setEnd] = useState('');
@@ -77,32 +84,32 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
     }
   }
   return <article className="maintenance-card">
-    <h3>{item.kind === 'duplicate' ? 'Possible duplicate' : 'Possible conflict'}</h3>
+    <h3>{item.kind === 'duplicate' ? t('Possible duplicate') : t('Possible conflict')}</h3>
     <p>{item.reason}</p>
     {item.facts.map((fact, index) => <section className="source-fact" key={fact.id}>
-      <small>Fact {index + 1} · {fact.topic} · {formatLocalTimestamp(fact.recorded_at)}</small>
+      <small>{t('Fact {index}', { index: index + 1 })} · {fact.topic} · {formatLocalTimestamp(fact.recorded_at)}</small>
       <p>{fact.text}</p>
       {Object.entries(fact.context).filter(([k]) => ['event_time','valid_from','valid_to','location'].includes(k))
         .map(([k,v]) => <small key={k}>{k.replaceAll('_', ' ')} · {String(v)} </small>)}
-      <details><summary>Original source</summary>
-        <small>{fact.session_id ? `${fact.session_id} / ${fact.message_id}` : 'No session source recorded.'}</small>
-        {fact.source_archived && <small> · Archived</small>}
+      <details><summary>{t('Original source')}</summary>
+        <small>{fact.session_id ? `${fact.session_id} / ${fact.message_id}` : t('No session source recorded.')}</small>
+        {fact.source_archived && <small> · {t('Archived')}</small>}
         {fact.source_at && <small> · {formatLocalTimestamp(fact.source_at)}</small>}
-        {fact.source != null ? <blockquote>{fact.source}</blockquote> : fact.session_id && <p>Source unavailable.</p>}
+        {fact.source != null ? <blockquote>{fact.source}</blockquote> : fact.session_id && <p>{t('Source unavailable.')}</p>}
       </details>
     </section>)}
     {error && <p role="alert">{error}</p>}
-    {item.kind === 'conflict' && <label>Resolution <select value={mode} disabled={busy}
+    {item.kind === 'conflict' && <label>{t('Resolution')} <select value={mode} disabled={busy}
       onChange={e => { setDecision(null); setMode(e.target.value as typeof mode); select(''); }}>
-      <option value="deprecate">One fact was incorrect</option>
-      <option value="transition">The situation changed</option></select></label>}
-    <label>{mode === 'transition' ? 'Later fact' : 'Fact to keep'} <select value={selected} disabled={busy}
+      <option value="deprecate">{t('One fact was incorrect')}</option>
+      <option value="transition">{t('The situation changed')}</option></select></label>}
+    <label>{mode === 'transition' ? t('Later fact') : t('Fact to keep')} <select value={selected} disabled={busy}
       onChange={e => { setDecision(null); select(e.target.value); }}>
-      <option value="">Choose a fact</option>{item.facts.map((f,i) => <option key={f.id} value={f.id}>Fact {i + 1}</option>)}
+      <option value="">{t('Choose a fact')}</option>{item.facts.map((f,i) => <option key={f.id} value={f.id}>{t('Fact {index}', { index: i + 1 })}</option>)}
     </select></label>
-    {mode === 'transition' && <><label>Previous fact valid through <input value={end} disabled={busy} placeholder="YYYY, YYYY-MM or YYYY-MM-DD"
+    {mode === 'transition' && <><label>{t('Previous fact valid through')} <input value={end} disabled={busy} placeholder={t('YYYY, YYYY-MM or YYYY-MM-DD')}
       onChange={e => { setDecision(null); setEnd(e.target.value); }} /></label>
-      <label>Later fact valid from <input value={start} disabled={busy} placeholder="YYYY, YYYY-MM or YYYY-MM-DD"
+      <label>{t('Later fact valid from')} <input value={start} disabled={busy} placeholder={t('YYYY, YYYY-MM or YYYY-MM-DD')}
         onChange={e => { setDecision(null); setStart(e.target.value); }} /></label></>}
     <div className="maintenance-card-actions">
       <span className="confirm-anchor">
@@ -111,43 +118,43 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
           onClick={() => setDecision(current => (current && current.action !== 'ignore' ? null : {
             action: mode, selected_id: selected,
             ...(mode === 'transition' ? { previous_end: end.trim(), current_start: start.trim() } : {}),
-          }))}>Review change</button>
+          }))}>{t('Review change')}</button>
         <ConfirmPopover
           open={decision !== null && decision.action !== 'ignore'}
           onDismiss={() => setDecision(null)}
           busy={busy}
           placement="top"
           align="start"
-          ariaLabel="Confirm maintenance change"
+          ariaLabel={t('Confirm maintenance change')}
         >
           <p>{decision?.action === 'transition'
-            ? 'Link both facts as a change over time?'
-            : `Keep “${chosen?.text}” and deprecate the other fact?`}</p>
+            ? t('Link both facts as a change over time?')
+            : t('Keep “{text}” and deprecate the other fact?', { text: chosen?.text ?? '' })}</p>
           {decision?.action === 'transition' && <ul>
-            <li>Previous fact “{previous?.text}” is valid through {decision.previous_end}.</li>
-            <li>Later fact “{chosen?.text}” is valid from {decision.current_start}.</li>
+            <li>{t('Previous fact “{text}” is valid through {date}.', { text: previous?.text ?? '', date: decision.previous_end ?? '' })}</li>
+            <li>{t('Later fact “{text}” is valid from {date}.', { text: chosen?.text ?? '', date: decision.current_start ?? '' })}</li>
           </ul>}
           <div className="confirm-popover-actions">
-            <button type="button" disabled={busy} onClick={() => setDecision(null)}>Back</button>
-            <button type="button" className="is-primary" autoFocus disabled={busy} onClick={() => void confirm()}>{busy ? 'Saving…' : 'Confirm'}</button>
+            <button type="button" disabled={busy} onClick={() => setDecision(null)}>{t('Back')}</button>
+            <button type="button" className="is-primary" autoFocus disabled={busy} onClick={() => void confirm()}>{busy ? t('Saving…') : t('Confirm')}</button>
           </div>
         </ConfirmPopover>
       </span>
       <span className="confirm-anchor">
         <button type="button" disabled={busy} aria-expanded={decision?.action === 'ignore'}
-          onClick={() => setDecision(current => (current?.action === 'ignore' ? null : { action: 'ignore' }))}>Ignore</button>
+          onClick={() => setDecision(current => (current?.action === 'ignore' ? null : { action: 'ignore' }))}>{t('Ignore')}</button>
         <ConfirmPopover
           open={decision?.action === 'ignore'}
           onDismiss={() => setDecision(null)}
           busy={busy}
           placement="top"
           align="start"
-          ariaLabel="Confirm ignore"
+          ariaLabel={t('Confirm ignore')}
         >
-          <p>Ignore this pair at these versions?</p>
+          <p>{t('Ignore this pair at these versions?')}</p>
           <div className="confirm-popover-actions">
-            <button type="button" disabled={busy} onClick={() => setDecision(null)}>Back</button>
-            <button type="button" className="is-primary" autoFocus disabled={busy} onClick={() => void confirm()}>{busy ? 'Saving…' : 'Confirm'}</button>
+            <button type="button" disabled={busy} onClick={() => setDecision(null)}>{t('Back')}</button>
+            <button type="button" className="is-primary" autoFocus disabled={busy} onClick={() => void confirm()}>{busy ? t('Saving…') : t('Confirm')}</button>
           </div>
         </ConfirmPopover>
       </span>
@@ -166,6 +173,7 @@ export function MaintenanceReview({
   embedded?: boolean;
   onCountChange?: (total: number) => void;
 }) {
+  const t = useT();
   const [pages, setPages] = useState([0]);
   const after = embedded ? 0 : pages[pages.length - 1];
   const [version, refresh] = useState(0);
@@ -241,12 +249,12 @@ export function MaintenanceReview({
   const job = page?.job;
   const progress = job ? jobProgress(job) : null;
   const actionLabel = running
-    ? 'Starting…'
+    ? t('Starting…')
     : job?.state === 'queued'
-      ? 'Checking…'
+      ? t('Checking…')
       : job?.state === 'failed'
-        ? 'Retry now'
-        : 'Run check';
+        ? t('Retry now')
+        : t('Run check');
   const nextTime = job?.next_at && job.next_at * 1000 > Date.now() ? formatUnix(job.next_at) : null;
   const startedTime = formatUnix(job?.started_at);
   const completedTime = formatUnix(job?.completed_at);
@@ -256,18 +264,18 @@ export function MaintenanceReview({
     const loadedCount = page?.items.length ?? 0;
     const remaining = total != null ? Math.max(0, total - loadedCount) : 0;
     const countLabel = !page && !error
-      ? 'Loading suggestions…'
+      ? t('Loading suggestions…')
       : page
         ? (total != null
-          ? (total === 0 ? 'No pending suggestions' : `${total} ${total === 1 ? 'suggestion' : 'suggestions'}`)
-          : (page.items.length === 0 ? 'No pending suggestions' : `${page.items.length}${page.next != null ? '+' : ''} suggestions`))
+          ? (total === 0 ? t('No pending suggestions') : (total === 1 ? t('1 suggestion') : t('{count} suggestions', { count: total })))
+          : (page.items.length === 0 ? t('No pending suggestions') : (page.next != null ? t('{count}+ suggestions', { count: page.items.length }) : (page.items.length === 1 ? t('1 suggestion') : t('{count} suggestions', { count: page.items.length })))))
         : '';
     return (
       <div className="maintenance-embedded">
         <div className="maintenance-embedded-bar">
           <span className="pending-meta" role="status">{countLabel}</span>
           <button type="button" disabled={refreshing} onClick={() => { setRefreshing(true); refresh(n => n + 1); }}>
-            {refreshing ? 'Refreshing…' : 'Refresh'}
+            {refreshing ? t('Refreshing…') : t('Refresh')}
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
@@ -290,11 +298,11 @@ export function MaintenanceReview({
               });
               if (page?.total != null) onCountChange?.(Math.max(0, page.total - 1));
             }} />)}
-          {page && !page.items.length && <p>No maintenance suggestions on this page.</p>}
-          {loadingMore && <p className="pending-meta maintenance-load-more" role="status">Loading more…</p>}
+          {page && !page.items.length && <p>{t('No maintenance suggestions on this page.')}</p>}
+          {loadingMore && <p className="pending-meta maintenance-load-more" role="status">{t('Loading more…')}</p>}
           {!loadingMore && page?.next != null && (
             <button type="button" className="maintenance-load-more-btn" onClick={() => void loadMore()}>
-              {remaining > 0 ? `Load more (${remaining} remaining)` : 'Load more'}
+              {remaining > 0 ? t('Load more ({count} remaining)', { count: remaining }) : t('Load more')}
             </button>
           )}
         </div>
@@ -302,11 +310,11 @@ export function MaintenanceReview({
     );
   }
 
-  return <CommandDialog title="Maintenance suggestions" className="command-panel pending-review pending-drawer"
+  return <CommandDialog title={t('Maintenance suggestions')} className="command-panel pending-review pending-drawer"
     overlayClass="pending-drawer-overlay" onClose={onClose}>
-    <header className="pending-header"><div>{onBack && <button onClick={onBack}>← Pending</button>}
-      <h2 className="confirm-title">Maintenance suggestions</h2></div>
-      <button className="icon-button" aria-label="Close maintenance" onClick={onClose}>×</button></header>
+    <header className="pending-header"><div>{onBack && <button onClick={onBack}>{t('← Pending')}</button>}
+      <h2 className="confirm-title">{t('Maintenance suggestions')}</h2></div>
+      <button className="icon-button" aria-label={t('Close maintenance')} onClick={onClose}>×</button></header>
     <div className="maintenance-status-card" data-state={job?.state ?? 'loading'}>
       <div className="maintenance-controls">
         <button className={job?.state === 'failed' ? 'maintenance-retry' : undefined}
@@ -314,14 +322,14 @@ export function MaintenanceReview({
           {actionLabel}
         </button>
         <button disabled={refreshing} onClick={() => { setRefreshing(true); refresh(n => n + 1); }}>
-          {refreshing ? 'Refreshing…' : 'Refresh'}
+          {refreshing ? t('Refreshing…') : t('Refresh')}
         </button>
       </div>
-      {job && <p className="maintenance-summary" role="status">{describeJob(job)}</p>}
+      {job && <p className="maintenance-summary" role="status">{describeJob(job, t)}</p>}
       {progress?.visible && (
         <div className="maintenance-progress">
           <div className="maintenance-progress-bar" role="progressbar"
-            aria-label="Maintenance progress"
+            aria-label={t('Maintenance progress')}
             aria-valuemin={0} aria-valuemax={100}
             aria-valuenow={progress.indeterminate ? undefined : progress.percent}>
             <span className={progress.indeterminate ? 'maintenance-progress-fill is-indeterminate' : 'maintenance-progress-fill'}
@@ -332,24 +340,24 @@ export function MaintenanceReview({
       )}
       {job && (
         <dl className="maintenance-stats">
-          <div><dt>State</dt><dd>{maintenanceStateLabel[job.state] ?? job.state}</dd></div>
-          <div><dt>Audit cursor</dt><dd>{job.through != null ? `${job.cursor} / ${job.through}` : job.cursor}</dd></div>
-          {job.checked != null && <div><dt>Checked</dt><dd>{job.checked}</dd></div>}
-          <div><dt>Pending</dt><dd>{page.items.length}{page.next != null ? '+' : ''}</dd></div>
-          {job.suggestions_found != null && <div><dt>Found (last run)</dt><dd>{job.suggestions_found}</dd></div>}
-          {(job.failures ?? 0) > 0 && <div><dt>Failures</dt><dd>{job.failures}</dd></div>}
-          {startedTime && <div><dt>Started</dt><dd>{startedTime}</dd></div>}
-          {completedTime && job.state === 'completed' && <div><dt>Completed</dt><dd>{completedTime}</dd></div>}
-          {nextTime && <div><dt>{job.state === 'failed' ? 'Next retry' : 'Next check'}</dt><dd>{nextTime}</dd></div>}
+          <div><dt>{t('State')}</dt><dd>{t(maintenanceStateLabel[job.state] ?? job.state)}</dd></div>
+          <div><dt>{t('Audit cursor')}</dt><dd>{job.through != null ? `${job.cursor} / ${job.through}` : job.cursor}</dd></div>
+          {job.checked != null && <div><dt>{t('Checked')}</dt><dd>{job.checked}</dd></div>}
+          <div><dt>{t('Pending')}</dt><dd>{page.items.length}{page.next != null ? '+' : ''}</dd></div>
+          {job.suggestions_found != null && <div><dt>{t('Found (last run)')}</dt><dd>{job.suggestions_found}</dd></div>}
+          {(job.failures ?? 0) > 0 && <div><dt>{t('Failures')}</dt><dd>{job.failures}</dd></div>}
+          {startedTime && <div><dt>{t('Started')}</dt><dd>{startedTime}</dd></div>}
+          {completedTime && job.state === 'completed' && <div><dt>{t('Completed')}</dt><dd>{completedTime}</dd></div>}
+          {nextTime && <div><dt>{job.state === 'failed' ? t('Next retry') : t('Next check')}</dt><dd>{nextTime}</dd></div>}
         </dl>
       )}
     </div>
     {error && <p role="alert">{error}</p>}
-    {!page && !error && <p role="status">Loading suggestions…</p>}
+    {!page && !error && <p role="status">{t('Loading suggestions…')}</p>}
     <div className="maintenance-list">{page?.items.map(item => <Suggestion key={item.id} item={item}
       onResolved={() => { setPage(p => p && {...p, items:p.items.filter(v => v.id !== item.id)}); refresh(n => n + 1); }} />)}
-      {page && !page.items.length && <p>No maintenance suggestions on this page.</p>}</div>
-    <footer>{pages.length > 1 && <button onClick={() => navigate(pages.slice(0,-1))}>Previous page</button>}
-      {page?.next != null && <button onClick={() => navigate([...pages, page.next!])}>Next page</button>}</footer>
+      {page && !page.items.length && <p>{t('No maintenance suggestions on this page.')}</p>}</div>
+    <footer>{pages.length > 1 && <button onClick={() => navigate(pages.slice(0,-1))}>{t('Previous page')}</button>}
+      {page?.next != null && <button onClick={() => navigate([...pages, page.next!])}>{t('Next page')}</button>}</footer>
   </CommandDialog>;
 }

@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
 
 import { ImagePreview } from '../features/chat/AttachmentImage';
+import { tNow, useT } from './i18n';
 
 const InsideLink = createContext(false);
 
@@ -12,9 +13,10 @@ const chatReferences: Components = {
     return <InsideLink.Provider value={true}><a href={href} title={title}>{children}</a></InsideLink.Provider>;
   },
   img: function MarkdownImage({ src, alt, title }) {
+    const t = useT();
     const linked = useContext(InsideLink);
-    return src ? <ImagePreview key={src} src={src} name={alt || 'Image'} title={title} linked={linked} />
-      : <span>{alt || 'Image unavailable'}</span>;
+    return src ? <ImagePreview key={src} src={src} name={alt || t('Image')} title={title} linked={linked} />
+      : <span>{alt || t('Image unavailable')}</span>;
   },
 };
 
@@ -44,18 +46,19 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 function CodeBlock({ language, content }: { language: string; content: string }) {
+  const t = useT();
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const copy = async () => {
     const ok = await copyText(content);
     setStatus(ok ? 'copied' : 'failed');
     setTimeout(() => setStatus('idle'), 1500);
   };
-  const label = status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy';
+  const label = status === 'copied' ? t('Copied') : status === 'failed' ? t('Copy failed') : t('Copy');
   return (
     <div className="code-block">
       <div className="code-head">
         <span>{language || 'text'}</span>
-        <button type="button" onClick={() => void copy()} aria-label={status === 'copied' ? 'Copied code' : 'Copy code'}>
+        <button type="button" onClick={() => void copy()} aria-label={status === 'copied' ? t('Copied code') : t('Copy code')}>
           {label}
         </button>
       </div>
@@ -70,7 +73,7 @@ const readingReferences: Components = {
     return <span>{children}{href && children !== href && <span className="reading-reference"> ({href})</span>}</span>;
   },
   img({ src, alt }) {
-    return <span>{alt || src || 'Image'}{alt && src && <span className="reading-reference"> ({src})</span>}</span>;
+    return <span>{alt || src || tNow('Image')}{alt && src && <span className="reading-reference"> ({src})</span>}</span>;
   },
 };
 

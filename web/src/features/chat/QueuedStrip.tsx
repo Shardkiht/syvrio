@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 
 export interface QueuedMessage {
@@ -30,6 +31,7 @@ export function QueuedStrip({
   onRemove,
   onResume,
 }: QueuedStripProps) {
+  const t = useT();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<{ id: number; action: 'save' | 'insert' | 'remove' } | null>(null);
@@ -82,7 +84,7 @@ export function QueuedStrip({
   const saveEdit = async (item: QueuedMessage) => {
     const trimmed = draft.trim();
     if (!trimmed || trimmed.startsWith('/')) {
-      setError({ id: item.turnId, message: 'Enter non-empty plain text.' });
+      setError({ id: item.turnId, message: t('Enter non-empty plain text.') });
       return;
     }
     if (trimmed === item.text) {
@@ -144,12 +146,14 @@ export function QueuedStrip({
   return (
     <SurfacePresence>
       {items.length > 0 ? (
-        <section key="send-queue" className="web-send-queue" aria-label="Send queue">
+        <section key="send-queue" className="web-send-queue" aria-label={t('Send queue')}>
           <div className="web-send-queue-clip">
             <div className="web-send-queue-body">
               <div className="web-send-queue-head">
                 <span role="status">
-                  {items.length} queued{paused ? ' · paused until you send again' : ''}
+                  {paused
+                    ? t('{count} queued · paused until you send again', { count: items.length })
+                    : t('{count} queued', { count: items.length })}
                 </span>
                 {paused && !busy && onResume && (
                   <button
@@ -158,7 +162,7 @@ export function QueuedStrip({
                     disabled={disabled || resuming}
                     onClick={() => void triggerResume()}
                   >
-                    {resuming ? 'Sending…' : 'Send queued'}
+                    {resuming ? t('Sending…') : t('Send queued')}
                   </button>
                 )}
               </div>
@@ -171,15 +175,15 @@ export function QueuedStrip({
                   const canPromote = (!busy || !item.hasAttachments) && !locked && Boolean(onInsert);
                   const promoteTitle = busy
                     ? (item.hasAttachments
-                      ? 'Queued messages with attachments cannot be inserted mid-turn'
-                      : 'Insert at the next safe boundary (like Ctrl+Enter)')
-                    : 'Send this queued message now';
+                      ? t('Queued messages with attachments cannot be inserted mid-turn')
+                      : t('Insert at the next safe boundary (like Ctrl+Enter)'))
+                    : t('Send this queued message now');
                   const promoteLabel = busy
-                    ? (itemPending === 'insert' ? 'Inserting…' : 'Insert now')
-                    : (itemPending === 'insert' ? 'Sending…' : 'Send now');
+                    ? (itemPending === 'insert' ? t('Inserting…') : t('Insert now'))
+                    : (itemPending === 'insert' ? t('Sending…') : t('Send now'));
                   const promoteAria = busy
-                    ? `Insert queued message ${index + 1} now`
-                    : `Send queued message ${index + 1} now`;
+                    ? t('Insert queued message {index} now', { index: index + 1 })
+                    : t('Send queued message {index} now', { index: index + 1 });
                   return (
                     <li
                       key={item.turnId}
@@ -199,7 +203,7 @@ export function QueuedStrip({
                                     rows={2}
                                     value={draft}
                                     disabled={locked}
-                                    aria-label={`Edit queued message ${index + 1}`}
+                                    aria-label={t('Edit queued message {index}', { index: index + 1 })}
                                     onChange={(event) => setDraft(event.target.value)}
                                     onKeyDown={(event) => {
                                       if (event.key === 'Escape') {
@@ -214,14 +218,14 @@ export function QueuedStrip({
                                   <div className="queued-editor-actions">
                                     <button type="button" className="queued-save" disabled={locked || !draft.trim()}
                                       onClick={() => void saveEdit(item)}>
-                                      {itemPending === 'save' ? 'Saving…' : 'Save'}
+                                      {itemPending === 'save' ? t('Saving…') : t('Save')}
                                     </button>
-                                    <button type="button" disabled={locked} onClick={cancelEdit}>Cancel</button>
+                                    <button type="button" disabled={locked} onClick={cancelEdit}>{t('Cancel')}</button>
                                   </div>
                                 </div>
                               ) : (
-                                <span className="queued-text" title={item.text || (item.hasAttachments ? 'Attachment' : '')}>
-                                  {item.text || (item.hasAttachments ? 'Attachment' : '')}
+                                <span className="queued-text" title={item.text || (item.hasAttachments ? t('Attachment') : '')}>
+                                  {item.text || (item.hasAttachments ? t('Attachment') : '')}
                                 </span>
                               )}
                               {itemError && <div className="queued-error" role="alert">{itemError}</div>}
@@ -245,18 +249,18 @@ export function QueuedStrip({
                                     type="button"
                                     className="queued-action"
                                     disabled={locked}
-                                    aria-label={`Edit queued message ${index + 1}`}
+                                    aria-label={t('Edit queued message {index}', { index: index + 1 })}
                                     onClick={() => beginEdit(item)}
                                   >
-                                    Edit
+                                    {t('Edit')}
                                   </button>
                                 )}
                                 <button
                                   type="button"
                                   className="queued-action queued-remove"
                                   disabled={locked}
-                                  aria-label={`Remove queued message ${index + 1}`}
-                                  title="Remove from queue"
+                                  aria-label={t('Remove queued message {index}', { index: index + 1 })}
+                                  title={t('Remove from queue')}
                                   onClick={() => void triggerRemove(item)}
                                 >
                                   {itemPending === 'remove' ? '…' : '×'}

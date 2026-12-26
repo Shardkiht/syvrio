@@ -1,4 +1,5 @@
 import { describeError } from '../../shared/errors';
+import { useT } from '../../shared/i18n';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject, type KeyboardEvent } from 'react';
 import { canOpenDuringSelection, isCommandLine, suggestionsFor, type Suggestion } from '../commands/commands';
 import { isComposing } from '../../shared/shortcuts';
@@ -80,6 +81,7 @@ export const Composer = memo(function Composer({
   onOpenMoreModels?: () => void;
   onSettingsChanged?: () => void;
 }) {
+  const t = useT();
   const [value, setValue] = useState(() => drafts?.get(sessionId)?.text ?? '');
   const [files, setFiles] = useState<File[]>(() => drafts?.get(sessionId)?.files ?? []);
   const currentFiles = useRef(files);
@@ -172,7 +174,7 @@ export const Composer = memo(function Composer({
   const addFiles = async (selection: File[]) => {
     if (deferredSend.current || !selection.length) return;
     if (!attachmentPolicy) {
-      setFileError('Connect to the backend before attaching files.');
+      setFileError(t('Connect to the backend before attaching files.'));
       return;
     }
     pendingSelections.current.push(selection);
@@ -208,7 +210,7 @@ export const Composer = memo(function Composer({
     if (isCommandLine(text)) {
       const matches = suggestionsFor(text, catalog);
       if (text === '/' || (matches.length && !matches.some(row => row.key === text.slice(1).toLowerCase()))) {
-        setCommandHint('Complete the command before sending.');
+        setCommandHint(t('Complete the command before sending.'));
         return;
       }
     }
@@ -243,7 +245,7 @@ export const Composer = memo(function Composer({
   const insert = async () => {
     if (checkingSelection || comparingFiles.current) return;
     if (files.length) {
-      setFileError('Press Enter to send these attachments with the next message.');
+      setFileError(t('Press Enter to send these attachments with the next message.'));
       return;
     }
     const text = value.trim();
@@ -319,11 +321,11 @@ export const Composer = memo(function Composer({
           : checkingSelection)
         : (checkingSelection && !canOpenDuringSelection(value) && (!onSendAfterSelection || commandDraft))));
   const primaryLabel = showStop
-    ? (stopping ? 'Stopping' : 'Stop')
-    : (busy ? (commandDraft ? 'Run' : 'Queue message') : 'Send');
+    ? (stopping ? t('Stopping') : t('Stop'))
+    : (busy ? (commandDraft ? t('Run') : t('Queue message')) : t('Send'));
   const primaryTitle = showStop
-    ? (stopping ? 'Stop request in flight' : 'Stop generating')
-    : (busy ? (commandDraft ? 'Run command' : 'Send after the current reply (Enter)') : 'Send');
+    ? (stopping ? t('Stop request in flight') : t('Stop generating'))
+    : (busy ? (commandDraft ? t('Run command') : t('Send after the current reply (Enter)')) : t('Send'));
 
   return (
     <div className="composer" onPaste={event => {
@@ -344,7 +346,7 @@ export const Composer = memo(function Composer({
         onResume={onResumeQueued}
       />
       {files.length > 0 && (
-        <ul className="attachment-list" aria-label="Attachments">
+        <ul className="attachment-list" aria-label={t('Attachments')}>
           {files.map((file, index) => {
             const imageFile = isPreviewableImageFile(file);
             const extension = file.name.match(/^.+(\.[a-z0-9]{1,10})$/i)?.[1] ?? '';
@@ -362,7 +364,7 @@ export const Composer = memo(function Composer({
                   </span>
                 )}
                 <button type="button" className="attachment-remove" disabled={waitingToSend || checkingFiles}
-                  aria-label={`Remove ${file.name}`}
+                  aria-label={t('Remove {name}', { name: file.name })}
                   onClick={() => setFiles(current => current.filter((_, position) => position !== index))}>
                   <span aria-hidden="true">×</span>
                 </button>
@@ -380,7 +382,7 @@ export const Composer = memo(function Composer({
             suggestions={suggestions} index={index} onPick={applyCompletion} />}
         </SurfacePresence>
         <div className="composer-card">
-          <input ref={picker} type="file" multiple hidden disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label="Select attachments"
+          <input ref={picker} type="file" multiple hidden disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label={t('Select attachments')}
             accept={attachmentPolicy?.extensions.join(',')}
             onChange={event => {
               const selection = Array.from(event.target.files ?? []);
@@ -392,9 +394,9 @@ export const Composer = memo(function Composer({
             value={value}
             readOnly={waitingToSend}
             rows={2}
-            aria-label="Message"
+            aria-label={t('Message')}
             data-testid="composer-input"
-            placeholder="Message Syvrio"
+            placeholder={t('Message Syvrio')}
             onChange={(event) => {
               setValue(event.target.value);
               setCommandHint('');
@@ -407,7 +409,7 @@ export const Composer = memo(function Composer({
           <div className="composer-bar">
             <div className="composer-left">
               <button type="button" className="icon-button composer-attach"
-                disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label="Attach files" title="Attach files" onClick={openFiles ?? (() => picker.current?.click())}>
+                disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label={t('Attach files')} title={t('Attach files')} onClick={openFiles ?? (() => picker.current?.click())}>
                 <PlusIcon size={18} />
               </button>
               {health && (
@@ -431,7 +433,7 @@ export const Composer = memo(function Composer({
           </div>
         </div>
       </div>
-      <div className="composer-hint">{waitingToSend ? 'Waiting to send…' : 'Enter to send or queue · Ctrl+Enter to insert'}</div>
+      <div className="composer-hint">{waitingToSend ? t('Waiting to send…') : t('Enter to send or queue · Ctrl+Enter to insert')}</div>
     </div>
   );
 });

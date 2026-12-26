@@ -82,7 +82,7 @@ export const Sidebar = memo(function Sidebar({
             <ChatSearchField search={search} />
           </div>
           <button type="button" className="icon-button sidebar-search-toggle" ref={search.trigger}
-            aria-label="Search chats" title={search.expanded ? 'Close search' : 'Search chats'}
+            aria-label={t('Search chats')} title={search.expanded ? t('Close search') : t('Search chats')}
             aria-controls="sidebar-chat-search-field" aria-expanded={search.expanded} onClick={search.toggle}>
             <SearchIcon size={20} />
           </button>
@@ -90,16 +90,16 @@ export const Sidebar = memo(function Sidebar({
             type="button"
             className="icon-button sidebar-close"
             onClick={onClose}
-            aria-label="Close sessions"
-            title="Hide sidebar (Ctrl+B)"
+            aria-label={t('Close sessions')}
+            title={t('Hide sidebar (Ctrl+B)')}
           >
             <PanelIcon size={20} />
           </button>
         </div>
 
-        <button type="button" className="new-chat" onMouseDown={keepComposerFocus} onClick={onNew} title="New chat (Alt+N)">
+        <button type="button" className="new-chat" onMouseDown={keepComposerFocus} onClick={onNew} title={t('New chat (Alt+N)')}>
           <PlusIcon size={24} className="new-chat-icon" />
-          <span className="new-chat-label">New chat</span>
+          <span className="new-chat-label">{t('New chat')}</span>
           <span className="new-chat-hint" aria-hidden="true">/new</span>
         </button>
 
@@ -114,10 +114,10 @@ export const Sidebar = memo(function Sidebar({
                 <button type="button" className="icon-button" aria-label={t('Dismiss')} onClick={() => setExportError('')}>×</button>
               </div>
             )}
-            {sessions.length === 0 && <div className="empty">No conversations yet</div>}
+            {sessions.length === 0 && <div className="empty">{t('No conversations yet')}</div>}
             {groupSessions(sessions).map((group) => (
-              <section className="session-group" key={group.key} aria-label={group.label}>
-                <div className="sidebar-section">{group.label}</div>
+              <section className="session-group" key={group.key} aria-label={t(group.label)}>
+                <div className="sidebar-section">{t(group.label)}</div>
                 {group.rows.map((session) => (
                   <div
                     key={session.id}
@@ -130,10 +130,10 @@ export const Sidebar = memo(function Sidebar({
                       onClick={() => onSelect(session.id)}
                       data-testid={`session-${session.id}`}
                       aria-current={session.id === currentId ? 'page' : undefined}
-                      title={`${previewTitle(session)} · ${session.messages} messages`}
+                      title={t('{title} · {count} messages', { title: previewTitle(session), count: session.messages })}
                     >
                       {session.id !== currentId && replyingSessionIds.has(session.id) && (
-                        <span className="session-reply-dot" role="img" aria-label="Generating a reply" title="Generating a reply" />
+                        <span className="session-reply-dot" role="img" aria-label={t('Generating a reply')} title={t('Generating a reply')} />
                       )}
                       <span className="session-title">{previewTitle(session)}</span>
                     </button>
@@ -144,9 +144,9 @@ export const Sidebar = memo(function Sidebar({
                           className={`session-pin${session.pinned_at ? ' is-pinned' : ''}`}
                           onMouseDown={keepComposerFocus}
                           onClick={() => onPin(session)}
-                          aria-label={session.pinned_at ? `Unpin ${session.title}` : `Pin ${session.title}`}
+                          aria-label={session.pinned_at ? t('Unpin {title}', { title: session.title }) : t('Pin {title}', { title: session.title })}
                           aria-pressed={Boolean(session.pinned_at)}
-                          title={session.pinned_at ? 'Unpin' : 'Pin to top'}
+                          title={session.pinned_at ? t('Unpin') : t('Pin to top')}
                           data-testid={`pin-${session.id}`}
                         >
                           <PinIcon size={14} filled={Boolean(session.pinned_at)} />
@@ -169,8 +169,8 @@ export const Sidebar = memo(function Sidebar({
                         className="session-delete"
                         aria-haspopup="dialog"
                         onClick={event => onArchive(session, event.currentTarget)}
-                        aria-label={`Archive ${session.title}`}
-                        title="Move to Archive"
+                        aria-label={t('Archive {title}', { title: session.title })}
+                        title={t('Move to Archive')}
                         data-testid={`archive-${session.id}`}
                       >
                         <ArchiveIcon size={15} />
@@ -190,14 +190,14 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-background"
-                  aria-label="Background tasks"
+                  aria-label={t('Background tasks')}
                   onClick={() => {
                     onClose();
                     onOpenBackground();
                   }}
                 >
                   <BellIcon size={16} />
-                  <span>Tasks</span>
+                  <span>{t('Tasks')}</span>
                   {backgroundTone && (
                     <span className={`sidebar-action-dot is-${backgroundTone}`} aria-hidden="true" />
                   )}
@@ -208,14 +208,14 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-documents"
-                  aria-label="Documents"
+                  aria-label={t('Documents')}
                   onClick={() => {
                     onClose();
                     onOpenDocuments();
                   }}
                 >
                   <FileIcon size={16} />
-                  <span>Docs</span>
+                  <span>{t('Docs')}</span>
                 </button>
               )}
               {onOpenCommands && (
@@ -223,14 +223,14 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-commands"
-                  aria-label="Commands"
+                  aria-label={t('Commands')}
                   onClick={() => {
                     onClose();
                     onOpenCommands();
                   }}
                 >
                   <CommandsIcon size={16} />
-                  <span>Commands</span>
+                  <span>{t('Commands')}</span>
                 </button>
               )}
               {onOpenSettings && (
@@ -238,14 +238,14 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-settings"
-                  aria-label="Settings"
+                  aria-label={t('Settings')}
                   onClick={() => {
                     onClose();
                     onOpenSettings();
                   }}
                 >
                   <SettingsIcon size={16} />
-                  <span>Settings</span>
+                  <span>{t('Settings')}</span>
                 </button>
               )}
               {onOpenPending && (
@@ -253,14 +253,14 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   className="archive-link"
                   data-testid="sidebar-pending"
-                  aria-label="Inbox"
+                  aria-label={t('Inbox')}
                   onClick={() => {
                     onClose();
                     onOpenPending();
                   }}
                 >
                   <InboxIcon size={16} />
-                  <span>Inbox</span>
+                  <span>{t('Inbox')}</span>
                   {pendingCount > 0 && (
                     <span className="sidebar-action-badge" aria-hidden="true">
                       {pendingCount > 99 ? '99+' : pendingCount}
@@ -270,7 +270,7 @@ export const Sidebar = memo(function Sidebar({
               )}
             </div>
           )}
-          <button type="button" className="archive-link" aria-label="Archive" onClick={onOpenArchive}><ArchiveIcon size={16} /><span>Archive</span></button>
+          <button type="button" className="archive-link" aria-label={t('Archive')} onClick={onOpenArchive}><ArchiveIcon size={16} /><span>{t('Archive')}</span></button>
         </div>
       </ResizableSidebar>
     </>
