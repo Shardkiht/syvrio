@@ -1,7 +1,7 @@
 /* Markdown 正文与思考、工具调用、摘要的折叠布局。 */
 /* Markdown 正文 */
 
-.markdown { overflow-wrap: anywhere; }
+.markdown { min-width: 0; overflow-wrap: anywhere; }
 .markdown p { margin: 0 0 var(--space-5); }
 .markdown p:last-child { margin-bottom: 0; }
 .markdown h1, .markdown h2, .markdown h3 { margin: 18px 0 var(--space-3); line-height: var(--leading-tight); }
@@ -20,6 +20,20 @@
   padding: var(--space-0) var(--space-2);
   border-radius: 4px;
   font-size: .9em;
+}
+/* 兜底约束裸 <pre>（如只读文档或异常节点），避免单行内容冲出正文列。 */
+.markdown pre {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-5);
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  font-size: var(--text-base);
+  line-height: var(--leading-snug);
 }
 .markdown .table-wrap {
   max-width: 100%;
@@ -84,8 +98,17 @@
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   font-size: var(--text-base);
   line-height: var(--leading-snug);
+}
+
+/* 无语言标注或纯文本/提示词代码块在卡片内自动换行，避免长英文句需要横向拖动。 */
+.code-block-wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* 思考、工具调用与摘要的折叠布局 */
