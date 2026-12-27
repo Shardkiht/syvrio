@@ -444,7 +444,7 @@
 .context-custom-controls button:enabled:hover { border-color: var(--border-strong); }
 .context-custom-controls button:disabled { opacity: .48; }
 
-.settings-hint { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-snug); }
+.settings-hint { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-snug); overflow-wrap: anywhere; }
 .settings-hint strong { color: var(--text); }
 
 .settings-appearance-language {
@@ -905,7 +905,6 @@
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
-  font-family: var(--font-mono);
 }
 .shortcut-status { display: block; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--muted); }
 @media (max-width: 767px) {
@@ -934,6 +933,7 @@
 }
 .provider-row { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-4) var(--space-4); }
 .provider-head { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-base); }
+.provider-head > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .provider-state { color: var(--muted); flex: 0 0 auto; }
 .provider-endpoint {
   color: var(--muted); font-size: var(--text-xs);
@@ -979,7 +979,7 @@
   background: var(--panel-2);
   color: var(--text);
 }
-.provider-error { color: var(--danger); font-size: var(--text-sm); }
+.provider-error { color: var(--danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 .panel-options { display: flex; flex-direction: column; gap: var(--space-2); overflow-y: auto; }
 
@@ -991,6 +991,7 @@
   color: var(--text);
   text-align: left;
   font-size: var(--text-base);
+  overflow-wrap: anywhere;
 }
 
 .panel-options button:hover { border-color: var(--accent); }
@@ -1015,7 +1016,7 @@
 }
 .review-load-error button:enabled:hover,
 .candidate-evidence [role="alert"] button:enabled:hover { border-color: var(--border-strong); }
-.pending-meta { color: var(--muted); font-size: var(--text-sm); }
+.pending-meta { color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .review-search {
   display: flex;
   flex: none;

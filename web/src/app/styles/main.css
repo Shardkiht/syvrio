@@ -198,7 +198,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-5);
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
   /* 顶栏悬浮后，错误提示让出顶栏高度，避免被图标遮挡。 */
   margin-block-start: var(--topbar-height);
   padding: var(--space-4) 18px;
@@ -206,6 +207,12 @@
   border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
   color: var(--danger);
   font-size: var(--text-base);
+}
+
+.error-banner > span:first-child {
+  flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .error-banner button {
@@ -216,6 +223,7 @@
 }
 
 .error-banner-actions {
+  flex: none;
   display: flex;
   gap: var(--space-6);
 }
@@ -707,5 +715,5 @@ a.message-file-link:hover {
   overflow-wrap: anywhere;
 }
 
-.stopped { color: var(--danger); font-size: var(--text-base); padding-top: var(--space-2); }
+.stopped { color: var(--danger); font-size: var(--text-base); padding-top: var(--space-2); overflow-wrap: anywhere; }
 
