@@ -491,7 +491,7 @@
 .markdown h1 { font-size: var(--text-2xl); }
 .markdown h2 { font-size: var(--text-xl); }
 .markdown h3 { font-size: var(--text-lg); }
-.markdown code, .code-block pre, .code-head { font-family: var(--font-mono); }
+.markdown code, .code-block pre, .code-head > span { font-family: var(--font-mono); }
 .code-block { background: var(--code-bg); }
 .code-head { background: var(--panel-2); }
 

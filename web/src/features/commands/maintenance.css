@@ -69,7 +69,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
 }
-.maintenance-summary { margin: 0; font-size: var(--text-base); color: var(--text); }
+.maintenance-summary { margin: 0; font-size: var(--text-base); color: var(--text); overflow-wrap: anywhere; }
 .maintenance-status-card[data-state='failed'] .maintenance-summary { color: var(--danger); }
 .maintenance-retry {
   border-color: var(--accent) !important;

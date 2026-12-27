@@ -515,6 +515,7 @@
 .composer-model-popover button {
   inline-size: max-content;
   min-inline-size: 100%;
+  max-inline-size: 100%;
   min-block-size: 32px;
   padding: var(--space-1) var(--space-4);
 }
@@ -544,8 +545,9 @@
   color: var(--accent);
 }
 .composer-model-popover .composer-popover-label {
-  overflow: visible;
-  text-overflow: clip;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .composer-model-group + .composer-model-group {

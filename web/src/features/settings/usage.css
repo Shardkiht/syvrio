@@ -122,13 +122,16 @@
   letter-spacing: var(--tracking-tight);
 }
 .usage-table-wrap {
-  overflow: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
 }
 .usage-table {
   width: 100%;
+  min-width: 460px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-base);
