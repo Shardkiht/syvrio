@@ -1,4 +1,4 @@
-import { memo, createContext, useContext, useState } from 'react';
+import { isValidElement, memo, createContext, useContext, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
@@ -45,6 +45,23 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+const WRAPPED_CODE_LANGUAGES = new Set(['', 'text', 'txt', 'plaintext', 'plain', 'prompt', 'markdown', 'md']);
+
+function extractCodeBlock(children: ReactNode): { language: string; content: string } | null {
+  const child = Array.isArray(children) && children.length === 1 ? children[0] : children;
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(child) || child.type !== 'code') {
+    return null;
+  }
+  const language = /language-([\w+-]+)/.exec(child.props.className || '')?.[1] || '';
+  const raw = child.props.children;
+  const text = typeof raw === 'string'
+    ? raw
+    : Array.isArray(raw)
+      ? raw.map((part) => (typeof part === 'string' ? part : String(part ?? ''))).join('')
+      : String(raw ?? '');
+  return { language, content: text.replace(/\n$/, '') };
+}
+
 function CodeBlock({ language, content }: { language: string; content: string }) {
   const t = useT();
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -54,8 +71,9 @@ function CodeBlock({ language, content }: { language: string; content: string })
     setTimeout(() => setStatus('idle'), 1500);
   };
   const label = status === 'copied' ? t('Copied') : status === 'failed' ? t('Copy failed') : t('Copy');
+  const wrap = WRAPPED_CODE_LANGUAGES.has(language.toLowerCase());
   return (
-    <div className="code-block">
+    <div className={wrap ? 'code-block code-block-wrap' : 'code-block'}>
       <div className="code-head">
         <span>{language || 'text'}</span>
         <button type="button" onClick={() => void copy()} aria-label={status === 'copied' ? t('Copied code') : t('Copy code')}>
@@ -77,31 +95,38 @@ const readingReferences: Components = {
   },
 };
 
-const componentsFor = (reading: boolean): Components => ({
-  ...(reading ? readingReferences : chatReferences),
-  code({ className, children }) {
-    if (reading) return <code className={className}>{children}</code>;
-    const language = /language-([\w+-]+)/.exec(className || '')?.[1] || '';
-    const content = String(children).replace(/\n$/, '');
-    const block = Boolean(language) || content.includes('\n');
-    if (!block) return <code className={className}>{children}</code>;
-    return <CodeBlock language={language} content={content} />;
+const sharedTable: Components['table'] = ({ children }) => (
+  <div className="table-wrap">
+    <table>{children}</table>
+  </div>
+);
+
+const chatComponents: Components = {
+  ...chatReferences,
+  // 覆写 pre 而不是 code，确保无语言单行代码块也走 CodeBlock，且避免 <pre><div class="code-block"> 嵌套。
+  pre({ children }) {
+    const block = extractCodeBlock(children);
+    if (!block) return <pre>{children}</pre>;
+    return <CodeBlock language={block.language} content={block.content} />;
   },
-  table({ children }) {
-    return (
-      <div className="table-wrap">
-        <table>{children}</table>
-      </div>
-    );
-  },
-});
+  table: sharedTable,
+};
+
+const readingComponents: Components = {
+  ...readingReferences,
+  table: sharedTable,
+};
 
 /** react-markdown 不渲染原始 HTML，rehype-sanitize 提供额外过滤。 */
 export const MarkdownBody = memo(function MarkdownBody(
   { text, reading = false }: { text: string; reading?: boolean },
 ) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]} components={componentsFor(reading)}>
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      rehypePlugins={[rehypeSanitize]}
+      components={reading ? readingComponents : chatComponents}
+    >
       {text}
     </ReactMarkdown>
   );

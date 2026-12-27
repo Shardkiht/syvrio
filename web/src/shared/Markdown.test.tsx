@@ -75,4 +75,49 @@ describe('Markdown', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(container.innerHTML).not.toContain('onerror');
   });
+
+  it('renders single-line unlabelled and indented code blocks as wrapped CodeBlock cards without outer pre nesting', () => {
+    const fenced = '```\nPull each item aside cleanly in a single very long line.\n```';
+    const { container, rerender } = render(<Markdown text={fenced} />);
+    const block = container.querySelector('.code-block');
+    expect(block).not.toBeNull();
+    expect(block?.classList.contains('code-block-wrap')).toBe(true);
+    expect(block?.parentElement?.tagName).not.toBe('PRE');
+    expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
+
+    rerender(<Markdown text={'    indented single line prompt without fence'} />);
+    const indented = container.querySelector('.code-block');
+    expect(indented).not.toBeNull();
+    expect(indented?.classList.contains('code-block-wrap')).toBe(true);
+    expect(indented?.parentElement?.tagName).not.toBe('PRE');
+  });
+
+  it('keeps source code blocks scrollable, wraps text/prompt/markdown blocks, and leaves inline code and reading mode intact', () => {
+    const text = [
+      'Inline `code()` here.',
+      '',
+      '```python',
+      'print("hello")',
+      '```',
+      '',
+      '```prompt',
+      'A very long prompt line.',
+      '```',
+      '',
+      '```markdown',
+      'A very long markdown prompt line.',
+      '```',
+    ].join('\n');
+    const { container, rerender } = render(<Markdown text={text} />);
+    expect(container.querySelector('p > code')?.textContent).toBe('code()');
+    const blocks = container.querySelectorAll('.code-block');
+    expect(blocks).toHaveLength(3);
+    expect(blocks[0].classList.contains('code-block-wrap')).toBe(false);
+    expect(blocks[1].classList.contains('code-block-wrap')).toBe(true);
+    expect(blocks[2].classList.contains('code-block-wrap')).toBe(true);
+
+    rerender(<Markdown text={'```\nread-only block\n```'} reading />);
+    expect(container.querySelector('.code-block')).toBeNull();
+    expect(container.querySelector('.markdown > pre > code')?.textContent).toBe('read-only block\n');
+  });
 });
