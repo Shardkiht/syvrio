@@ -18,6 +18,8 @@ export type Delivery = {
   inserting?: boolean;
   /** 停止生成后正在平滑回落到下方排队条的过渡态。 */
   returning?: boolean;
+  /** 发送时回合仍忙或队列暂停：先直接显示在排队条，等待服务器确认。 */
+  optimisticQueue?: boolean;
 };
 
 const key = 'syvrio.outbox.v1';
@@ -136,9 +138,11 @@ export function useDeliveries(
     return () => window.removeEventListener('online', resume);
   }, [currentSession, retry]);
 
-  const send = useCallback((sessionId: string | null, text: string, files: readonly File[], schedule = immediately) => {
+  const send = useCallback((sessionId: string | null, text: string, files: readonly File[], schedule = immediately,
+    options?: { optimisticQueue?: boolean }) => {
     const id = newRequestId();
     return deliver({ id, sessionId, text, files,
+      optimisticQueue: options?.optimisticQueue,
       attachments: files.map((file, i) => ({ id: String(i), name: file.name, media_type: file.type })) }, true, schedule);
   }, [deliver]);
   return { items, send, retry, discard };

@@ -5,8 +5,16 @@ import { SurfacePresence } from '../../shared/SurfacePresence';
 
 export interface QueuedMessage {
   turnId: number;
+  /** 稳定键：乐观排队项与服务器确认项共用同一提交 ID，避免入场动画重播。 */
+  clientKey?: string;
+  /** 已提交但服务器尚未分配 turnId 的乐观排队项，操作暂时锁定。 */
+  pending?: boolean;
   text: string;
   hasAttachments?: boolean;
+}
+
+function keyOf(item: QueuedMessage): string {
+  return item.clientKey ?? String(item.turnId);
 }
 
 interface QueuedStripProps {
@@ -39,17 +47,18 @@ export function QueuedStrip({
   const [error, setError] = useState<{ id: number; message: string } | null>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   // 仅在队列已展开后追加的新项才播放单行撑开动画；0→N 首次展开由外层统一过渡，避免双重挤压。
-  const seenIdsRef = useRef<Set<number>>(new Set());
+  const seenIdsRef = useRef<Set<string>>(new Set());
   const wasOpenRef = useRef(false);
-  const enteringIds = new Set<number>();
+  const enteringIds = new Set<string>();
   if (wasOpenRef.current) {
     for (const item of items) {
-      if (!seenIdsRef.current.has(item.turnId)) enteringIds.add(item.turnId);
+      const itemKey = keyOf(item);
+      if (!seenIdsRef.current.has(itemKey)) enteringIds.add(itemKey);
     }
   }
   useEffect(() => {
     wasOpenRef.current = items.length > 0;
-    seenIdsRef.current = new Set(items.map((item) => item.turnId));
+    seenIdsRef.current = new Set(items.map(keyOf));
   }, [items]);
 
   useEffect(() => {
@@ -168,9 +177,10 @@ export function QueuedStrip({
               </div>
               <ol>
                 {items.map((item, index) => {
+                  const itemKey = keyOf(item);
                   const isEditing = editingId === item.turnId;
                   const itemPending = pending?.id === item.turnId ? pending.action : null;
-                  const locked = disabled || resuming || itemPending !== null;
+                  const locked = disabled || resuming || itemPending !== null || Boolean(item.pending);
                   const itemError = error?.id === item.turnId ? error.message : null;
                   const canPromote = (!busy || !item.hasAttachments) && !locked && Boolean(onInsert);
                   const promoteTitle = busy
@@ -186,9 +196,10 @@ export function QueuedStrip({
                     : t('Send queued message {index} now', { index: index + 1 });
                   return (
                     <li
-                      key={item.turnId}
+                      key={itemKey}
                       className="queued-slot"
-                      data-entering={enteringIds.has(item.turnId) ? 'true' : undefined}
+                      data-entering={enteringIds.has(itemKey) ? 'true' : undefined}
+                      data-pending={item.pending ? 'true' : undefined}
                       data-testid={`queued-item-${index + 1}`}
                     >
                       <div className="queued-slot-clip">
