@@ -144,13 +144,17 @@ class Maintenance:
                 return self._resume(job)
             return self._queue(db, job["cursor"])
 
-    def reschedule(self, now: float | None = None) -> None:
-        """修改自动维护开关或周期后，立即重算空闲/已完成状态的下一次扫描时间。"""
+    def reschedule(self, now: float | None = None, *, next_at: float | None = None) -> None:
+        """修改自动维护开关、周期或下次开始时间后，立即更新非运行中任务的下一次扫描时间。"""
         now = time.time() if now is None else now
+        target = float(next_at) if next_at is not None else now + self._interval()
+        allowed_states = (
+            {"idle", "completed", "failed"} if next_at is not None else {"idle", "completed"}
+        )
         with transaction(self.service.paths):
             job = self.status()
-            if job["state"] in {"idle", "completed"}:
-                save_job(self.key, {**job, "next_at": now + self._interval()})
+            if job["state"] in allowed_states:
+                save_job(self.key, {**job, "next_at": target})
 
     def due(self, now):
         job = self.status()

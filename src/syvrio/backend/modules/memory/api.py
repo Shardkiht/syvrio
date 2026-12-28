@@ -82,6 +82,7 @@ class BackgroundScheduleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool | None = None
     interval_hours: float | None = Field(default=None, gt=0, le=87600)
+    next_at: float | None = Field(default=None, gt=0, le=4_102_444_800)
 
 
 class SoulDocument(BaseModel):
@@ -387,7 +388,10 @@ def register_memory_routes(
     ):
         try:
             return background.update_schedule(
-                task, enabled=body.enabled, interval_hours=body.interval_hours
+                task,
+                enabled=body.enabled,
+                interval_hours=body.interval_hours,
+                next_at=body.next_at,
             )
         except ConfigError as exc:
             raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc

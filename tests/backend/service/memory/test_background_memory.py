@@ -635,6 +635,39 @@ def test_background_schedule_toggles_and_intervals_persist_and_gate_tasks(servic
     assert reloaded.distillation.enabled is False
 
 
+def test_background_schedule_supports_explicit_next_at_and_custom_interval(service):
+    from syvrio.backend.infra.config import load_config, write_config
+
+    entry = service.paths.config_file
+    assert entry is not None
+    write_config(entry, service.config)
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+
+    target_dream = 1_900_000_000.0
+    status = owner.update_schedule("dream", enabled=True, interval_hours=120, next_at=target_dream)
+    assert status["dream"]["enabled"] is True
+    assert status["dream"]["interval_hours"] == 120.0
+    assert status["dream"]["next_at"] == target_dream
+
+    # 仅调整下一次开始日期，不改动周期配置
+    updated_dream = 1_900_086_400.0
+    status = owner.update_schedule("dream", next_at=updated_dream)
+    assert status["dream"]["interval_hours"] == 120.0
+    assert status["dream"]["next_at"] == updated_dream
+
+    # Maintenance 同样支持显式指定 next_at 与自定义间隔（例如每 2 个月 = 1440 小时）
+    target_maint = 1_900_172_800.0
+    status = owner.update_schedule(
+        "maintenance", enabled=True, interval_hours=1440, next_at=target_maint
+    )
+    assert status["maintenance"]["interval_hours"] == 1440.0
+    assert status["maintenance"]["next_at"] == target_maint
+
+    reloaded = load_config(entry)
+    assert reloaded.chat.dream_auto_interval_hours == 120.0
+    assert reloaded.maintenance.interval_hours == 1440.0
+
+
 def test_background_ask_uses_readonly_web_search_to_verify_facts(service, monkeypatch):
     from types import SimpleNamespace
 
