@@ -16,8 +16,10 @@
   --panel: #ffffff;
   --panel-2: #f1f3f7;
   --panel-3: #e8ebf1;
-  --border: #e3e6ec;
-  --border-strong: #d2d7e0;
+  --border: #d5dae3;
+  --border-strong: #bcc4d2;
+  --divider: #c0c8d6;
+  --divider-width: 1.5px;
   --text: #0f1115;
   --muted: #626b7a;
   --accent: #3a56d4;
@@ -42,16 +44,17 @@
   /* 形状语言：单图标用圆（50%），图标+文字与角标用胶囊，纯文本与面板用上面的圆角矩形。 */
   --radius-full: 999px;
 
-  /* 字号标尺：界面文字只从这八档取值，不再出现 13.5px、12.5px 这类半档。
-     上下文用量表盘里的 8px / 10px / 12px 属于图形内标注，刻意保持在标尺之外。 */
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-base: 14px;
-  --text-md: 15px;
-  --text-lg: 16px;
-  --text-xl: 18px;
-  --text-2xl: 20px;
-  --text-3xl: 24px;
+  /* 字号标尺：基于根字号（默认 16px）的 rem 换算，中英文界面共用同一套标尺避免切语跳变，
+     同时将小字底线定在 0.8125rem（13px）兼顾汉字笔画密度与高密屏可读性；
+     上下文用量表盘里的 8px / 10px / 12px 属于固定尺寸图形内标注，刻意保持在标尺之外。 */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-md: 1rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.1875rem;
+  --text-2xl: 1.3125rem;
+  --text-3xl: 1.5rem;
 
   /* 行高标尺：标题收紧，密集控件居中，长文放松。 */
   --leading-none: 1;
@@ -93,18 +96,6 @@
   --spin-duration: 850ms;
 }
 
-/* 中文汉字笔画密度高于 Inter 拉丁字母，同像素下观感偏小；中文界面抬高小字号与正文档位。 */
-:root:lang(zh) {
-  --text-xs: 14px;
-  --text-sm: 15px;
-  --text-base: 15px;
-  --text-md: 16px;
-  --text-lg: 17px;
-  --text-xl: 19px;
-  --text-2xl: 21px;
-  --text-3xl: 25px;
-}
-
 :root[data-theme="dark"] {
   color-scheme: dark;
   --orb-glass-shade: color-mix(in srgb, var(--accent) 24%, transparent);
@@ -114,8 +105,9 @@
   --panel: #33373f;
   --panel-2: #3b4049;
   --panel-3: #474d59;
-  --border: #4c535f;
-  --border-strong: #697382;
+  --border: #555e6d;
+  --border-strong: #737e90;
+  --divider: #667184;
   --text: #eef0f5;
   --muted: #b8c0cd;
   --accent: #aabaff;

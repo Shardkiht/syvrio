@@ -97,7 +97,7 @@
 
 .search-metrics {
   display: flex; flex-direction: column; gap: var(--space-3);
-  padding-top: var(--space-4); border-top: 1px solid var(--border);
+  padding-top: var(--space-4); border-top: var(--divider-width) solid var(--divider);
 }
 .search-quota {
   display: flex; flex-direction: column; gap: var(--space-2);
@@ -168,7 +168,7 @@
   display: flex; align-items: center; gap: var(--space-4); margin-block: var(--space-2) var(--space-1);
   color: var(--muted); font-size: var(--text-sm); font-weight: 600; letter-spacing: var(--tracking-wide); text-transform: uppercase;
 }
-.search-route-divider::before, .search-route-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.search-route-divider::before, .search-route-divider::after { content: ""; flex: 1; border-top: var(--divider-width) solid var(--divider); }
 .search-route-name {
   flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0);
   font-weight: 600; line-height: var(--leading-tight);
@@ -179,7 +179,7 @@
 .search-grip { display: inline-flex; flex: none; color: var(--muted); cursor: grab; }
 .search-grip:active { cursor: grabbing; }
 .search-index {
-  flex: none; min-width: 26px; height: 26px; padding-inline: var(--space-2);
+  flex: none; min-width: 1.625rem; height: 1.625rem; padding-inline: var(--space-2);
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent);
   font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums;

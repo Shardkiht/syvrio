@@ -135,13 +135,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
+  min-width: 1.25rem;
+  height: 1.25rem;
   padding: 0 5px;
   border-radius: var(--radius-full);
   background: var(--panel-3);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
 }
@@ -245,7 +245,7 @@
 }
 
 .panel-error-detail {
-  color: var(--text-muted);
+  color: var(--muted);
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
@@ -267,7 +267,7 @@
 .panel-loading {
   display: grid;
   place-items: center;
-  color: var(--text-muted);
+  color: var(--muted);
   font-size: var(--text-base);
 }
 
@@ -455,7 +455,7 @@ a.message-file-link:hover {
   display: inline-block;
   color: var(--muted);
   opacity: .82;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   user-select: none;

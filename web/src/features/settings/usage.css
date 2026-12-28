@@ -14,7 +14,7 @@
 .usage-title-group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   min-width: 0;
 }
 .usage-hint {
@@ -131,20 +131,20 @@
 }
 .usage-table {
   width: 100%;
-  min-width: 460px;
+  min-width: 560px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-base);
 }
-.usage-col-name { width: 40%; }
-.usage-col-input { width: 15.5%; }
-.usage-col-output { width: 16.5%; }
-.usage-col-total { width: 15.5%; }
-.usage-col-requests { width: 12.5%; }
+.usage-col-name { width: 34%; }
+.usage-col-input { width: 17%; }
+.usage-col-output { width: 17.5%; }
+.usage-col-total { width: 17.5%; }
+.usage-col-requests { width: 14%; }
 .usage-table th,
 .usage-table td {
   padding: var(--space-5) var(--space-3);
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--divider-width) solid var(--divider);
   text-align: right;
   white-space: nowrap;
   line-height: var(--leading-snug);

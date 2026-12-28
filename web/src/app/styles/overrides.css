@@ -75,7 +75,7 @@
     .command-panel.pending-drawer { transform: translateX(100%); }
     .command-suggestions { transform: translateY(4px); }
   }
-  .settings-section, .provider-form, .fold-body {
+  .settings-section, .provider-form {
     animation: surface-fade-in var(--view-motion);
   }
 }
@@ -102,7 +102,7 @@
 .pending-drawer .pending-detail {
   min-height: 0;
   border: 0;
-  border-top: 1px solid var(--border);
+  border-top: var(--divider-width) solid var(--divider);
   padding: var(--space-5) 0 0;
 }
 .pending-drawer .pending-footer { flex: none; }
@@ -110,7 +110,7 @@
 @media (max-width: 620px) {
   .pending-body { grid-template-columns: minmax(0, 1fr); }
   .pending-list { max-height: min(26dvh, 180px); }
-  .pending-detail { border-inline-start: 0; border-top: 1px solid var(--border); padding: var(--space-3) 0 0; }
+  .pending-detail { border-inline-start: 0; border-top: var(--divider-width) solid var(--divider); padding: var(--space-3) 0 0; }
 }
 
 /* 移动端 */
@@ -165,6 +165,9 @@
     --chat-inset-end: max(10px, env(safe-area-inset-right));
   }
   .messages { --message-bottom-gap: var(--space-8); padding-top: var(--space-3); }
+  .main:not(.is-empty) .messages {
+    padding-block-start: calc(var(--topbar-height) + max(var(--space-3), env(safe-area-inset-top)) + var(--space-2));
+  }
   .composer { padding-bottom: max(var(--space-5), env(safe-area-inset-bottom)); }
   .composer-card { padding: var(--space-4) var(--space-5) var(--space-4); }
   /* 输入框使用 16 像素字号，防止 iOS Safari 聚焦时放大页面。 */
@@ -177,7 +180,7 @@
     padding: var(--space-1) var(--space-1) var(--space-4);
   }
   .composer-bar { gap: var(--space-3); padding: var(--space-0) 0 0; }
-  .composer-left, .composer-controls { gap: var(--space-2); }
+  .composer-left, .composer-controls { gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
   .composer-actions { --composer-control-size: 32px; gap: var(--space-3); }
   .composer .composer-attach {
     width: 30px;
@@ -188,9 +191,13 @@
   }
   .composer .composer-attach svg { width: 19px; height: 19px; }
   .composer :is(.send, .stop) { min-width: 32px; min-height: 32px; }
+  .composer-picker:first-child {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
   .composer-chip {
-    height: 30px;
-    max-width: min(100%, 156px, 44vw);
+    min-height: 1.875rem;
+    max-width: min(100%, 220px);
     padding: 0 var(--space-4);
     border: 1px solid var(--border);
     background: var(--panel-2);
@@ -212,6 +219,7 @@
   .fold-summary, .fold-row { min-height: 32px; padding: var(--space-2) var(--space-5); font-size: var(--text-base); }
   .fold-hint { display: none; }
   .fold-body { max-height: 46vh; max-height: 46dvh; }
+  .tool-fold .fold-body { max-height: 52vh; max-height: 52dvh; }
   /* 手机首页自顶向下自然排布（纯 Flexbox，无 JS 变量与阈值切换）：
      顶栏安全内边距放在 .messages 内部，避免扣减 .thread 的 cqh 误触发超矮屏规则；
      .messages 用 max-height 把输入框定在屏幕偏中上的顺手位置，键盘未顶到时 logo 与输入框 0px 位移，
@@ -239,6 +247,7 @@
     gap: var(--space-1);
     padding: max(var(--space-3), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
       var(--space-3) max(var(--space-4), env(safe-area-inset-left));
+    background: linear-gradient(to bottom, var(--bg) 0%, color-mix(in srgb, var(--bg) 88%, transparent) 68%, transparent 100%);
   }
   /* 同步放大触控区域及其图标。 */
   .icon-button { width: 38px; height: 38px; }
@@ -275,7 +284,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-1);
     padding-top: var(--space-3);
-    border-top: 1px solid var(--border);
+    border-top: var(--divider-width) solid var(--divider);
   }
   /* 展开内部 5 个动作，让它们与 Archive 一起成为网格项。 */
   .sidebar-mobile-actions { display: contents; }
@@ -305,7 +314,7 @@
     inset-inline-end: 1px;
     margin: 0;
     padding: 0 3px;
-    font-size: 9px;
+    font-size: 0.625rem;
     line-height: 1.4;
   }
   .sidebar-footer .sidebar-action-dot {
@@ -329,16 +338,26 @@
   .confirm-actions button { min-height: 38px; }
   .fixed-panel-overlay { padding-block: var(--overlay-top) var(--overlay-bottom); }
   .settings-head { padding: var(--space-1) var(--space-3) 0 var(--space-7); }
-  .settings-head .confirm-title { font-size: 22px; }
+  .settings-head .confirm-title { font-size: 1.375rem; }
   .settings-head .icon-button { width: 44px; height: 44px; }
-  .settings-nav { gap: 0 var(--space-0); padding: var(--space-0) var(--space-4) var(--space-2); }
-  .settings-nav button { min-height: 36px; padding: var(--space-0) var(--space-3); }
+  .settings-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: var(--space-1);
+    padding: var(--space-0) var(--space-4) var(--space-2);
+  }
+  .settings-nav::-webkit-scrollbar { display: none; }
+  .settings-nav button { flex: none; white-space: nowrap; min-height: 36px; padding: var(--space-0) var(--space-3); }
   .settings-content { padding: var(--space-7); }
   .model-toolbar .icon-button { width: 44px; height: 44px; }
   .model-toolbar .icon-button svg { width: 18px; height: 18px; }
   .model-choice, .setting-choice, .context-custom-controls input, .context-custom-controls button { min-height: 44px; }
   .model-group-items { grid-template-columns: minmax(0, 1fr); }
-  .settings-section { gap: var(--space-6); }
+  .settings-section, .settings-appearance-language { gap: var(--space-6); }
+  .settings-section > .settings-section-title + .settings-hint,
+  .settings-section > .settings-section-title + .shortcut-toolbar { margin-top: calc(var(--space-2) - var(--space-6)); }
   .settings-section-title { font-size: var(--text-xl); }
   .provider-buttons button, .provider-form button {
     min-height: 36px;

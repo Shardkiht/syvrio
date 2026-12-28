@@ -29,7 +29,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
+  border-top: var(--divider-width) solid var(--divider);
 }
 .maintenance-embedded .maintenance-card:first-child { padding-top: var(--space-2); }
 .maintenance-load-more { text-align: center; padding: var(--space-3) 0; margin: 0; }
@@ -106,13 +106,13 @@
   gap: var(--space-2) var(--space-4);
   margin: 0;
   padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+  border-top: var(--divider-width) solid var(--divider);
 }
 .maintenance-stats div { display: grid; gap: 2px; min-width: 0; }
 .maintenance-stats dt { font-size: var(--text-xs); color: var(--muted); }
 .maintenance-stats dd { margin: 0; font-size: var(--text-sm); color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .maintenance-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
-.maintenance-card { display: grid; gap: var(--space-4); padding: var(--space-6) var(--space-0); border-block-end: 1px solid var(--border); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 220px; }
+.maintenance-card { display: grid; gap: var(--space-4); padding: var(--space-6) var(--space-0); border-block-end: var(--divider-width) solid var(--divider); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 220px; }
 .maintenance-card:has(.confirm-popover) { content-visibility: visible; }
 .maintenance-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .maintenance-card h3, .maintenance-card p { margin: 0; }
