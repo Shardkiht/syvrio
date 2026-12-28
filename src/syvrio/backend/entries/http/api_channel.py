@@ -519,6 +519,7 @@ class APIChannel:
                     can_remove_key=option.can_remove_key,
                     current=option.current,
                     endpoint=settings.provider_endpoint(option.key),
+                    default_endpoint=settings.provider_default_endpoint(option.key),
                 )
                 for option in settings.provider_options()
             ]
@@ -530,7 +531,9 @@ class APIChannel:
         if not settings.supports_provider(provider):
             raise APIError(ErrorCode.UNKNOWN_PROVIDER, ErrorMessage.UNKNOWN_PROVIDER, 404)
         with (
-            self.scheduling.operation("provider", require_idle=body.action != "set_endpoint"),
+            self.scheduling.operation(
+                "provider", require_idle=body.action not in {"set_endpoint", "reset_endpoint"}
+            ),
             self.scheduling.settings_lock,
         ):
             if body.action == "remove_key":
@@ -543,6 +546,8 @@ class APIChannel:
                 result = settings.remove_provider_key(provider)
             elif body.action == "set_endpoint":
                 result = settings.set_provider_endpoint(provider, body.endpoint)
+            elif body.action == "reset_endpoint":
+                result = settings.reset_provider_endpoint(provider)
             elif body.action == "set_key":
                 result = settings.set_provider_key(provider, body.api_key)
             elif body.action == "update_key":

@@ -89,6 +89,10 @@ const card = (id: string) => within(screen.getByTestId('search-cards')).getByTes
 const fill = (progress: HTMLElement) => (progress.firstElementChild as HTMLElement).style.width;
 const bar = () => screen.getByTestId('search-unsaved');
 const isDisabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled;
+function confirmRoutingSave() {
+  const dialog = within(bar()).getByRole('alertdialog', { name: 'Save web search routing changes?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+}
 const clock = (seconds: number) => formatLocalTimestamp(new Date(seconds * 1000).toISOString());
 const selectedTab = () =>
   within(screen.getByRole('tablist')).getAllByRole('tab').find(tab => tab.getAttribute('aria-selected') === 'true')!.getAttribute('data-testid')!;
@@ -209,6 +213,7 @@ describe('search settings section', () => {
     fireEvent.click(within(row(scope, 'open_websearch')).getByRole('switch', { name: 'Disable open-websearch' }));
     save.mockResolvedValue(updateOf(settings({ search_providers: ['exa'], fetch_providers: ['exa'] })));
     fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    confirmRoutingSave();
     await waitFor(() => expect(save).toHaveBeenCalledWith({
       enabled: true, search_providers: ['exa'], fetch_providers: ['exa'],
     }));
@@ -228,6 +233,7 @@ describe('search settings section', () => {
       fetch_providers: ['open_websearch', 'exa', 'tavily'],
     })));
     fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    confirmRoutingSave();
     await waitFor(() => expect(save).toHaveBeenCalledWith({
       enabled: true,
       search_providers: ['open_websearch', 'exa', 'tavily', 'searxng'],
@@ -269,6 +275,7 @@ describe('search settings section', () => {
 
     save.mockResolvedValue(updateOf(settings({ enabled: false })));
     fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    confirmRoutingSave();
     await waitFor(() => expect(save).toHaveBeenCalledWith({
       enabled: false, search_providers: ['open_websearch', 'exa'], fetch_providers: ['open_websearch', 'exa'],
     }));
@@ -315,6 +322,9 @@ describe('search settings section', () => {
     const form = within(card('tavily')).getByTestId('search-key-form');
     fireEvent.change(form.querySelector('input')!, { target: { value: 'synthetic-tavily-value' } });
     fireEvent.submit(form);
+    expect(within(card('tavily')).getByRole('alertdialog', { name: 'Confirm update key for Tavily' })).toBeTruthy();
+    expect(api.setSearchProviderKey).not.toHaveBeenCalled();
+    fireEvent.click(within(within(card('tavily')).getByTestId('search-update-key')).getByRole('button', { name: 'Confirm' }));
     await within(card('tavily')).findByText(message);
     expect((form.querySelector('input') as HTMLInputElement).value).toBe('synthetic-tavily-value');
   });
@@ -465,11 +475,13 @@ describe('search settings section', () => {
     // 网络失败保留草稿。
     fireEvent.click(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }));
     fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    confirmRoutingSave();
     await waitFor(() => expect(within(scope).getByRole('alert').textContent).toContain('Offline'));
     expect(bar().getAttribute('data-open')).toBe('true');
 
     // 422 过期草稿自动重读服务端配置并清掉脏状态。
     fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    confirmRoutingSave();
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(bar().getAttribute('data-open')).toBe('false'));
     expect(save).toHaveBeenCalledTimes(2);

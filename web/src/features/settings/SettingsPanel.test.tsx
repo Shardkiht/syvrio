@@ -253,6 +253,9 @@ describe('settings panel', () => {
     fireEvent.change(input, { target: { value: '275000' } });
     expect(apply.disabled).toBe(false);
     fireEvent.click(apply);
+    expect(lines).not.toContain('/context 275000');
+    expect(screen.getByText('Set context window to 275,000 tokens?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(lines).toContain('/context 275000'));
   });
 
@@ -320,6 +323,8 @@ describe('settings panel', () => {
     const input = row.getByLabelText('Qianwen API key') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'synthetic-value' } });
     fireEvent.click(row.getByRole('button', { name: 'Save' }));
+    // 新增密钥只需单次提交，不弹二次确认。
+    expect(row.queryByRole('alertdialog')).toBeNull();
     expect(row.getByRole('status').textContent).toMatch(/Saving/);
     fireEvent.submit(row.getByRole('form'));
     expect(write).toHaveBeenCalledTimes(1);
@@ -362,6 +367,47 @@ describe('settings panel', () => {
     expect(row.queryByRole('alertdialog')).toBeNull();
     expect(row.queryByRole('button', { name: 'Remove API key' })).toBeNull();
     expect(document.activeElement).toBe(row.getByRole('button', { name: 'Add key' }));
+  });
+
+  it('confirms Base URL saves and resets configured endpoints to the provider default', async () => {
+    installFetch();
+    const providers = [
+      { key: 'custom', label: 'Custom', endpoint: 'https://custom.invalid/v1', default_endpoint: 'https://default.invalid/v1', current: false, configured: false, can_remove_key: false },
+      { key: 'equal', label: 'Equal', endpoint: 'https://same.invalid/v1', default_endpoint: 'https://same.invalid/v1', current: false, configured: false, can_remove_key: false },
+    ];
+    vi.spyOn(api, 'providers').mockResolvedValue({ items: providers });
+    const write = vi.spyOn(api, 'providerAction').mockResolvedValue({ ok: true, message: 'Base URL reset.', refresh_health: false });
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} initialSection="providers" />);
+    let row = within(await screen.findByTestId('provider-custom'));
+    const equalRow = within(screen.getByTestId('provider-equal'));
+    fireEvent.click(equalRow.getByRole('button', { name: 'Base URL' }));
+    expect((equalRow.getByRole('button', { name: 'Reset' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(equalRow.getByLabelText('Equal Base URL'), { key: 'Escape' });
+
+    fireEvent.click(row.getByRole('button', { name: 'Base URL' }));
+    const input = row.getByLabelText('Custom Base URL') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'https://new.invalid/v1' } });
+    fireEvent.click(row.getByRole('button', { name: 'Save' }));
+    expect(write).not.toHaveBeenCalled();
+    const saveDialog = row.getByRole('alertdialog', { name: 'Confirm save Base URL for Custom' });
+    expect(saveDialog.getAttribute('data-placement')).toBe('bottom');
+    expect(within(saveDialog).getByText('Save Base URL for Custom?')).toBeTruthy();
+    fireEvent.click(within(saveDialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('custom', { action: 'set_endpoint', endpoint: 'https://new.invalid/v1' }));
+    await waitFor(() => expect(row.queryByLabelText('Custom Base URL')).toBeNull());
+
+    row = within(screen.getByTestId('provider-custom'));
+    fireEvent.click(row.getByRole('button', { name: 'Base URL' }));
+    const reset = row.getByRole('button', { name: 'Reset' }) as HTMLButtonElement;
+    expect(reset.disabled).toBe(false);
+    fireEvent.click(reset);
+    expect(write).toHaveBeenCalledTimes(1);
+    const resetDialog = row.getByRole('alertdialog', { name: 'Confirm reset Base URL for Custom' });
+    expect(resetDialog.getAttribute('data-placement')).toBe('bottom');
+    expect(within(resetDialog).getByText('Reset Custom Base URL to default (https://default.invalid/v1)?')).toBeTruthy();
+    fireEvent.click(within(resetDialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(write).toHaveBeenLastCalledWith('custom', { action: 'reset_endpoint' }));
+    expect(write).toHaveBeenCalledTimes(2);
   });
 
   it('prevents repeat refresh requests, preserves progress across tabs, and confirms unchanged results', async () => {
@@ -456,6 +502,10 @@ describe('settings panel', () => {
     fireEvent.click(row.getByRole('button', { name: 'Update key' }));
     fireEvent.change(row.getByLabelText('DeepSeek API key'), { target: { value: 'synthetic-value' } });
     fireEvent.click(row.getByRole('button', { name: 'Save' }));
+    const updateDialog = row.getByRole('alertdialog', { name: 'Confirm update key for DeepSeek' });
+    expect(updateDialog.getAttribute('data-placement')).toBe('bottom');
+    expect(within(updateDialog).getByText('Update the saved API key for DeepSeek?')).toBeTruthy();
+    fireEvent.click(within(updateDialog).getByRole('button', { name: 'Confirm' }));
     await row.findByText('Key saved.');
     fireEvent.click(screen.getByTestId('settings-tab-model'));
     await screen.findByTestId('model-deepseek-new');
@@ -571,6 +621,10 @@ describe('settings panel', () => {
     fireEvent.click(paletteRow.getByRole('button', { name: 'Change' }));
     const capture = screen.getByRole('button', { name: 'Press a shortcut for Open the command palette' });
     fireEvent.keyDown(capture, { key: 'k', ctrlKey: true, altKey: true });
+    expect(onShortcutsChange).not.toHaveBeenCalled();
+    const shortcutDialog = screen.getByRole('alertdialog', { name: 'Set shortcut for Open the command palette to Ctrl+Alt+K?' });
+    expect(shortcutDialog.getAttribute('data-placement')).toBe('bottom');
+    fireEvent.click(within(shortcutDialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(onShortcutsChange).toHaveBeenCalledWith({ palette: 'Ctrl+Alt+K' }));
     expect(screen.getByText('Shortcuts saved.')).toBeTruthy();
 
@@ -580,6 +634,44 @@ describe('settings panel', () => {
     fireEvent.keyDown(newChatCapture, { key: 'm', altKey: true });
     expect(await screen.findByText('Alt+M is already used by model choices.')).toBeTruthy();
     expect(onShortcutsChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms shortcut resets before saving defaults', async () => {
+    installFetch();
+    const onShortcutsChange = vi.fn();
+    render(
+      <SettingsPanel
+        health={HEALTH}
+        theme="auto"
+        onTheme={() => {}}
+        onClose={() => {}}
+        onChanged={() => {}}
+        shortcutOverrides={{ palette: 'Ctrl+Alt+K' }}
+        onShortcutsChange={onShortcutsChange}
+      />,
+    );
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    fireEvent.click(screen.getByRole('button', { name: 'Shortcuts' }));
+    const shortcuts = within(screen.getByRole('region', { name: 'Keyboard shortcuts' }));
+    const paletteRow = within(screen.getByText('Open the command palette').closest('.settings-key-row') as HTMLElement);
+
+    fireEvent.click(shortcuts.getByRole('button', { name: 'Reset all' }));
+    const resetAll = shortcuts.getByRole('alertdialog', { name: 'Reset all custom keyboard shortcuts to defaults?' });
+    expect(resetAll.getAttribute('data-placement')).toBe('bottom');
+    fireEvent.click(within(resetAll).getByRole('button', { name: 'Cancel' }));
+    expect(onShortcutsChange).not.toHaveBeenCalled();
+
+    fireEvent.click(shortcuts.getByRole('button', { name: 'Reset all' }));
+    const resetAllAgain = shortcuts.getByRole('alertdialog', { name: 'Reset all custom keyboard shortcuts to defaults?' });
+    fireEvent.click(within(resetAllAgain).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(onShortcutsChange).toHaveBeenCalledWith({}));
+    onShortcutsChange.mockClear();
+
+    fireEvent.click(paletteRow.getByRole('button', { name: 'Reset' }));
+    const resetOne = paletteRow.getByRole('alertdialog', { name: 'Reset shortcut for Open the command palette to default?' });
+    expect(resetOne.getAttribute('data-placement')).toBe('bottom');
+    fireEvent.click(within(resetOne).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(onShortcutsChange).toHaveBeenCalledWith({}));
   });
 
   it('groups up to 6 recent models first in recency order and keeps remaining models below', async () => {

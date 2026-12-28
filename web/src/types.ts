@@ -202,6 +202,7 @@ export interface ProviderInfo {
   configured: boolean;
   current: boolean;
   endpoint: string;
+  default_endpoint?: string;
 }
 
 export interface ProviderListResponse {
@@ -222,7 +223,7 @@ export interface ModelSearchResponse {
   unavailable_providers: string[];
 }
 
-export type ProviderAction = 'set_key' | 'update_key' | 'set_endpoint' | 'remove_key';
+export type ProviderAction = 'set_key' | 'update_key' | 'set_endpoint' | 'reset_endpoint' | 'remove_key';
 
 export interface ProviderActionRequest {
   action: ProviderAction;

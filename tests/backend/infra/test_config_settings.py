@@ -328,6 +328,29 @@ def test_active_endpoint_is_used_by_chat_and_survives_restart(
     assert requests == [old, new, new]
 
 
+def test_reset_provider_endpoint_restores_preset_default(tmp_path):
+    service, runtime, settings = build(tmp_path)
+    default_url = settings.provider_default_endpoint("deepseek")
+    assert default_url == "https://api.deepseek.com/v1"
+    custom_url = "https://proxy.example.invalid/v1"
+    assert settings.set_provider_endpoint("deepseek", custom_url).ok
+    assert settings.provider_endpoint("deepseek") == custom_url
+
+    result = settings.reset_provider_endpoint("deepseek")
+    assert result.ok
+    assert result.config_changed
+    assert settings.provider_endpoint("deepseek") == default_url
+    assert runtime.reloads == 2
+    saved = load_config(service.config_path).llm
+    assert saved.base_url == default_url
+    assert "deepseek" not in saved.provider_urls
+
+    # custom 供应商没有内置默认地址，重置应明确拒绝。
+    no_default = settings.reset_provider_endpoint("custom")
+    assert not no_default.ok
+    assert settings.provider_default_endpoint("custom") == ""
+
+
 def test_older_config_uses_saved_provider_endpoint_for_chat(tmp_path):
     path = tmp_path / "service.toml"
     vault = tmp_path / "vault"

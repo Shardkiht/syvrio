@@ -11,6 +11,7 @@ import type { CommandResponse, HealthResponse, ModelSearchResponse, ModelType } 
 import { useModelCatalog } from './useModelCatalog';
 import { groupModelsByProvider, modelDisplayName, sortProviderGroups, type ProviderModelGroup } from './modelGroups';
 import { FeedbackMessage } from '../../shared/ActionFeedback';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { ProvidersSection } from './ProvidersSection';
 import { SearchSection } from './SearchSection';
 import { SoftwareUpdate } from './SoftwareUpdate';
@@ -242,6 +243,7 @@ export function SettingsPanel({
   const [think, setThink] = useState<ThinkState | null>(() => thinkFromHealth(health));
   const [context, setContext] = useState<ContextState | null>(null);
   const [customContext, setCustomContext] = useState('');
+  const [confirmContext, setConfirmContext] = useState(false);
   const [optimisticModel, setOptimisticModel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -495,7 +497,6 @@ export function SettingsPanel({
             {section === 'appearance' && (
               <div className="settings-section" data-testid="settings-appearance">
                 <div className="settings-section-title">{t('Colour theme')}</div>
-                <p className="settings-hint">{t('System follows your device. Changes apply to this browser.')}</p>
                 <div className="setting-options" role="radiogroup" aria-label={t('Colour theme')}
                   onKeyDown={(event) => {
                     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
@@ -526,9 +527,6 @@ export function SettingsPanel({
                 </div>
                 <div className="settings-appearance-language">
                   <div className="settings-section-title">{t('Language')}</div>
-                  <p className="settings-hint">
-                    {t('Interface language. Follows the browser until you choose one.')}
-                  </p>
                   <div className="setting-options" role="group" aria-label={t('Language')}>
                     {LANGUAGES.map((item) => (
                       <button
@@ -539,8 +537,8 @@ export function SettingsPanel({
                         data-testid={`language-${item.key}`}
                         onClick={() => setLanguage(item.key)}
                       >
-                        {language === item.key && <CheckIcon size={14} />}
                         <span>{item.label}</span>
+                        {language === item.key && <CheckIcon size={14} />}
                       </button>
                     ))}
                   </div>
@@ -576,8 +574,8 @@ export function SettingsPanel({
                             }, () => setThink(previous));
                           }}
                         >
-                          {think.current === value && <CheckIcon size={14} />}
                           <span>{t(value || 'default')}</span>
+                          {think.current === value && <CheckIcon size={14} />}
                         </button>
                       ))}
                     </div>
@@ -601,22 +599,46 @@ export function SettingsPanel({
                               data-testid={`context-${value}`}
                               onClick={() => { if (!busy) applyContext(value); }}
                             >
-                              {context.current === value && <CheckIcon size={14} />}
                               <span>{value % 1000 === 0 ? `${value / 1000}k` : value.toLocaleString()}</span>
+                              {context.current === value && <CheckIcon size={14} />}
                             </button>
                           ))}
                         </div>
                       )}
                       <form className="context-custom" onSubmit={(event) => {
                         event.preventDefault();
-                        if (!busy && validCustomContext) applyContext(customContextValue);
+                        if (!busy && validCustomContext) setConfirmContext(true);
                       }}>
                         <label className="sr-only" htmlFor="custom-context-window">{t('Custom budget')}</label>
                         <div className="context-custom-controls">
                           <input id="custom-context-window" type="number" min={minimumContext} step={1} inputMode="numeric"
-                            placeholder={t('Custom')} disabled={busy} value={customContext}
-                            onChange={(event) => setCustomContext(event.target.value)} />
-                          <button type="submit" disabled={busy || !validCustomContext}>{t('Apply')}</button>
+                            placeholder={t('Custom')} disabled={busy || confirmContext} value={customContext}
+                            onChange={(event) => { setConfirmContext(false); setCustomContext(event.target.value); }} />
+                          <span className="confirm-anchor">
+                            <button type="submit" disabled={busy || !validCustomContext} aria-expanded={confirmContext}>
+                              {t('Apply')}
+                            </button>
+                            <ConfirmPopover
+                              open={confirmContext && validCustomContext}
+                              onDismiss={() => setConfirmContext(false)}
+                              busy={busy}
+                              placement="bottom"
+                              align="end"
+                              ariaLabel={t('Confirm custom context window')}
+                              testId="context-apply-confirm"
+                            >
+                              <p>{t('Set context window to {count} tokens?', { count: customContextValue.toLocaleString() })}</p>
+                              <div className="confirm-popover-actions">
+                                <button type="button" autoFocus disabled={busy} onClick={() => setConfirmContext(false)}>
+                                  {t('Cancel')}
+                                </button>
+                                <button type="button" className="is-primary" disabled={busy}
+                                  onClick={() => { setConfirmContext(false); applyContext(customContextValue); }}>
+                                  {busy ? t('Saving…') : t('Confirm')}
+                                </button>
+                              </div>
+                            </ConfirmPopover>
+                          </span>
                         </div>
                       </form>
                     </div>
@@ -713,9 +735,7 @@ export function SettingsPanel({
             {section === 'usage' && <UsageSection />}
 
             {section === 'shortcuts' && (
-              <section className="settings-section" aria-label={t('Keyboard shortcuts')}>
-                <ShortcutsSection overrides={shortcutOverrides} onChange={onShortcutsChange ?? (() => {})} />
-              </section>
+              <ShortcutsSection overrides={shortcutOverrides} onChange={onShortcutsChange ?? (() => {})} />
             )}
 
             {section === 'about' && (

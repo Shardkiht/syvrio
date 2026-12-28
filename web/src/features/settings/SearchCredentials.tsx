@@ -168,6 +168,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
 }) {
   const t = useT();
   const [opened, setOpened] = useState<KeyEditor | null>(null);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<(ActionFeedback & { target: string }) | null>(null);
   const [refreshingIds, setRefreshingIds] = useState<ReadonlySet<string>>(() => new Set());
   const busy = feedback?.kind === 'pending';
@@ -190,6 +191,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
   const value = entry.key === editorKey ? entry.value : '';
 
   function closeEditor() {
+    setConfirmKey(null);
     if (prompted) onPromptEnd();
     else {
       restoreFocus.current = true;
@@ -199,6 +201,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
 
   function openEditor(provider: SearchProviderInfo, mode: KeyMode, button: HTMLButtonElement) {
     setFeedback(null);
+    setConfirmKey(null);
     if (!prompted && editor?.id === provider.id && editor.mode === mode) {
       closeEditor();
       return;
@@ -292,6 +295,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
         const { id, label } = provider;
         const mode = editor?.id === id ? editor.mode : null;
         const keyField = mode === 'set' || mode === 'update';
+        const confirmingUpdate = mode === 'update' && confirmKey === editorKey;
         const editorId = `search-key-editor-${id}`;
         const tag = provider.paused ? 'paused' : provider.has_key ? 'key' : provider.key_required ? 'missing' : 'anonymous';
         const isRefreshing = refreshingIds.has(id) || Boolean(autoRefreshingIds?.has(id));
@@ -369,18 +373,49 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                   event.stopPropagation();
                   if (!busy) { closeEditor(); setFeedback(null); }
                 }}
-                onSubmit={(event) => { event.preventDefault(); void apply(provider, mode); }}>
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (busy || !value.trim()) return;
+                  if (mode === 'update') setConfirmKey(editorKey);
+                  else void apply(provider, mode);
+                }}>
                 <label>
                   {t('{provider} API key', { provider: label })}
-                  <input autoFocus type="password" value={value} readOnly={busy} autoComplete="off" spellCheck={false}
+                  <input autoFocus type="password" value={value} readOnly={busy || confirmingUpdate} autoComplete="off" spellCheck={false}
                     onChange={(event) => setEntry({ key: editorKey, value: event.target.value })} />
                 </label>
                 <div className="confirm-actions">
                   <button type="button" disabled={busy}
                     onClick={() => { closeEditor(); setFeedback(null); }}>{t('Cancel')}</button>
-                  <button type="submit" disabled={busy || !value.trim()}>
-                    {busy ? t(keyLabels[mode].pending) : t(keyLabels[mode].submit)}
-                  </button>
+                  {mode === 'update' ? (
+                    <span className="confirm-anchor">
+                      <button type="submit" disabled={busy || !value.trim()} aria-expanded={confirmingUpdate}>
+                        {busy ? t(keyLabels[mode].pending) : t(keyLabels[mode].submit)}
+                      </button>
+                      <ConfirmPopover
+                        open={confirmingUpdate}
+                        onDismiss={() => setConfirmKey(null)}
+                        busy={busy}
+                        placement="bottom"
+                        align="end"
+                        ariaLabel={t('Confirm update key for {provider}', { provider: label })}
+                        testId="search-update-key"
+                      >
+                        <p>{t('Update the saved API key for {provider}?', { provider: label })}</p>
+                        <div className="confirm-popover-actions">
+                          <button type="button" autoFocus disabled={busy} onClick={() => setConfirmKey(null)}>{t('Cancel')}</button>
+                          <button type="button" className="is-primary" disabled={busy}
+                            onClick={() => { void apply(provider, mode); }}>
+                            {busy ? t(keyLabels[mode].pending) : t('Confirm')}
+                          </button>
+                        </div>
+                      </ConfirmPopover>
+                    </span>
+                  ) : (
+                    <button type="submit" disabled={busy || !value.trim()}>
+                      {busy ? t(keyLabels[mode].pending) : t(keyLabels[mode].submit)}
+                    </button>
+                  )}
                 </div>
               </form>
             )}

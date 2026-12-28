@@ -203,12 +203,13 @@ export function PendingReview({
     (editButton.current ?? list.current?.querySelector<HTMLButtonElement>('button'))?.focus();
   }, [action, draft, filter, selectedId]);
 
-  async function resolve() {
-    if (!selected || !action || busy) return;
+  async function resolve(target?: 'approve' | 'reject' | 'edit') {
+    const chosen = target ?? action;
+    if (!selected || !chosen || busy) return;
     setBusy(true);
     setError('');
     try {
-      await onResolve(action, selected.id, action === 'edit' ? draft?.trim() : undefined);
+      await onResolve(chosen, selected.id, chosen === 'edit' ? draft?.trim() : undefined);
       setSelectedId(null);
       setDraft(null);
       setAction(null);
@@ -279,7 +280,9 @@ export function PendingReview({
       if (key === 'e') { event.preventDefault(); setDraft(selected.text); }
       else if (key === 'c' || key === 'r') {
         event.preventDefault();
-        setAction(key === 'c' ? 'approve' : 'reject');
+        // 新候选的通过属于新增记忆，单次操作直接生效；推断确认与拒绝仍需二次确认。
+        if (key === 'c' && pending) void resolve('approve');
+        else setAction(key === 'c' ? 'approve' : 'reject');
       }
     }
   };
@@ -400,7 +403,7 @@ export function PendingReview({
                     open={action === 'edit'}
                     onDismiss={() => { setAction(null); setError(''); }}
                     busy={busy}
-                    placement="top"
+                    placement="bottom"
                     align="end"
                     ariaLabel={t('Confirm save')}
                   >
@@ -428,7 +431,7 @@ export function PendingReview({
                     open={action === 'reject'}
                     onDismiss={() => { setAction(null); setError(''); }}
                     busy={busy}
-                    placement="top"
+                    placement="bottom"
                     align="end"
                     ariaLabel={t('Confirm reject')}
                   >
@@ -440,27 +443,34 @@ export function PendingReview({
                     </div>
                   </ConfirmPopover>
                 </span>
-                <span className="confirm-anchor">
-                  <button type="button" className="confirm-ok" disabled={busy} aria-expanded={action === 'approve'}
-                    onClick={() => setAction(current => (current === 'approve' ? null : 'approve'))}>
-                    {pending ? t('Approve') : t('Confirm inference')}
+                {pending ? (
+                  <button type="button" className="confirm-ok" disabled={busy}
+                    onClick={() => void resolve('approve')}>
+                    {t('Approve')}
                   </button>
-                  <ConfirmPopover
-                    open={action === 'approve'}
-                    onDismiss={() => { setAction(null); setError(''); }}
-                    busy={busy}
-                    placement="top"
-                    align="end"
-                    ariaLabel={t('Confirm approve')}
-                  >
-                    <div role="status">{pending ? t('Save this candidate to memory?') : t('Confirm this inference?')}</div>
-                    <div className="confirm-popover-actions">
-                      <button type="button" disabled={busy} onClick={() => { setAction(null); setError(''); }}>{t('Back')}</button>
-                      <button type="button" className="is-primary" disabled={busy} ref={action === 'approve' ? confirm : undefined}
-                        onClick={() => void resolve()}>{busy ? t('Working…') : t('Confirm')}</button>
-                    </div>
-                  </ConfirmPopover>
-                </span>
+                ) : (
+                  <span className="confirm-anchor">
+                    <button type="button" className="confirm-ok" disabled={busy} aria-expanded={action === 'approve'}
+                      onClick={() => setAction(current => (current === 'approve' ? null : 'approve'))}>
+                      {t('Confirm inference')}
+                    </button>
+                    <ConfirmPopover
+                      open={action === 'approve'}
+                      onDismiss={() => { setAction(null); setError(''); }}
+                      busy={busy}
+                      placement="bottom"
+                      align="end"
+                      ariaLabel={t('Confirm approve')}
+                    >
+                      <div role="status">{t('Confirm this inference?')}</div>
+                      <div className="confirm-popover-actions">
+                        <button type="button" disabled={busy} onClick={() => { setAction(null); setError(''); }}>{t('Back')}</button>
+                        <button type="button" className="is-primary" disabled={busy} ref={action === 'approve' ? confirm : undefined}
+                          onClick={() => void resolve()}>{busy ? t('Working…') : t('Confirm')}</button>
+                      </div>
+                    </ConfirmPopover>
+                  </span>
+                )}
               </>
             )}
           </div>
