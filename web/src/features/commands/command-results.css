@@ -14,7 +14,7 @@
 .result-header h2 {
   margin: 0;
   color: var(--text);
-  font-size: 22px;
+  font-size: 1.375rem;
   font-weight: 600;
   line-height: var(--leading-tight);
   overflow-wrap: anywhere;
@@ -46,7 +46,7 @@
 .result-group h3 {
   margin: 0;
   padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--divider-width) solid var(--divider);
   color: var(--muted);
   font-size: var(--text-lg);
   font-weight: 600;
@@ -94,7 +94,7 @@
   color: var(--muted);
   font-size: var(--text-sm);
 }
-.result-article { padding-top: var(--space-4); border-block-start: 1px solid var(--border); font-size: var(--text-md); }
+.result-article { padding-top: var(--space-4); border-block-start: var(--divider-width) solid var(--divider); font-size: var(--text-md); }
 .result-article .markdown p { white-space: pre-line; }
 .result-article .markdown > :first-child { margin-top: 0; }
 .result-article .markdown > :last-child { margin-bottom: 0; }
@@ -102,7 +102,7 @@
 .result-article .reading-reference { color: var(--muted); }
 .result-sheet .result-actions {
   padding: var(--space-4) var(--space-7);
-  border-top: 1px solid var(--border);
+  border-top: var(--divider-width) solid var(--divider);
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3);
@@ -121,7 +121,7 @@
 }
 
 .inference-sources { padding-inline-start: 0; list-style: none; }
-.inference-sources li { border-top: 1px solid var(--border); padding: var(--space-3) 0; overflow-wrap: anywhere; }
+.inference-sources li { border-top: var(--divider-width) solid var(--divider); padding: var(--space-3) 0; overflow-wrap: anywhere; }
 .inference-sources strong { display: block; }
 .inference-sources small, .source-fact small { font-size: var(--text-sm); color: var(--muted); }
 .source-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }

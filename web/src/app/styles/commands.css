@@ -136,11 +136,15 @@
 .palette-empty { color: var(--muted); padding: var(--space-6); font-size: var(--text-base); }
 
 .confirm-dialog, .command-panel { width: min(420px, 100%); padding: var(--space-7); gap: var(--space-5); }
+/* 弹窗挂载时程序化聚焦到容器自身，不显示浏览器默认黑色焦点框；内部交互控件仍保留 :focus-visible 描边。 */
+.command-palette:focus,
+.confirm-dialog:focus,
+.command-panel:focus { outline: none; }
 .confirm-title { font-weight: 600; }
 .command-panel > .confirm-title,
 .confirm-dialog > .confirm-title,
 .pending-header .confirm-title {
-  font-size: 22px;
+  font-size: 1.375rem;
   line-height: var(--leading-tight);
   letter-spacing: var(--tracking-tight);
 }
@@ -191,7 +195,7 @@
 
 .dream-panel .confirm-actions { flex-wrap: wrap; }
 .dream-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.dream-heading strong { font-size: 22px; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
+.dream-heading strong { font-size: 1.375rem; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 @media (prefers-reduced-motion: no-preference) {
   .dream-refresh[aria-busy="true"] svg { animation: syvrio-spin var(--spin-duration) linear infinite; }
 }
@@ -240,8 +244,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  min-width: 1.125rem;
+  height: 1.125rem;
   border-radius: 50%;
   background: var(--panel-3);
   font-size: var(--text-xs);
@@ -300,16 +304,19 @@
 /* Documents 与 Settings 同样使用固定高度：窗口尺寸不随条目多少变化，
    列表与详情在窗口内滚动，切换页签时面板不跳动。 */
 .fixed-panel-overlay > .command-panel.topics-browser,
-.fixed-panel-overlay > .command-panel.inbox-dialog,
-.fixed-panel-overlay > .command-panel.background-panel {
+.fixed-panel-overlay > .command-panel.inbox-dialog {
   height: min(656px, 100%);
   max-height: 100%;
+}
+.fixed-panel-overlay > .command-panel.background-panel {
+  height: auto;
+  max-height: min(740px, 100%);
 }
 .inbox-dialog > .pending-header {
   align-items: center;
 }
 .inbox-dialog > .pending-header .confirm-title {
-  font-size: 22px;
+  font-size: 1.375rem;
   line-height: var(--leading-tight);
 }
 .inbox-title-row {
@@ -335,6 +342,11 @@
 .inbox-dialog .pending-body {
   min-height: 0;
   flex: 1;
+}
+/* 待审列表未选中条目时右侧不渲染详情，列表扩展为整行宽度。 */
+.inbox-dialog .pending-body:not(.has-selection),
+.pending-body:not(.has-selection):not(:has(.pending-detail)) {
+  grid-template-columns: minmax(0, 1fr);
 }
 .inbox-dialog .pending-embedded {
   display: flex;
