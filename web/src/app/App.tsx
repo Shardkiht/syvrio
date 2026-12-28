@@ -759,7 +759,6 @@ export default function App() {
             <Suspense fallback={<PanelLoading />}>
               <BackgroundPanel
                 onClose={closeDialog}
-                onOpenInbox={openInbox}
                 onChanged={() => { void refreshHealth(); }}
               />
             </Suspense>

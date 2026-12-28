@@ -156,7 +156,7 @@ export const api = {
     jsonRequest<BackgroundStatus>('/api/background/status', { signal, cache: 'no-store' }),
   updateBackgroundSchedule: (
     task: 'dream' | 'maintenance' | 'distillation',
-    body: { enabled?: boolean; interval_hours?: number },
+    body: { enabled?: boolean; interval_hours?: number; next_at?: number },
   ) =>
     jsonRequest<BackgroundStatus>(`/api/background/${task}/schedule`, {
       method: 'PUT',
@@ -442,6 +442,7 @@ export const api = {
 export interface TurnReceipt {
   turn_id: number;
   submission_id?: string;
+  status?: string;
   history_only?: boolean;
   session_id: string;
   text: string;

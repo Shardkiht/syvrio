@@ -215,39 +215,41 @@ class BackgroundMemory:
         *,
         enabled: bool | None = None,
         interval_hours: float | None = None,
+        next_at: float | None = None,
     ) -> dict:
-        """在线修改后台记忆任务的自动开关与运行周期，并写回 memory.toml。"""
+        """在线修改后台记忆任务的自动开关、运行周期与下次开始时间，并按需写回 memory.toml。"""
         config = self.service.config
-        with config._update_lock:
-            prev_dream = (config.chat.auto_reflect, config.chat.dream_auto_interval_hours)
-            prev_maint = (config.maintenance.enabled, config.maintenance.interval_hours)
-            prev_dist = config.distillation.enabled
-            try:
-                if task == "dream":
-                    if enabled is not None:
-                        config.chat.auto_reflect = enabled
-                    if interval_hours is not None:
-                        config.chat.dream_auto_interval_hours = float(interval_hours)
-                elif task == "maintenance":
-                    if enabled is not None:
-                        config.maintenance.enabled = enabled
-                    if interval_hours is not None:
-                        config.maintenance.interval_hours = float(interval_hours)
-                elif task == "distillation":
-                    if enabled is not None:
-                        config.distillation.enabled = enabled
-                config_file = self.service.paths.config_file
-                if config_file is not None:
-                    write_config(config_file, config)
-            except Exception:
-                config.chat.auto_reflect, config.chat.dream_auto_interval_hours = prev_dream
-                config.maintenance.enabled, config.maintenance.interval_hours = prev_maint
-                config.distillation.enabled = prev_dist
-                raise
+        if enabled is not None or interval_hours is not None:
+            with config._update_lock:
+                prev_dream = (config.chat.auto_reflect, config.chat.dream_auto_interval_hours)
+                prev_maint = (config.maintenance.enabled, config.maintenance.interval_hours)
+                prev_dist = config.distillation.enabled
+                try:
+                    if task == "dream":
+                        if enabled is not None:
+                            config.chat.auto_reflect = enabled
+                        if interval_hours is not None:
+                            config.chat.dream_auto_interval_hours = float(interval_hours)
+                    elif task == "maintenance":
+                        if enabled is not None:
+                            config.maintenance.enabled = enabled
+                        if interval_hours is not None:
+                            config.maintenance.interval_hours = float(interval_hours)
+                    elif task == "distillation":
+                        if enabled is not None:
+                            config.distillation.enabled = enabled
+                    config_file = self.service.paths.config_file
+                    if config_file is not None:
+                        write_config(config_file, config)
+                except Exception:
+                    config.chat.auto_reflect, config.chat.dream_auto_interval_hours = prev_dream
+                    config.maintenance.enabled, config.maintenance.interval_hours = prev_maint
+                    config.distillation.enabled = prev_dist
+                    raise
         if task == "dream":
-            self.schedule.reschedule()
+            self.schedule.reschedule(next_at=next_at)
         elif task == "maintenance":
-            self.maintenance.reschedule()
+            self.maintenance.reschedule(next_at=next_at)
         self.wake()
         return self.status()
 
