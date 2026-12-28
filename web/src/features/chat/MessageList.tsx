@@ -21,6 +21,7 @@ import { SurfacePresence } from '../../shared/SurfacePresence';
 import { formatMessageTime } from '../../shared/time';
 import { EarlierHistory } from './EarlierHistory';
 import { Thinking } from './Thinking';
+import { ToolResultView } from './ToolResultView';
 import type { CompactionPhase } from '../../types';
 
 function MessageTime({ at }: { at?: string }) {
@@ -55,11 +56,12 @@ function ToolBody({ segment }: { segment: ToolSegment }) {
       .catch(cause => { if (!controller.signal.aborted) setError(describeError(cause)); });
     return () => controller.abort();
   }, [detail, attempt]);
+  const loadingFull = Boolean(detail && content === null && !error);
   return <>
-    {content ?? segment.display}
+    <ToolResultView name={segment.name} raw={content ?? segment.display} loadingFull={loadingFull} />
     {detail && content === null && (error
-      ? <div role="alert">{error} <button type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>{t('Retry')}</button></div>
-      : <div role="status">{t('Loading full result ({count} characters)…', { count: detail.length })}</div>)}
+      ? <div className="tool-load-error" role="alert">{error} <button type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>{t('Retry')}</button></div>
+      : <div className="tool-load-status" role="status">{t('Loading full result ({count} characters)…', { count: detail.length })}</div>)}
   </>;
 }
 
@@ -97,7 +99,7 @@ function ToolView({
       running={running}
       expanded={segment.expanded}
       onToggle={onToggle}
-      className={live ? 'fold-live' : undefined}
+      className={live ? 'tool-fold fold-live' : 'tool-fold'}
       testId="tool-event"
       bodyTestId="tool-body"
     >
@@ -130,22 +132,30 @@ function ToolGroup({
       running={running}
       expanded={expanded}
       onToggle={() => segments.forEach((segment) => onToggle(segment.id))}
-      className={live ? 'fold-live' : undefined}
+      className={live ? 'tool-fold fold-live' : 'tool-fold'}
       testId="tool-group"
       bodyTestId="tool-group-body"
     >
-      {segments.map((segment) => (
-        <div className="tool-item" key={segment.id}>
-          <div className="tool-item-head">
-            <span className="tool-item-name">{segment.name}</span>
-            <span className={`tool-item-state${segment.done ? '' : ' tool-item-running'}`}>
-              {!segment.done && <span className="fold-pulse" aria-hidden="true" />}
-              {t(toolState(segment))}
-            </span>
+      {segments.map((segment, index) => {
+        const stateCls = !segment.done
+          ? ' tool-item-running'
+          : segment.ok === false
+            ? ' tool-item-failed'
+            : ' tool-item-done';
+        return (
+          <div className="tool-item" key={segment.id}>
+            <div className="tool-item-head">
+              <span className="tool-item-index" aria-hidden="true">{index + 1}</span>
+              <span className="tool-item-name">{segment.name}</span>
+              <span className={`tool-item-state${stateCls}`}>
+                {!segment.done && <span className="fold-pulse" aria-hidden="true" />}
+                {t(toolState(segment))}
+              </span>
+            </div>
+            {segment.display && <div className="tool-item-body"><ToolBody segment={segment} /></div>}
           </div>
-          {segment.display && <div className="tool-item-body"><ToolBody segment={segment} /></div>}
-        </div>
-      ))}
+        );
+      })}
     </Collapsible>
   );
 }
