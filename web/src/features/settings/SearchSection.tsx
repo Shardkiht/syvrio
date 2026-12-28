@@ -84,6 +84,7 @@ export function SearchSection({ active }: { active: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmSave, setConfirmSave] = useState(false);
   const [keyPrompt, setKeyPrompt] = useState<SearchKeyPrompt | null>(null);
   const [autoRefreshingIds, setAutoRefreshingIds] = useState<ReadonlySet<string>>(() => new Set());
   const mounted = useRef(true);
@@ -146,6 +147,9 @@ export function SearchSection({ active }: { active: boolean }) {
   // 缺少必需 Key 的供应商不能留在路由里，并且至少保留一家。
   const blocked = draft ? draft.order.filter(needsKey) : [];
   const canSave = dirty && draft !== null && draft.order.length > 0 && blocked.length === 0;
+  useEffect(() => {
+    if (!dirty || busy) setConfirmSave(false);
+  }, [dirty, busy]);
 
   const change = (edit: (order: string[]) => string[]) => setDraft((current) => (
     current ? { ...current, order: edit(current.order) } : current
@@ -193,6 +197,7 @@ export function SearchSection({ active }: { active: boolean }) {
   }
 
   function discard() {
+    setConfirmSave(false);
     setDraft(saved ? { ...saved, order: [...saved.order] } : null);
     setError('');
   }
@@ -362,9 +367,33 @@ export function SearchSection({ active }: { active: boolean }) {
                 <span>{notice}</span>
                 <span className="confirm-actions">
                   <button type="button" disabled={busy} onClick={discard}>{t('Discard')}</button>
-                  <button type="button" className="search-save" disabled={busy || !canSave} onClick={() => void save()}>
-                    {busy ? t('Saving…') : t('Save')}
-                  </button>
+                  <span className="confirm-anchor">
+                    <button type="button" className="search-save" disabled={busy || !canSave}
+                      aria-expanded={confirmSave}
+                      onClick={() => { setError(''); setConfirmSave(open => !open); }}>
+                      {busy ? t('Saving…') : t('Save')}
+                    </button>
+                    <ConfirmPopover
+                      open={confirmSave && canSave}
+                      onDismiss={() => setConfirmSave(false)}
+                      busy={busy}
+                      placement="bottom"
+                      align="end"
+                      ariaLabel={t('Save web search routing changes?')}
+                      testId="search-save-confirm"
+                    >
+                      <p>{t('Save web search routing changes?')}</p>
+                      <div className="confirm-popover-actions">
+                        <button type="button" autoFocus disabled={busy} onClick={() => setConfirmSave(false)}>
+                          {t('Cancel')}
+                        </button>
+                        <button type="button" className="is-primary" disabled={busy}
+                          onClick={() => { setConfirmSave(false); void save(); }}>
+                          {busy ? t('Saving…') : t('Confirm')}
+                        </button>
+                      </div>
+                    </ConfirmPopover>
+                  </span>
                 </span>
               </div>
             </div>

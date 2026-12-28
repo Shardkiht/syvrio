@@ -191,7 +191,7 @@ export function TopicEditor({
                   open={confirm === 'merge'}
                   onDismiss={() => setConfirm(null)}
                   busy={busy}
-                  placement="top"
+                  placement="bottom"
                   align="end"
                   role="group"
                   ariaLabel={t('Confirm topic merge')}
@@ -233,7 +233,7 @@ export function TopicEditor({
             open={confirm === 'save'}
             onDismiss={() => setConfirm(null)}
             busy={busy}
-            placement="top"
+            placement="bottom"
             align="end"
             role="group"
             ariaLabel={t('Confirm topic save')}

@@ -115,7 +115,7 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
           open={confirmOpen}
           onDismiss={() => dismissConfirm(true)}
           busy={disabled}
-          placement="top"
+          placement="bottom"
           align="end"
           ariaLabel={t('Confirm undo last turn')}
         >

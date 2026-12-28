@@ -124,7 +124,7 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
               open={confirm === 'reset'}
               onDismiss={() => setConfirm(null)}
               busy={busy}
-              placement="top"
+              placement="bottom"
               align="start"
               role="group"
               ariaLabel={t('Confirm reset')}
@@ -161,7 +161,7 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
                 open={confirm === 'save'}
                 onDismiss={() => setConfirm(null)}
                 busy={busy}
-                placement="top"
+                placement="bottom"
                 align="end"
                 role="group"
                 ariaLabel={t('Confirm save')}

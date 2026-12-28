@@ -183,7 +183,7 @@ function ContextEditor({ id, detail, busy, refreshing, conflict, onCancel, onSav
             open={confirm}
             onDismiss={() => setConfirm(false)}
             busy={busy}
-            placement="top"
+            placement="bottom"
             align="start"
             role="group"
             ariaLabel={t('Confirm save')}
@@ -536,7 +536,7 @@ export function MemoryDetail({ id, domId, onDeprecated, onOpenSource }: {
                 open={confirmDeprecate}
                 onDismiss={() => setConfirmDeprecate(false)}
                 busy={busy}
-                placement="top"
+                placement="bottom"
                 align="start"
                 role="group"
                 ariaLabel={t('Confirm deprecate')}

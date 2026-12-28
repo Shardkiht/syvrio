@@ -152,7 +152,7 @@ function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
           open={confirm}
           onDismiss={() => setConfirm(false)}
           busy={busy}
-          placement="top"
+          placement="bottom"
           align="start"
           role="group"
           ariaLabel={t('Confirm save')}

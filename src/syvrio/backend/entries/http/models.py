@@ -127,6 +127,7 @@ class ProviderInfo(BaseModel):
     current: bool
     can_remove_key: bool
     endpoint: str = ""
+    default_endpoint: str = ""
 
 
 class ProviderListResponse(BaseModel):
@@ -139,7 +140,7 @@ class ModelSearchResponse(BaseModel):
 
 
 class ProviderActionRequest(BaseModel):
-    action: Literal["set_key", "update_key", "set_endpoint", "remove_key"]
+    action: Literal["set_key", "update_key", "set_endpoint", "reset_endpoint", "remove_key"]
     api_key: str = Field(default="", max_length=4096)
     endpoint: str = Field(default="", max_length=512)
     confirmed: bool = False

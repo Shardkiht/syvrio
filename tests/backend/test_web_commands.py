@@ -622,7 +622,12 @@ def test_remove_key_keeps_provider_and_endpoint(client, monkeypatch, isolate_llm
     row = provider()
     assert not row["configured"] and not row["can_remove_key"]
     assert row["endpoint"] == endpoint
+    assert row["default_endpoint"] == "https://dashscope.aliyuncs.com/compatible-mode/v1"
     assert "DASHSCOPE_API_KEY" not in isolate_llm_credentials
+
+    reset = client.post(path, json={"action": "reset_endpoint"}).json()
+    assert reset["ok"] and reset["refresh_health"]
+    assert provider()["endpoint"] == provider()["default_endpoint"]
 
 
 # 忙碌期间的命令策略

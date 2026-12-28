@@ -123,7 +123,7 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
           open={decision !== null && decision.action !== 'ignore'}
           onDismiss={() => setDecision(null)}
           busy={busy}
-          placement="top"
+          placement="bottom"
           align="start"
           ariaLabel={t('Confirm maintenance change')}
         >
@@ -147,7 +147,7 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
           open={decision?.action === 'ignore'}
           onDismiss={() => setDecision(null)}
           busy={busy}
-          placement="top"
+          placement="bottom"
           align="start"
           ariaLabel={t('Confirm ignore')}
         >

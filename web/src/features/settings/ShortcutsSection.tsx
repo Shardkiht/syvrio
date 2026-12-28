@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
 import { api } from '../../api/client';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
 import {
@@ -34,6 +35,9 @@ export function ShortcutsSection({
 }) {
   const t = useT();
   const [recording, setRecording] = useState<CustomShortcutAction | null>(null);
+  const [pendingKey, setPendingKey] = useState<{ action: CustomShortcutAction; combo: string } | null>(null);
+  const [confirmReset, setConfirmReset] = useState<CustomShortcutAction | null>(null);
+  const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [status, setStatus] = useState<ShortcutStatus | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -81,7 +85,9 @@ export function ShortcutsSection({
       });
       return;
     }
-    void save({ ...overrides, [action]: combo }, action);
+    setRecording(null);
+    setStatus(null);
+    setPendingKey({ action, combo });
   }
 
   function resetAction(action: CustomShortcutAction) {
@@ -93,13 +99,37 @@ export function ShortcutsSection({
   const customized = Object.keys(overrides).length > 0;
 
   return (
-    <>
+    <section className="settings-section" aria-label={t('Keyboard shortcuts')} data-testid="settings-shortcuts">
+      <div className="settings-section-title">{t('Shortcuts')}</div>
       <div className="shortcut-toolbar">
         <p className="settings-hint">{t('Choose Change, then press Ctrl or Alt with a letter, digit, or F1–F12.')}</p>
         {customized && (
-          <button type="button" className="shortcut-button" disabled={busy} onClick={() => void save({})}>
-            {t('Reset all')}
-          </button>
+          <span className="confirm-anchor">
+            <button type="button" className="shortcut-button" disabled={busy} aria-expanded={confirmResetAll}
+              onClick={() => { setStatus(null); setConfirmResetAll(open => !open); }}>
+              {t('Reset all')}
+            </button>
+            <ConfirmPopover
+              open={confirmResetAll}
+              onDismiss={() => setConfirmResetAll(false)}
+              busy={busy}
+              placement="bottom"
+              align="end"
+              ariaLabel={t('Reset all custom keyboard shortcuts to defaults?')}
+              testId="shortcut-reset-all-confirm"
+            >
+              <p>{t('Reset all custom keyboard shortcuts to defaults?')}</p>
+              <div className="confirm-popover-actions">
+                <button type="button" autoFocus disabled={busy} onClick={() => setConfirmResetAll(false)}>
+                  {t('Cancel')}
+                </button>
+                <button type="button" className="is-danger" disabled={busy}
+                  onClick={() => { setConfirmResetAll(false); void save({}); }}>
+                  {busy ? t('Saving shortcuts…') : t('Confirm')}
+                </button>
+              </div>
+            </ConfirmPopover>
+          </span>
         )}
       </div>
       <dl className="settings-keys">
@@ -107,6 +137,7 @@ export function ShortcutsSection({
           const custom = action ? overrides[action] : undefined;
           const isRecording = recording === action;
           const rowStatus = status?.action === action ? status : null;
+          const awaitingConfirm = pendingKey !== null && pendingKey.action === action;
           return (
             <div key={keys} className="settings-key-row">
               <dt>
@@ -131,16 +162,81 @@ export function ShortcutsSection({
                         </button>
                       ) : (
                         <>
-                          <button type="button" className="shortcut-button" disabled={busy} onClick={() => {
-                            setStatus(null);
-                            setRecording(action);
-                          }}>
-                            {t('Change')}
-                          </button>
-                          {custom && (
-                            <button type="button" className="shortcut-button" disabled={busy} onClick={() => resetAction(action)}>
-                              {t('Reset')}
+                          <span className="confirm-anchor">
+                            <button type="button" className="shortcut-button" disabled={busy}
+                              aria-expanded={awaitingConfirm}
+                              onClick={() => {
+                                setStatus(null);
+                                setPendingKey(null);
+                                setConfirmReset(null);
+                                setRecording(action);
+                              }}>
+                              {t('Change')}
                             </button>
+                            <ConfirmPopover
+                              open={awaitingConfirm}
+                              onDismiss={() => setPendingKey(null)}
+                              busy={busy}
+                              placement="bottom"
+                              align="end"
+                              ariaLabel={t('Set shortcut for {description} to {keys}?', {
+                                description: t(description),
+                                keys: pendingKey?.combo ?? '',
+                              })}
+                              testId="shortcut-change-confirm"
+                            >
+                              <p>{t('Set shortcut for {description} to {keys}?', {
+                                description: t(description),
+                                keys: pendingKey?.combo ?? '',
+                              })}</p>
+                              <div className="confirm-popover-actions">
+                                <button type="button" autoFocus disabled={busy} onClick={() => setPendingKey(null)}>
+                                  {t('Cancel')}
+                                </button>
+                                <button type="button" className="is-primary" disabled={busy || !pendingKey}
+                                  onClick={() => {
+                                    if (!pendingKey) return;
+                                    const next = { ...overrides, [action]: pendingKey.combo };
+                                    setPendingKey(null);
+                                    void save(next, action);
+                                  }}>
+                                  {busy ? t('Saving shortcuts…') : t('Confirm')}
+                                </button>
+                              </div>
+                            </ConfirmPopover>
+                          </span>
+                          {custom && (
+                            <span className="confirm-anchor">
+                              <button type="button" className="shortcut-button" disabled={busy}
+                                aria-expanded={confirmReset === action}
+                                onClick={() => {
+                                  setStatus(null);
+                                  setPendingKey(null);
+                                  setConfirmReset(current => current === action ? null : action);
+                                }}>
+                                {t('Reset')}
+                              </button>
+                              <ConfirmPopover
+                                open={confirmReset === action}
+                                onDismiss={() => setConfirmReset(null)}
+                                busy={busy}
+                                placement="bottom"
+                                align="end"
+                                ariaLabel={t('Reset shortcut for {description} to default?', { description: t(description) })}
+                                testId="shortcut-reset-confirm"
+                              >
+                                <p>{t('Reset shortcut for {description} to default?', { description: t(description) })}</p>
+                                <div className="confirm-popover-actions">
+                                  <button type="button" autoFocus disabled={busy} onClick={() => setConfirmReset(null)}>
+                                    {t('Cancel')}
+                                  </button>
+                                  <button type="button" className="is-danger" disabled={busy}
+                                    onClick={() => { setConfirmReset(null); resetAction(action); }}>
+                                    {busy ? t('Saving shortcuts…') : t('Confirm')}
+                                  </button>
+                                </div>
+                              </ConfirmPopover>
+                            </span>
                           )}
                         </>
                       )}
@@ -170,6 +266,6 @@ export function ShortcutsSection({
           {status.text}
         </div>
       )}
-    </>
+    </section>
   );
 }

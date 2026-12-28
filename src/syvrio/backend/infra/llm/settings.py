@@ -292,6 +292,10 @@ class SettingsManager:
             else current.provider_urls.get(provider, current.base_url)
         )
 
+    def provider_default_endpoint(self, provider: str) -> str:
+        preset = self._preset(provider)
+        return preset.base_url if preset else ""
+
     def set_provider_endpoint(self, provider: str, endpoint: str) -> SettingsResult:
         from syvrio.backend.infra.llm.providers import normalize_provider_url, provider_label
 
@@ -313,6 +317,31 @@ class SettingsManager:
         if active and self.runtime is not None:
             self.runtime.reload_llm(config)
         message = f"{provider_label(provider)} Base URL saved."
+        if active:
+            message += " Applies next turn."
+        return SettingsResult(True, message, True)
+
+    def reset_provider_endpoint(self, provider: str) -> SettingsResult:
+        from syvrio.backend.infra.llm.providers import provider_label
+
+        preset = self._preset(provider)
+        if preset is None or not preset.base_url:
+            return SettingsResult(
+                False, f"{provider_label(provider)} does not have a default Base URL."
+            )
+        current = self.config.llm
+        active = provider == current.provider
+        urls = {k: v for k, v in current.provider_urls.items() if k != provider}
+        llm = replace(
+            current,
+            base_url=preset.base_url if active else current.base_url,
+            provider_urls=urls,
+        )
+        config = self.config
+        update_config(self.config_path, config, llm=llm)
+        if active and self.runtime is not None:
+            self.runtime.reload_llm(config)
+        message = f"{provider_label(provider)} Base URL reset to default."
         if active:
             message += " Applies next turn."
         return SettingsResult(True, message, True)

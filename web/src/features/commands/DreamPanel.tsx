@@ -221,7 +221,7 @@ export function DreamPanel({ panel, onPick, onClose }: {
               open={confirming}
               onDismiss={() => setConfirming(false)}
               busy={submitting !== null}
-              placement="top"
+              placement="bottom"
               align="end"
               ariaLabel={t('Confirm {action}', { action: actionLabel })}
               ariaDescribedBy="dream-confirm-message"
