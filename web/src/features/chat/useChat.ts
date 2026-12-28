@@ -1053,7 +1053,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   }, [represented, discard]);
   const deliver = deliveries.send;
   const sendDelivery = useCallback((...args: Parameters<typeof deliver>) => {
-    setSendRevision(value => value + 1);
+    // 乐观排队项直接进入排队条，不触发展开中气泡的滚动跳动。
+    if (!args[4]?.optimisticQueue) setSendRevision(value => value + 1);
     return deliver(...args);
   }, [deliver]);
   const sendAfterSelection = preview?.chat.sessionId ? (text: string, files: readonly File[], handedOff: () => void) => {
@@ -1068,8 +1069,11 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const trimmed = text.trim();
     if (!trimmed && !files.length) return Promise.resolve();
     if (isCommandLine(trimmed)) return runCommand(trimmed).then(() => {});
-    return sendDelivery(chatRef.current.sessionId, trimmed, files, queueSubmission);
-  }, [queueSubmission, runCommand, sendDelivery]);
+    const current = chatRef.current;
+    // 空白会话为空闲，只有已有会话在生成或被暂停时才会进入服务器队列。
+    const willQueue = current.sessionId !== null && (current.busy || queuePaused);
+    return sendDelivery(current.sessionId, trimmed, files, queueSubmission, { optimisticQueue: willQueue });
+  }, [queuePaused, queueSubmission, runCommand, sendDelivery]);
 
   useEffect(() => {
     if (!sidebarOpen && !chat.sessionId && !checkingSelection) return;
@@ -1466,8 +1470,16 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     void refreshHealth();
   }, [refreshHealth, runCommand]);
 
+  // 生成中或队列暂停时发出的消息先在排队条占位，不在聊天线程里闪现用户气泡。
+  const optimisticQueued = useMemo(() => outgoing.filter(item =>
+    item.optimisticQueue && !item.error && item.receipt?.status !== 'started'
+    && (item.displaySessionId ?? item.sessionId) === chat.sessionId),
+  [outgoing, chat.sessionId]);
+  const bubbleOutgoing = useMemo(() => outgoing.filter(item => !optimisticQueued.includes(item)),
+    [outgoing, optimisticQueued]);
+
   const visibleOutgoing = useMemo<Delivery[]>(() => [
-    ...outgoing,
+    ...bubbleOutgoing,
     ...pendingInserts.map((item): Delivery => ({
       id: item.id,
       sessionId: item.sessionId,
@@ -1476,7 +1488,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       inserting: true,
       returning: item.returning,
     })),
-  ], [outgoing, pendingInserts]);
+  ], [bubbleOutgoing, pendingInserts]);
 
   const visibleQueued = useMemo(() => {
     const promotingIds = new Set(
@@ -1484,10 +1496,28 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         .filter(item => !item.returning && item.sessionId === chat.sessionId && item.queuedTurnId != null)
         .map(item => item.queuedTurnId!),
     );
-    return queued
-      .filter(item => !promotingIds.has(item.turn_id))
-      .map(item => ({ turnId: item.turn_id, text: item.text, hasAttachments: item.has_attachments }));
-  }, [queued, pendingInserts, chat.sessionId]);
+    const waiting = queued.filter(item => !promotingIds.has(item.turn_id));
+    const confirmedIds = new Set(
+      waiting.map(item => item.submission_id).filter((id): id is string => Boolean(id)),
+    );
+    return [
+      ...waiting.map(item => ({
+        turnId: item.turn_id,
+        clientKey: item.submission_id || String(item.turn_id),
+        text: item.text,
+        hasAttachments: item.has_attachments,
+      })),
+      ...optimisticQueued
+        .filter(item => (item.displaySessionId ?? item.sessionId) === chat.sessionId && !confirmedIds.has(item.id))
+        .map((item, index) => ({
+          turnId: -(index + 1),
+          clientKey: item.id,
+          text: item.text,
+          hasAttachments: item.attachments.length > 0,
+          pending: true,
+        })),
+    ];
+  }, [queued, pendingInserts, chat.sessionId, optimisticQueued]);
 
   return {
     chat,

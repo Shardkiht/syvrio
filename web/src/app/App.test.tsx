@@ -104,7 +104,7 @@ function deferredStream(...initial: string[]) {
 
 function installFetch(overrides: Record<string, (init?: RequestInit) => Response | Promise<Response>> = {}) {
   const calls: string[] = [];
-  type Receipt = { turn_id: number; session_id: string; text: string };
+  type Receipt = { turn_id: number; session_id: string; text: string; submission_id?: string };
   type Job = { receipt: Receipt; start: () => Response; stream?: Response };
   const jobs = new Map<number, Job>();
   const waiting: Job[] = [];
@@ -126,7 +126,10 @@ function installFetch(overrides: Record<string, (init?: RequestInit) => Response
     if (key === '/api/chat' && new URLSearchParams(url.split('?')[1]).get('receipt') === '1' && overrides[key]) {
       const body = JSON.parse(String(init?.body));
       session = body.session_id ?? 's-1';
-      const receipt = { turn_id: jobs.size + 1, session_id: session as string, text: body.message };
+      const receipt: Receipt = {
+        turn_id: jobs.size + 1, session_id: session as string, text: body.message,
+        ...(body.submission_id ? { submission_id: body.submission_id as string } : {}),
+      };
       const job: Job = { receipt, start: () => overrides[key](init) as Response };
       jobs.set(receipt.turn_id, job);
       if (!active) {
@@ -558,6 +561,47 @@ describe('Web client interactions', () => {
     expect(screen.getByTestId('message-list').textContent).toContain('Supplement response');
   });
 
+  it('shows a queued send immediately in the send queue without flashing a chat bubble', async () => {
+    const stream = deferredStream(frame({ seq: 1, type: 'start', turn_id: 81, session_id: 's-1' }));
+    installFetch({ '/api/chat': () => stream.response });
+    const baseFetch = globalThis.fetch;
+    let receiptCalls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/chat?') && init?.method === 'POST') {
+        receiptCalls += 1;
+        if (receiptCalls >= 2) await gate;
+      }
+      return baseFetch(url as never, init);
+    });
+    render(<App />);
+    await ready();
+    send('original question');
+    await waitFor(() => expect(stream.getReads()).toBe(2));
+
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'queued while busy' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    // POST /api/chat 尚未返回时，消息已经直接出现在排队条里，不会先闪成聊天线程里的用户气泡。
+    const item = screen.getByTestId('queued-item-1');
+    expect(item.textContent).toContain('queued while busy');
+    expect(item.dataset.pending).toBe('true');
+    expect(screen.getAllByTestId('user-message').some(el => el.textContent?.includes('queued while busy'))).toBe(false);
+    expect(input.value).toBe('');
+
+    release();
+    await waitFor(() => expect(item.dataset.pending).toBeUndefined());
+    // 服务器确认同一提交 ID 后沿用同一个队列节点，不重播入场动画也不产生重复项。
+    expect(screen.getByTestId('queued-item-1')).toBe(item);
+    expect(screen.getAllByTestId('queued-item-1')).toHaveLength(1);
+    expect(screen.getAllByTestId('user-message').some(el => el.textContent?.includes('queued while busy'))).toBe(false);
+
+    stream.finish(frame({ seq: 2, type: 'done', session_id: 's-1', text: 'First reply' }));
+    await waitFor(() => expect(screen.getByTestId('message-list').textContent).toContain('First reply'));
+  });
+
   it('reverts optimistic insert bubble and restores draft when backend rejects mid-turn insertion', async () => {
     const first = deferredStream(frame({ seq: 1, type: 'start', turn_id: 73, session_id: 's-1' }));
     let rejectInsert!: () => void;
@@ -606,6 +650,7 @@ describe('Web client interactions', () => {
     fireEvent.change(input, { target: { value: 'queued urgent' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(screen.getByRole('region', { name: 'Send queue' }).textContent).toContain('queued urgent'));
+    await waitFor(() => expect((screen.getByLabelText('Insert queued message 1 now') as HTMLButtonElement).disabled).toBe(false));
 
     fireEvent.click(screen.getByLabelText('Insert queued message 1 now'));
     expect(screen.queryByRole('region', { name: 'Send queue' })).toBeNull();
@@ -1161,6 +1206,10 @@ describe('Slash commands and shortcuts', () => {
     dialog = await screen.findByRole('dialog', { name: 'Settings' });
     fireEvent.change(within(dialog).getByRole('spinbutton', { name: 'Custom budget' }), { target: { value: '75751' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    const contextConfirm = within(dialog).getByRole('alertdialog', { name: 'Confirm custom context window' });
+    expect(within(contextConfirm).getByText('Set context window to 75,751 tokens?')).toBeTruthy();
+    expect(spy.lines).not.toContain('/context 75751');
+    fireEvent.click(within(contextConfirm).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(spy.lines).toContain('/context 75751'));
     fireEvent.keyDown(dialog, { key: 'Escape' });
 
