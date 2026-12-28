@@ -1,5 +1,6 @@
 import { useId, type ReactNode, type Ref } from 'react';
 import { useT } from './i18n';
+import { SurfacePresence } from './SurfacePresence';
 
 /**
  * 可折叠内容占一行，由胶囊状摘要和可选正文组成。
@@ -64,11 +65,17 @@ export function Collapsible({
           <path d="M9 5l7 7-7 7" />
         </svg>
       </button>
-      {expanded && (
-        <div className="fold-body" id={bodyId} data-testid={bodyTestId} ref={bodyRef}>
-          {children}
-        </div>
-      )}
+      <SurfacePresence>
+        {expanded ? (
+          <div key="fold-panel" className="fold-panel">
+            <div className="fold-panel-clip">
+              <div className="fold-body" id={bodyId} data-testid={bodyTestId} ref={bodyRef}>
+                {children}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </SurfacePresence>
     </div>
   );
 }
