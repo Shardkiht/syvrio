@@ -12,7 +12,7 @@ import { SurfacePresence } from '../../shared/SurfacePresence';
 import { clipboardFiles, uniqueDraftFiles } from './draftAttachments';
 import { schedulePersist } from './drafts';
 import { DraftAttachmentIcon, isPreviewableImageFile } from './AttachmentImage';
-import { PlusIcon, SendStopIcon } from '../../shared/Icons';
+import { PaperclipIcon, SendStopIcon } from '../../shared/Icons';
 
 export type ComposerDraft = { text: string; files: File[] };
 
@@ -410,7 +410,7 @@ export const Composer = memo(function Composer({
             <div className="composer-left">
               <button type="button" className="icon-button composer-attach"
                 disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label={t('Attach files')} title={t('Attach files')} onClick={openFiles ?? (() => picker.current?.click())}>
-                <PlusIcon size={18} />
+                <PaperclipIcon size={16} />
               </button>
               {health && (
                 <ComposerControls

@@ -625,11 +625,11 @@
 
 .composer-attach {
   flex: none;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--border-strong);
+  width: 1.875rem;
+  height: 1.875rem;
+  border: 1px solid var(--border);
   border-radius: 50%;
-  color: var(--text);
+  color: var(--muted);
   outline: none;
   -webkit-tap-highlight-color: transparent;
   transition:
@@ -681,18 +681,18 @@
       scale: 1.04;
     }
     .composer-attach:not(:disabled):hover svg {
-      rotate: 90deg;
-      scale: 1.08;
+      rotate: -14deg;
+      scale: 1.06;
       transition:
-        rotate 300ms var(--ease-spring),
-        scale 260ms var(--ease-spring);
+        rotate 260ms var(--ease-spring),
+        scale 240ms var(--ease-spring);
     }
   }
   .composer-attach:not(:disabled):focus-visible svg {
-    scale: 1.08;
+    scale: 1.06;
   }
   .composer .composer-attach:not(:disabled):active {
-    scale: .90;
+    scale: .92;
     transition:
       border-color var(--press-duration) ease-out,
       background-color var(--press-duration) ease-out,
@@ -701,14 +701,14 @@
       scale var(--press-duration) ease-out;
   }
   .composer .composer-attach:not(:disabled):active svg {
-    scale: .90;
+    scale: .92;
     transition:
       rotate 220ms var(--ease-out),
       scale var(--press-duration) ease-out;
   }
 }
 @media (pointer: coarse) {
-  .composer .composer-attach { width: 44px; height: 44px; }
+  .composer .composer-attach { width: 34px; height: 34px; }
 }
 
 .composer .send, .composer .stop {
@@ -923,7 +923,7 @@
     --composer-control-size: 36px;
     margin-inline-end: var(--space-2);
   }
-  .composer-attach { width: 36px; height: 36px; }
+  .composer-attach { width: 1.875rem; height: 1.875rem; }
   .composer-chip { min-height: 1.875rem; padding: 0 var(--space-3); font-size: var(--text-md); }
   .composer-actions .context-meter { margin-inline-end: var(--space-1); }
   .context-value { font-size: 12px; }
