@@ -186,7 +186,7 @@
     background: transparent;
     color: var(--muted);
   }
-  .composer .composer-attach svg { width: 19px; height: 19px; }
+  .composer .composer-attach svg { width: 16px; height: 16px; }
   .composer :is(.send, .stop) { min-width: 32px; min-height: 32px; }
   .composer-picker:first-child {
     flex: 0 1 auto;

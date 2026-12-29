@@ -43,6 +43,26 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
+export function PaperclipIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M5.6 11.9 11.7 5.8a4.6 4.6 0 0 1 6.5 6.5l-6.8 6.8a2.4 2.4 0 0 1-3.4-3.4l5.8-5.8" />
+    </svg>
+  );
+}
+
 export function ArchiveIcon(props: IconProps) {
   return <Svg {...props}><path d="M4 8h16v12H4zM3 4h18v4H3zM9 12h6" /></Svg>;
 }
