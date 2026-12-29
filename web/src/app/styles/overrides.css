@@ -129,7 +129,7 @@
     position: fixed;
     inset: 0 auto 0 0;
     height: var(--app-height, 100%);
-    width: min(62vw, 232px);
+    width: min(74vw, 276px);
     z-index: 20;
     padding-top: max(var(--space-3), env(safe-area-inset-top));
     padding-left: max(var(--space-3), env(safe-area-inset-left));
@@ -156,9 +156,6 @@
   .session-list { overscroll-behavior-y: contain; }
   .session { min-height: 44px; }
   .sessions-toggle { display: inline-flex; }
-  /* 对没有悬停的触屏设备，置顶与归档入口须保持可见。 */
-  .session-pin,
-  .session-delete { opacity: 1; width: 32px; height: 32px; font-size: var(--text-xl); }
   .thread {
     --composer-radius: 24px;
     --chat-inset-start: max(10px, env(safe-area-inset-left));

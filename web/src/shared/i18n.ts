@@ -204,6 +204,8 @@ export const ZH: Record<string, string> = {
   'Unpin {title}': '取消置顶 {title}',
   'Archive {title}': '归档 {title}',
   'Move to Archive': '移入归档',
+  'More actions': '更多操作',
+  'More actions for {title}': '更多操作：{title}',
   Tasks: '任务',
   Documents: '文档',
   Docs: '文档',

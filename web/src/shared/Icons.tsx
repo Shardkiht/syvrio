@@ -150,6 +150,18 @@ export function GripIcon(props: IconProps) {
   );
 }
 
+export function MoreIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <g fill="currentColor" stroke="none">
+        <circle cx="5.5" cy="12" r="1.5" />
+        <circle cx="12" cy="12" r="1.5" />
+        <circle cx="18.5" cy="12" r="1.5" />
+      </g>
+    </Svg>
+  );
+}
+
 /** 纸飞机两翼沿中缝对折收起、方块沿同轴展开的发送/停止复合图标。 */
 export function SendStopIcon({ busy }: { busy: boolean }) {
   return (

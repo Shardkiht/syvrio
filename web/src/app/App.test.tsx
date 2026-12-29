@@ -1588,6 +1588,7 @@ describe('Session archive', () => {
     'GET /api/sessions/s-1?archived=true': () => json(archivedHistory),
   };
   async function askToArchive(id: string) {
+    fireEvent.click(await screen.findByTestId('session-more-' + id));
     fireEvent.click(await screen.findByTestId('archive-' + id));
     return within(await screen.findByTestId('archive-confirm-overlay')).getByRole('alertdialog', { name: 'Archive conversation?' });
   }

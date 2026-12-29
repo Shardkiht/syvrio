@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
@@ -6,7 +6,32 @@ import type { SessionInfo } from '../../types';
 import { ResizableSidebar } from './ResizableSidebar';
 import { ChatSearchField, ChatSearchPanel, useChatSearch } from './ChatSearchPanel';
 import { groupSessions } from './sessionGroups';
-import { ArchiveIcon, BellIcon, CommandsIcon, DownloadIcon, FileIcon, InboxIcon, PanelIcon, PinIcon, PlusIcon, SearchIcon, SettingsIcon } from '../../shared/Icons';
+import {
+  ArchiveIcon,
+  BellIcon,
+  CommandsIcon,
+  DownloadIcon,
+  FileIcon,
+  InboxIcon,
+  MoreIcon,
+  PanelIcon,
+  PinIcon,
+  PlusIcon,
+  SearchIcon,
+  SettingsIcon,
+} from '../../shared/Icons';
+
+/** 移动端长按会话行呼出拓展菜单的按住时长与允许手指抖动位移。 */
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_PX = 10;
+
+type SessionMenuState = {
+  sessionId: string;
+  anchorX: number;
+  anchorY: number;
+  alignEnd: boolean;
+  trigger: HTMLButtonElement;
+};
 
 // 会话列表在流式回复期间不应随聊天状态重绘：App 传入的回调保持稳定后即可整体跳过。
 export const Sidebar = memo(function Sidebar({
@@ -52,6 +77,108 @@ export const Sidebar = memo(function Sidebar({
   const search = useChatSearch();
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exportError, setExportError] = useState('');
+  const [menu, setMenu] = useState<SessionMenuState | null>(null);
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const pressTimer = useRef<number | null>(null);
+  const pressOrigin = useRef<{ x: number; y: number } | null>(null);
+  const longPressedId = useRef<string | null>(null);
+  const longPressReset = useRef<number | null>(null);
+
+  const clearPress = useCallback(() => {
+    if (pressTimer.current !== null) {
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+    pressOrigin.current = null;
+  }, []);
+
+  useEffect(() => () => {
+    clearPress();
+    if (longPressReset.current !== null) window.clearTimeout(longPressReset.current);
+  }, [clearPress]);
+
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    setMenuPos(null);
+  }, []);
+
+  useEffect(() => {
+    if (!open) closeMenu();
+  }, [open, closeMenu]);
+
+  const activeMenuSession = menu ? sessions.find(item => item.id === menu.sessionId) ?? null : null;
+
+  useEffect(() => {
+    if (menu && !activeMenuSession) closeMenu();
+  }, [menu, activeMenuSession, closeMenu]);
+
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current) return;
+    const rect = menuRef.current.getBoundingClientRect();
+    const pad = 8;
+    const rawLeft = menu.alignEnd ? menu.anchorX - rect.width : menu.anchorX;
+    const left = Math.min(Math.max(pad, rawLeft), Math.max(pad, window.innerWidth - rect.width - pad));
+    const fitsBelow = menu.anchorY + rect.height <= window.innerHeight - pad;
+    const rawTop = fitsBelow ? menu.anchorY : menu.anchorY - rect.height - 6;
+    const top = Math.min(Math.max(pad, rawTop), Math.max(pad, window.innerHeight - rect.height - pad));
+    setMenuPos({ left, top });
+  }, [menu]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (menuRef.current && target && menuRef.current.contains(target)) return;
+      if (target instanceof Element && target.closest(`[data-testid="session-more-${menu.sessionId}"]`)) return;
+      closeMenu();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        const trigger = menu.trigger;
+        closeMenu();
+        trigger.focus();
+      }
+    };
+    const onViewportChange = () => closeMenu();
+    document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onViewportChange);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onViewportChange);
+    };
+  }, [menu, closeMenu]);
+
+  const openMenuAt = useCallback((
+    sessionId: string,
+    anchorX: number,
+    anchorY: number,
+    alignEnd: boolean,
+    trigger: HTMLButtonElement,
+  ) => {
+    setMenuPos(null);
+    setMenu({ sessionId, anchorX, anchorY, alignEnd, trigger });
+  }, []);
+
+  const openMenuFromButton = useCallback((sessionId: string, button: HTMLButtonElement) => {
+    if (menu?.sessionId === sessionId) {
+      closeMenu();
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    openMenuAt(sessionId, rect.right, rect.bottom + 6, true, button);
+  }, [menu, closeMenu, openMenuAt]);
+
+  const openMenuFromRow = useCallback((sessionId: string, row: HTMLElement, x: number, y: number, alignEnd = false) => {
+    const trigger = row.querySelector<HTMLButtonElement>(`button[data-testid="session-${sessionId}"]`);
+    if (!trigger) return;
+    openMenuAt(sessionId, x, y, alignEnd, trigger);
+  }, [openMenuAt]);
+
   const keepComposerFocus = (event: React.MouseEvent) => {
     // 焦点已在输入框时，按下切换/新建按钮不先失焦，避免外圈阴影先淡出再闪回。
     if (event.button === 0 && document.activeElement?.closest('.composer-card')) {
@@ -107,7 +234,7 @@ export const Sidebar = memo(function Sidebar({
         <ChatSearchPanel search={search} onOpen={hit => (hit.role === 'title' || !hit.message_id
           ? onSelect(hit.session_id)
           : onSelect(hit.session_id, hit.message_id, search.resultQuery || search.keyword))}>
-          <div className="session-list">
+          <div className="session-list" onScroll={menu ? closeMenu : undefined}>
             {exportError && (
               <div className="session-export-error" role="alert">
                 <span>{exportError}</span>
@@ -118,66 +245,100 @@ export const Sidebar = memo(function Sidebar({
             {groupSessions(sessions).map((group) => (
               <section className="session-group" key={group.key} aria-label={t(group.label)}>
                 <div className="sidebar-section">{t(group.label)}</div>
-                {group.rows.map((session) => (
-                  <div
-                    key={session.id}
-                    className={`session-row${session.id === currentId ? ' active' : ''}`}
-                  >
-                    <button
-                      type="button"
-                      className="session"
-                      onMouseDown={keepComposerFocus}
-                      onClick={() => onSelect(session.id)}
-                      data-testid={`session-${session.id}`}
-                      aria-current={session.id === currentId ? 'page' : undefined}
-                      title={t('{title} · {count} messages', { title: previewTitle(session), count: session.messages })}
+                {group.rows.map((session) => {
+                  const menuOpen = menu?.sessionId === session.id;
+                  return (
+                    <div
+                      key={session.id}
+                      className={`session-row${session.id === currentId ? ' active' : ''}${menuOpen ? ' is-menu-open' : ''}`}
+                      onContextMenu={event => {
+                        event.preventDefault();
+                        clearPress();
+                        if (longPressedId.current === session.id) return;
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const hasPointerCoords = event.clientX !== 0 || event.clientY !== 0;
+                        openMenuFromRow(
+                          session.id,
+                          event.currentTarget,
+                          hasPointerCoords ? event.clientX : rect.right,
+                          hasPointerCoords ? event.clientY + 4 : rect.bottom + 4,
+                          !hasPointerCoords,
+                        );
+                      }}
                     >
-                      {session.id !== currentId && replyingSessionIds.has(session.id) && (
-                        <span className="session-reply-dot" role="img" aria-label={t('Generating a reply')} title={t('Generating a reply')} />
-                      )}
-                      <span className="session-title">{previewTitle(session)}</span>
-                    </button>
-                    <div className="session-actions">
-                      {onPin && (
-                        <button
-                          type="button"
-                          className={`session-pin${session.pinned_at ? ' is-pinned' : ''}`}
-                          onMouseDown={keepComposerFocus}
-                          onClick={() => onPin(session)}
-                          aria-label={session.pinned_at ? t('Unpin {title}', { title: session.title }) : t('Pin {title}', { title: session.title })}
-                          aria-pressed={Boolean(session.pinned_at)}
-                          title={session.pinned_at ? t('Unpin') : t('Pin to top')}
-                          data-testid={`pin-${session.id}`}
-                        >
-                          <PinIcon size={14} filled={Boolean(session.pinned_at)} />
-                        </button>
-                      )}
                       <button
                         type="button"
-                        className="session-export"
-                        disabled={exportingId !== null}
+                        className="session"
                         onMouseDown={keepComposerFocus}
-                        onClick={() => void handleExport(session)}
-                        aria-label={`${t('Export Markdown')} ${session.title}`}
-                        title={exportingId === session.id ? t('Exporting…') : t('Export Markdown')}
-                        data-testid={`export-${session.id}`}
+                        onPointerDown={event => {
+                          if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+                          clearPress();
+                          if (longPressReset.current !== null) {
+                            window.clearTimeout(longPressReset.current);
+                            longPressReset.current = null;
+                          }
+                          longPressedId.current = null;
+                          const row = event.currentTarget.closest<HTMLElement>('.session-row');
+                          if (!row) return;
+                          pressOrigin.current = { x: event.clientX, y: event.clientY };
+                          pressTimer.current = window.setTimeout(() => {
+                            pressTimer.current = null;
+                            pressOrigin.current = null;
+                            longPressedId.current = session.id;
+                            const rect = row.getBoundingClientRect();
+                            openMenuFromRow(session.id, row, rect.left + 12, rect.bottom + 6, false);
+                            navigator.vibrate?.(10);
+                          }, LONG_PRESS_MS);
+                        }}
+                        onPointerMove={event => {
+                          const origin = pressOrigin.current;
+                          if (!origin) return;
+                          if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > LONG_PRESS_MOVE_PX) {
+                            clearPress();
+                          }
+                        }}
+                        onPointerUp={() => {
+                          clearPress();
+                          if (longPressedId.current === session.id) {
+                            longPressReset.current = window.setTimeout(() => {
+                              longPressReset.current = null;
+                              if (longPressedId.current === session.id) longPressedId.current = null;
+                            }, 350);
+                          }
+                        }}
+                        onPointerCancel={clearPress}
+                        onClick={() => {
+                          if (longPressedId.current === session.id) {
+                            longPressedId.current = null;
+                            return;
+                          }
+                          closeMenu();
+                          onSelect(session.id);
+                        }}
+                        data-testid={`session-${session.id}`}
+                        aria-current={session.id === currentId ? 'page' : undefined}
                       >
-                        <DownloadIcon size={14} />
+                        {session.id !== currentId && replyingSessionIds.has(session.id) && (
+                          <span className="session-reply-dot" role="img" aria-label={t('Generating a reply')} title={t('Generating a reply')} />
+                        )}
+                        <span className="session-title">{previewTitle(session)}</span>
                       </button>
                       <button
                         type="button"
-                        className="session-delete"
-                        aria-haspopup="dialog"
-                        onClick={event => onArchive(session, event.currentTarget)}
-                        aria-label={t('Archive {title}', { title: session.title })}
-                        title={t('Move to Archive')}
-                        data-testid={`archive-${session.id}`}
+                        className="session-more"
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        aria-label={t('More actions for {title}', { title: session.title })}
+                        title={t('More actions')}
+                        data-testid={`session-more-${session.id}`}
+                        onMouseDown={keepComposerFocus}
+                        onClick={event => openMenuFromButton(session.id, event.currentTarget)}
                       >
-                        <ArchiveIcon size={15} />
+                        <MoreIcon size={16} />
                       </button>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </section>
             ))}
           </div>
@@ -273,6 +434,67 @@ export const Sidebar = memo(function Sidebar({
           <button type="button" className="archive-link" aria-label={t('Archive')} onClick={onOpenArchive}><ArchiveIcon size={16} /><span>{t('Archive')}</span></button>
         </div>
       </ResizableSidebar>
+      {menu && activeMenuSession && (
+        <div
+          ref={menuRef}
+          className="session-menu"
+          role="menu"
+          aria-label={t('More actions for {title}', { title: activeMenuSession.title })}
+          data-testid={`session-menu-${activeMenuSession.id}`}
+          style={menuPos ? { left: `${menuPos.left}px`, top: `${menuPos.top}px` } : { left: `${menu.anchorX}px`, top: `${menu.anchorY}px`, visibility: 'hidden' }}
+        >
+          {onPin && (
+            <button
+              type="button"
+              role="menuitem"
+              className={`session-menu-item${activeMenuSession.pinned_at ? ' is-pinned' : ''}`}
+              aria-pressed={Boolean(activeMenuSession.pinned_at)}
+              data-testid={`pin-${activeMenuSession.id}`}
+              onMouseDown={keepComposerFocus}
+              onClick={() => {
+                const target = activeMenuSession;
+                closeMenu();
+                onPin(target);
+              }}
+            >
+              <PinIcon size={15} filled={Boolean(activeMenuSession.pinned_at)} />
+              <span>{activeMenuSession.pinned_at ? t('Unpin') : t('Pin to top')}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className="session-menu-item"
+            disabled={exportingId !== null}
+            data-testid={`export-${activeMenuSession.id}`}
+            onMouseDown={keepComposerFocus}
+            onClick={() => {
+              const target = activeMenuSession;
+              closeMenu();
+              void handleExport(target);
+            }}
+          >
+            <DownloadIcon size={15} />
+            <span>{exportingId === activeMenuSession.id ? t('Exporting…') : t('Export Markdown')}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="session-menu-item is-danger"
+            aria-haspopup="dialog"
+            data-testid={`archive-${activeMenuSession.id}`}
+            onClick={() => {
+              const target = activeMenuSession;
+              const trigger = menu.trigger;
+              closeMenu();
+              onArchive(target, trigger);
+            }}
+          >
+            <ArchiveIcon size={15} />
+            <span>{t('Move to Archive')}</span>
+          </button>
+        </div>
+      )}
     </>
   );
 });
