@@ -67,6 +67,13 @@ class AgentRouteDirectory(Protocol):
         attachments: AttachmentBatch | None = None,
     ) -> dict[str, Any]: ...
 
+    def submit_batch_once(
+        self,
+        key: str,
+        items: list[tuple[str, str, AttachmentBatch | None]],
+        session_id: str | None,
+    ) -> dict[str, Any]: ...
+
     def submit(
         self,
         key: str,

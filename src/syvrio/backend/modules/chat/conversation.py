@@ -395,16 +395,33 @@ class ConversationUseCases:
             if callbacks.on_user_message is not None:
                 callbacks.on_user_message(message_id)
 
-        def on_inserted(message_id: str, text: str, attachments=None) -> None:
+        def on_inserted(
+            message_id: str,
+            text: str,
+            attachments=None,
+            submission_id: str | None = None,
+        ) -> None:
             bound["user_message_id"] = message_id
             self.bind_user_message(message_id)
             if callbacks.on_inserted is not None:
+                insert_kwargs: dict[str, object] = {}
                 if attachments:
+                    insert_kwargs["attachments"] = attachments
+                if submission_id:
+                    insert_kwargs["submission_id"] = submission_id
+                if insert_kwargs:
                     try:
-                        callbacks.on_inserted(message_id, text, attachments=attachments)
+                        callbacks.on_inserted(message_id, text, **insert_kwargs)
                         return
                     except TypeError:
-                        pass
+                        if "attachments" in insert_kwargs:
+                            try:
+                                callbacks.on_inserted(
+                                    message_id, text, attachments=insert_kwargs["attachments"]
+                                )
+                                return
+                            except TypeError:
+                                pass
                 callbacks.on_inserted(message_id, text)
 
         session = None

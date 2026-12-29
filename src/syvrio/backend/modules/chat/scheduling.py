@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
 from syvrio.backend.modules.memory import TurnUndoError
@@ -276,6 +276,85 @@ class ConversationScheduler:
             session_id,
             attachments,
             lambda: self.submit(message, session_id, attachments, submission_id=submission_id),
+        )
+
+    def submit_batch(
+        self,
+        entries: list[tuple[str, str, AttachmentBatch | None]],
+        session_id: str | None,
+    ) -> tuple[str, ConversationTurn | None, list[ConversationTurn]]:
+        validated: list[tuple[str, str, AttachmentBatch | None]] = [
+            (
+                submission_id,
+                self._chat_text(message, has_attachments=bool(attachments and attachments.files)),
+                attachments,
+            )
+            for submission_id, message, attachments in entries
+        ]
+        with self._lock:
+            self._require_open()
+            if session_id is not None:
+                if not SESSION_ID_RE.fullmatch(session_id):
+                    raise ConversationError(
+                        ErrorCode.INVALID_SESSION_ID, ErrorMessage.INVALID_SESSION_ID
+                    )
+                if not self.conversation.session_exists(session_id):
+                    raise ConversationError(
+                        ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND
+                    )
+            if self._operation or (self.conversation.active_turn and session_id is None):
+                raise ConversationError(
+                    ErrorCode.BUSY,
+                    ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
+                )
+            self.check_session(session_id, exact=True)
+            if session_id is None:
+                session_id = self.conversation.runtime.ensure_session().id
+            turns = [
+                ConversationTurn(session_id, text, attachments, submission_id=submission_id)
+                for submission_id, text, attachments in validated
+            ]
+            if self.conversation.active_turn or (
+                self.conversation.has_queued and not self.conversation.queue_paused_after_undo
+            ):
+                for turn in turns:
+                    self.conversation.enqueue_turn(turn)
+                    self.registry.remember(turn)
+                return "queued", None, turns
+            # 空闲时整批合入同一回合直接发送给模型，各自保留独立用户消息气泡，不拆入队列。
+            primary = self._merge_queued_batch(turns)
+            for turn in turns:
+                self.registry.remember(turn)
+            self._launch(primary)
+            self.conversation.resume_after_undo()
+            return "started", primary, turns
+
+    def _resolve_existing_batch(
+        self, existing_turns: list[ConversationTurn]
+    ) -> tuple[str, ConversationTurn | None]:
+        with self._lock:
+            active = self.conversation.active_turn
+            existing_ids = {turn.turn_id for turn in existing_turns}
+            if active is not None:
+                active_ids = {active.turn_id, *(extra.turn_id for extra in active.merged_turns)}
+                if existing_ids & active_ids:
+                    return "started", active
+            queued_ids = {item["turn_id"] for item in self.conversation.queued_receipts()}
+            if existing_ids & queued_ids:
+                return "queued", None
+            return "history_only", None
+
+    def submit_batch_once(
+        self,
+        items: list[tuple[str, str, AttachmentBatch | None]],
+        session_id: str | None,
+    ) -> dict[str, Any]:
+        return self.registry.submit_batch_once(
+            self.conversation.sessions.receipts,
+            items,
+            session_id,
+            lambda fresh: self.submit_batch(fresh, session_id),
+            resolve_existing=self._resolve_existing_batch,
         )
 
     def replace(

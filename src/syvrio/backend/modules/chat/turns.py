@@ -9,6 +9,7 @@ import re
 import threading
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
+from contextlib import ExitStack
 from itertools import count
 from typing import Any
 from uuid import uuid4
@@ -123,6 +124,26 @@ class ConversationTurn:
             "message_id": self.message_id,
             **({"submission_id": self.submission_id} if self.submission_id else {}),
             **({"has_attachments": True} if self.attachments else {}),
+            **(
+                {
+                    "merged": [
+                        {
+                            "turn_id": extra.turn_id,
+                            "text": extra.line,
+                            "message_id": extra.message_id,
+                            **(
+                                {"submission_id": extra.submission_id}
+                                if extra.submission_id
+                                else {}
+                            ),
+                            **({"has_attachments": True} if extra.attachments else {}),
+                        }
+                        for extra in self.merged_turns
+                    ]
+                }
+                if self.merged_turns
+                else {}
+            ),
         }
 
 
@@ -231,6 +252,114 @@ class TurnRegistry:
                 raise
             return turn.receipt()
 
+    def submit_batch_once(
+        self,
+        receipts: Any,
+        items: list[tuple[str, str, AttachmentBatch | None]],
+        session_id: str | None,
+        submit: Callable[
+            [list[tuple[str, str, AttachmentBatch | None]]],
+            tuple[str, ConversationTurn | None, list[ConversationTurn]],
+        ],
+        resolve_existing: Callable[[list[ConversationTurn]], tuple[str, ConversationTurn | None]]
+        | None = None,
+    ) -> dict[str, Any]:
+        if not items:
+            raise ConversationError(ErrorCode.INVALID_REQUEST, ErrorMessage.MESSAGE_CANNOT_BE_EMPTY)
+        seen_ids: set[str] = set()
+        prepared: list[tuple[str, str, AttachmentBatch | None, str]] = []
+        for submission_id, message, attachments in items:
+            if not re.fullmatch(r"[a-f0-9]{32}", submission_id) or submission_id in seen_ids:
+                raise ConversationError(
+                    ErrorCode.INVALID_REQUEST, ErrorMessage.INVALID_SUBMISSION_ID
+                )
+            seen_ids.add(submission_id)
+            files = [(item.name, item.sha256) for item in attachments.files] if attachments else []
+            payload = json.dumps([session_id, message.strip(), files], ensure_ascii=False).encode()
+            signature = hashlib.sha256(payload).hexdigest()
+            prepared.append((submission_id, message, attachments, signature))
+
+        with ExitStack() as stack:
+            for sid in sorted(seen_ids):
+                stack.enter_context(self._delivery_lock(sid))
+            reserved_ids: list[str] = []
+            fresh: list[tuple[str, str, AttachmentBatch | None]] = []
+            resolved: dict[str, dict[str, Any]] = {}
+            existing_turns: list[ConversationTurn] = []
+            try:
+                for submission_id, message, attachments, signature in prepared:
+                    stored = receipts.reserve(submission_id, signature, self._instance)
+                    if stored is not None:
+                        if stored.request_digest != signature:
+                            raise ConversationError(
+                                ErrorCode.SUBMISSION_CONFLICT,
+                                ErrorMessage.THIS_DELIVERY_ID_BELONGS_TO_ANOTHER_MESSAGE,
+                            )
+                        if stored.instance == self._instance:
+                            if attachments:
+                                attachments.discard()
+                            turn = self._submitted_turn(submission_id, stored.turn_id)
+                            if turn and (not turn.finished.is_set() or turn.message_id is not None):
+                                resolved[submission_id] = turn.receipt()
+                                existing_turns.append(turn)
+                                continue
+                        if stored.turn_id is not None:
+                            if stored.instance != self._instance and attachments:
+                                attachments.discard()
+                            resolved[submission_id] = {
+                                "session_id": stored.session_id,
+                                "submission_id": submission_id,
+                                "turn_id": stored.turn_id,
+                                "text": message,
+                                "history_only": True,
+                            }
+                            continue
+                        raise ConversationError(
+                            ErrorCode.DELIVERY_UNKNOWN,
+                            ErrorMessage.DELIVERY_COULD_NOT_BE_CONFIRMED_CHECK_THE_CONVERSATION_BEFORE_SENDING,
+                        )
+                    reserved_ids.append(submission_id)
+                    fresh.append((submission_id, message, attachments))
+
+                status = "history_only"
+                active_turn: ConversationTurn | None = None
+                if fresh:
+                    status, active_turn, created_turns = submit(fresh)
+                    for turn in created_turns:
+                        if turn.submission_id is not None:
+                            receipt = turn.receipt()
+                            if status == "queued":
+                                receipt["status"] = "queued"
+                            elif active_turn is not None:
+                                receipt["status"] = "started"
+                            resolved[turn.submission_id] = receipt
+                elif existing_turns and resolve_existing is not None:
+                    status, active_turn = resolve_existing(existing_turns)
+            except Exception:
+                for sid in reserved_ids:
+                    receipts.release(sid)
+                raise
+
+        ordered_receipts = [resolved[sid] for sid, _, _, _ in prepared]
+        resolved_session = (
+            active_turn.session_id
+            if active_turn is not None
+            else next(
+                (r.get("session_id") for r in ordered_receipts if r.get("session_id")),
+                session_id,
+            )
+        )
+        active_receipt: dict[str, Any] | None = None
+        if active_turn is not None:
+            active_receipt = active_turn.receipt()
+            active_receipt["status"] = "started"
+        return {
+            "status": status,
+            "session_id": resolved_session,
+            "active": active_receipt,
+            "receipts": ordered_receipts,
+        }
+
 
 class TurnEvents:
     """在工作线程中将 TurnCallbacks 转换为有序的对话事件。
@@ -278,7 +407,12 @@ class TurnEvents:
             if batch
             else None
         )
-        self.send("message_saved", message_id=message_id, attachments=files)
+        self.send(
+            "message_saved",
+            message_id=message_id,
+            attachments=files,
+            **({"submission_id": self._turn.submission_id} if self._turn.submission_id else {}),
+        )
 
     def callbacks(self) -> TurnCallbacks:
         return TurnCallbacks(
@@ -294,13 +428,18 @@ class TurnEvents:
         )
 
     def on_inserted(
-        self, message_id: str, content: str, attachments: list[MessageAttachment] | None = None
+        self,
+        message_id: str,
+        content: str,
+        attachments: list[MessageAttachment] | None = None,
+        submission_id: str | None = None,
     ) -> None:
         self.send(
             "message_inserted",
             message_id=message_id,
             text=content,
             **({"attachments": attachments} if attachments else {}),
+            **({"submission_id": submission_id} if submission_id else {}),
         )
 
     def on_progress(self, text: str) -> None:

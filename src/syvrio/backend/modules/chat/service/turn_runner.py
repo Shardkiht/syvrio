@@ -267,15 +267,29 @@ def run_turn(
             if extra.on_saved is not None:
                 extra.on_saved(extra_id)
             if on_inserted is not None:
+                insert_kwargs: dict[str, object] = {}
                 if extra_att and extra_att.files:
-                    files = [
+                    insert_kwargs["attachments"] = [
                         MessageAttachment.model_validate(item, from_attributes=True)
                         for item in extra_att.files
                     ]
+                if extra.delivery is not None:
+                    insert_kwargs["submission_id"] = extra.delivery[0]
+                if insert_kwargs:
                     try:
-                        on_inserted(extra_id, extra_text, attachments=files)  # type: ignore[call-arg]
+                        on_inserted(extra_id, extra_text, **insert_kwargs)  # type: ignore[call-arg]
                     except TypeError:
-                        on_inserted(extra_id, extra_text)
+                        if "attachments" in insert_kwargs:
+                            try:
+                                on_inserted(
+                                    extra_id,
+                                    extra_text,
+                                    attachments=insert_kwargs["attachments"],  # type: ignore[call-arg]
+                                )
+                            except TypeError:
+                                on_inserted(extra_id, extra_text)
+                        else:
+                            on_inserted(extra_id, extra_text)
                 else:
                     on_inserted(extra_id, extra_text)
             extra_at = next(

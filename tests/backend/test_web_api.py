@@ -3723,3 +3723,104 @@ def test_export_session_and_documents_markdown(client, backend):
 
     bad_topic = client.get("/api/documents/export.md", params={"topic": "../bad"})
     assert bad_topic.status_code == 422
+
+
+def test_chat_batch_merges_into_single_turn_when_idle_and_queues_when_busy(client, backend):
+    seen_calls: list[list[str]] = []
+
+    class RecordingGatedModel(GatedModel):
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            seen_calls.append([str(m["content"]) for m in messages if m.get("role") == "user"])
+            return super().chat(messages, tools, on_delta=on_delta, cancel=cancel)
+
+    model = RecordingGatedModel()
+    backend._runtime.model = model
+    model.release.set()
+
+    # 空闲态批量提交（例如带上前面失败的消息 + 新消息）：整批合入同一个 LLM 回合，不进队列。
+    idle_resp = client.post(
+        "/api/chat/batch",
+        json={
+            "session_id": None,
+            "items": [
+                {"message": "failed one", "submission_id": "1" * 32},
+                {"message": "failed two", "submission_id": "2" * 32},
+                {"message": "new message", "submission_id": "3" * 32},
+            ],
+        },
+    )
+    assert idle_resp.status_code == 202
+    idle_payload = idle_resp.json()
+    assert idle_payload["status"] == "started"
+    sid = idle_payload["session_id"]
+    assert sid
+    assert idle_payload["active"]["submission_id"] == "1" * 32
+    assert [m["submission_id"] for m in idle_payload["active"]["merged"]] == ["2" * 32, "3" * 32]
+    assert client.get("/api/chat/queue").json()["waiting"] == []
+
+    primary_turn = backend.scheduling.registry.get(idle_payload["active"]["turn_id"], sid)
+    assert primary_turn.finished.wait(10)
+    assert len(seen_calls) == 1
+    assert [msg.splitlines()[-1] for msg in seen_calls[0][-3:]] == [
+        "failed one",
+        "failed two",
+        "new message",
+    ]
+    assert backend._conversation.current.user_texts() == [
+        "failed one",
+        "failed two",
+        "new message",
+    ]
+
+    # 幂等重放整批请求不会重复发送或新建回合。
+    replay_resp = client.post(
+        "/api/chat/batch",
+        json={
+            "session_id": None,
+            "items": [
+                {"message": "failed one", "submission_id": "1" * 32},
+                {"message": "failed two", "submission_id": "2" * 32},
+                {"message": "new message", "submission_id": "3" * 32},
+            ],
+        },
+    )
+    assert replay_resp.status_code == 202
+    assert len(seen_calls) == 1
+
+    # 忙碌态批量提交：整批按原顺序排入队列，并在当前回合结束后合并为一个回合发出。
+    model.entered.clear()
+    model.release.clear()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        running = pool.submit(collect, client, "running turn", sid)
+        try:
+            assert model.entered.wait(timeout=10)
+            busy_resp = client.post(
+                "/api/chat/batch",
+                json={
+                    "session_id": sid,
+                    "items": [
+                        {"message": "retry while busy", "submission_id": "4" * 32},
+                        {"message": "follow up while busy", "submission_id": "5" * 32},
+                    ],
+                },
+            )
+            assert busy_resp.status_code == 202
+            busy_payload = busy_resp.json()
+            assert busy_payload["status"] == "queued"
+            assert busy_payload["active"] is None
+            assert [item["text"] for item in client.get("/api/chat/queue").json()["waiting"]] == [
+                "retry while busy",
+                "follow up while busy",
+            ]
+        finally:
+            model.release.set()
+        running.result(timeout=10)
+        for receipt in busy_payload["receipts"]:
+            assert backend.scheduling.registry.get(receipt["turn_id"], sid).finished.wait(10)
+
+    assert len(seen_calls) == 3
+    assert [msg.splitlines()[-1] for msg in seen_calls[2][-2:]] == [
+        "retry while busy",
+        "follow up while busy",
+    ]
+    assert client.get("/api/chat/queue").json()["waiting"] == []
