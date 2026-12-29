@@ -166,6 +166,7 @@ export const ZH: Record<string, string> = {
   'Dream paused': '记忆反思已暂停',
   'Dream attention': '记忆反思需要关注',
   'Maintenance attention': '维护任务需要关注',
+  'Distillation attention': '记忆沉淀需要关注',
   'Dream done': '记忆反思已完成',
   'Maintenance done': '维护任务已完成',
   'Archive conversation?': '归档此会话？',

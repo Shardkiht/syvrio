@@ -124,6 +124,7 @@ export interface HealthResponse {
   pending_count?: number;
   dream_state?: string;
   maintenance_state?: string;
+  distillation_state?: string;
 }
 
 export type CompactionPhase = 'running' | 'done' | 'failed';

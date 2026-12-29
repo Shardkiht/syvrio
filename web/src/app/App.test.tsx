@@ -1647,6 +1647,33 @@ describe('Session archive', () => {
   });
 });
 
+describe('Background task alert pill', () => {
+  it('surfaces paused Dream as an attention badge even while maintenance is running', async () => {
+    installFetch({
+      '/api/health': () => json({ ...HEALTH, dream_state: 'paused', maintenance_state: 'running' }),
+    });
+    render(<App />);
+    await ready();
+    const pill = screen.getByTestId('bg-job-pill');
+    await waitFor(() => expect(pill.className).toContain('is-attention'));
+    expect(pill.className).not.toContain('is-running');
+    expect(pill.getAttribute('aria-label')).toBe('Dream paused');
+    expect(pill.querySelector('.bg-job-dot.bg-job-alert')?.textContent).toBe('!');
+  });
+
+  it('surfaces failed distillation as an attention badge', async () => {
+    installFetch({
+      '/api/health': () => json({ ...HEALTH, distillation_state: 'failed' }),
+    });
+    render(<App />);
+    await ready();
+    const pill = screen.getByTestId('bg-job-pill');
+    await waitFor(() => expect(pill.className).toContain('is-attention'));
+    expect(pill.getAttribute('aria-label')).toBe('Distillation attention');
+    expect(pill.querySelector('.bg-job-dot.bg-job-alert')?.textContent).toBe('!');
+  });
+});
+
 describe('Markdown safety', () => {
   it('does not render raw HTML or javascript links', () => {
     const { container } = render(<Markdown text={'<script>alert(1)</script>\n\n[bad](javascript:alert(1))'} />);

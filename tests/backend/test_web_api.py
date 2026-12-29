@@ -1152,6 +1152,7 @@ def test_health_and_openapi(client, backend):
     assert isinstance(body["thinking_effort"], str) and isinstance(body["thinking_options"], list)
     assert body["pending_count"] == 0
     assert body["dream_state"] == body["maintenance_state"] == "idle"
+    assert body["distillation_state"] == "idle"
     assert client.get("/openapi.json").status_code == 200
 
 

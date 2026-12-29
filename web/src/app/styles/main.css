@@ -163,7 +163,24 @@
   box-shadow: 0 0 0 2px var(--panel);
 }
 .bg-job-pill.is-running .bg-job-dot { animation: bg-job-pulse 1.6s ease-in-out infinite; }
-.bg-job-pill.is-attention, .bg-job-pill.is-done { color: var(--accent); }
+.bg-job-pill.is-attention { color: var(--danger); }
+.bg-job-pill.is-attention .bg-job-dot.bg-job-alert,
+.bg-job-pill.is-attention .bg-job-dot {
+  top: 2px;
+  right: 2px;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--danger);
+  color: var(--accent-contrast, #fff);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.bg-job-pill.is-done { color: var(--ok); }
+.bg-job-pill.is-done .bg-job-dot { background: var(--ok); }
 .bg-job-pill:hover .bg-job-dot { box-shadow: 0 0 0 2px var(--panel-2); }
 @keyframes bg-job-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .bg-job-pill.is-running .bg-job-dot { animation: none; } }

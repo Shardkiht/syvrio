@@ -175,6 +175,11 @@ class APIChannel:
         except Exception:
             # 维护状态读取失败时降级为空闲，避免影响前端顶栏。
             maintenance_state = "idle"
+        try:
+            distillation_state = str(self._background.distillation_status().get("state", "idle"))
+        except Exception:
+            # 沉淀状态读取失败时降级为空闲，避免影响前端顶栏。
+            distillation_state = "idle"
         return HealthResponse(
             version=__version__,
             provider=llm.provider,
@@ -187,6 +192,7 @@ class APIChannel:
             pending_count=pending_count,
             dream_state=dream_state,
             maintenance_state=maintenance_state,
+            distillation_state=distillation_state,
         )
 
     def context_usage(self, session_id: str | None) -> ContextUsageResponse:
