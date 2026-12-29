@@ -38,6 +38,7 @@ class HealthResponse(BaseModel):
     pending_count: int = 0
     dream_state: str = "idle"
     maintenance_state: str = "idle"
+    distillation_state: str = "idle"
 
 
 class ContextUsageResponse(BaseModel):

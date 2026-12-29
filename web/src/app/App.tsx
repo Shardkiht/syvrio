@@ -392,6 +392,7 @@ export default function App() {
   const pendingCount = health?.pending_count ?? 0;
   const dreamState = health?.dream_state ?? 'idle';
   const maintenanceState = health?.maintenance_state ?? 'idle';
+  const distillationState = health?.distillation_state ?? 'idle';
   const prevJobs = useRef({ dream: dreamState, maintenance: maintenanceState });
   const [completedJob, setCompletedJob] = useState<'dream' | 'maintenance' | null>(null);
   const openInbox = useCallback((tab: 'facts' | 'inferences' | 'suggestions' = 'facts') => {
@@ -418,17 +419,20 @@ export default function App() {
   }, [dreamState, maintenanceState, refreshHealth]);
 
   const jobPill = (() => {
-    if (dreamState === 'running' || dreamState === 'queued') {
-      return { label: t('Dreaming…'), tone: 'running' as const, target: 'dream' as const };
-    }
-    if (maintenanceState === 'running' || maintenanceState === 'queued') {
-      return { label: t('Maintaining…'), tone: 'running' as const, target: 'maintenance' as const };
-    }
     if (dreamState === 'failed' || dreamState === 'paused') {
       return { label: dreamState === 'paused' ? t('Dream paused') : t('Dream attention'), tone: 'attention' as const, target: 'dream' as const };
     }
     if (maintenanceState === 'failed') {
       return { label: t('Maintenance attention'), tone: 'attention' as const, target: 'maintenance' as const };
+    }
+    if (distillationState === 'failed') {
+      return { label: t('Distillation attention'), tone: 'attention' as const, target: 'distillation' as const };
+    }
+    if (dreamState === 'running' || dreamState === 'queued') {
+      return { label: t('Dreaming…'), tone: 'running' as const, target: 'dream' as const };
+    }
+    if (maintenanceState === 'running' || maintenanceState === 'queued') {
+      return { label: t('Maintaining…'), tone: 'running' as const, target: 'maintenance' as const };
     }
     if (completedJob === 'dream') {
       return { label: t('Dream done'), tone: 'done' as const, target: 'dream' as const };
@@ -541,7 +545,9 @@ export default function App() {
                 }}
               >
                 <BellIcon size={22} />
-                {jobPill && <span className="bg-job-dot" aria-hidden="true" />}
+                {jobPill && (jobPill.tone === 'attention'
+                  ? <span className="bg-job-dot bg-job-alert" aria-hidden="true">!</span>
+                  : <span className="bg-job-dot" aria-hidden="true" />)}
               </button>
               <button type="button" className="icon-button" aria-haspopup="dialog" aria-label={t('Read documents')}
                 title={t('Read documents')} onClick={() => void runCommand('/topics')}><FileIcon size={22} /></button>
