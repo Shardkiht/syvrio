@@ -439,6 +439,13 @@ export const api = {
     }),
 };
 
+export interface MergedTurnReceipt {
+  turn_id: number;
+  text: string;
+  message_id?: string | null;
+  submission_id?: string;
+  has_attachments?: boolean;
+}
 export interface TurnReceipt {
   turn_id: number;
   submission_id?: string;
@@ -448,6 +455,13 @@ export interface TurnReceipt {
   text: string;
   message_id?: string | null;
   has_attachments?: boolean;
+  merged?: MergedTurnReceipt[];
+}
+export interface BatchTurnReceipt {
+  status: 'started' | 'queued' | 'history_only';
+  session_id: string | null;
+  active: TurnReceipt | null;
+  receipts: TurnReceipt[];
 }
 export interface QueueState {
   archived_session_id?: string;
@@ -474,6 +488,41 @@ export async function submitChat(body: ChatRequest, files: readonly File[] = [],
     method: 'POST', headers: { ...(form ? {} : jsonHeaders), ...(editId ? { 'X-Syvrio-Edit': editId } : {}) },
     body: form ?? JSON.stringify(body),
   });
+  if (!response.ok) throw await readError(response);
+  try {
+    return await response.json();
+  } catch {
+    throw new NetworkError('The delivery receipt was interrupted.');
+  }
+}
+
+export async function submitChatBatch(
+  sessionId: string | null,
+  items: readonly { message: string; submission_id: string; files?: readonly File[] }[],
+): Promise<BatchTurnReceipt> {
+  const hasFiles = items.some(item => (item.files?.length ?? 0) > 0);
+  const payload = {
+    session_id: sessionId,
+    items: items.map(item => ({
+      message: item.message,
+      submission_id: item.submission_id,
+      file_count: item.files?.length ?? 0,
+    })),
+  };
+  let body: FormData | string;
+  let headers: Record<string, string> | undefined;
+  if (hasFiles) {
+    const form = new FormData();
+    form.append('payload', JSON.stringify(payload));
+    for (const item of items) {
+      for (const file of item.files ?? []) form.append('files', file);
+    }
+    body = form;
+  } else {
+    headers = jsonHeaders;
+    body = JSON.stringify(payload);
+  }
+  const response = await fetchChecked('/api/chat/batch', { method: 'POST', headers, body });
   if (!response.ok) throw await readError(response);
   try {
     return await response.json();

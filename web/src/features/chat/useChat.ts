@@ -1070,8 +1070,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     if (!trimmed && !files.length) return Promise.resolve();
     if (isCommandLine(trimmed)) return runCommand(trimmed).then(() => {});
     const current = chatRef.current;
-    // 空白会话为空闲，只有已有会话在生成或被暂停时才会进入服务器队列。
-    const willQueue = current.sessionId !== null && (current.busy || queuePaused);
+    // 与后端调度规则一致：仅当回合进行中或存在未暂停排队项时才进入队列；空闲或已暂停时直接启动。
+    const willQueue = current.sessionId !== null && (current.busy || (queueRef.current.length > 0 && !queuePaused));
     return sendDelivery(current.sessionId, trimmed, files, queueSubmission, { optimisticQueue: willQueue });
   }, [queuePaused, queueSubmission, runCommand, sendDelivery]);
 
@@ -1519,12 +1519,18 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     ];
   }, [queued, pendingInserts, chat.sessionId, optimisticQueued]);
 
+  const retryDelivery = useCallback((item: Delivery) => {
+    const current = chatRef.current;
+    const willQueue = current.sessionId !== null && (current.busy || (queueRef.current.length > 0 && !queuePaused));
+    return deliveries.retry(item, { optimisticQueue: willQueue });
+  }, [deliveries, queuePaused]);
+
   return {
     chat,
     sendRevision, preview: preview?.chat, loadingHistory, cachedSelection, selectionVersion: preview?.key ?? committedKey.current, sendAfterSelection,
     composerDraftId: preview?.draftId ?? chat.sessionId ?? blankDraftId.current,
     checkingSelection,
-    deliveries: { items: visibleOutgoing, retry: deliveries.retry, discard },
+    deliveries: { items: visibleOutgoing, retry: retryDelivery, discard },
     contextUsage: usage?.sessionId === chat.sessionId ? usage.value : undefined,
     compaction,
     sessions,

@@ -104,7 +104,14 @@ function deferredStream(...initial: string[]) {
 
 function installFetch(overrides: Record<string, (init?: RequestInit) => Response | Promise<Response>> = {}) {
   const calls: string[] = [];
-  type Receipt = { turn_id: number; session_id: string; text: string; submission_id?: string };
+  type Receipt = {
+    turn_id: number;
+    session_id: string;
+    text: string;
+    submission_id?: string;
+    status?: string;
+    merged?: { turn_id: number; text: string; submission_id?: string }[];
+  };
   type Job = { receipt: Receipt; start: () => Response; stream?: Response };
   const jobs = new Map<number, Job>();
   const waiting: Job[] = [];
@@ -122,6 +129,65 @@ function installFetch(overrides: Record<string, (init?: RequestInit) => Response
     const key = url.split('?')[0];
     if ((url !== key || key === '/api/chat/queue') && overrides[`${method} ${url}`]) {
       return overrides[`${method} ${url}`](init);
+    }
+    if (key === '/api/chat/batch' && method === 'POST') {
+      if (overrides[key]) return overrides[key](init);
+      const body = JSON.parse(String(init?.body)) as {
+        session_id: string | null;
+        items: { message: string; submission_id: string }[];
+      };
+      session = body.session_id ?? 's-1';
+      const batchReceipts: Receipt[] = body.items.map(item => ({
+        turn_id: jobs.size + 1 + body.items.indexOf(item),
+        session_id: session as string,
+        text: item.message,
+        submission_id: item.submission_id,
+      }));
+      if (!active) {
+        paused = false;
+        const primary: Receipt = {
+          ...batchReceipts[0],
+          status: 'started',
+          ...(batchReceipts.length > 1 ? {
+            merged: batchReceipts.slice(1).map(r => ({
+              turn_id: r.turn_id,
+              text: r.text,
+              submission_id: r.submission_id,
+            })),
+          } : {}),
+        };
+        const streamFn = overrides['/api/chat']
+          ? () => overrides['/api/chat'](init) as Response
+          : () => sse(frame({ seq: 1, type: 'done', session_id: session as string, text: 'Batch reply' }));
+        const job: Job = { receipt: primary, start: streamFn };
+        jobs.set(primary.turn_id, job);
+        job.stream = job.start();
+        if (!job.stream.ok) return job.stream;
+        active = job;
+        return json({
+          status: 'started',
+          session_id: session,
+          active: primary,
+          receipts: batchReceipts.map(r => ({ ...r, status: 'started' })),
+        }, 202);
+      }
+      for (const receipt of batchReceipts) {
+        const queuedReceipt = { ...receipt, status: 'queued' };
+        const job: Job = {
+          receipt: queuedReceipt,
+          start: () => overrides['/api/chat']
+            ? (overrides['/api/chat']({ ...init, body: JSON.stringify({ message: receipt.text, session_id: session, submission_id: receipt.submission_id }) }) as Response)
+            : sse(frame({ seq: 1, type: 'done', session_id: session as string, text: `Reply to ${receipt.text}` })),
+        };
+        jobs.set(queuedReceipt.turn_id, job);
+        waiting.push(job);
+      }
+      return json({
+        status: 'queued',
+        session_id: session,
+        active: null,
+        receipts: batchReceipts.map(r => ({ ...r, status: 'queued' })),
+      }, 202);
     }
     if (key === '/api/chat' && new URLSearchParams(url.split('?')[1]).get('receipt') === '1' && overrides[key]) {
       const body = JSON.parse(String(init?.body));
@@ -600,6 +666,87 @@ describe('Web client interactions', () => {
 
     stream.finish(frame({ seq: 2, type: 'done', session_id: 's-1', text: 'First reply' }));
     await waitFor(() => expect(screen.getByTestId('message-list').textContent).toContain('First reply'));
+  });
+
+  it('merges earlier network-failed messages with a new send into one turn when idle without queueing', async () => {
+    let offline = true;
+    const batchPayloads: string[][] = [];
+    const mergedStream = deferredStream(frame({ seq: 1, type: 'start', turn_id: 91, session_id: 's-1' }));
+    installFetch({
+      '/api/chat': () => {
+        if (offline) throw new TypeError('Failed to fetch');
+        return mergedStream.response;
+      },
+    });
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/chat/batch' && init?.method === 'POST' && !offline) {
+        const body = JSON.parse(String(init.body ?? '{}')) as { items: { message: string }[] };
+        batchPayloads.push(body.items.map(item => item.message));
+      }
+      return baseFetch(url as never, init);
+    });
+    render(<App />);
+    await ready();
+
+    send('failed first');
+    expect(await screen.findByRole('button', { name: 'Retry delivery' })).toBeTruthy();
+
+    offline = false;
+    send('follow-up message');
+
+    await waitFor(() => expect(batchPayloads).toEqual([['failed first', 'follow-up message']]));
+    expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull();
+    // 空闲态整批直接进入当前回合，不拆入下方队列，且两条消息各自展示为独立用户气泡。
+    expect(screen.queryByTestId('queued-item-1')).toBeNull();
+    const userBubbles = screen.getAllByTestId('user-message').map(el => el.textContent);
+    expect(userBubbles.some(text => text?.includes('failed first'))).toBe(true);
+    expect(userBubbles.some(text => text?.includes('follow-up message'))).toBe(true);
+
+    mergedStream.finish(frame({ seq: 2, type: 'done', session_id: 's-1', text: 'Combined turn reply' }));
+    await waitFor(() => expect(screen.getByTestId('message-list').textContent).toContain('Combined turn reply'));
+    expect(screen.queryByTestId('queued-item-1')).toBeNull();
+  });
+
+  it('queues earlier network-failed messages together with a new send when a reply is running', async () => {
+    let offline = false;
+    const runningStream = deferredStream(frame({ seq: 1, type: 'start', turn_id: 95, session_id: 's-1' }));
+    installFetch({
+      '/api/chat': (init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { message?: string };
+        if (body.message === 'active turn') return runningStream.response;
+        return sse(frame({ seq: 1, type: 'done', session_id: 's-1', text: 'Queued batch reply' }));
+      },
+    });
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (offline && url.startsWith('/api/chat') && init?.method === 'POST') {
+        throw new TypeError('Failed to fetch');
+      }
+      return baseFetch(url as never, init);
+    });
+    render(<App />);
+    await ready();
+
+    send('active turn');
+    await waitFor(() => expect(runningStream.getReads()).toBe(2));
+
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    offline = true;
+    fireEvent.change(input, { target: { value: 'failed while busy' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(await screen.findByRole('button', { name: 'Retry delivery' })).toBeTruthy();
+
+    offline = false;
+    fireEvent.change(input, { target: { value: 'new while busy' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull());
+    expect((await screen.findByTestId('queued-item-1')).textContent).toContain('failed while busy');
+    expect((await screen.findByTestId('queued-item-2')).textContent).toContain('new while busy');
+
+    runningStream.finish(frame({ seq: 2, type: 'done', session_id: 's-1', text: 'Active done' }));
+    await waitFor(() => expect(screen.getByTestId('message-list').textContent).toContain('Active done'));
   });
 
   it('reverts optimistic insert bubble and restores draft when backend rejects mid-turn insertion', async () => {

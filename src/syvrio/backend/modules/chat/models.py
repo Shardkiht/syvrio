@@ -284,6 +284,7 @@ class TurnEvent(BaseModel):
     turn_id: int | None = None
     session_id: str | None = None
     message_id: str | None = None
+    submission_id: str | None = None
     attachments: list[MessageAttachment] | None = None
     text: str = ""
     name: str | None = None

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
@@ -32,6 +33,17 @@ class ChatRequest(BaseModel):
 
 class AttachmentChatRequest(ChatRequest):
     message: str = Field(max_length=100_000)
+
+
+class BatchChatItem(BaseModel):
+    message: str = Field(default="", max_length=100_000)
+    submission_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    file_count: int = Field(default=0, ge=0, le=ATTACHMENT_POLICY.max_files)
+
+
+class BatchChatRequest(BaseModel):
+    session_id: str | None = None
+    items: list[BatchChatItem] = Field(min_length=1, max_length=50)
 
 
 class InsertRequest(ChatRequest):
@@ -70,6 +82,102 @@ def register_agent_routes(
         replace: str | None = Query(None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$"),
     ):
         return await stream_reply(request, body, replace=replace)
+
+    @app.post("/api/chat/batch", tags=["web"])
+    async def chat_batch(request: Request):
+        content_type = request.headers.get("content-type", "").lower()
+        staged_batches: list[AttachmentBatch] = []
+        if content_type.startswith("multipart/form-data"):
+            max_total = ATTACHMENT_POLICY.max_batch_bytes * 10 + 512 * 1024
+
+            async def limited_batch_body():
+                size = 0
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > max_total:
+                        raise APIError(
+                            ErrorCode.UPLOAD_TOO_LARGE,
+                            ErrorMessage.ATTACHMENT_REQUEST_EXCEEDS_THE_BATCH_LIMIT,
+                            413,
+                        )
+                    yield chunk
+
+            try:
+                form = await MultiPartParser(
+                    request.headers,
+                    limited_batch_body(),
+                    max_fields=2,
+                    max_files=ATTACHMENT_POLICY.max_files * 10,
+                ).parse()
+            except MultiPartException as exc:
+                raise APIError(
+                    ErrorCode.INVALID_UPLOAD, ErrorMessage.INVALID_MULTIPART_UPLOAD, 422
+                ) from exc
+            try:
+                raw_payload = form.get("payload")
+                uploads = form.getlist("files")
+                if not isinstance(raw_payload, str) or not all(
+                    isinstance(item, UploadFile) for item in uploads
+                ):
+                    raise APIError(
+                        ErrorCode.INVALID_UPLOAD, ErrorMessage.INVALID_ATTACHMENT_OR_MESSAGE, 422
+                    )
+                try:
+                    body = BatchChatRequest.model_validate_json(raw_payload)
+                except ValidationError as exc:
+                    raise APIError(
+                        ErrorCode.INVALID_REQUEST, ErrorMessage.INVALID_ATTACHMENT_OR_MESSAGE, 422
+                    ) from exc
+                expected_files = sum(item.file_count for item in body.items)
+                if expected_files != len(uploads):
+                    raise APIError(
+                        ErrorCode.INVALID_UPLOAD, ErrorMessage.INVALID_ATTACHMENT_OR_MESSAGE, 422
+                    )
+                cursor = 0
+                entries: list[tuple[str, str, AttachmentBatch | None]] = []
+                try:
+                    for item in body.items:
+                        batch: AttachmentBatch | None = None
+                        if item.file_count:
+                            slice_files = uploads[cursor : cursor + item.file_count]
+                            cursor += item.file_count
+                            batch = await asyncio.to_thread(
+                                AttachmentBatch.stage,
+                                paths.attachments_dir,
+                                [(up.filename or "", up.file) for up in slice_files],
+                            )
+                            staged_batches.append(batch)
+                            await asyncio.to_thread(batch.parse_documents, paths)
+                        entries.append((item.submission_id, item.message.strip(), batch))
+                except DocumentError as exc:
+                    for batch in staged_batches:
+                        if batch.folder.exists():
+                            batch.discard()
+                    raise APIError(ErrorCode.INVALID_UPLOAD, str(exc), 422) from exc
+            finally:
+                await form.close()
+        else:
+            try:
+                raw_json = await request.body()
+                body = BatchChatRequest.model_validate(json.loads(raw_json))
+            except (ValueError, ValidationError) as exc:
+                raise APIError(
+                    ErrorCode.INVALID_REQUEST, ErrorMessage.INVALID_ATTACHMENT_OR_MESSAGE, 422
+                ) from exc
+            entries = [(item.submission_id, item.message.strip(), None) for item in body.items]
+        try:
+            result = await asyncio.to_thread(
+                directory.submit_batch_once,
+                view_key(request),
+                entries,
+                body.session_id,
+            )
+            return JSONResponse(result, status_code=202)
+        except Exception:
+            for batch in staged_batches:
+                if batch.folder.exists():
+                    batch.discard()
+            raise
 
     @app.post("/api/chat/attachments", tags=["web"])
     async def chat_with_files(

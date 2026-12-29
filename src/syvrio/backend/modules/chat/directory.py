@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import RLock
+from typing import Any
 
 from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
 from syvrio.backend.modules.sessions import Session
@@ -137,6 +138,29 @@ class ConversationDirectory[C: ConversationOwner]:
                     )
                 self._archived.pop(view, None)
             return receipt
+
+    def submit_batch_once(
+        self,
+        view: str,
+        items: list[tuple[str, str, AttachmentBatch | None]],
+        session_id: str | None,
+    ) -> dict[str, Any]:
+        with self._submission(view) as channel:
+            result = channel.conversation.scheduling.submit_batch_once(items, session_id)
+            with self._lock:
+                if self._views.get(view) is not channel:
+                    return result
+                sid = result.get("session_id")
+                if sid is not None:
+                    if channel.conversation.current_id is None:
+                        self.select(view, sid)
+                    elif channel.conversation.current_id != sid:
+                        raise ConversationError(
+                            ErrorCode.SESSION_MISMATCH,
+                            ErrorMessage.REOPEN_THE_ORIGINAL_CONVERSATION_TO_RECOVER_THIS_MESSAGE,
+                        )
+                self._archived.pop(view, None)
+            return result
 
     def _navigation_channel(self, view: str, previous: C) -> C:
         # 即使最后一个读取端离开，活动回合或暂停的队列仍持有该对话。

@@ -74,7 +74,17 @@ export function startTurn(
   savedId?: string,
   submissionId?: string,
   attachments?: HistoryItem['attachments'],
+  merged?: readonly { text: string; message_id?: string | null; submission_id?: string }[],
 ): ChatState {
+  const now = new Date().toISOString();
+  const extras: ChatMessage[] = (merged ?? []).map(item => ({
+    id: nextId('u'),
+    role: 'user',
+    content: item.text,
+    savedId: item.message_id ?? undefined,
+    submissionId: item.submission_id,
+    at: now,
+  }));
   return {
     ...state,
     messages: [
@@ -85,9 +95,10 @@ export function startTurn(
         content: text,
         savedId,
         submissionId,
-        at: new Date().toISOString(),
+        at: now,
         ...(attachments?.length ? { attachments } : {}),
       },
+      ...extras,
       { id: nextId('a'), role: 'assistant', segments: [], streaming: true, interrupted: false },
     ],
     busy: true,
@@ -164,7 +175,12 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
 
     case 'message_saved': {
       if (!event.message_id) return base;
-      const user = [...base.messages].reverse().find((message) => message.role === 'user');
+      const reversed = [...base.messages].reverse();
+      const user = (event.submission_id
+        ? reversed.find((message): message is Extract<ChatMessage, { role: 'user' }> =>
+          message.role === 'user' && message.submissionId === event.submission_id)
+        : undefined)
+        ?? reversed.find((message): message is Extract<ChatMessage, { role: 'user' }> => message.role === 'user');
       if (!user) return base;
       // 历史记录可能已含新消息，但回执尚未带回其持久化 ID。
       const saved = base.messages.findIndex(m => m !== user && m.role === 'user' && m.savedId === event.message_id);
@@ -176,6 +192,27 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
     }
 
     case 'message_inserted': {
+      // 同一回合批量启动时，合并进本轮的后续用户气泡已在 startTurn 就位；收到服务端落库事件后原地补齐 savedId 与附件，避免重复气泡。
+      const existing = base.messages.find(
+        message => message.role === 'user' && (
+          (event.submission_id && message.submissionId === event.submission_id) ||
+          (event.message_id && message.savedId === event.message_id)
+        ),
+      );
+      if (existing && existing.role === 'user') {
+        return {
+          ...base,
+          messages: base.messages.map(message => (
+            message === existing
+              ? {
+                ...existing,
+                savedId: event.message_id ?? existing.savedId,
+                attachments: event.attachments ?? existing.attachments,
+              }
+              : message
+          )),
+        };
+      }
       // 同一安全边界连续插入多条消息时，前一条刚创建的空流式占位尚无任何内容；
       // 移除空占位避免在连续两条用户气泡之间留下空白助手行。
       const index = liveIndex(base.messages);

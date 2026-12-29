@@ -58,6 +58,7 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         const enriched = onMessageInserted
           ? batch.map(event => {
               if (event.type !== 'message_inserted') return event;
+              if (event.submission_id) return event;
               const sid = event.session_id ?? chat.current.sessionId;
               const submissionId = onMessageInserted(sid, event.text || '');
               return submissionId ? { ...event, submission_id: submissionId } : event;
@@ -116,6 +117,7 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         );
         const existingLive = saved >= 0 ? prev.messages[saved + 1] : undefined;
         if (
+          !receipt.merged?.length &&
           saved >= 0 &&
           existingLive?.role === 'assistant' &&
           existingLive.streaming &&
@@ -125,7 +127,15 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
           return { ...prev, busy: true, turnId: null, sessionId: receipt.session_id, error: null };
         }
         const baseline = saved < 0 ? prev : { ...prev, messages: prev.messages.slice(0, saved) };
-        return startTurn(baseline, receipt.text, receipt.session_id, receipt.message_id ?? undefined, receipt.submission_id);
+        return startTurn(
+          baseline,
+          receipt.text,
+          receipt.session_id,
+          receipt.message_id ?? undefined,
+          receipt.submission_id,
+          undefined,
+          receipt.merged,
+        );
       });
       while (current() && !ended) {
         try {
