@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import { Sidebar } from './Sidebar';
@@ -89,51 +89,88 @@ describe('sidebar', () => {
     expect(within(screen.getByTestId('session-idle-chat')).queryByRole('img', { name: 'Generating a reply' })).toBeNull();
   });
 
-  it('renders pin toggles and mobile footer actions', () => {
-    const onPin = vi.fn();
-    const onClose = vi.fn();
-    const onOpenBackground = vi.fn();
-    const onOpenCommands = vi.fn();
-    const onOpenPending = vi.fn();
-    const pinned = session('pinned-chat', 10, { pinned_at: '2026-12-05T08:00:00+00:00' });
-    const plain = session('plain-chat', 0);
-    render(
-      <Sidebar
-        sessions={[pinned, plain]}
-        previewTitle={row => row.title}
-        replyingSessionIds={new Set<string>()}
-        currentId={null}
-        open
-        onNew={() => {}}
-        onSelect={() => {}}
-        onPin={onPin}
-        onArchive={() => {}}
-        onOpenArchive={() => {}}
-        onOpenBackground={onOpenBackground}
-        onOpenCommands={onOpenCommands}
-        onOpenPending={onOpenPending}
-        pendingCount={3}
-        onClose={onClose}
-      />,
-    );
-    expect(screen.getByRole('region', { name: 'Pinned' })).toBeTruthy();
-    const unpinBtn = screen.getByTestId('pin-pinned-chat');
-    const pinBtn = screen.getByTestId('pin-plain-chat');
-    expect(unpinBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(pinBtn.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(pinBtn);
-    expect(onPin).toHaveBeenCalledWith(plain);
+  it('opens row actions via ellipsis button, right-click, and mobile long-press', () => {
+    vi.useFakeTimers();
+    try {
+      const onPin = vi.fn();
+      const onSelect = vi.fn();
+      const onArchive = vi.fn();
+      const onClose = vi.fn();
+      const onOpenBackground = vi.fn();
+      const onOpenCommands = vi.fn();
+      const onOpenPending = vi.fn();
+      const pinned = session('pinned-chat', 10, { pinned_at: '2026-12-05T08:00:00+00:00' });
+      const plain = session('plain-chat', 0);
+      render(
+        <Sidebar
+          sessions={[pinned, plain]}
+          previewTitle={row => row.title}
+          replyingSessionIds={new Set<string>()}
+          currentId={null}
+          open
+          onNew={() => {}}
+          onSelect={onSelect}
+          onPin={onPin}
+          onArchive={onArchive}
+          onOpenArchive={() => {}}
+          onOpenBackground={onOpenBackground}
+          onOpenCommands={onOpenCommands}
+          onOpenPending={onOpenPending}
+          pendingCount={3}
+          onClose={onClose}
+        />,
+      );
+      expect(screen.getByRole('region', { name: 'Pinned' })).toBeTruthy();
+      // 默认不平铺行内操作按钮，只在展开菜单后出现。
+      expect(screen.queryByTestId('pin-pinned-chat')).toBeNull();
+      expect(screen.queryByTestId('pin-plain-chat')).toBeNull();
 
-    fireEvent.click(screen.getByTestId('sidebar-background'));
-    fireEvent.click(screen.getByTestId('sidebar-commands'));
-    fireEvent.click(screen.getByTestId('sidebar-pending'));
-    expect(onOpenBackground).toHaveBeenCalledOnce();
-    expect(onOpenCommands).toHaveBeenCalledOnce();
-    expect(onOpenPending).toHaveBeenCalledOnce();
-    expect(onClose).toHaveBeenCalledTimes(3);
+      // 方式 1：点击缩略符号（⋯）展开菜单。
+      fireEvent.click(screen.getByTestId('session-more-pinned-chat'));
+      expect(screen.getByTestId('pin-pinned-chat').getAttribute('aria-pressed')).toBe('true');
+
+      // 方式 2：右键会话行打开拓展菜单并触发置顶。
+      fireEvent.contextMenu(screen.getByTestId('session-plain-chat'), { clientX: 120, clientY: 160 });
+      const pinBtn = screen.getByTestId('pin-plain-chat');
+      expect(pinBtn.getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(pinBtn);
+      expect(onPin).toHaveBeenCalledWith(plain);
+      expect(screen.queryByRole('menu')).toBeNull();
+
+      // 方式 3：手机端长按呼出拓展菜单且不误触发会话切换（桌面鼠标按住不触发长按菜单）。
+      const pointerDown = (target: Element, pointerType: string, clientX = 0, clientY = 0) => {
+        const event = new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX, clientY });
+        Object.defineProperty(event, 'pointerType', { value: pointerType });
+        fireEvent(target, event);
+      };
+      const plainRowBtn = screen.getByTestId('session-plain-chat');
+      pointerDown(plainRowBtn, 'mouse', 40, 80);
+      act(() => { vi.advanceTimersByTime(460); });
+      fireEvent.pointerUp(plainRowBtn);
+      expect(screen.queryByRole('menu')).toBeNull();
+
+      pointerDown(plainRowBtn, 'touch', 40, 80);
+      act(() => { vi.advanceTimersByTime(460); });
+      fireEvent.pointerUp(plainRowBtn);
+      fireEvent.click(plainRowBtn);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(screen.getByTestId('session-menu-plain-chat')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('archive-plain-chat'));
+      expect(onArchive).toHaveBeenCalledWith(plain, plainRowBtn);
+
+      fireEvent.click(screen.getByTestId('sidebar-background'));
+      fireEvent.click(screen.getByTestId('sidebar-commands'));
+      fireEvent.click(screen.getByTestId('sidebar-pending'));
+      expect(onOpenBackground).toHaveBeenCalledOnce();
+      expect(onOpenCommands).toHaveBeenCalledOnce();
+      expect(onOpenPending).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('exports session markdown from the row action and surfaces failures', async () => {
+  it('exports session markdown from the context menu and surfaces failures', async () => {
     const exportSpy = vi.spyOn(api, 'exportSessionMarkdown')
       .mockResolvedValueOnce('chat.md')
       .mockRejectedValueOnce(new Error('Export failed'));
@@ -152,15 +189,16 @@ describe('sidebar', () => {
         onClose={() => {}}
       />,
     );
-    const exportBtn = screen.getByTestId('export-export-chat');
-    fireEvent.click(exportBtn);
+    fireEvent.click(screen.getByTestId('session-more-export-chat'));
+    fireEvent.click(screen.getByTestId('export-export-chat'));
     await waitFor(() => expect(exportSpy).toHaveBeenNthCalledWith(1, 'export-chat', false));
 
-    fireEvent.click(exportBtn);
+    fireEvent.contextMenu(screen.getByTestId('session-export-chat'));
+    fireEvent.click(screen.getByTestId('export-export-chat'));
     expect((await screen.findByRole('alert')).textContent).toContain('Export failed');
   });
 
-  it('disables every row export while one export is still in flight', async () => {
+  it('disables export across every session menu while one export is still in flight', async () => {
     let resolveExport: (value: string) => void = () => {};
     const exportSpy = vi.spyOn(api, 'exportSessionMarkdown').mockReturnValue(
       new Promise<string>((resolve) => { resolveExport = resolve; }),
@@ -179,19 +217,19 @@ describe('sidebar', () => {
         onClose={() => {}}
       />,
     );
+    fireEvent.click(screen.getByTestId('session-more-first-chat'));
     const first = screen.getByTestId<HTMLButtonElement>('export-first-chat');
-    const second = screen.getByTestId<HTMLButtonElement>('export-second-chat');
     expect(first.disabled).toBe(false);
-    expect(second.disabled).toBe(false);
-
     fireEvent.click(first);
-    await waitFor(() => expect(first.disabled).toBe(true));
+    expect(exportSpy).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByTestId('session-more-second-chat'));
+    const second = screen.getByTestId<HTMLButtonElement>('export-second-chat');
     expect(second.disabled).toBe(true);
     fireEvent.click(second);
     expect(exportSpy).toHaveBeenCalledOnce();
 
     resolveExport('first.md');
-    await waitFor(() => expect(first.disabled).toBe(false));
-    expect(second.disabled).toBe(false);
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('export-second-chat').disabled).toBe(false));
   });
 });

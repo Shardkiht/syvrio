@@ -90,17 +90,30 @@
 .session-group + .session-group { margin-top: var(--space-5); }
 
 .session-row {
+  --session-row-bg: var(--sidebar-bg);
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 34px;
+  min-height: 36px;
   margin-bottom: 1px;
   border-radius: var(--radius-sm);
   transition: background .12s ease;
 }
 
-.session-row:hover { background: var(--panel-2); }
-.session-row.active { background: var(--panel-3); }
+.session-row:hover,
+.session-row.is-menu-open {
+  --session-row-bg: color-mix(in srgb, var(--text) 8%, var(--sidebar-bg));
+  background: var(--session-row-bg);
+}
+.session-row.active {
+  --session-row-bg: color-mix(in srgb, var(--accent) 12%, var(--sidebar-bg));
+  background: var(--session-row-bg);
+}
+.session-row.active:hover,
+.session-row.active.is-menu-open {
+  --session-row-bg: color-mix(in srgb, var(--accent) 16%, var(--sidebar-bg));
+  background: var(--session-row-bg);
+}
 /* 选中态用左侧强调条定位，避免只靠底色区分。 */
 .session-row.active::before {
   content: '';
@@ -122,7 +135,13 @@
   text-align: left;
 }
 
-.session-list .session { position: relative; padding-block: var(--space-2); padding-inline-start: var(--space-7); }
+.session-list .session {
+  position: relative;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-5) 32px;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .session-reply-dot {
   position: absolute;
   inset-inline-start: 4px;
@@ -139,8 +158,8 @@
     transform-origin: center;
     animation: session-indicator-in 160ms cubic-bezier(.22, 1, .36, 1) both;
   }
-  .session-pin.is-pinned {
-    animation: session-pin-pop 200ms cubic-bezier(.22, 1, .36, 1) both;
+  .session-menu {
+    animation: session-menu-in 140ms var(--ease-out) both;
   }
 }
 @keyframes session-reply-pulse {
@@ -150,51 +169,125 @@
   from { opacity: 0; transform: scaleY(.35); }
   to { opacity: 1; transform: none; }
 }
-@keyframes session-pin-pop {
-  0% { transform: scale(.8); }
-  60% { transform: scale(1.1); }
-  100% { transform: none; }
+@keyframes session-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.97); }
+  to { opacity: 1; transform: none; }
 }
 
-.session-actions {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-0);
-  margin-right: var(--space-1);
-}
-
-.session-pin,
-.session-export,
-.session-delete {
-  flex: 0 0 auto;
+/* 桌面端仅在悬停/当前选中/打开菜单时于右侧显示单个缩略触发器，不遮挡标题文字。 */
+.session-more {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  transform: translateY(-50%);
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
-  font-size: var(--text-lg);
-  line-height: var(--leading-none);
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--control-motion), color var(--control-motion),
-    background-color var(--control-motion), scale var(--scale-motion);
+    background-color var(--control-motion);
 }
 
-.session-pin.is-pinned { opacity: 1; color: var(--accent); }
-.session-row:hover .session-pin,
-.session-row:focus-within .session-pin,
-.session-row:hover .session-export,
-.session-row:focus-within .session-export,
-.session-row:hover .session-delete,
-.session-row:focus-within .session-delete { opacity: 1; }
-.session-pin:hover,
-.session-export:hover:not(:disabled),
-.session-delete:hover { color: var(--text); background: var(--panel-3); }
-.session-export:disabled { opacity: .5; cursor: default; }
-.session-pin.is-pinned:hover { color: var(--accent); background: var(--panel-3); }
+.session-row:hover .session-more,
+.session-row:focus-within .session-more,
+.session-row.active .session-more,
+.session-row.is-menu-open .session-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.session-more:hover,
+.session-more:focus-visible,
+.session-more[aria-expanded="true"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  outline: none;
+}
+
+.session-row.active .session-more:hover,
+.session-row.active .session-more[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.session-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 168px;
+  max-width: min(240px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+  transform-origin: top left;
+}
+
+.session-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--leading-snug);
+  text-align: start;
+  transition: background-color var(--control-motion), color var(--control-motion);
+}
+
+.session-menu-item svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.session-menu-item.is-pinned svg {
+  color: var(--accent);
+}
+
+.session-menu-item:hover:not(:disabled),
+.session-menu-item:focus-visible:not(:disabled) {
+  background: var(--panel-2);
+  outline: none;
+}
+
+.session-menu-item:hover:not(:disabled) svg {
+  color: var(--text);
+}
+
+.session-menu-item.is-pinned:hover:not(:disabled) svg {
+  color: var(--accent);
+}
+
+.session-menu-item.is-danger:hover:not(:disabled),
+.session-menu-item.is-danger:focus-visible:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.session-menu-item.is-danger:hover:not(:disabled) svg,
+.session-menu-item.is-danger:focus-visible:not(:disabled) svg {
+  color: var(--danger);
+}
+
+.session-menu-item:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
 .session-export-error {
   display: flex;
   align-items: center;
@@ -245,11 +338,14 @@
 .archive-panel footer { margin-top: auto; }
 .archive-panel > .pending-header strong { font-size: 1.375rem; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 
-/* 触屏设备在任何宽度下都可能没有悬停，包括平板和触屏笔记本。 */
-@media (hover: none) {
-  .session-pin,
-  .session-export,
-  .session-delete { opacity: 1; }
+/* 触屏设备完全隐藏行内操作按钮，留出整行宽度展示标题，通过长按呼出拓展菜单。 */
+@media (hover: none), (pointer: coarse) {
+  .session-list .session { padding-inline-end: var(--space-3); }
+  .session-more { display: none; }
+  .session-menu-item {
+    min-height: 44px;
+    padding: var(--space-3) var(--space-5);
+  }
 }
 
 .session-title {
