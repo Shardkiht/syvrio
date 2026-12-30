@@ -14,6 +14,20 @@ export function OutgoingMessage({ item, retry, discard }: {
   // 刷新后从 outbox 恢复的失败消息一开始就带 error，不播放新发送弹出动画。
   const animateOnMount = useRef(!item.error).current;
   const returning = Boolean(item.returning);
+  const hasText = Boolean(item.text);
+  const hasAttachments = item.attachments.length > 0;
+  const status = item.error ? (
+    <button type="button" className="delivery-retry" aria-label={t('Retry delivery')} aria-describedby={errorId}
+      onClick={() => void retry(item)}><RefreshIcon size={16} /></button>
+  ) : !item.receipt && !returning ? (
+    <span
+      className={`delivery-dots${item.inserting ? ' delivery-dots-immediate' : ''}`}
+      role="status"
+      aria-label={item.inserting ? t('Inserting message') : t('Sending message')}
+    >
+      <i /><i /><i />
+    </span>
+  ) : null;
   const content = (
     <div
       className={`turn user outgoing${returning ? ' is-returning' : ''}`}
@@ -22,30 +36,29 @@ export function OutgoingMessage({ item, retry, discard }: {
       data-send-enter={animateOnMount ? 'true' : undefined}
       aria-hidden={returning || undefined}
     >
-      <div className="delivery-line">
-        {item.error ? (
-          <button type="button" className="delivery-retry" aria-label={t('Retry delivery')} aria-describedby={errorId}
-            title={t('Retry delivery')} onClick={() => void retry(item)}><RefreshIcon size={16} /></button>
-        ) : !item.receipt && !returning && (
-          <span
-            className={`delivery-dots${item.inserting ? ' delivery-dots-immediate' : ''}`}
-            role="status"
-            aria-label={item.inserting ? t('Inserting message') : t('Sending message')}
-          >
-            <i /><i /><i />
-          </span>
-        )}
-        {Boolean(item.text) && <div className="bubble">{item.text}</div>}
-      </div>
-      {item.attachments.length > 0 && <ul className="message-attachments" aria-label={t('Message attachments')}>
-        {item.attachments.map((file, index) => {
-          const localFile = item.files?.[index];
-          const previewImage = localFile && isPreviewableImageFile(localFile) && typeof URL.createObjectURL === 'function';
-          return <li key={file.id}>
-            {previewImage ? <DraftAttachmentIcon file={localFile} draft={false} /> : <span className="message-file-link">{file.name}</span>}
-          </li>;
-        })}
-      </ul>}
+      {hasText && (
+        <div className="delivery-line">
+          {!hasAttachments && status}
+          <div className="bubble">{item.text}</div>
+        </div>
+      )}
+      {hasAttachments && (
+        <div className="delivery-line delivery-line-attachments">
+          {status}
+          <ul className="message-attachments" aria-label={t('Message attachments')}>
+            {item.attachments.map((file, index) => {
+              const localFile = item.files?.[index];
+              const previewImage = localFile && isPreviewableImageFile(localFile) && typeof URL.createObjectURL === 'function';
+              return <li key={file.id}>
+                {previewImage ? <DraftAttachmentIcon file={localFile} draft={false} /> : <span className="message-file-link">{file.name}</span>}
+              </li>;
+            })}
+          </ul>
+        </div>
+      )}
+      {!hasText && !hasAttachments && status && (
+        <div className="delivery-line">{status}</div>
+      )}
       {item.error ? (
         <div className="delivery-error">
           <span id={errorId} role="status">{t(item.error)}</span>
