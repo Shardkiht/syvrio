@@ -1,26 +1,21 @@
-:is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer, .maintenance-embedded > footer) button:not(.icon-button),
 .maintenance-card :is(input, select) {
-  min-height: 30px;
-  padding: 5px 11px;
+  min-height: var(--btn-height);
+  padding: var(--btn-pad-y) var(--btn-pad-sm-x);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--btn-radius);
   background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--btn-font);
   line-height: var(--leading-tight);
 }
 :is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer, .maintenance-embedded > footer) button:hover:enabled:not(.icon-button) {
   border-color: var(--accent);
 }
-:is(.maintenance-controls, .maintenance-card, .pending-header, .pending-drawer > footer, .maintenance-embedded > footer) button:disabled:not(.icon-button) {
-  opacity: .5;
-  cursor: default;
-}
 @media (pointer: coarse) {
   .maintenance-card :is(input, select) { font-size: var(--text-lg); }
 }
-.maintenance-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline-end: var(--space-2); }
+.maintenance-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding-inline-end: var(--space-2); }
 .maintenance-embedded { display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; flex: 1; }
 .maintenance-embedded > footer {
   flex: none;

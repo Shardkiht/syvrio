@@ -5,7 +5,8 @@ import type { DreamPanelState } from './commands';
 import { formatLocalTimestamp } from '../../shared/time';
 import { CommandDialog } from './CommandUI';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
-import { CheckIcon, RefreshIcon } from '../../shared/Icons';
+import { CheckIcon } from '../../shared/Icons';
+import { PanelRefreshButton } from '../../shared/PanelButtons';
 
 const POLL_MS = 3000;
 
@@ -162,11 +163,9 @@ export function DreamPanel({ panel, onPick, onClose }: {
     <CommandDialog title={t('Dream')} className="command-panel dream-panel" onClose={onClose}>
       <header className="dream-heading">
         <strong>{t('Dream')}</strong>
-        <button type="button" className="icon-button dream-refresh" aria-label={t('Refresh Dream status')}
-          title={t('Refresh Dream status')} aria-busy={submitting === 'status' || undefined}
-          disabled={loading} onClick={() => void pick('status')}>
-          <RefreshIcon size={18} />
-        </button>
+        <PanelRefreshButton className="dream-refresh" refreshing={submitting === 'status'}
+          aria-label={t('Refresh Dream status')}
+          disabled={loading} onClick={() => void pick('status')} />
       </header>
       {loading && <span role="status">{t('Checking status…')}</span>}
       {submitting === 'status' && <span className="sr-only" role="status">{t('Checking status…')}</span>}

@@ -42,6 +42,7 @@ import type {
   SearchSettingsUpdate,
   SessionDeletionPreview,
   SessionListResponse,
+  SessionMemoryChangesResponse,
   SoulDocument,
   StreamEvent,
   SwitchSessionResponse,
@@ -173,6 +174,14 @@ export const api = {
       body: JSON.stringify({ ...decision, confirmed: true }) }),
   memories: (topic: string, q: string, after: string, signal: AbortSignal) =>
     jsonRequest<MemoryPage>('/api/memories?' + new URLSearchParams({ topic, q, after }), { signal, cache: 'no-store' }),
+  sessionMemories: (sessionId: string, includeTopics = false, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ session_id: sessionId });
+    if (includeTopics) params.set('include_topics', 'true');
+    return jsonRequest<SessionMemoryChangesResponse>(
+      `/api/memories/session?${params}`,
+      { signal, cache: 'no-store' },
+    );
+  },
   memory: (id: string, signal: AbortSignal) =>
     jsonRequest<MemoryRow>(`/api/memories/${encodeURIComponent(id)}`, { signal, cache: 'no-store' }),
   memoryDetail: (id: string, signal: AbortSignal) =>

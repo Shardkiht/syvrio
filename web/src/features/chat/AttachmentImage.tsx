@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CommandDialog } from '../commands/CommandDialog';
 import { useT } from '../../shared/i18n';
 import { FileIcon } from '../../shared/Icons';
+import { PanelCloseButton } from '../../shared/PanelButtons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 
 export function isPreviewImage(mediaType: string) {
@@ -44,11 +45,11 @@ export function ImagePreview({ src, name, draft = false, linked = false, title, 
     {visited && createPortal(<SurfacePresence modal>
       {open && <CommandDialog title={t('Preview {name}', { name })} className="command-panel attachment-viewer"
         onKeyDown={event => event.stopPropagation()} onClose={close}>
-        <header><strong title={name}>{name}</strong>
+        <header><strong>{name}</strong>
           {downloadHref && <a className="image-download" download={name} href={downloadHref}>{t('Download')}</a>}
           <button type="button" className="image-size-toggle" aria-pressed={actualSize}
             onClick={() => setActualSize(value => !value)}>{actualSize ? t('Fit to screen') : t('Actual size')}</button>
-          <button type="button" className="icon-button" aria-label={t('Close image preview')} onClick={close}>×</button>
+          <PanelCloseButton aria-label={t('Close image preview')} onClick={close} />
         </header>
         <div className="image-viewport" data-actual-size={actualSize || undefined}
           tabIndex={actualSize ? 0 : undefined} aria-label={actualSize ? t('Scrollable image') : undefined}

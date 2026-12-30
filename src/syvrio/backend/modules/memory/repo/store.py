@@ -274,6 +274,158 @@ class MemoryStore:
             ).fetchall()
             return [self._entry(r) for r in rows]
 
+    def session_memory_changes(self, session_id: str) -> list[dict]:
+        """按最新变更倒序返回指定会话涉及的全部正式记忆（新增/修订/演进/弃用），并附带改前快照。"""
+        with transaction(self.paths, write=False) as db:
+            audit_rows = db.execute(
+                """SELECT a.seq, a.at, a.action, a.details
+                   FROM audit a
+                   WHERE json_extract(a.details, '$.session_id') = ?
+                     AND a.memory_change IS NOT NULL
+                     AND NOT EXISTS (
+                         SELECT 1 FROM audit u
+                         WHERE u.action = 'undo_memory_change' AND u.reverts = a.seq
+                     )
+                   ORDER BY a.seq DESC""",
+                (session_id,),
+            ).fetchall()
+
+            # 汇总每条记忆在本会话里的最新审计序号、时间与动作集合。
+            by_id: dict[str, dict] = {}
+            for row in audit_rows:
+                try:
+                    details = json.loads(row["details"]) if row["details"] else {}
+                except json.JSONDecodeError:
+                    continue
+                mid = details.get("memory_id")
+                if not isinstance(mid, str) or not mid:
+                    continue
+                info = by_id.get(mid)
+                if info is None:
+                    by_id[mid] = {
+                        "seq": int(row["seq"]),
+                        "at": str(row["at"] or ""),
+                        "actions": {str(row["action"] or "")},
+                    }
+                else:
+                    info["actions"].add(str(row["action"] or ""))
+
+            # 兜底补充归属本会话但无 session_id 审计行的记忆（例如历史导入或直接写入）。
+            direct_rows = db.execute(
+                """SELECT m.id, m.recorded_at FROM memories m
+                   JOIN topics t ON t.name=m.topic
+                   WHERE t.archived=0 AND m.session_id=?
+                   ORDER BY m.rowid DESC""",
+                (session_id,),
+            ).fetchall()
+            for row in direct_rows:
+                mid = str(row["id"])
+                if mid not in by_id:
+                    by_id[mid] = {
+                        "seq": 0,
+                        "at": str(row["recorded_at"] or ""),
+                        "actions": {"add"},
+                    }
+
+            if not by_id:
+                return []
+
+            entry_rows = db.execute(
+                """SELECT m.*, t.title FROM memories m
+                   JOIN topics t ON t.name=m.topic
+                   WHERE t.archived=0 AND m.id IN (SELECT value FROM json_each(?))""",
+                (json.dumps(list(by_id)),),
+            ).fetchall()
+            entries = {str(row["id"]): self._entry(row) for row in entry_rows}
+
+            # 本会话通过跨会话 correct / transition 新建替代条目时，旧条目会作为新条目的 previous 呈现，
+            # 避免在同一列表里同时重复显示「已弃用旧条 + 已更新新条」。
+            folded_old: set[str] = set()
+            for entry in entries.values():
+                if (
+                    entry.supersedes
+                    and entry.supersedes in entries
+                    and entry.status == STATUS_ACTIVE
+                ):
+                    old_entry = entries[entry.supersedes]
+                    old_info = by_id.get(entry.supersedes)
+                    new_info = by_id.get(entry.id)
+                    if old_entry.status == STATUS_DEPRECATED or (
+                        old_info and new_info and old_info["seq"] <= new_info["seq"] + 1
+                    ):
+                        folded_old.add(entry.supersedes)
+
+            ordered = sorted(
+                (entry for mid, entry in entries.items() if mid not in folded_old),
+                key=lambda item: (by_id[item.id]["seq"], item.timestamp, item.id),
+                reverse=True,
+            )
+
+        items: list[dict] = []
+        for entry in ordered:
+            info = by_id[entry.id]
+            actions = info["actions"]
+            current_snap = entry.as_recall().model_dump(exclude_none=True)
+            previous: dict | None = None
+            if entry.status == STATUS_DEPRECATED:
+                change_kind = "deprecated"
+                previous = self.previous_revision_snapshot(
+                    entry.id,
+                    before_revision=entry.revision,
+                    session_id=session_id,
+                    current=current_snap,
+                ) or {**current_snap, "status": STATUS_ACTIVE}
+            elif entry.supersedes:
+                superseded = self.superseded_snapshot(entry.id)
+                old_entry = entries.get(entry.supersedes) or self.find(entry.supersedes)
+                change_kind = (
+                    "updated"
+                    if old_entry is not None and old_entry.status == STATUS_DEPRECATED
+                    else "transitioned"
+                )
+                previous = superseded
+            elif "correct" in actions or "update" in actions:
+                change_kind = "updated"
+                previous = self.previous_revision_snapshot(
+                    entry.id,
+                    before_revision=entry.revision,
+                    session_id=session_id,
+                    current=current_snap,
+                )
+            else:
+                change_kind = "added"
+                # 若本会话新增后又经历了人工编辑，仍可从修订历史带出改前快照。
+                if entry.revision > 1:
+                    prev = self.previous_revision_snapshot(
+                        entry.id,
+                        before_revision=entry.revision,
+                        session_id=session_id,
+                        current=current_snap,
+                    )
+                    if prev is not None:
+                        change_kind = "updated"
+                        previous = prev
+
+            items.append(
+                {
+                    "id": entry.id,
+                    "topic": entry.topic,
+                    "topic_title": entry.topic_title,
+                    "text": entry.text,
+                    "status": entry.status,
+                    "revision": entry.revision,
+                    "timestamp": entry.timestamp,
+                    "changed_at": info["at"] or entry.timestamp,
+                    "change_kind": change_kind,
+                    "context": entry.context.model_dump(exclude_none=True)
+                    if entry.context
+                    else None,
+                    "supersedes": entry.supersedes,
+                    "previous": previous,
+                }
+            )
+        return items
+
     def browse_page(self, topic: str, query: str, after: str, limit: int) -> dict:
         """按稳定 ID 翻页；正文搜索按字面匹配，通配符也是普通字符。"""
         with transaction(self.paths, write=False) as db:
@@ -669,6 +821,177 @@ class MemoryStore:
                     (entry_id,),
                 )
             ]
+
+    @staticmethod
+    def _parse_stored_context(raw: object) -> dict | None:
+        if isinstance(raw, dict):
+            return raw or None
+        if isinstance(raw, str) and raw:
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                return None
+            return parsed if isinstance(parsed, dict) and parsed else None
+        return None
+
+    @classmethod
+    def _recall_snapshot(
+        cls,
+        entry_id: str,
+        topic: object,
+        status: object,
+        text: object,
+        raw_context: object,
+        revision: object,
+    ) -> dict:
+        snapshot: dict = {
+            "id": str(entry_id),
+            "status": str(status or STATUS_ACTIVE),
+            "topic": str(topic or ""),
+            "text": str(text or ""),
+        }
+        ctx = cls._parse_stored_context(raw_context)
+        if ctx:
+            snapshot["context"] = ctx
+        if isinstance(revision, int):
+            snapshot["revision"] = revision
+        return snapshot
+
+    @staticmethod
+    def _same_snapshot(left: dict, right: dict) -> bool:
+        return (
+            left.get("topic") == right.get("topic")
+            and left.get("status") == right.get("status")
+            and left.get("text") == right.get("text")
+            and (left.get("context") or None) == (right.get("context") or None)
+        )
+
+    def previous_revision_snapshot(
+        self,
+        entry_id: str,
+        *,
+        before_revision: int | None = None,
+        session_id: str | None = None,
+        current: dict | None = None,
+    ) -> dict | None:
+        """追溯同一条记忆在原地修订前的快照（memory_versions 优先，其次 undo_effects）。"""
+        with transaction(self.paths, write=False) as db:
+            if before_revision is not None:
+                row = db.execute(
+                    """SELECT topic, status, text, context, revision
+                       FROM memory_versions
+                       WHERE memory_id=? AND revision<?
+                       ORDER BY revision DESC, commit_id DESC LIMIT 1""",
+                    (entry_id, before_revision),
+                ).fetchone()
+                if row is not None:
+                    cand = self._recall_snapshot(
+                        entry_id,
+                        row["topic"],
+                        row["status"],
+                        row["text"],
+                        row["context"],
+                        row["revision"],
+                    )
+                    if current is None or not self._same_snapshot(cand, current):
+                        return cand
+            elif current is not None:
+                for row in db.execute(
+                    """SELECT topic, status, text, context, revision
+                       FROM memory_versions
+                       WHERE memory_id=?
+                       ORDER BY commit_id DESC""",
+                    (entry_id,),
+                ):
+                    cand = self._recall_snapshot(
+                        entry_id,
+                        row["topic"],
+                        row["status"],
+                        row["text"],
+                        row["context"],
+                        row["revision"],
+                    )
+                    if not self._same_snapshot(cand, current):
+                        return cand
+
+            params: tuple = (entry_id, session_id) if session_id else (entry_id,)
+            session_clause = " AND session_id=?" if session_id else ""
+            for row in db.execute(
+                f"""SELECT before_row, after_row FROM undo_effects
+                    WHERE entity='memories' AND entity_id=? AND before_row IS NOT NULL{session_clause}
+                    ORDER BY seq DESC""",
+                params,
+            ):
+                try:
+                    before_data = json.loads(row["before_row"])
+                    after_data = json.loads(row["after_row"]) if row["after_row"] else None
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(before_data, dict):
+                    continue
+                if before_revision is not None:
+                    if not (
+                        isinstance(after_data, dict)
+                        and after_data.get("revision") == before_revision
+                    ):
+                        continue
+                elif current is not None:
+                    if not (
+                        isinstance(after_data, dict)
+                        and after_data.get("text") == current.get("text")
+                        and after_data.get("topic") == current.get("topic")
+                    ):
+                        continue
+                cand = self._recall_snapshot(
+                    entry_id,
+                    before_data.get("topic"),
+                    before_data.get("status"),
+                    before_data.get("text"),
+                    before_data.get("context"),
+                    before_data.get("revision"),
+                )
+                if current is None or not self._same_snapshot(cand, current):
+                    return cand
+        return None
+
+    def superseded_snapshot(self, entry_id: str) -> dict | None:
+        """若目标记忆通过跨会话替换或状态演进创建，读取其 supersedes 指向的旧记忆快照。"""
+        with transaction(self.paths, write=False) as db:
+            row = db.execute("SELECT supersedes FROM memories WHERE id=?", (entry_id,)).fetchone()
+            if row is None or not row["supersedes"]:
+                return None
+            prev_id = str(row["supersedes"])
+            prev = db.execute(
+                "SELECT id, topic, status, text, context, revision FROM memories WHERE id=?",
+                (prev_id,),
+            ).fetchone()
+            if prev is None:
+                return None
+            if prev["status"] == STATUS_DEPRECATED:
+                active = db.execute(
+                    """SELECT topic, status, text, context, revision
+                       FROM memory_versions
+                       WHERE memory_id=? AND status!=?
+                       ORDER BY commit_id DESC LIMIT 1""",
+                    (prev_id, STATUS_DEPRECATED),
+                ).fetchone()
+                if active is not None:
+                    return self._recall_snapshot(
+                        prev_id,
+                        active["topic"],
+                        active["status"],
+                        active["text"],
+                        active["context"],
+                        active["revision"],
+                    )
+            return self._recall_snapshot(
+                prev["id"],
+                prev["topic"],
+                prev["status"],
+                prev["text"],
+                prev["context"],
+                prev["revision"],
+            )
 
     def set_status(self, entry_id, status):
         with transaction(self.paths):

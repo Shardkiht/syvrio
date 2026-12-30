@@ -1,6 +1,7 @@
 /* 样式按功能拆分到 styles/ 下各文件，这里的导入顺序就是层叠顺序。
    调整某一功能时只改对应文件；跨功能的覆盖集中在 overrides.css。 */
 @import './styles/base.css';
+@import './styles/buttons.css';
 @import './styles/sidebar.css';
 @import './styles/main.css';
 @import './styles/markdown.css';

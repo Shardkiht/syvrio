@@ -140,6 +140,9 @@ def test_same_session_correct_updates_in_place_without_draft_history_and_skips_e
     assert updated["memory"]["id"] == created.id
     assert updated["memory"]["text"] == "早饭吃面包配黑咖啡"
     assert updated["memory"]["revision"] > created.revision
+    assert updated["previous"]["id"] == created.id
+    assert updated["previous"]["text"] == "早饭吃面包"
+    assert updated["previous"]["revision"] == created.revision
     # 不保留中间草稿快照：memory_versions 仅保留最新 1 行。
     history = service.store.version_history(created.id)
     assert [row["text"] for row in history] == ["早饭吃面包配黑咖啡"]
@@ -180,6 +183,9 @@ def test_cross_session_correct_creates_superseding_entry_and_deprecates_original
     new_mem = replaced["memory"]
     assert new_mem["id"] != old.id
     assert new_mem["text"] == "早饭喝黑咖啡"
+    assert replaced["previous"]["id"] == old.id
+    assert replaced["previous"]["text"] == "早饭喝牛奶"
+    assert replaced["previous"]["status"] == "active"
     saved_new = service.store.find(new_mem["id"])
     saved_old = service.store.find(old.id)
     assert saved_new.supersedes == old.id
@@ -187,3 +193,42 @@ def test_cross_session_correct_creates_superseding_entry_and_deprecates_original
     assert saved_old.status == "deprecated"
     assert saved_old.text == "早饭喝牛奶"
     assert saved_old.source_session_id == first.id
+
+
+def test_transition_and_deprecate_return_previous_snapshot(service):
+    from syvrio.backend.modules.memory import MemoryDraft
+
+    sessions = SessionStore(service.paths)
+    first = sessions.create()
+    sessions.append(first, {"type": "message", "role": "user", "id": "m1", "content": "住在杭州"})
+    old = service.memorize(
+        MemoryDraft(topic="life", text="目前住在杭州"), session_id=first.id, message_id="m1"
+    )
+
+    second = sessions.create()
+    sessions.append(
+        second, {"type": "message", "role": "user", "id": "m2", "content": "搬到上海了"}
+    )
+    guard = RecallContext(service, session_id=second.id)
+    guard.begin_model_request()
+    tools = build_tools(service, second, config=service.config, evidence=guard)
+
+    assert (
+        call(tools, "transition", memory_id=old.id, topic="life", text="目前住在上海")["status"]
+        == "review_required"
+    )
+    guard.begin_model_request()
+    moved = call(tools, "transition", memory_id=old.id, topic="life", text="目前住在上海")
+    assert moved["memory"]["text"] == "目前住在上海"
+    assert moved["previous"]["id"] == old.id
+    assert moved["previous"]["text"] == "目前住在杭州"
+
+    new_id = moved["memory"]["id"]
+    guard.begin_model_request()
+    assert call(tools, "deprecate", memory_id=new_id)["status"] == "review_required"
+    guard.begin_model_request()
+    deprecated = call(tools, "deprecate", memory_id=new_id)
+    assert deprecated["memory"]["status"] == "deprecated"
+    assert deprecated["previous"]["id"] == new_id
+    assert deprecated["previous"]["status"] == "active"
+    assert deprecated["previous"]["text"] == "目前住在上海"

@@ -11,6 +11,7 @@ import { CommandDialog, moveOption } from './CommandUI';
 import { DocumentResult, InferenceReview } from './documentTabs';
 import { ArrowUpIcon, DownloadIcon, EditIcon, FileIcon, SearchIcon } from '../../shared/Icons';
 import { Highlight, literalPattern } from '../../shared/Highlight';
+import { PanelCloseButton } from '../../shared/PanelButtons';
 import { TabBar } from '../../shared/TabBar';
 import './topics.css';
 
@@ -182,8 +183,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
     : undefined;
   const subviewCount = selected === null ? undefined
     : selected ? selectedRow?.entries : totalEntries ?? undefined;
-  const closeButton = <button type="button" className="icon-button topics-close" aria-label={t('Close documents')}
-    title={t('Close documents')} onClick={onClose}>×</button>;
+  const closeButton = <PanelCloseButton className="topics-close" aria-label={t('Close documents')} onClick={onClose} />;
   const editorVisible = tab === 'topics' && editingRow !== undefined;
   const catalogVisible = tab === 'topics' && subview === null && !editorVisible;
   const detailVisible = tab === 'topics' && subview !== null && !editorVisible;
@@ -304,7 +304,6 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                           type="button"
                           className="topics-row-edit"
                           aria-label={t('Edit topic')}
-                          title={t('Edit topic {title}', { title })}
                           onClick={() => {
                             scrollPosition.current = list.current?.scrollTop ?? 0;
                             setTopicNotice('');

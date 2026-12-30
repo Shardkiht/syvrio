@@ -1148,7 +1148,7 @@ def test_health_and_openapi(client, backend):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok" and body["provider"] == "custom"
-    assert body["busy"] is False and body["single_client"] is False
+    assert body["busy"] is False
     assert isinstance(body["thinking_effort"], str) and isinstance(body["thinking_options"], list)
     assert body["pending_count"] == 0
     assert body["dream_state"] == body["maintenance_state"] == "idle"
@@ -3824,3 +3824,337 @@ def test_chat_batch_merges_into_single_turn_when_idle_and_queues_when_busy(clien
         "follow up while busy",
     ]
     assert client.get("/api/chat/queue").json()["waiting"] == []
+
+
+def test_memory_write_history_backfills_previous_and_streams_content(client, backend):
+    from syvrio.backend.modules.memory import MemoryCorrection
+
+    store = backend._sessions
+    service = backend._service
+
+    # 1. 构造四类不含 previous 的旧历史工具记录：
+    #    - 同会话原地修订（memory_versions 已清理草稿，靠更早的 memorize 工具记录找回）
+    #    - 跨会话内容替换（靠 memories.supersedes 找回）
+    #    - 跨会话仅改主题（靠 memory_versions 找回）
+    #    - 状态演进 transition（靠 memories.supersedes 找回）与 deprecate（靠版本/兜底）
+    origin = store.create()
+    store.append(
+        origin, {"type": "message", "role": "user", "id": "u-origin", "content": "记录饮食"}
+    )
+    old_cross = service.memorize(
+        MemoryDraft(topic="food", text="早餐习惯喝牛奶" + "，平时不加糖" * 18),
+        session_id=origin.id,
+        message_id="u-origin",
+    )
+    old_topic = service.memorize(
+        MemoryDraft(topic="notes", text="每周三晚上去游泳"),
+        session_id=origin.id,
+        message_id="u-origin",
+    )
+    old_trans = service.memorize(
+        MemoryDraft(topic="work", text="在杭州做后端开发"),
+        session_id=origin.id,
+        message_id="u-origin",
+    )
+
+    session = store.create()
+    store.append(
+        session, {"type": "message", "role": "user", "id": "u-1", "content": "更新这些信息"}
+    )
+    same_mem = service.memorize(
+        MemoryDraft(topic="food", text="午饭吃清汤面"),
+        session_id=session.id,
+        message_id="u-1",
+    )
+    same_after = service.correct(
+        same_mem.id,
+        MemoryCorrection(text="午饭吃清汤面配煎蛋"),
+        session_scoped=True,
+        session_id=session.id,
+        message_id="u-1",
+    )
+    cross_after = service.correct(
+        old_cross.id,
+        MemoryCorrection(text="早餐改成喝黑咖啡" + "，偏爱深烘豆" * 18),
+        session_scoped=True,
+        session_id=session.id,
+        message_id="u-1",
+    )
+    topic_after = service.correct(
+        old_topic.id,
+        MemoryCorrection(topic="habits"),
+        session_scoped=True,
+        session_id=session.id,
+        message_id="u-1",
+    )
+    trans_after = service.transition(
+        old_trans.id,
+        MemoryDraft(topic="work", text="在上海做系统架构"),
+        session_id=session.id,
+        message_id="u-1",
+    )
+    dep_after = service.deprecate(
+        topic_after.id,
+        session_id=session.id,
+        message_id="u-1",
+    )
+
+    # 故意按旧格式落盘（仅含 {"memory": ...}，不含 previous），验证读取历史时自动补齐且不截断。
+    review_payload = json.dumps(
+        {
+            "status": "review_required",
+            "related": [{"id": old_cross.id, "text": old_cross.text}] * 3,
+        },
+        ensure_ascii=False,
+    )
+    store.append(
+        session,
+        {
+            "type": "assistant",
+            "id": "a-hist",
+            "content": "已全部更新。",
+            "tool_calls": [
+                {"id": "c0", "name": "memorize"},
+                {"id": "c1", "name": "correct"},
+                {"id": "c2", "name": "correct"},
+                {"id": "c3", "name": "correct"},
+                {"id": "c4", "name": "correct"},
+                {"id": "c5", "name": "transition"},
+                {"id": "c6", "name": "deprecate"},
+            ],
+        },
+    )
+    for call_id, name, payload in [
+        (
+            "c0",
+            "memorize",
+            json.dumps(
+                {"memory": same_mem.as_recall().model_dump(exclude_none=True)}, ensure_ascii=False
+            ),
+        ),
+        (
+            "c1",
+            "correct",
+            json.dumps(
+                {"memory": same_after.as_recall().model_dump(exclude_none=True)}, ensure_ascii=False
+            ),
+        ),
+        ("c2", "correct", review_payload),
+        (
+            "c3",
+            "correct",
+            json.dumps(
+                {"memory": cross_after.as_recall().model_dump(exclude_none=True)},
+                ensure_ascii=False,
+            ),
+        ),
+        (
+            "c4",
+            "correct",
+            json.dumps(
+                {"memory": topic_after.as_recall().model_dump(exclude_none=True)},
+                ensure_ascii=False,
+            ),
+        ),
+        (
+            "c5",
+            "transition",
+            json.dumps(
+                {"memory": trans_after.as_recall().model_dump(exclude_none=True)},
+                ensure_ascii=False,
+            ),
+        ),
+        (
+            "c6",
+            "deprecate",
+            json.dumps(
+                {"memory": dep_after.as_recall().model_dump(exclude_none=True)}, ensure_ascii=False
+            ),
+        ),
+    ]:
+        store.append(
+            session,
+            {
+                "type": "tool",
+                "id": f"t-{call_id}",
+                "tool_call_id": call_id,
+                "name": name,
+                "ok": True,
+                "content": payload,
+            },
+        )
+
+    history = client.get(f"/api/sessions/{session.id}").json()
+    tools_by_call = {
+        item["tool_call_id"]: item for item in history["items"] if item["role"] == "tool"
+    }
+
+    # 同会话原地修订：从更早的 memorize 记录找回改前文本
+    same_data = json.loads(tools_by_call["c1"]["content"])
+    assert tools_by_call["c1"]["tool_content_truncated"] is False
+    assert same_data["previous"]["text"] == "午饭吃清汤面"
+    assert same_data["memory"]["text"] == "午饭吃清汤面配煎蛋"
+
+    # review_required 不视为直出提交，长度超 300 仍保持截断
+    assert tools_by_call["c2"]["tool_content_truncated"] is True
+
+    # 跨会话替换：即使超 300 字也不截断，且经 supersedes 还原出改前有效态文本
+    cross_data = json.loads(tools_by_call["c3"]["content"])
+    assert tools_by_call["c3"]["tool_content_truncated"] is False
+    assert len(tools_by_call["c3"]["content"]) > 300
+    assert cross_data["previous"]["text"].startswith("早餐习惯喝牛奶")
+    assert cross_data["previous"]["status"] == "active"
+    assert cross_data["memory"]["text"].startswith("早餐改成喝黑咖啡")
+
+    # 跨会话仅改主题：经 memory_versions 还原改前主题
+    topic_data = json.loads(tools_by_call["c4"]["content"])
+    assert topic_data["previous"]["topic"] == old_topic.topic
+    assert topic_data["memory"]["topic"] == topic_after.topic
+
+    # transition：经 supersedes 还原演进前事实
+    trans_data = json.loads(tools_by_call["c5"]["content"])
+    assert trans_data["previous"]["text"] == "在杭州做后端开发"
+    assert trans_data["memory"]["text"] == "在上海做系统架构"
+
+    # deprecate：还原 active -> deprecated
+    dep_data = json.loads(tools_by_call["c6"]["content"])
+    assert dep_data["previous"]["status"] == "active"
+    assert dep_data["memory"]["status"] == "deprecated"
+
+    # 2. 验证实时流式 tool_end 同时携带人类可读 text 与结构化 content（含 previous）
+    live_session = store.create()
+    store.append(
+        live_session, {"type": "message", "role": "user", "id": "u-live0", "content": "旧记录"}
+    )
+    live_mem = service.memorize(
+        MemoryDraft(topic="drinks", text="喜欢喝绿茶"),
+        session_id=live_session.id,
+        message_id="u-live0",
+    )
+    assert client.post(f"/api/sessions/{live_session.id}/switch").status_code == 200
+    backend._runtime.model = FakeModel(
+        [
+            AssistantTurn(
+                content="",
+                tool_calls=[
+                    ToolCall(
+                        id="tc-live",
+                        name="correct",
+                        arguments={
+                            "memory_id": live_mem.id,
+                            "text": "喜欢喝岩茶",
+                            "expected_revision": live_mem.revision,
+                        },
+                    )
+                ],
+            ),
+            AssistantTurn(content="已记下改喝岩茶。"),
+        ]
+    )
+    events = collect(client, "其实我改喝岩茶了", live_session.id)
+    tool_end = next(
+        event for event in events if event["type"] == "tool_end" and event.get("name") == "correct"
+    )
+    assert tool_end["ok"] is True
+    assert tool_end["text"] == "correct"
+    streamed = json.loads(tool_end["content"])
+    assert streamed["previous"]["text"] == "喜欢喝绿茶"
+    assert streamed["memory"]["text"] == "喜欢喝岩茶"
+
+
+def test_session_memories_endpoint_aggregates_changes_and_pending(client, backend):
+    from syvrio.backend.modules.memory import MemoryCorrection
+
+    store = backend._sessions
+    service = backend._service
+
+    other = store.create()
+    store.append(other, {"type": "message", "role": "user", "id": "u-o", "content": "历史会话"})
+    old_replace = service.memorize(
+        MemoryDraft(topic="food", text="早餐喝豆浆"),
+        session_id=other.id,
+        message_id="u-o",
+    )
+    old_topic = service.memorize(
+        MemoryDraft(topic="notes", text="周末爬山"),
+        session_id=other.id,
+        message_id="u-o",
+    )
+    unrelated = service.memorize(
+        MemoryDraft(topic="misc", text="无关会话记忆"),
+        session_id=other.id,
+        message_id="u-o",
+    )
+    service.create_pending(
+        MemoryDraft(topic="misc", text="无关待审"),
+        "其他会话的问题？",
+        [],
+        session_id=other.id,
+        message_id="u-o",
+    )
+
+    session = store.create()
+    store.append(session, {"type": "message", "role": "user", "id": "u-s", "content": "今天更新"})
+    added = service.memorize(
+        MemoryDraft(topic="drinks", text="下午喝乌龙茶"),
+        session_id=session.id,
+        message_id="u-s",
+    )
+    replaced = service.correct(
+        old_replace.id,
+        MemoryCorrection(text="早餐改成喝黑咖啡"),
+        session_scoped=True,
+        session_id=session.id,
+        message_id="u-s",
+    )
+    moved_topic = service.correct(
+        old_topic.id,
+        MemoryCorrection(topic="habits"),
+        session_scoped=True,
+        session_id=session.id,
+        message_id="u-s",
+    )
+    pending = service.create_pending(
+        MemoryDraft(topic="work", text="下周去深圳出差"),
+        "是否需要长期记录？",
+        [],
+        session_id=session.id,
+        message_id="u-s",
+    )
+
+    # 非法 session_id 拦截
+    assert client.get("/api/memories/session", params={"session_id": "bad id"}).status_code == 422
+
+    resp = client.get(
+        "/api/memories/session", params={"session_id": session.id, "include_topics": True}
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["session_id"] == session.id
+    assert data["total"] == 4
+    assert [item["id"] for item in data["pending"]] == [pending.id]
+    assert len(data["topics"]) >= 3
+
+    # 倒序排列：最新改动在最上面；跨会话替换折叠旧条目为 previous，不重复出现
+    ids = [item["id"] for item in data["memories"]]
+    assert ids == [moved_topic.id, replaced.id, added.id]
+    assert old_replace.id not in ids
+    assert unrelated.id not in ids
+
+    by_id = {item["id"]: item for item in data["memories"]}
+    assert by_id[added.id]["change_kind"] == "added"
+    assert by_id[replaced.id]["change_kind"] == "updated"
+    assert by_id[replaced.id]["previous"]["text"] == "早餐喝豆浆"
+    assert by_id[moved_topic.id]["change_kind"] == "updated"
+    assert by_id[moved_topic.id]["previous"]["topic"] == old_topic.topic
+
+    # 用户在面板里手动编辑本会话记忆后，仍保留在该会话面板并展示最新正文与改前快照
+    edit_resp = client.put(
+        f"/api/memories/{added.id}",
+        json={"text": "下午喝炭焙乌龙茶", "expected_revision": added.revision, "confirmed": True},
+    )
+    assert edit_resp.status_code == 200
+    after_edit = client.get("/api/memories/session", params={"session_id": session.id}).json()
+    edited_item = next(item for item in after_edit["memories"] if item["id"] == added.id)
+    assert edited_item["text"] == "下午喝炭焙乌龙茶"
+    assert edited_item["previous"]["text"] == "下午喝乌龙茶"

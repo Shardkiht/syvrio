@@ -32,6 +32,7 @@ from .models import (
 _TURN_IDS = count(1)
 TOOL_PREFIX = "Calling tool: "
 MODEL_PHASES = frozenset({"Waiting for model", "Generating final answer"})
+LIVE_TOOL_CONTENT_LIMIT = 16384
 
 
 def next_turn_id() -> int:
@@ -374,9 +375,9 @@ class TurnEvents:
         self._phase = 0
         self._session_id = turn.session_id
         self._pending_tools: list[str] = []
-        # 结果按 _pending_tools 的顺序配对，运行时先报告结果，
-        # 紧接着发送该调用对应的事件文本。
-        self._pending_ok: list[bool] = []
+        # 结果按 _pending_tools 的顺序配对，运行时先报告结果与结构化正文，
+        # 紧接着发送该调用对应的事件摘要文本。
+        self._pending_results: list[tuple[bool, str | None]] = []
 
     def send(self, event_type: str, **fields: Any) -> None:
         self._seq += 1
@@ -453,14 +454,18 @@ class TurnEvents:
             self._phase += 1
         self.send("progress", text=text)
 
-    def on_tool(self, ok: bool) -> None:
-        self._pending_ok.append(ok)
+    def on_tool(self, ok: bool, content: str | None = None) -> None:
+        inline = content if content and len(content) <= LIVE_TOOL_CONTENT_LIMIT else None
+        self._pending_results.append((ok, inline))
 
     def on_event(self, text: str) -> None:
         if self._pending_tools:
             name = self._pending_tools.pop(0)
-            ok = self._pending_ok.pop(0) if self._pending_ok else None
-            self.send("tool_end", name=name, text=text, ok=ok)
+            if self._pending_results:
+                ok, content = self._pending_results.pop(0)
+            else:
+                ok, content = None, None
+            self.send("tool_end", name=name, text=text, ok=ok, content=content)
             return
         self.send("event", text=text)
 
@@ -480,7 +485,7 @@ class TurnEvents:
         while self._pending_tools:
             self.send("tool_end", name=self._pending_tools.pop(0))
         # 剩余结果对应未发出文本的调用，应丢弃，避免下一次调用继承错误的状态。
-        self._pending_ok.clear()
+        self._pending_results.clear()
 
     def finish(self, event_type: str, **fields: Any) -> None:
         self._flush_tools()

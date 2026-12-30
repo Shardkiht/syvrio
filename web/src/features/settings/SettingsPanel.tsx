@@ -16,7 +16,8 @@ import { ProvidersSection } from './ProvidersSection';
 import { SearchSection } from './SearchSection';
 import { SoftwareUpdate } from './SoftwareUpdate';
 import { UsageSection } from './UsageSection';
-import { CheckIcon, ChevronDownIcon, FilterIcon, RefreshIcon, SearchIcon } from '../../shared/Icons';
+import { CheckIcon, ChevronDownIcon, FilterIcon, SearchIcon } from '../../shared/Icons';
+import { PanelCloseButton, PanelRefreshButton } from '../../shared/PanelButtons';
 
 const MODEL_TYPES: { value: ModelType; label: string; chatView?: boolean }[] = [
   { value: 'chat', label: 'Chat', chatView: true },
@@ -275,23 +276,6 @@ export function SettingsPanel({
   const recentGroups = groupModelsByProvider(recentModels);
   const otherGroups = sortProviderGroups(groupModelsByProvider(otherModels));
   const refreshing = catalog.feedback?.kind === 'pending';
-  const refreshControl = useRef<HTMLButtonElement>(null);
-  const earliestStop = useRef(1);
-
-  useLayoutEffect(() => {
-    const spin = refreshControl.current?.querySelector('svg')?.getAnimations?.()[0];
-    if (!spin?.effect) return;
-    if (refreshing && spin.playState === 'finished') spin.currentTime = 0;
-    const turns = Number(spin.currentTime) / Number(spin.effect.getTiming().duration);
-    if (refreshing) {
-      // 在上一圈尚未转完时重试，从当前角度继续转动。
-      earliestStop.current = Math.ceil(turns) + 1;
-      spin.effect.updateTiming({ iterations: Infinity });
-      spin.play();
-    } else if (spin.playState === 'running') {
-      spin.effect.updateTiming({ iterations: Math.max(earliestStop.current, Math.ceil(turns)) });
-    }
-  }, [refreshing, section]);
 
   const loadThinking = useCallback(async () => {
     try {
@@ -446,11 +430,9 @@ export function SettingsPanel({
     );
   };
   const refreshButton = (
-    <button ref={refreshControl} type="button" className="model-refresh icon-button"
-      aria-label={t('Refresh model list')} title={t('Refresh model list')} aria-busy={refreshing}
-      disabled={busy} aria-disabled={busy || refreshing} onClick={() => void catalog.refresh()}>
-      <RefreshIcon size={20} />
-    </button>
+    <PanelRefreshButton className="model-refresh" refreshing={refreshing} resetKey={section}
+      aria-label={t('Refresh model list')}
+      disabled={busy} aria-disabled={busy || refreshing} onClick={() => void catalog.refresh()} />
   );
 
   return (
@@ -468,9 +450,7 @@ export function SettingsPanel({
       }}>
         <div className="settings-head">
           <h2 className="confirm-title">{t('Settings')}</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label={t('Close settings')} title={t('Close settings')}>
-            <span aria-hidden="true">×</span>
-          </button>
+          <PanelCloseButton onClick={onClose} aria-label={t('Close settings')} />
         </div>
         <div className="settings-layout">
           <nav className="settings-nav" aria-label={t('Settings sections')}>
@@ -792,7 +772,7 @@ export function SettingsPanel({
                       </div>
                       <div className="settings-about-row">
                         <dt>{t('Model')}</dt>
-                        <dd title={health?.model ?? undefined}>{health?.model ?? t('unknown')}</dd>
+                        <dd>{health?.model ?? t('unknown')}</dd>
                       </div>
                       <div className="settings-about-row">
                         <dt>{t('Reasoning')}</dt>
@@ -847,12 +827,6 @@ export function SettingsPanel({
                         <dd data-tone={health?.maintenance_state === 'running' ? 'active' : health?.maintenance_state === 'failed' || health?.maintenance_state === 'error' ? 'danger' : 'muted'}>
                           {health?.maintenance_state ? t(health.maintenance_state) : t('idle')}
                         </dd>
-                      </div>
-                    </dl>
-                    <dl className="settings-about-list settings-about-runtime-foot">
-                      <div className="settings-about-row">
-                        <dt>{t('Single client')}</dt>
-                        <dd>{health?.single_client ? t('yes — one Vault writer at a time') : t('no')}</dd>
                       </div>
                     </dl>
                   </section>

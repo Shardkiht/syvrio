@@ -45,7 +45,7 @@
 }
 .chat-search-action:hover, .chat-search-result:hover { background: var(--panel-2); border-color: var(--border-strong); }
 .chat-search-action:active, .chat-search-result:active { background: var(--accent-soft); }
-.chat-search-results { min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; list-style: none; padding: var(--space-0); }
+.chat-search-results { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; margin: 0; list-style: none; padding: var(--space-0); }
 .chat-search-results li + li { margin-top: var(--space-1); }
 .chat-search-result {
   display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; gap: var(--space-2); padding: var(--space-3) var(--space-4); text-align: start; color: var(--text);

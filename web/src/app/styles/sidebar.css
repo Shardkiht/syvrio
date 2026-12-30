@@ -71,6 +71,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   margin: 0 -4px;
   padding: 0 var(--space-1) var(--space-3);
   /* 滚动条默认不占视觉重量，指针进入列表才出现。 */
@@ -82,9 +83,10 @@
   }
   .session-list:hover, .session-list:focus-within { scrollbar-color: var(--border-strong) transparent; }
 }
-.session-list::-webkit-scrollbar-thumb { background: transparent; }
+.session-list::-webkit-scrollbar-thumb { background-color: transparent; }
 .session-list:hover::-webkit-scrollbar-thumb,
-.session-list:focus-within::-webkit-scrollbar-thumb { background: var(--border-strong); }
+.session-list:focus-within::-webkit-scrollbar-thumb { background-color: var(--border-strong); }
+.session-list::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
 
 .session-group { display: flex; flex-direction: column; }
 .session-group + .session-group { margin-top: var(--space-5); }
@@ -329,7 +331,7 @@
   font-variant-numeric: tabular-nums;
 }
 .archive-panel { width: min(600px, 94vw); height: min(530px, 85dvh); display: flex; flex-direction: column; gap: var(--space-5); }
-.archive-list { min-height: 0; overflow: auto; display: grid; align-content: start; }
+.archive-list { min-height: 0; overflow: auto; scrollbar-gutter: stable; display: grid; align-content: start; }
 .archive-list .session:hover { background: var(--panel-2); }
 .archive-controls button { padding: var(--space-2) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); }
 .archive-controls .archive-purge { color: var(--danger); }

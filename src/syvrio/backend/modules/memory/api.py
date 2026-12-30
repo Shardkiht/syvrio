@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
 from syvrio.backend.infra.base.http_contracts import APIError
 from syvrio.backend.infra.base.tokens import estimate_tokens
-from syvrio.backend.modules.sessions import markdown_download_headers
+from syvrio.backend.modules.sessions import SESSION_ID_RE, markdown_download_headers
 
 from ...infra.config import ConfigError
 from ...infra.persistence.work import VaultWork
@@ -267,6 +267,16 @@ def register_memory_routes(
         except ValueError as exc:
             code = ErrorCode.INVALID_QUERY if not q.strip() else ErrorCode.INVALID_TOPIC
             raise APIError(code, str(exc), 422) from exc
+
+    @app.get("/api/memories/session", tags=["web"])
+    def session_memories(
+        session_id: str = Query(min_length=1),
+        include_topics: bool = False,
+    ):
+        # 归入 /api/memories 命名空间且注册在 /api/memories/{entry_id} 之前，避免被路径参数吞掉。
+        if not SESSION_ID_RE.fullmatch(session_id):
+            raise APIError(ErrorCode.INVALID_SESSION_ID, ErrorMessage.INVALID_SESSION_ID, 422)
+        return memory.session_memory_changes(session_id, include_topics=include_topics)
 
     @app.get("/api/memories/{entry_id}", tags=["web"])
     def read_memory(entry_id: str):

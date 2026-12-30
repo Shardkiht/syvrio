@@ -193,6 +193,15 @@ class PendingQueue:
             ).fetchall()
             return self._items(db, rows), self._deletion_revision(rows)
 
+    def for_session(self, session_id: str) -> list[PendingItem]:
+        """按创建倒序返回属于指定会话的待审候选。"""
+        with transaction(self.paths, write=False) as db:
+            rows = db.execute(
+                "SELECT * FROM candidates WHERE state='pending' AND session_id=? ORDER BY rowid DESC",
+                (session_id,),
+            ).fetchall()
+            return self._items(db, rows)
+
     @staticmethod
     def _deletion_revision(rows):
         return (

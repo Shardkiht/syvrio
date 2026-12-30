@@ -73,8 +73,9 @@ it('shows context, source preview/jump, versions and evolution, and aborts the r
   expect(within(region).getByText('Old hall')).toBeTruthy();
   expect(within(region).getByText('2026-01')).toBeTruthy();
   expect(within(region).getByRole('listitem', { current: true }).textContent).toContain('This memory');
-  // 版本历史 1 条 + 演进链 2 条。
-  expect(within(region).getAllByRole('listitem')).toHaveLength(3);
+  // 未经历修订（versions 仅 1 条）时不重复渲染 Version history，只展示演进链 2 条。
+  expect(within(region).queryByText('Version history')).toBeNull();
+  expect(within(region).getAllByRole('listitem')).toHaveLength(2);
 
   fireEvent.click(button('View source message'));
   expect(await within(region).findByText('I visited the old hall.')).toBeTruthy();
@@ -89,6 +90,27 @@ it('shows context, source preview/jump, versions and evolution, and aborts the r
   expect(screen.getByRole('status').textContent).toBe('Loading details…');
   reopened.unmount();
   expect(read.mock.calls[1][1].aborted).toBe(true);
+});
+
+it('shows Version history when a memory has multiple revisions', async () => {
+  vi.spyOn(api, 'memoryDetail').mockResolvedValueOnce({
+    ...base,
+    revision: 2,
+    text: 'Visited the new hall.',
+    versions: [
+      {
+        commit_id: 2, revision: 2, topic: 'notes', status: 'active', text: 'Visited the new hall.',
+        timestamp: '2026-01-05T10:00:00+00:00', context: { event_time: '2026-01', location: 'New hall' },
+        supersedes: null, changed_at: '2026-01-06T10:00:00+00:00',
+      },
+      ...base.versions,
+    ],
+    chain: [],
+  });
+  render(<MemoryDetail id={base.id} domId="detail" onDeprecated={vi.fn()} />);
+  const region = await screen.findByRole('region', { name: 'Memory details' });
+  expect(within(region).getByText('Version history')).toBeTruthy();
+  expect(within(region).getAllByRole('listitem')).toHaveLength(2);
 });
 
 it('writes only changed context fields after confirmation and re-confirms against the latest revision', async () => {
@@ -171,6 +193,33 @@ it('keeps a failed context write open for retry without losing the draft', async
   expect(edit).toHaveBeenNthCalledWith(2, base.id, { event_time: '2026-02', location: 'Hall B' }, 1);
 });
 
+it('lets users pick a date or partial month from the calendar popover for context date fields', async () => {
+  vi.spyOn(api, 'memoryDetail').mockResolvedValue(base);
+  const edit = vi.spyOn(api, 'editMemoryContext').mockResolvedValue({
+    id: base.id, revision: 2, context: { event_time: '2026-01-15', valid_from: '2026-02' },
+  });
+  render(<MemoryDetail id={base.id} domId="detail" onDeprecated={vi.fn()} />);
+  await screen.findByText('Old hall');
+
+  fireEvent.click(button('Edit context'));
+  const pickers = screen.getAllByRole('button', { name: 'Choose date' });
+  expect(pickers).toHaveLength(3);
+
+  // 打开事件日期日历并选择 2026-01-15（只填草稿，不直接保存）
+  fireEvent.click(pickers[0]);
+  const calendar = screen.getByRole('dialog', { name: 'Choose date' });
+  fireEvent.click(within(calendar).getByRole('button', { name: '15' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Event date').value).toBe('2026-01-15');
+  expect(edit).not.toHaveBeenCalled();
+
+  // 打开 Valid from 日历，切到下个月并选择仅选年月（YYYY-MM）
+  fireEvent.click(pickers[1]);
+  const validFromCal = screen.getByRole('dialog', { name: 'Choose date' });
+  fireEvent.click(within(validFromCal).getByRole('button', { name: 'Use month' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Valid from').value).toMatch(/^\d{4}-\d{2}$/);
+  expect(edit).not.toHaveBeenCalled();
+});
+
 it('locks edit, deprecate and inspect while a linked node is still loading', async () => {
   const pending = deferred<MemoryDetailData>();
   vi.spyOn(api, 'memoryDetail').mockResolvedValueOnce(base).mockReturnValueOnce(pending.promise);
@@ -245,7 +294,13 @@ it('previews archived sources and forwards archived state when opening in chat',
 
 it('renders memory detail labels and editor controls in Chinese', async () => {
   setLanguage('zh');
-  vi.spyOn(api, 'memoryDetail').mockResolvedValue(base);
+  vi.spyOn(api, 'memoryDetail').mockResolvedValue({
+    ...base,
+    versions: [
+      { ...base.versions[0], commit_id: 2, revision: 2, text: 'Visited the hall again.' },
+      ...base.versions,
+    ],
+  });
   render(<MemoryDetail id={base.id} domId="detail" onDeprecated={vi.fn()} onOpenSource={vi.fn()} />);
   await act(async () => { await Promise.resolve(); });
   const region = screen.getByRole('region', { name: '记忆详情' });

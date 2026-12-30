@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from contextlib import contextmanager
 from datetime import tzinfo
 from pathlib import Path
@@ -431,6 +432,101 @@ class SessionQuery:
             if row is None:
                 raise KeyError(session_id)
             return (row["content"] or "") if row["seq"] is not None else None
+
+    def tool_record(
+        self, session_id: str, record_id: str, *, archived: bool
+    ) -> tuple[str, bool, str] | None:
+        with transaction(self.paths, write=False) as db:
+            row = db.execute(
+                """SELECT e.content,e.payload,e.seq FROM sessions s LEFT JOIN session_events e
+                ON e.session_id=s.id AND e.message_id=? AND e.active=1 AND e.kind='tool'
+                WHERE s.id=? AND s.archived=?""",
+                (record_id, session_id, archived),
+            ).fetchone()
+            if row is None:
+                raise KeyError(session_id)
+            if row["seq"] is None:
+                return None
+            payload = json.loads(row["payload"]) if row["payload"] else {}
+            return (
+                str(payload.get("name") or ""),
+                bool(payload.get("ok")),
+                row["content"] or "",
+            )
+
+    def tool_contents(
+        self, session_id: str, record_ids: Sequence[str], *, archived: bool = False
+    ) -> dict[str, str]:
+        if not record_ids:
+            return {}
+        with transaction(self.paths, write=False) as db:
+            rows = db.execute(
+                """SELECT e.message_id, e.content FROM sessions s
+                JOIN session_events e ON e.session_id=s.id AND e.active=1 AND e.kind='tool'
+                WHERE s.id=? AND s.archived=?
+                  AND e.message_id IN (SELECT value FROM json_each(?))""",
+                (session_id, archived, json.dumps(list(record_ids))),
+            ).fetchall()
+            return {str(row["message_id"]): row["content"] or "" for row in rows}
+
+    def earlier_memory_snapshot(
+        self,
+        session_id: str,
+        before_record_id: str,
+        memory_id: str,
+        *,
+        archived: bool = False,
+        current: dict | None = None,
+    ) -> dict | None:
+        """从同一会话更早的工具输出中找回同 ID 记忆在被原地修订前的快照。"""
+        with transaction(self.paths, write=False) as db:
+            anchor = db.execute(
+                """SELECT e.seq FROM sessions s
+                JOIN session_events e ON e.session_id=s.id AND e.active=1 AND e.kind='tool'
+                WHERE s.id=? AND s.archived=? AND e.message_id=? LIMIT 1""",
+                (session_id, archived, before_record_id),
+            ).fetchone()
+            if anchor is None:
+                return None
+            rows = db.execute(
+                """SELECT e.content FROM session_events e
+                WHERE e.session_id=? AND e.active=1 AND e.kind='tool' AND e.seq<?
+                ORDER BY e.seq DESC""",
+                (session_id, anchor["seq"]),
+            ).fetchall()
+        cur_rev = current.get("revision") if isinstance(current, dict) else None
+        for row in rows:
+            raw = row["content"] or ""
+            if memory_id not in raw:
+                continue
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(data, dict):
+                continue
+            candidates: list[dict] = []
+            if isinstance(data.get("memory"), dict):
+                candidates.append(data["memory"])
+            for key in ("related", "results", "entries"):
+                items = data.get(key)
+                if isinstance(items, list):
+                    candidates.extend(item for item in items if isinstance(item, dict))
+            for item in candidates:
+                if item.get("id") != memory_id:
+                    continue
+                item_rev = item.get("revision")
+                if isinstance(cur_rev, int) and isinstance(item_rev, int) and item_rev >= cur_rev:
+                    continue
+                if current is not None and (
+                    item.get("topic") == current.get("topic")
+                    and item.get("status") == current.get("status")
+                    and item.get("text") == current.get("text")
+                    and (item.get("context") or None) == (current.get("context") or None)
+                ):
+                    continue
+                return dict(item)
+        return None
 
     def copy_message_attachment(
         self, session_id, message_id, attachment_id, destination, *, archived=False

@@ -330,4 +330,54 @@ describe('chat reducer', () => {
     provider = reduceChat(provider, event('failed', { message: 'provider error' }));
     expect(provider.messages[provider.messages.length - 1]).toMatchObject({ interrupted: false });
   });
+
+  it('auto-expands committed memory writes from streaming content and history while keeping review_required collapsed', () => {
+    const review = JSON.stringify({ status: 'review_required', related: [{ id: 'm-1', text: 'old' }] });
+    const commit = JSON.stringify({
+      previous: { id: 'm-1', status: 'active', topic: 'food', text: 'old' },
+      memory: { id: 'm-1', status: 'active', topic: 'food', text: 'new' },
+    });
+    let live = startTurn(initialChatState, 'update', 's-mem');
+    live = reduceChat(live, event('tool_start', { name: 'correct' }));
+    live = reduceChat(live, event('tool_end', { name: 'correct', text: 'correct: review recalled evidence', content: review, ok: true }));
+    live = reduceChat(live, event('tool_start', { name: 'correct' }));
+    live = reduceChat(live, event('tool_end', { name: 'correct', text: 'correct', content: commit, ok: true }));
+    live = reduceChat(live, event('tool_start', { name: 'memorize' }));
+    live = reduceChat(live, event('tool_end', { name: 'memorize', text: 'memorize failed: bad', content: JSON.stringify({ error: 'bad' }), ok: false }));
+
+    const liveTools = segmentsOf(live).filter(segment => segment.kind === 'tool');
+    expect(liveTools).toMatchObject([
+      { name: 'correct', display: review, ok: true, expanded: false },
+      { name: 'correct', display: commit, ok: true, expanded: true },
+      { name: 'memorize', ok: false, expanded: false },
+    ]);
+
+    const hist = loadHistory(initialChatState, {
+      session_id: 's-mem',
+      title: 'Memory',
+      has_earlier: false,
+      summary: null,
+      current: true,
+      items: [
+        {
+          id: 'a1', role: 'assistant', content: 'done', at: '', reasoning: null,
+          tool_calls: [{ id: 'c1', name: 'correct' }, { id: 'c2', name: 'correct' }],
+          tool_name: null, tool_ok: null, interrupted: false,
+        },
+        {
+          id: 't1', role: 'tool', content: review, at: '', reasoning: null,
+          tool_calls: [], tool_call_id: 'c1', tool_name: 'correct', tool_ok: true, interrupted: false,
+        },
+        {
+          id: 't2', role: 'tool', content: commit, at: '', reasoning: null,
+          tool_calls: [], tool_call_id: 'c2', tool_name: 'correct', tool_ok: true, interrupted: false,
+        },
+      ],
+    });
+    const histTools = segmentsOf(hist).filter(segment => segment.kind === 'tool');
+    expect(histTools).toMatchObject([
+      { name: 'correct', expanded: false },
+      { name: 'correct', expanded: true },
+    ]);
+  });
 });

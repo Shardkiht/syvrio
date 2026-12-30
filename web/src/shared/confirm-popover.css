@@ -43,23 +43,7 @@
   gap: var(--space-2);
 }
 
-.confirm-popover .confirm-popover-actions button {
-  margin: 0;
-  min-height: 28px;
-  padding: 4px 11px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel-2);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: var(--leading-tight);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.confirm-popover .confirm-popover-actions button:hover:enabled {
-  border-color: var(--border-strong);
-}
+.confirm-popover .confirm-popover-actions button { margin: 0; }
 .confirm-popover .confirm-popover-actions button.is-primary {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -70,10 +54,6 @@
   border-color: var(--danger);
   background: var(--danger-soft);
   color: var(--danger);
-}
-.confirm-popover .confirm-popover-actions button:disabled {
-  opacity: .55;
-  cursor: default;
 }
 
 @media (prefers-reduced-motion: no-preference) {

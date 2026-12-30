@@ -165,7 +165,6 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
               <span
                 className="search-grip"
                 aria-hidden="true"
-                title={t('Drag to reorder')}
                 draggable={!locked}
                 onDragStart={(event) => dragStart(event, id)}
                 onDragEnd={dragEnd}
@@ -192,11 +191,11 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
         </span>
         <span className="search-route-actions">
           <span className="search-steps">
-            <button type="button" className="search-step" aria-label={t('Move {provider} up', { provider: label })} title={t('Move up')}
+            <button type="button" className="search-step" aria-label={t('Move {provider} up', { provider: label })}
               disabled={locked || Boolean(dragging) || index === 0} onClick={() => onMove(id, -1)}>
               <ArrowUpIcon size={18} />
             </button>
-            <button type="button" className="search-step" aria-label={t('Move {provider} down', { provider: label })} title={t('Move down')}
+            <button type="button" className="search-step" aria-label={t('Move {provider} down', { provider: label })}
               disabled={locked || Boolean(dragging) || index === enabled.length - 1}
               onClick={() => onMove(id, 1)}>
               <ArrowDownIcon size={18} />

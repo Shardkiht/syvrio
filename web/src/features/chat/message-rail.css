@@ -186,7 +186,14 @@
 @media (max-width: 767px) {
   .message-rail {
     width: 8px;
-    inset-inline-end: calc(var(--message-scrollbar-width, 0px) + 2px);
+    inset-inline-end: calc(var(--message-scrollbar-width, 0px) + max(4px, env(safe-area-inset-right)));
+  }
+  .message-rail::before {
+    inset: -8px -4px -8px -6px;
   }
   .message-rail-tick { width: 8px; }
+  /* 手机端刻度条可见时，为消息列表右侧留出独立槽位（外边距 + 刻度宽 + 安全间距），避免遮挡正文与气泡。 */
+  .message-rail + .messages {
+    padding-inline-end: calc(max(4px, env(safe-area-inset-right)) + 20px);
+  }
 }

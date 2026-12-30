@@ -47,10 +47,69 @@
 .topbar-identity {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-2);
   /* 胶囊只包住标题本身，右侧留白不拦截对话区的点击。 */
   flex: 0 1 auto;
   min-width: 0;
+}
+
+.session-memory-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--icon-btn-size);
+  min-width: var(--icon-btn-size);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background var(--control-motion), color var(--control-motion),
+    border-color var(--control-motion), scale var(--scale-motion);
+}
+.session-memory-pill:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.session-memory-pill[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
+  color: var(--accent);
+}
+.session-memory-pill[aria-expanded="true"] .session-memory-count {
+  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+  color: var(--accent);
+}
+.session-memory-pill.has-items {
+  color: var(--text);
+  padding-inline: var(--space-3);
+}
+.session-memory-pill.has-pending {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  color: var(--accent);
+}
+.session-memory-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--panel-3);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.session-memory-pill.has-pending .session-memory-count {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+  color: var(--accent);
 }
 
 .topbar-title {
@@ -186,23 +245,6 @@
 @media (prefers-reduced-motion: reduce) { .bg-job-pill.is-running .bg-job-dot { animation: none; } }
 /* 右侧动作图标统一尺寸，避免不同图标大小造成的参差。 */
 .topbar-actions .icon-button svg { width: 24px; height: 24px; }
-
-.icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-  transition: background-color var(--control-motion), color var(--control-motion), scale var(--scale-motion);
-}
-
-.icon-button:hover { background: var(--panel-2); color: var(--text); }
-.icon-button:enabled:active { background: var(--panel-3); color: var(--text); }
 
 /* 悬浮顶栏的图标用实心圆底，避免滚动到下方的对话文字从图标里透出。 */
 .topbar .icon-button { background: var(--panel); border-radius: 50%; }
@@ -444,11 +486,7 @@ a.message-file-link:hover {
 .attachment-viewer strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-viewer .icon-button { flex: none; }
 .attachment-viewer .image-size-toggle,
-.attachment-viewer .image-download {
-  flex: none; padding: var(--space-2) var(--space-4); color: var(--text); background: var(--panel-2);
-  border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-base);
-  text-decoration: none;
-}
+.attachment-viewer .image-download { flex: none; text-decoration: none; }
 .attachment-viewer .image-download { margin-left: auto; }
 .attachment-viewer header strong + .image-size-toggle { margin-left: auto; }
 .attachment-viewer .image-download:hover,
@@ -657,10 +695,7 @@ a.message-file-link:hover {
   outline-offset: -2px;
 }
 .message-editor-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-3); }
-.message-editor-buttons button {
-  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel);
-  color: var(--text); padding: var(--space-2) var(--space-5); cursor: pointer;
-}
+.message-editor-buttons button { background: var(--panel); }
 .message-editor-inline .message-editor-buttons { height: 32px; margin-top: 0; flex-wrap: nowrap; }
 .message-editor-inline .message-editor-buttons button { white-space: nowrap; line-height: var(--leading-none); }
 .message-editor-buttons button[type=submit],

@@ -7,6 +7,7 @@ import type { CommandInfo, SessionInfo } from '../../types';
 import { CommandDialog } from './CommandDialog';
 import { ArrowUpIcon, CheckIcon } from '../../shared/Icons';
 import { Markdown } from '../../shared/Markdown';
+import { PanelCloseButton } from '../../shared/PanelButtons';
 import './command-results.css';
 
 export { CommandDialog };
@@ -189,8 +190,8 @@ export function DocumentNavigation({ onBack, onClose, backDisabled, closeDisable
   return <div className="topics-head topics-nav document-nav">
     <button type="button" className="topics-back" aria-label={t('Back to documents')} disabled={backDisabled}
       onClick={onBack}><ArrowUpIcon size={16} />{t('Documents')}</button>
-    <button type="button" className="icon-button topics-close" aria-label={t('Close documents')}
-      disabled={closeDisabled} onClick={onClose}>×</button>
+    <PanelCloseButton className="topics-close" aria-label={t('Close documents')}
+      disabled={closeDisabled} onClick={onClose} />
   </div>;
 }
 

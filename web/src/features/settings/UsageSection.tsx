@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { describeError } from '../../shared/errors';
 import { api } from '../../api/client';
 import { FeedbackMessage, type ActionFeedback } from '../../shared/ActionFeedback';
 import { useT } from '../../shared/i18n';
-import { RefreshIcon } from '../../shared/Icons';
+import { PanelRefreshButton } from '../../shared/PanelButtons';
 import type { LlmUsageRange, LlmUsageResponse } from '../../types';
 import './usage.css';
 
@@ -50,7 +50,7 @@ export function formatUsageCount(value: number): { text: string; title?: string 
 
 function CountCell({ value }: { value: number }) {
   const formatted = formatUsageCount(value);
-  return <td title={formatted.title}>{formatted.text}</td>;
+  return <td title={formatted.title !== formatted.text ? formatted.title : undefined}>{formatted.text}</td>;
 }
 
 /** 仅当文本因列宽不足实际发生省略截断时，才向 TooltipLayer 暴露完整名称。 */
@@ -91,7 +91,7 @@ function Stat({ label, value, primary = false }: { label: string; value: number;
   return (
     <div className={`usage-stat${primary ? ' is-primary' : ''}`}>
       <span className="usage-stat-label">{label}</span>
-      <span className="usage-stat-value" title={formatted.title}>{formatted.text}</span>
+      <span className="usage-stat-value" title={formatted.title !== formatted.text ? formatted.title : undefined}>{formatted.text}</span>
     </div>
   );
 }
@@ -109,8 +109,6 @@ export function UsageSection() {
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
   const inFlight = useRef<AbortController | null>(null);
-  const refreshControl = useRef<HTMLButtonElement>(null);
-  const earliestStop = useRef(1);
 
   const load = useCallback(async (target: LlmUsageRange, manual = false) => {
     inFlight.current?.abort();
@@ -149,22 +147,6 @@ export function UsageSection() {
     return () => inFlight.current?.abort();
   }, [load, range]);
 
-  // 复用 SettingsPanel 的刷新旋转动画模板：即使本地查询几毫秒返回，也至少完整平滑转满一圈再停在原位。
-  useLayoutEffect(() => {
-    const spin = refreshControl.current?.querySelector('svg')?.getAnimations?.()[0];
-    if (!spin?.effect) return;
-    if (refreshing && spin.playState === 'finished') spin.currentTime = 0;
-    const duration = Number(spin.effect.getTiming().duration) || 900;
-    const turns = Number(spin.currentTime || 0) / duration;
-    if (refreshing) {
-      earliestStop.current = Math.ceil(turns) + 1;
-      spin.effect.updateTiming({ iterations: Infinity });
-      spin.play();
-    } else if (spin.playState === 'running') {
-      spin.effect.updateTiming({ iterations: Math.max(earliestStop.current, Math.ceil(turns)) });
-    }
-  }, [refreshing]);
-
   const loading = busy && !usage;
   // 切换范围时旧范围的数字不再对应新选中的按钮：先显示加载过渡态，避免静默展示过期数据。
   const switching = busy && usage !== null && usage.range !== range;
@@ -195,20 +177,15 @@ export function UsageSection() {
               </button>
             ))}
           </div>
-          <button
-            ref={refreshControl}
-            type="button"
-            className="usage-refresh icon-button"
+          <PanelRefreshButton
+            className="usage-refresh"
+            refreshing={refreshing}
             aria-label={t('Refresh usage')}
-            title={t('Refresh usage')}
-            aria-busy={refreshing}
             disabled={busy}
             aria-disabled={busy || refreshing}
             data-testid="usage-refresh"
             onClick={() => void load(range, true)}
-          >
-            <RefreshIcon size={20} />
-          </button>
+          />
         </div>
       </div>
 

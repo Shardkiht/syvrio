@@ -204,25 +204,39 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
         </button>
       )}
     </div>
-    {message && <p role="status" className="settings-hint update-result">
-      {message}
-    </p>}
-    {active && <div className="update-progress">
-      <ol className="update-steps" aria-label={t('Update stages')}>
-        {updateSteps.map((label, index) => (
-          <li key={label} data-state={index < step ? 'done' : index === step ? 'current' : 'pending'}
-            aria-current={index === step ? 'step' : undefined}>{t(label)}</li>
-        ))}
-      </ol>
-      <div className="update-track" role="progressbar" aria-label={message || t('Updating Syvrio')}
-        aria-valuenow={percent != null ? Math.floor(percent) : undefined}
-        data-measured={percent != null}>
-        <span className="update-fill" style={{ width: `${percent ?? 0}%` }} aria-hidden="true" />
-        <span className="update-sweep" aria-hidden="true" />
+    {(message || active) && (
+      <div className="update-detail" data-active={active || undefined}>
+        {active ? (
+          <div className="update-progress">
+            <div className="update-progress-head">
+              <ol className="update-steps" aria-label={t('Update stages')}>
+                {updateSteps.map((label, index) => (
+                  <li key={label} data-state={index < step ? 'done' : index === step ? 'current' : 'pending'}
+                    aria-current={index === step ? 'step' : undefined}>{t(label)}</li>
+                ))}
+              </ol>
+              {downloaded != null ? (
+                <>
+                  {message && <span role="status" className="sr-only">{message}</span>}
+                  <small className="update-bytes">{downloadSize(downloaded)}
+                    {percent != null && total != null && ` / ${downloadSize(total)} · ${Math.floor(percent)}%`}</small>
+                </>
+              ) : (
+                message && <p role="status" className="settings-hint update-result">{message}</p>
+              )}
+            </div>
+            <div className="update-track" role="progressbar" aria-label={message || t('Updating Syvrio')}
+              aria-valuenow={percent != null ? Math.floor(percent) : undefined}
+              data-measured={percent != null}>
+              <span className="update-fill" style={{ width: `${percent ?? 0}%` }} aria-hidden="true" />
+              <span className="update-sweep" aria-hidden="true" />
+            </div>
+          </div>
+        ) : (
+          message && <p role="status" className="settings-hint update-result">{message}</p>
+        )}
       </div>
-      {downloaded != null && <small>{downloadSize(downloaded)}
-        {percent != null && total != null && ` / ${downloadSize(total)} · ${Math.floor(percent)}%`}</small>}
-    </div>}
+    )}
     {createPortal(<SurfacePresence modal>
       {confirm && release && <ConfirmDialog title={t('Install software update?')} confirmLabel={t('Install and restart')} focusCancel
         message={t('Update Syvrio from {current} to {latest}? The service will restart and connected clients will briefly disconnect.', {

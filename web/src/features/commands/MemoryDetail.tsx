@@ -1,23 +1,26 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { DateInput } from '../../shared/DateInput';
 import { describeError, ErrorCode } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
 import { formatLocalTimestamp } from '../../shared/time';
+import { useHeightTransition } from '../../shared/useHeightTransition';
 import type {
   MemoryContext,
   MemoryDetail as MemoryDetailData,
   MemoryEmotion,
   MessageContextResponse,
 } from '../../types';
+import './topics.css';
 
 const DATE_HINT = 'YYYY, YYYY-MM or YYYY-MM-DD';
 type ContextKey = 'event_time' | 'valid_from' | 'valid_to' | 'location';
 type EmotionKey = 'event' | 'recollection' | 'unspecified';
-const CONTEXT_FIELDS: { key: ContextKey; label: string; hint?: string }[] = [
-  { key: 'event_time', label: 'Event date', hint: DATE_HINT },
-  { key: 'valid_from', label: 'Valid from', hint: DATE_HINT },
-  { key: 'valid_to', label: 'Valid to', hint: DATE_HINT },
+const CONTEXT_FIELDS: { key: ContextKey; label: string; hint?: string; date?: boolean }[] = [
+  { key: 'event_time', label: 'Event date', hint: DATE_HINT, date: true },
+  { key: 'valid_from', label: 'Valid from', hint: DATE_HINT, date: true },
+  { key: 'valid_to', label: 'Valid to', hint: DATE_HINT, date: true },
   { key: 'location', label: 'Location' },
 ];
 const EMOTION_FIELDS: { key: EmotionKey; label: string }[] = [
@@ -106,6 +109,7 @@ function ContextEditor({ id, detail, busy, refreshing, conflict, onCancel, onSav
   onSave: (patch: MemoryContext) => Promise<boolean>;
 }) {
   const t = useT();
+  const fieldPrefix = useId();
   // 草稿只在打开编辑器时取一次：冲突后的刷新不会冲掉用户输入。
   const [draft, setDraft] = useState(() => draftFrom(detail.context));
   const [confirm, setConfirm] = useState(false);
@@ -146,17 +150,35 @@ function ContextEditor({ id, detail, busy, refreshing, conflict, onCancel, onSav
         </section>
       )}
       <div className="memory-context-grid">
-        {CONTEXT_FIELDS.map(({ key, label, hint }) => (
-          <label key={key}>
-            {t(label)}
-            <input
-              value={draft[key]}
-              placeholder={hint ? t(hint) : undefined}
-              readOnly={confirm || busy}
-              onChange={(event) => setDraft((value) => ({ ...value, [key]: event.target.value }))}
-            />
-          </label>
-        ))}
+        {CONTEXT_FIELDS.map(({ key, label, hint, date }) => {
+          const fieldId = `${fieldPrefix}-${key}`;
+          if (date) {
+            return (
+              <div key={key} className="memory-context-field">
+                <label htmlFor={fieldId}>{t(label)}</label>
+                <DateInput
+                  id={fieldId}
+                  value={draft[key]}
+                  placeholder={hint ? t(hint) : undefined}
+                  readOnly={confirm || busy}
+                  allowPartialMonth
+                  onChange={(next) => setDraft((value) => ({ ...value, [key]: next }))}
+                />
+              </div>
+            );
+          }
+          return (
+            <label key={key}>
+              {t(label)}
+              <input
+                value={draft[key]}
+                placeholder={hint ? t(hint) : undefined}
+                readOnly={confirm || busy}
+                onChange={(event) => setDraft((value) => ({ ...value, [key]: event.target.value }))}
+              />
+            </label>
+          );
+        })}
         {EMOTION_FIELDS.map(({ key, label }) => (
           <label key={key}>
             {t(label)}
@@ -232,6 +254,12 @@ export function MemoryDetail({ id, domId, onDeprecated, onOpenSource }: {
   const [sourceContext, setSourceContext] = useState<MessageContextResponse | null>(null);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState('');
+  const sectionRef = useRef<HTMLElement>(null);
+  useHeightTransition(
+    sectionRef,
+    `${Boolean(detail)}-${editing}-${sourceOpen}-${Boolean(sourceContext)}-${Boolean(loadError)}`,
+    { expandMs: 210, collapseMs: 175 },
+  );
 
   function showNode(nodeId: string) {
     activeIdRef.current = nodeId;
@@ -370,7 +398,7 @@ export function MemoryDetail({ id, domId, onDeprecated, onOpenSource }: {
 
   if (!detail) {
     return (
-      <section className="memory-detail" id={domId} aria-label={t('Memory details')}>
+      <section ref={sectionRef} className="memory-detail" id={domId} aria-label={t('Memory details')}>
         {loadError
           ? <p role="alert">{t('Couldn’t load the details.')} {loadError} <button type="button" onClick={() => setAttempt((value) => value + 1)}>{t('Retry')}</button></p>
           : <p role="status">{t('Loading details…')}</p>}
@@ -383,7 +411,7 @@ export function MemoryDetail({ id, domId, onDeprecated, onOpenSource }: {
   const locked = loading || detail.id !== activeId;
   const contextEditorId = `${domId}-context-editor`;
   return (
-    <section className="memory-detail" id={domId} aria-label={t('Memory details')}>
+    <section ref={sectionRef} className="memory-detail" id={domId} aria-label={t('Memory details')}>
       {loading && <p className="memory-detail-status" role="status">{t('Refreshing…')}</p>}
       {loadError && (
         <p role="alert">
@@ -465,7 +493,8 @@ export function MemoryDetail({ id, domId, onDeprecated, onOpenSource }: {
           <button type="button" disabled={locked} onClick={() => showNode(id)}>{t('Back to selected')}</button>
         </p>
       )}
-      {detail.versions.length > 0 && (
+      {/* 仅存在多次修订时才展示版本历史；未修订过的单版本内容已在上方完整展示，避免重复。 */}
+      {detail.versions.length > 1 && (
         <div className="memory-detail-block">
           <h3>{t('Version history')}</h3>
           <ol className="memory-detail-list">
@@ -537,7 +566,7 @@ export function MemoryDetail({ id, domId, onDeprecated, onOpenSource }: {
                 onDismiss={() => setConfirmDeprecate(false)}
                 busy={busy}
                 placement="bottom"
-                align="start"
+                align="end"
                 role="group"
                 ariaLabel={t('Confirm deprecate')}
               >

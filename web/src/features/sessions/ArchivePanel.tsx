@@ -6,6 +6,7 @@ import { initialChatState, loadHistory, toggleSegment, type ChatState } from '..
 import type { SessionInfo } from '../../types';
 import { CommandDialog } from '../commands/CommandUI';
 import { MessageList } from '../chat/MessageList';
+import { PanelCloseButton } from '../../shared/PanelButtons';
 
 export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, focusDelete = true }: {
   initialSelected?: SessionInfo;
@@ -86,7 +87,7 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, fo
     <CommandDialog title={t('Archive')} className="command-panel archive-panel" onClose={onClose}>
       <header className="pending-header">
         <strong>{t('Archive')}</strong>
-        <button type="button" className="icon-button" aria-label={t('Close Archive')} onClick={onClose}>×</button>
+        <PanelCloseButton aria-label={t('Close Archive')} onClick={onClose} />
       </header>
       {error && <div role="alert">{error}</div>}
       {exportNotice && <div className="archive-notice" role="status">{exportNotice}</div>}

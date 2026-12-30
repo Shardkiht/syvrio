@@ -8,12 +8,24 @@ type Dialog =
   | { kind: 'panel'; panel: CommandPanel }
   | { kind: 'inbox'; tab: 'facts' | 'inferences' | 'suggestions' }
   | { kind: 'background' }
+  | { kind: 'session-memories' }
   | { kind: 'palette' }
   | { kind: 'settings'; section: Settings }
   | { kind: 'confirm'; line: string; message: string; parent?: CommandPanel; triggerLabel?: string }
   | { kind: 'archive'; selected?: SessionInfo; focusDelete?: boolean }
   | { kind: 'archive-confirm'; session: SessionInfo }
   | { kind: 'delete'; target: DeleteTarget };
+
+function focusWithoutTooltip(target: HTMLElement | null | undefined) {
+  if (!target) return;
+  // 关闭或切回弹窗归还焦点时抑制悬浮提示，避免原触发按钮处闪现浮窗。
+  target.setAttribute('data-suppress-tooltip', '');
+  try {
+    target.focus();
+  } finally {
+    target.removeAttribute('data-suppress-tooltip');
+  }
+}
 
 export function useDialogNavigation() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -35,13 +47,18 @@ export function useDialogNavigation() {
   useLayoutEffect(() => {
     if (dialog?.kind === 'panel' && restoreButton.current) {
       const buttons = document.querySelectorAll<HTMLButtonElement>('.surface-frame:not([data-closing]) [role="dialog"] button');
-      Array.from(buttons).find(button => (button.getAttribute('aria-label') || button.textContent?.trim()) === restoreButton.current)?.focus();
+      focusWithoutTooltip(
+        Array.from(buttons).find(button => (button.getAttribute('aria-label') || button.textContent?.trim()) === restoreButton.current),
+      );
       restoreButton.current = undefined;
     }
     if (!dialog && wasOpen.current) {
       const target = origin.current;
       origin.current = null;
-      (target?.isConnected ? target : document.querySelector<HTMLElement>('textarea[aria-label="Message"]'))?.focus();
+      const focusTarget = target?.isConnected
+        ? target
+        : document.querySelector<HTMLElement>('textarea[aria-label="Message"]');
+      focusWithoutTooltip(focusTarget);
     }
     wasOpen.current = !!dialog;
   }, [dialog]);

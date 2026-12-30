@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import * as markdown from 'react-markdown';
 import { api } from '../../api/client';
@@ -630,6 +630,61 @@ describe('pill motion states', () => {
     rerender(<MessageList sessionId="s" messages={midTurn} compaction="done" onToggle={() => {}} />);
     expect(screen.queryByTestId('reply-compacting')).toBeNull();
   });
+
+  it('keeps read/review tools grouped collapsed while displaying committed memory write pills expanded with diff', () => {
+    const review = JSON.stringify({ status: 'review_required', related: [{ id: 'm-1', text: '旧记忆' }] });
+    const commit = JSON.stringify({
+      previous: { id: 'm-1', status: 'active', topic: 'drinks', text: '早饭喝牛奶' },
+      memory: { id: 'm-2', status: 'active', topic: 'drinks', text: '早饭喝黑咖啡' },
+    });
+    let state = loadHistory(initialChatState, {
+      session_id: 's-diff',
+      title: 'Memory diff',
+      has_earlier: false,
+      summary: null,
+      current: true,
+      items: [
+        {
+          id: 'a1', role: 'assistant', content: '已更新记忆。', at: '', reasoning: null,
+          tool_calls: [
+            { id: 'c1', name: 'recall' },
+            { id: 'c2', name: 'correct' },
+            { id: 'c3', name: 'correct' },
+          ],
+          tool_name: null, tool_ok: null, interrupted: false,
+        },
+        {
+          id: 't1', role: 'tool', content: JSON.stringify({ results: [] }), at: '', reasoning: null,
+          tool_calls: [], tool_call_id: 'c1', tool_name: 'recall', tool_ok: true, interrupted: false,
+        },
+        {
+          id: 't2', role: 'tool', content: review, at: '', reasoning: null,
+          tool_calls: [], tool_call_id: 'c2', tool_name: 'correct', tool_ok: true, interrupted: false,
+        },
+        {
+          id: 't3', role: 'tool', content: commit, at: '', reasoning: null,
+          tool_calls: [], tool_call_id: 'c3', tool_name: 'correct', tool_ok: true, interrupted: false,
+        },
+      ],
+    });
+    const onToggle = (id: string) => { state = toggleSegment(state, id); };
+    const { rerender } = render(<MessageList sessionId="s-diff" messages={state.messages} onToggle={onToggle} />);
+
+    // 前两条（recall + review_required）仍收纳在折叠的 2 tool calls 组里
+    expect(screen.getByTestId('tool-group').textContent).toContain('2 tool calls');
+    expect(screen.queryByTestId('tool-group-body')).toBeNull();
+
+    // 已落盘的 correct 独立作为药丸且默认展开，直接展示改动前后内容
+    const pill = screen.getByTestId('tool-event');
+    expect(pill.textContent).toContain('correct');
+    expect(screen.getByTestId('tool-body').textContent).toContain('早饭喝牛奶');
+    expect(screen.getByTestId('tool-body').textContent).toContain('早饭喝黑咖啡');
+
+    // 点击药丸仍可手动收起
+    fireEvent.click(within(pill).getByRole('button'));
+    rerender(<MessageList sessionId="s-diff" messages={state.messages} onToggle={onToggle} />);
+    expect(screen.queryByTestId('tool-body')).toBeNull();
+  });
 });
 
 describe('outgoing send pop motion', () => {
@@ -718,7 +773,7 @@ describe('outgoing send pop motion', () => {
   });
 });
 
-it('omits empty text bubbles for attachment-only user messages', () => {
+it('omits empty text bubbles for attachment-only user messages and places delivery status at attachment bottom-left', () => {
   const { container } = render(
     <MessageList
       sessionId="s-img"
@@ -733,10 +788,29 @@ it('omits empty text bubbles for attachment-only user messages', () => {
           retry={async () => {}}
           discard={() => {}}
         />,
+        <OutgoingMessage
+          key="out-2"
+          item={{ id: 'out-2', sessionId: 's-img', text: '看看这张图', attachments: [{ id: '1', name: 'shot2.png', media_type: 'image/png' }] }}
+          retry={async () => {}}
+          discard={() => {}}
+        />,
       ]}
       onToggle={() => {}}
     />,
   );
-  expect(container.querySelectorAll('.bubble')).toHaveLength(0);
-  expect(container.querySelectorAll('.message-attachments')).toHaveLength(2);
+  expect(container.querySelectorAll('.bubble')).toHaveLength(1);
+  expect(container.querySelectorAll('.message-attachments')).toHaveLength(3);
+
+  const imgOnly = container.querySelector('[data-submission-id="out-1"]')!;
+  expect(imgOnly.querySelectorAll('.delivery-line')).toHaveLength(1);
+  const imgOnlyLine = imgOnly.querySelector('.delivery-line.delivery-line-attachments')!;
+  expect(imgOnlyLine.querySelector('.delivery-dots')).toBeTruthy();
+  expect(imgOnlyLine.querySelector('.message-attachments')).toBeTruthy();
+
+  const textAndImg = container.querySelector('[data-submission-id="out-2"]')!;
+  const lines = textAndImg.querySelectorAll('.delivery-line');
+  expect(lines).toHaveLength(2);
+  expect(lines[0].querySelector('.delivery-dots')).toBeNull();
+  expect(lines[1].classList.contains('delivery-line-attachments')).toBe(true);
+  expect(lines[1].querySelector('.delivery-dots')).toBeTruthy();
 });

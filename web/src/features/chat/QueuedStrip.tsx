@@ -183,11 +183,9 @@ export function QueuedStrip({
                   const locked = disabled || resuming || itemPending !== null || Boolean(item.pending);
                   const itemError = error?.id === item.turnId ? error.message : null;
                   const canPromote = (!busy || !item.hasAttachments) && !locked && Boolean(onInsert);
-                  const promoteTitle = busy
-                    ? (item.hasAttachments
-                      ? t('Queued messages with attachments cannot be inserted mid-turn')
-                      : t('Insert at the next safe boundary (like Ctrl+Enter)'))
-                    : t('Send this queued message now');
+                  const promoteTitle = busy && item.hasAttachments
+                    ? t('Queued messages with attachments cannot be inserted mid-turn')
+                    : undefined;
                   const promoteLabel = busy
                     ? (itemPending === 'insert' ? t('Inserting…') : t('Insert now'))
                     : (itemPending === 'insert' ? t('Sending…') : t('Send now'));
@@ -235,7 +233,7 @@ export function QueuedStrip({
                                   </div>
                                 </div>
                               ) : (
-                                <span className="queued-text" title={item.text || (item.hasAttachments ? t('Attachment') : '')}>
+                                <span className="queued-text">
                                   {item.text || (item.hasAttachments ? t('Attachment') : '')}
                                 </span>
                               )}
@@ -271,7 +269,6 @@ export function QueuedStrip({
                                   className="queued-action queued-remove"
                                   disabled={locked}
                                   aria-label={t('Remove queued message {index}', { index: index + 1 })}
-                                  title={t('Remove from queue')}
                                   onClick={() => void triggerRemove(item)}
                                 >
                                   {itemPending === 'remove' ? '…' : '×'}

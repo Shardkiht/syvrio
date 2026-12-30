@@ -235,7 +235,7 @@ class AgentRuntime:
         on_delta: Callable[[str], None] | None = None,
         on_thinking: Callable[[ThinkingUpdate], None] | None = None,
         on_progress: Callable[[str], None] | None = None,
-        on_tool: Callable[[bool], None] | None = None,
+        on_tool: Callable[[bool, str | None], None] | None = None,
         on_compaction: Callable[[CompactionPhase], None] | None = None,
         cancel: Event | None = None,
         insertion: TurnInsertion | None = None,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -53,6 +54,9 @@ from .models import (
 from .turns import stream_frames
 
 TOOL_CONTENT_LIMIT = 300
+MEMORY_WRITE_INLINE_LIMIT = 16384
+MEMORY_WRITE_TOOLS = frozenset({"memorize", "correct", "transition", "deprecate", "create_pending"})
+MEMORY_DIFF_TOOLS = frozenset({"correct", "transition", "deprecate"})
 _T = TypeVar("_T")
 
 
@@ -344,25 +348,127 @@ class APIChannel:
             raise APIError(
                 ErrorCode.SESSION_UNREADABLE, ErrorMessage.SESSION_HISTORY_COULD_NOT_BE_READ, 500
             ) from exc
-        return self.project_history(page, current=self._conversation.current_id == session_id)
+        return self.project_history(
+            page, current=self._conversation.current_id == session_id, archived=archived
+        )
 
     def tool_result(self, session_id: str, record_id: str, *, archived: bool = False) -> str:
         self._validate_session_id(session_id)
         try:
-            content = self._sessions.tool_content(session_id, record_id, archived=archived)
+            record = self._sessions.tool_record(session_id, record_id, archived=archived)
         except KeyError as exc:
             raise APIError(
                 ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND, 404
             ) from exc
-        if content is None:
+        if record is None:
             raise APIError(
                 ErrorCode.NOT_FOUND, ErrorMessage.THIS_TOOL_RESULT_IS_NO_LONGER_AVAILABLE, 404
             )
+        tool_name, ok, content = record
+        if ok and tool_name in MEMORY_WRITE_TOOLS:
+            enriched, _ = self._enrich_memory_write(
+                session_id=session_id,
+                record_id=record_id,
+                tool_name=tool_name,
+                content=content,
+                archived=archived,
+            )
+            return enriched
         return content
 
-    @staticmethod
-    def project_history(session: HistoryWindow, *, current: bool) -> HistoryResponse:
+    def _resolve_previous_memory(
+        self,
+        *,
+        session_id: str,
+        record_id: str,
+        tool_name: str,
+        memory: dict,
+        archived: bool,
+    ) -> dict | None:
+        mid = memory.get("id")
+        if isinstance(mid, str) and mid:
+            rev = memory.get("revision")
+            before_revision = rev if isinstance(rev, int) else None
+            # 优先级：1-2. 本条目修订历史/撤销日志 → 3. 同会话更早工具输出 → 4. supersedes 前身 → 5. deprecate 兜底
+            prev = self._service.previous_revision_snapshot(
+                mid,
+                before_revision=before_revision,
+                session_id=session_id,
+                current=memory,
+            )
+            if prev is not None:
+                return prev
+            if record_id:
+                prev = self._sessions.earlier_memory_snapshot(
+                    session_id, record_id, mid, archived=archived, current=memory
+                )
+                if prev is not None:
+                    return prev
+            prev = self._service.superseded_snapshot(mid)
+            if prev is not None:
+                return prev
+        if tool_name == "deprecate":
+            return {**memory, "status": "active"}
+        return None
+
+    def _enrich_memory_write(
+        self,
+        *,
+        session_id: str,
+        record_id: str,
+        tool_name: str,
+        content: str,
+        archived: bool,
+    ) -> tuple[str, bool]:
+        """为已落盘的记忆写入工具补齐旧历史记录的 previous 快照，并返回是否属于可直出提交。"""
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError:
+            return content, False
+        if not isinstance(data, dict):
+            return content, False
+        if data.get("status") == "review_required" or isinstance(data.get("error"), str):
+            return content, False
+        committed = isinstance(data.get("memory"), dict) or isinstance(data.get("pending"), dict)
+        if not committed:
+            return content, False
+        if (
+            tool_name in MEMORY_DIFF_TOOLS
+            and "previous" not in data
+            and isinstance(data.get("memory"), dict)
+        ):
+            prev = self._resolve_previous_memory(
+                session_id=session_id,
+                record_id=record_id,
+                tool_name=tool_name,
+                memory=data["memory"],
+                archived=archived,
+            )
+            if prev is not None:
+                data = {**data, "previous": prev}
+                return json.dumps(data, ensure_ascii=False), True
+        return content, True
+
+    def project_history(
+        self, session: HistoryWindow, *, current: bool, archived: bool = False
+    ) -> HistoryResponse:
         visible = session.records
+        needed_ids = [
+            str(record.get("id") or "")
+            for record in visible
+            if record.get("type") == "tool"
+            and bool(record.get("ok"))
+            and str(record.get("name") or "") in MEMORY_WRITE_TOOLS
+            and record.get("id")
+            and isinstance(record.get("tool_content_length"), int)
+            and record["tool_content_length"] > len(str(record.get("content") or ""))
+            and record["tool_content_length"] <= MEMORY_WRITE_INLINE_LIMIT
+        ]
+        full_contents = (
+            self._sessions.tool_contents(session.id, needed_ids, archived=archived)
+            if needed_ids
+            else {}
+        )
         items: list[HistoryItem] = []
         for record in visible:
             role = record.get("type")
@@ -404,19 +510,40 @@ class APIChannel:
                     )
                 )
             elif role == "tool":
-                content = str(record.get("content") or "")
+                tool_name = str(record.get("name") or "")
+                tool_ok = bool(record.get("ok"))
+                content = full_contents.get(base["id"], str(record.get("content") or ""))
+                length = (
+                    len(content)
+                    if base["id"] in full_contents
+                    else record.get("tool_content_length", len(content))
+                )
+                inline_commit = False
+                if (
+                    tool_ok
+                    and tool_name in MEMORY_WRITE_TOOLS
+                    and length <= MEMORY_WRITE_INLINE_LIMIT
+                ):
+                    content, inline_commit = self._enrich_memory_write(
+                        session_id=session.id,
+                        record_id=base["id"],
+                        tool_name=tool_name,
+                        content=content,
+                        archived=archived,
+                    )
+                    length = len(content)
+                limit = MEMORY_WRITE_INLINE_LIMIT if inline_commit else TOOL_CONTENT_LIMIT
                 # 无稳定 ID 的旧记录无法单独取回全文，直接随历史返回。
-                length = record.get("tool_content_length", len(content))
-                truncated = bool(base["id"]) and length > TOOL_CONTENT_LIMIT
+                truncated = bool(base["id"]) and length > limit
                 items.append(
                     HistoryItem(
                         role="tool",
-                        content=content[:TOOL_CONTENT_LIMIT] if truncated else content,
+                        content=content[:limit] if truncated else content,
                         tool_content_length=length,
                         tool_content_truncated=truncated,
                         tool_call_id=record.get("tool_call_id"),
-                        tool_name=str(record.get("name") or ""),
-                        tool_ok=bool(record.get("ok")),
+                        tool_name=tool_name,
+                        tool_ok=tool_ok,
                         **base,
                     )
                 )
