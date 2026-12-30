@@ -323,9 +323,6 @@ export const Composer = memo(function Composer({
   const primaryLabel = showStop
     ? (stopping ? t('Stopping') : t('Stop'))
     : (busy ? (commandDraft ? t('Run') : t('Queue message')) : t('Send'));
-  const primaryTitle = showStop
-    ? (stopping ? t('Stop request in flight') : t('Stop generating'))
-    : (busy ? (commandDraft ? t('Run command') : t('Send after the current reply (Enter)')) : t('Send'));
 
   return (
     <div className="composer" onPaste={event => {
@@ -409,7 +406,7 @@ export const Composer = memo(function Composer({
           <div className="composer-bar">
             <div className="composer-left">
               <button type="button" className="icon-button composer-attach"
-                disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label={t('Attach files')} title={t('Attach files')} onClick={openFiles ?? (() => picker.current?.click())}>
+                disabled={!attachmentPolicy || waitingToSend || checkingFiles} aria-label={t('Attach files')} onClick={openFiles ?? (() => picker.current?.click())}>
                 <PaperclipIcon size={16} />
               </button>
               {health && (
@@ -425,8 +422,7 @@ export const Composer = memo(function Composer({
               <ContextMeter reading={meterReading} usage={contextUsage} newChat={newChat} compaction={compaction} />
               <button type="button" className={showStop ? 'stop' : 'send'} onClick={showStop ? onStop : submit}
                 disabled={primaryDisabled}
-                aria-label={primaryLabel}
-                title={primaryTitle}>
+                aria-label={primaryLabel}>
                 <SendStopIcon busy={showStop} />
               </button>
             </div>

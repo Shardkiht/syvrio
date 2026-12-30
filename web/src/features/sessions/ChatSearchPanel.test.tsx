@@ -46,7 +46,7 @@ it('keeps the first literal title match separate from the ellipsized context', a
   const input = openSearch();
   fireEvent.change(input, { target: { value: '玻璃[a]' } });
   fireEvent.submit(input.closest('form')!);
-  const heading = await screen.findByTitle(title);
+  const heading = (await screen.findByRole('button', { name: /玻璃\[A\]/ })).querySelector('strong')!;
   expect(heading.textContent).toBe(title);
   expect(heading.querySelector(':scope > mark')?.textContent).toBe('玻璃[A]');
   expect(Array.from(heading.closest('button')!.querySelectorAll('mark'), mark => mark.textContent))

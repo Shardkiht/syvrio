@@ -37,7 +37,6 @@ export function RetryAction({ sessionId, messageId, undoing, onRetry }: {
       type="button"
       className="icon-button assistant-retry"
       aria-label={t('Retry last turn')}
-      title={t('Retry last turn')}
       disabled={disabled}
       aria-busy={retryPending}
       onClick={() => void retry()}
@@ -87,7 +86,7 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
   return <>
     <div className="message-actions" role="group" aria-label={t('Last message actions')}>
       <button type="button" className="icon-button" aria-label={t('Edit and resend last message')}
-        title={t('Edit and resend last message')} disabled={disabled} onClick={() => {
+        disabled={disabled} onClick={() => {
           setConfirmOpen(false);
           onAfterAction?.();
           onEdit?.(sessionId, messageId);
@@ -101,7 +100,6 @@ export function MessageActions({ sessionId, messageId, undoing, onAction, onEdit
           type="button"
           className="icon-button"
           aria-label={t('Undo last turn')}
-          title={t('Undo last turn')}
           aria-expanded={confirmOpen}
           aria-haspopup="dialog"
           disabled={disabled}

@@ -97,6 +97,10 @@ export function RefreshIcon(props: IconProps) {
   return <Svg {...props}><path d="M20 5v5h-5M19.5 9a8 8 0 1 0 .1 6" /></Svg>;
 }
 
+export function CloseIcon(props: IconProps) {
+  return <Svg {...props}><path d="M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5" /></Svg>;
+}
+
 export function CalendarIcon(props: IconProps) {
   return (
     <Svg {...props}>
@@ -244,6 +248,16 @@ export function DownloadIcon(props: IconProps) {
   return (
     <Svg {...props}>
       <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" />
+    </Svg>
+  );
+}
+
+/** 会话级记忆图标：极简弧线四芒星配小副星，与顶栏其他扁平几何图标保持统一描边规范。 */
+export function MemoryIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M10.2 6Q10.2 12.8 17 12.8Q10.2 12.8 10.2 19.6Q10.2 12.8 3.4 12.8Q10.2 12.8 10.2 6Z" />
+      <path d="M18.3 3.9v4.6M16 6.2h4.6" />
     </Svg>
   );
 }

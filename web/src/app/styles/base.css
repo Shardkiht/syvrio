@@ -83,6 +83,22 @@
   --content: 720px;
   --chat-image-width: 192px;
 
+  /* 全站按钮统一标尺：图标按钮与常规/紧凑操作按钮统一从这里取值，禁止在业务 CSS 散落硬编码。 */
+  --icon-btn-size: 36px;
+  --icon-btn-sm-size: 32px;
+  --panel-action-size: 44px;
+  --panel-icon-size: 24px;
+
+  --btn-height: 32px;
+  --btn-height-sm: 28px;
+  --btn-pad-y: var(--space-1);
+  --btn-pad-x: var(--space-5);
+  --btn-pad-sm-x: var(--space-4);
+  --btn-radius: var(--radius-sm);
+  --btn-font: var(--text-sm);
+  --btn-weight: 500;
+  --btn-disabled-opacity: .5;
+
   /* 动效标尺：控件交互、弹性反馈与通用旋转统一从这里取值，避免各模块重复造轮子或漏掉 scale 过渡。 */
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --ease-spring: cubic-bezier(.34, 1.48, .64, 1);

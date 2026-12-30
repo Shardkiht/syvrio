@@ -1,0 +1,172 @@
+/* 全站按钮统一样式表：所有图标按钮与标准/紧凑操作按钮的基础格式集中在此维护，
+   尺寸与圆角统一引用 base.css 的 --icon-btn-* / --panel-* / --btn-* 变量。 */
+
+/* ---------- 图标按钮 ---------- */
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-btn-size);
+  height: var(--icon-btn-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  transition: background-color var(--control-motion), color var(--control-motion), scale var(--scale-motion);
+}
+.icon-button:hover { background: var(--panel-2); color: var(--text); }
+.icon-button:enabled:active { background: var(--panel-3); color: var(--text); }
+
+/* 弹窗公用头部按钮（PanelCloseButton / PanelRefreshButton）统一尺寸与图标大小。 */
+.icon-button.panel-action {
+  flex: none;
+  width: var(--panel-action-size);
+  height: var(--panel-action-size);
+}
+.icon-button.panel-close svg,
+.icon-button.panel-refresh svg {
+  width: var(--panel-icon-size);
+  height: var(--panel-icon-size);
+}
+
+/* 统一刷新按钮的忙碌高亮与整圈旋转动画（配合 shared/useRefreshSpin.ts）。 */
+.refresh-spin[aria-busy="true"] { color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .refresh-spin svg { animation: syvrio-spin var(--spin-duration) linear both paused; }
+}
+
+/* ---------- 标准操作按钮（32px / 移动端 36px） ---------- */
+
+:is(
+  .btn,
+  .confirm-actions button,
+  .bg-card-actions button:not(.bg-switch),
+  .bg-interval-trigger,
+  .bg-date-trigger,
+  .provider-buttons button,
+  .provider-form button,
+  .search-reset,
+  .search-reset-confirm button,
+  .search-unsaved .confirm-actions button,
+  .search-pause button,
+  .message-editor-buttons button,
+  .attachment-viewer .image-size-toggle,
+  .attachment-viewer .image-download
+),
+:is(
+  .maintenance-controls,
+  .maintenance-card,
+  .pending-header,
+  .pending-drawer > footer,
+  .maintenance-embedded > footer
+) button:not(.icon-button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--btn-height);
+  padding: var(--btn-pad-y) var(--btn-pad-x);
+  border: 1px solid var(--border);
+  border-radius: var(--btn-radius);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--btn-font);
+  line-height: var(--leading-tight);
+  font-weight: var(--btn-weight);
+  white-space: nowrap;
+}
+
+/* ---------- 紧凑操作按钮（28px / 移动端 34px，用于浮层与卡片内嵌行） ---------- */
+
+:is(
+  .btn-sm,
+  .confirm-popover .confirm-popover-actions button,
+  .bg-date-cancel,
+  .bg-date-save,
+  .search-refresh,
+  .usage-error button
+) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: var(--btn-height-sm);
+  padding: var(--btn-pad-y) var(--btn-pad-sm-x);
+  border: 1px solid var(--border);
+  border-radius: var(--btn-radius);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--btn-font);
+  line-height: var(--leading-tight);
+  font-weight: var(--btn-weight);
+  white-space: nowrap;
+}
+
+/* ---------- 统一悬停与禁用反馈 ---------- */
+
+:is(
+  .btn,
+  .btn-sm,
+  .confirm-actions button,
+  .confirm-popover .confirm-popover-actions button,
+  .bg-card-actions button:not(.bg-switch),
+  .bg-interval-trigger,
+  .bg-date-trigger,
+  .bg-date-cancel,
+  .bg-date-save,
+  .provider-buttons button,
+  .provider-form button,
+  .search-reset,
+  .search-reset-confirm button,
+  .search-refresh,
+  .search-unsaved .confirm-actions button,
+  .search-pause button,
+  .usage-error button,
+  .message-editor-buttons button,
+  .attachment-viewer .image-size-toggle,
+  .attachment-viewer .image-download
+):hover:enabled,
+:is(
+  .maintenance-controls,
+  .maintenance-card,
+  .pending-header,
+  .pending-drawer > footer,
+  .maintenance-embedded > footer
+) button:hover:enabled:not(.icon-button) {
+  border-color: var(--border-strong);
+}
+
+:is(
+  .btn,
+  .btn-sm,
+  .confirm-actions button,
+  .confirm-popover .confirm-popover-actions button,
+  .bg-card-actions button:not(.bg-switch),
+  .bg-interval-trigger,
+  .bg-date-trigger,
+  .bg-date-cancel,
+  .bg-date-save,
+  .provider-buttons button,
+  .provider-form button,
+  .search-reset,
+  .search-reset-confirm button,
+  .search-refresh,
+  .search-unsaved .confirm-actions button,
+  .search-pause button,
+  .usage-error button,
+  .message-editor-buttons button
+):is(:disabled, [aria-disabled="true"]),
+:is(
+  .maintenance-controls,
+  .maintenance-card,
+  .pending-header,
+  .pending-drawer > footer,
+  .maintenance-embedded > footer
+) button:disabled:not(.icon-button) {
+  opacity: var(--btn-disabled-opacity);
+  cursor: default;
+}

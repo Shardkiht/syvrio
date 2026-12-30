@@ -21,6 +21,7 @@ export function TooltipLayer() {
   const current = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    let pointerActive = false;
     const hide = () => {
       current.current?.removeAttribute('aria-describedby');
       current.current = null;
@@ -60,6 +61,10 @@ export function TooltipLayer() {
     };
     const pick = (event: Event) => {
       const target = (event.target as Element | null)?.closest?.<HTMLElement>('[title], [data-tooltip]');
+      if (event.type === 'focusin' && (pointerActive || target?.hasAttribute('data-suppress-tooltip'))) {
+        hide();
+        return;
+      }
       if (target) {
         // 指针在同一个目标的子元素（如图标与角标）间移动时，不必重复触发定位。
         if (target === current.current && !target.hasAttribute('title')) return;
@@ -74,24 +79,31 @@ export function TooltipLayer() {
       if (current.current && next && current.current.contains(next)) return;
       hide();
     };
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') hide(); };
+    const onPointerDown = () => {
+      pointerActive = true;
+      hide();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      pointerActive = false;
+      if (event.key === 'Escape') hide();
+    };
 
     document.addEventListener('pointerover', pick);
-    document.addEventListener('pointerdown', hide);
+    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('focusin', pick);
     document.addEventListener('pointerout', leave);
     document.addEventListener('focusout', leave);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     // 滚动会让提示与目标错位，直接收起。
     window.addEventListener('scroll', hide, true);
     window.addEventListener('resize', hide);
     return () => {
       document.removeEventListener('pointerover', pick);
-      document.removeEventListener('pointerdown', hide);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('focusin', pick);
       document.removeEventListener('pointerout', leave);
       document.removeEventListener('focusout', leave);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('scroll', hide, true);
       window.removeEventListener('resize', hide);
     };

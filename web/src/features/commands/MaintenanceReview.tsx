@@ -7,6 +7,7 @@ import { formatLocalTimestamp } from '../../shared/time';
 import type { MaintenanceDecision, MaintenanceJob, MaintenancePage, MaintenanceSuggestion } from '../../types';
 import { CommandDialog } from './CommandUI';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { PanelCloseButton } from '../../shared/PanelButtons';
 import './maintenance.css';
 
 const maintenanceErrorText: Record<string, string> = {
@@ -314,7 +315,7 @@ export function MaintenanceReview({
     overlayClass="pending-drawer-overlay" onClose={onClose}>
     <header className="pending-header"><div>{onBack && <button onClick={onBack}>{t('← Pending')}</button>}
       <h2 className="confirm-title">{t('Maintenance suggestions')}</h2></div>
-      <button className="icon-button" aria-label={t('Close maintenance')} onClick={onClose}>×</button></header>
+      <PanelCloseButton aria-label={t('Close maintenance')} onClick={onClose} /></header>
     <div className="maintenance-status-card" data-state={job?.state ?? 'loading'}>
       <div className="maintenance-controls">
         <button className={job?.state === 'failed' ? 'maintenance-retry' : undefined}

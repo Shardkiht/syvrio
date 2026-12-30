@@ -5,6 +5,7 @@ import { api } from '../../api/client';
 import { FeedbackMessage, type ActionFeedback } from '../../shared/ActionFeedback';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { RefreshIcon } from '../../shared/Icons';
+import { useRefreshSpin } from '../../shared/useRefreshSpin';
 import { formatLocalTimestamp } from '../../shared/time';
 import type { SearchProviderInfo, SearchSettingsUpdate } from '../../types';
 
@@ -57,6 +58,7 @@ function QuotaBlock({ provider, busy, onRefresh }: {
 }) {
   const t = useT();
   const language = useLanguage();
+  const refreshControl = useRefreshSpin(busy, provider.quota_supported);
   const quota = provider.quota;
   const showQuota = provider.quota_supported || quota !== null;
   // 只返回余额、没有总额（limit）的接口（如 You.com 预付余额、仅响应头给出剩余额度）
@@ -98,8 +100,9 @@ function QuotaBlock({ provider, busy, onRefresh }: {
             )}
             {provider.quota_supported && (
               <button
+                ref={refreshControl}
                 type="button"
-                className="search-refresh"
+                className="search-refresh refresh-spin"
                 disabled={busy || !provider.has_key}
                 aria-busy={busy}
                 aria-label={t('Refresh {provider} quota', { provider: provider.label })}

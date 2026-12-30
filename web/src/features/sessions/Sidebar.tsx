@@ -209,7 +209,7 @@ export const Sidebar = memo(function Sidebar({
             <ChatSearchField search={search} />
           </div>
           <button type="button" className="icon-button sidebar-search-toggle" ref={search.trigger}
-            aria-label={t('Search chats')} title={search.expanded ? t('Close search') : t('Search chats')}
+            aria-label={search.expanded ? t('Close search') : t('Search chats')}
             aria-controls="sidebar-chat-search-field" aria-expanded={search.expanded} onClick={search.toggle}>
             <SearchIcon size={20} />
           </button>
@@ -218,13 +218,12 @@ export const Sidebar = memo(function Sidebar({
             className="icon-button sidebar-close"
             onClick={onClose}
             aria-label={t('Close sessions')}
-            title={t('Hide sidebar (Ctrl+B)')}
           >
             <PanelIcon size={20} />
           </button>
         </div>
 
-        <button type="button" className="new-chat" onMouseDown={keepComposerFocus} onClick={onNew} title={t('New chat (Alt+N)')}>
+        <button type="button" className="new-chat" onMouseDown={keepComposerFocus} onClick={onNew}>
           <PlusIcon size={24} className="new-chat-icon" />
           <span className="new-chat-label">{t('New chat')}</span>
           <span className="new-chat-hint" aria-hidden="true">/new</span>
@@ -329,7 +328,6 @@ export const Sidebar = memo(function Sidebar({
                         aria-haspopup="menu"
                         aria-expanded={menuOpen}
                         aria-label={t('More actions for {title}', { title: session.title })}
-                        title={t('More actions')}
                         data-testid={`session-more-${session.id}`}
                         onMouseDown={keepComposerFocus}
                         onClick={event => openMenuFromButton(session.id, event.currentTarget)}

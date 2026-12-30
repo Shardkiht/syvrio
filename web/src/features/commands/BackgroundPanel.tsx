@@ -2,8 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api } from '../../api/client';
 import { describeError } from '../../shared/errors';
 import { useLanguage, useT } from '../../shared/i18n';
-import { CalendarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, RefreshIcon } from '../../shared/Icons';
+import { CalendarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from '../../shared/Icons';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { PanelCloseButton, PanelRefreshButton } from '../../shared/PanelButtons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
 import { formatLocalTimestamp } from '../../shared/time';
 import { usePageHidden } from '../../shared/usePageHidden';
@@ -719,7 +720,6 @@ export function BackgroundPanel({
   const [status, setStatus] = useState<BackgroundStatus | null>(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const spinTimer = useRef<number | null>(null);
   const mounted = useRef(true);
   const [busy, setBusy] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
   const [savingTask, setSavingTask] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
@@ -730,7 +730,6 @@ export function BackgroundPanel({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (spinTimer.current !== null) window.clearTimeout(spinTimer.current);
     };
   }, []);
 
@@ -748,19 +747,12 @@ export function BackgroundPanel({
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;
     setRefreshing(true);
-    const startedAt = performance.now();
-    await load();
-    onChanged?.();
-    const remaining = Math.max(0, 600 - (performance.now() - startedAt));
-    if (remaining === 0) {
+    try {
+      await load();
+      onChanged?.();
+    } finally {
       if (mounted.current) setRefreshing(false);
-      return;
     }
-    if (spinTimer.current !== null) window.clearTimeout(spinTimer.current);
-    spinTimer.current = window.setTimeout(() => {
-      spinTimer.current = null;
-      if (mounted.current) setRefreshing(false);
-    }, remaining);
   }, [load, onChanged, refreshing]);
 
   const anyActive = Boolean(
@@ -897,18 +889,13 @@ export function BackgroundPanel({
           <p className="bg-panel-sub">{t('Monitor automatic memory jobs and retry interrupted runs.')}</p>
         </div>
         <div className="bg-panel-head-actions">
-          <button
-            type="button"
-            className="icon-button bg-refresh"
+          <PanelRefreshButton
+            className="bg-refresh"
+            refreshing={refreshing}
             aria-label={t('Refresh background tasks')}
-            title={t('Refresh')}
-            data-tooltip-placement="bottom"
-            aria-busy={refreshing || undefined}
             onClick={() => { void handleRefresh(); }}
-          >
-            <RefreshIcon size={18} />
-          </button>
-          <button type="button" className="icon-button" aria-label={t('Close background tasks')} onClick={onClose}>×</button>
+          />
+          <PanelCloseButton aria-label={t('Close background tasks')} onClick={onClose} />
         </div>
       </header>
 

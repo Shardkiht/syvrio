@@ -85,3 +85,28 @@ it('places the tooltip below the target when data-tooltip-placement="bottom" is 
   expect(tip.hasAttribute('data-above')).toBe(false);
   expect(tip.style.top).toBe('228px');
 });
+
+it('suppresses tooltip on pointer-driven or dialog-restored focus while preserving keyboard focus hints', () => {
+  render(<>
+    <button type="button" title="Dreaming..." />
+    <TooltipLayer />
+  </>);
+  const button = screen.getByRole('button', { name: 'Dreaming...' });
+
+  // 鼠标点击后触发 focusin 不弹出提示。
+  fireEvent.pointerDown(button);
+  fireEvent.focusIn(button);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  // 键盘切回后再聚焦，正常显示提示。
+  fireEvent.keyDown(document, { key: 'Tab' });
+  fireEvent.focusIn(button);
+  expect(screen.getByRole('tooltip').textContent).toBe('Dreaming...');
+  fireEvent.focusOut(button);
+
+  // 关闭弹窗归还焦点（data-suppress-tooltip）即使此前按键操作过也不闪现提示。
+  button.setAttribute('data-suppress-tooltip', '');
+  fireEvent.focusIn(button);
+  button.removeAttribute('data-suppress-tooltip');
+  expect(screen.queryByRole('tooltip')).toBeNull();
+});

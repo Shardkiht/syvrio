@@ -9,6 +9,7 @@ import { api } from '../../api/client';
 import type { SourceVersion } from '../../types';
 import { usePanelRead } from './usePanelRead';
 import { formatLocalTimestamp } from '../../shared/time';
+import { PanelCloseButton } from '../../shared/PanelButtons';
 import { TabBar } from '../../shared/TabBar';
 import { MaintenanceReview } from './MaintenanceReview';
 import { InferenceReview } from './documentTabs';
@@ -503,8 +504,7 @@ export function PendingReview({
               </div>
             )}
           </div>
-          {!onBack && !embedded && <button type="button" className="icon-button" aria-label={closeAriaLabel}
-            disabled={busy} onClick={onClose}>×</button>}
+          {!onBack && !embedded && <PanelCloseButton aria-label={closeAriaLabel} disabled={busy} onClick={onClose} />}
         </header>
       )}
       {inboxMode && (
