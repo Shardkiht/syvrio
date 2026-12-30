@@ -221,6 +221,155 @@ function FetchWebView({ data }: { data: JsonRecord }) {
   );
 }
 
+function MemoryCard({
+  item,
+  badge,
+  variant,
+  showStatus = true,
+}: {
+  item: JsonRecord;
+  badge?: string;
+  variant?: 'before' | 'after';
+  showStatus?: boolean;
+}) {
+  const t = useT();
+  const text = asString(item.text);
+  const topic = asString(item.topic);
+  const status = asString(item.status);
+  const question = asString(item.question);
+  const tags = formatContextTags(item.context);
+  const cls = variant ? `tool-memory-item tool-memory-${variant}` : 'tool-memory-item';
+
+  return (
+    <div className={cls}>
+      <div className="tool-memory-tags">
+        {badge && (
+          <span className={`tool-diff-badge${variant ? ` tool-diff-badge-${variant}` : ''}`}>
+            {badge}
+          </span>
+        )}
+        {topic && <span className="tool-topic-chip">{topic}</span>}
+        {showStatus && status && status !== 'active' && (
+          <span className="tool-meta-pill">
+            {status === 'deprecated' ? t('Deprecated') : status}
+          </span>
+        )}
+        {tags.map((tag, i) => (
+          <span key={i} className="tool-context-tag">{tag}</span>
+        ))}
+      </div>
+      {text && <div className="tool-memory-text">{text}</div>}
+      {question && <div className="tool-memory-question">{question}</div>}
+    </div>
+  );
+}
+
+function memoryWriteHeader(name: string, fallback: string, t: (key: string) => string): string {
+  if (fallback) return fallback;
+  switch (name) {
+    case 'memorize': return t('Memory saved');
+    case 'correct': return t('Memory updated');
+    case 'transition': return t('Memory transitioned');
+    case 'deprecate': return t('Memory deprecated');
+    case 'create_pending': return t('Added to pending review');
+    default: return '';
+  }
+}
+
+function sameMemoryContent(left: JsonRecord, right: JsonRecord): boolean {
+  const leftTags = formatContextTags(left.context).join('|');
+  const rightTags = formatContextTags(right.context).join('|');
+  return (
+    asString(left.topic) === asString(right.topic)
+    && asString(left.text) === asString(right.text)
+    && leftTags === rightTags
+  );
+}
+
+function MemoryWriteView({
+  name,
+  memory,
+  previous,
+  pending,
+  header,
+}: {
+  name: string;
+  memory?: JsonRecord;
+  previous?: JsonRecord;
+  pending?: JsonRecord;
+  header?: string;
+}) {
+  const t = useT();
+  const title = memoryWriteHeader(name, header ?? '', t);
+
+  if (pending) {
+    return (
+      <div className="tool-structured">
+        {title && (
+          <div className="tool-meta-bar">
+            <span className="tool-meta-count">{title}</span>
+          </div>
+        )}
+        <MemoryCard item={pending} />
+      </div>
+    );
+  }
+
+  if (!memory) return null;
+
+  const isStatusOnlyDeprecate = name === 'deprecate'
+    && (!previous || sameMemoryContent(previous, memory));
+
+  if (isStatusOnlyDeprecate) {
+    const prevStatus = asString(previous?.status) || 'active';
+    const nextStatus = asString(memory.status) || 'deprecated';
+    const statusLabel = (value: string) => (
+      value === 'active' ? t('Active') : value === 'deprecated' ? t('Deprecated') : value
+    );
+    return (
+      <div className="tool-structured">
+        <div className="tool-meta-bar">
+          {title && <span className="tool-meta-count">{title}</span>}
+          <span className="tool-meta-pill">{`${statusLabel(prevStatus)} → ${statusLabel(nextStatus)}`}</span>
+        </div>
+        <MemoryCard item={memory} variant="before" showStatus={false} />
+      </div>
+    );
+  }
+
+  if (previous) {
+    return (
+      <div className="tool-structured">
+        {title && (
+          <div className="tool-meta-bar">
+            <span className="tool-meta-count">{title}</span>
+          </div>
+        )}
+        <div className="tool-memory-diff">
+          <MemoryCard item={previous} badge={t('Before')} variant="before" showStatus={false} />
+          <MemoryCard item={memory} badge={t('After')} variant="after" />
+        </div>
+      </div>
+    );
+  }
+
+  const isDiffTool = name === 'correct' || name === 'transition';
+  return (
+    <div className="tool-structured">
+      {title && (
+        <div className="tool-meta-bar">
+          <span className="tool-meta-count">{title}</span>
+        </div>
+      )}
+      <MemoryCard
+        item={memory}
+        badge={isDiffTool ? t('After') : undefined}
+        variant={isDiffTool ? 'after' : undefined}
+      />
+    </div>
+  );
+}
+
 function MemoryListView({
   items,
   header,
@@ -579,12 +728,25 @@ export function ToolResultView({
     );
   }
 
-  // 12. 单条记忆 / 待审写入结果
+  // 12. 单条记忆 / 待审写入结果（correct / transition / deprecate 含改动前后展示）
   if (isRecord(parsed.memory)) {
-    return <MemoryListView items={[parsed.memory]} header={asString(parsed.display) || undefined} emptyLabel="" />;
+    return (
+      <MemoryWriteView
+        name={name}
+        memory={parsed.memory}
+        previous={isRecord(parsed.previous) ? parsed.previous : undefined}
+        header={asString(parsed.display) || undefined}
+      />
+    );
   }
   if (isRecord(parsed.pending)) {
-    return <MemoryListView items={[parsed.pending]} header={asString(parsed.display) || undefined} emptyLabel="" />;
+    return (
+      <MemoryWriteView
+        name={name}
+        pending={parsed.pending}
+        header={asString(parsed.display) || undefined}
+      />
+    );
   }
 
   // 13. 文件读取 / 导入

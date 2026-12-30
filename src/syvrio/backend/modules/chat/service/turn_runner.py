@@ -197,7 +197,7 @@ def run_turn(
     latency: TurnLatency,
     on_user_message: Callable[[str], None] | None = None,
     on_thinking: Callable[[ThinkingUpdate], None] | None = None,
-    on_tool: Callable[[bool], None] | None = None,
+    on_tool: Callable[[bool, str | None], None] | None = None,
     on_compaction: Callable[[CompactionPhase], None] | None = None,
     insertion: TurnInsertion | None = None,
     on_inserted: Callable[[str, str], None] | None = None,
@@ -617,7 +617,7 @@ def run_turn(
                 # 紧接着结果状态发送对应文本，界面即可将二者配对，
                 # 无需解析消息正文。
                 if on_tool is not None:
-                    on_tool(outcome.ok)
+                    on_tool(outcome.ok, outcome.content)
                 emit(outcome.display)
         latency.event("tools.finished", elapsed_ms=elapsed_ms(started))
         if apply_insertion():

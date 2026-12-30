@@ -249,15 +249,26 @@ def register_memory_tools(
                     draft, payload["question"], payload.get("related_ids", []), **source
                 )
                 return {"pending": pending_view(item)}
+            previous: dict | None = None
             if name == "deprecate":
+                previous = (
+                    service.require_entry(target, include_deprecated=True)
+                    .as_recall()
+                    .model_dump(exclude_none=True)
+                )
                 entry = service.deprecate(target, **source)
             elif name == "transition":
+                previous = service.require_entry(target).as_recall().model_dump(exclude_none=True)
                 entry = service.transition(target, draft, previous_valid_to=boundary, **source)
             elif name == "correct":
+                previous = service.require_entry(target).as_recall().model_dump(exclude_none=True)
                 entry = service.correct(target, draft, session_scoped=True, **source)
             else:
                 entry = service.memorize(draft, **source)
-            return {"memory": entry.as_recall().model_dump(exclude_none=True)}
+            result = {"memory": entry.as_recall().model_dump(exclude_none=True)}
+            if previous is not None:
+                result["previous"] = previous
+            return result
 
         return evidence.run(
             name,

@@ -287,6 +287,7 @@ class TurnEvent(BaseModel):
     submission_id: str | None = None
     attachments: list[MessageAttachment] | None = None
     text: str = ""
+    content: str | None = None
     name: str | None = None
     seconds: float | None = None
     phase: int | None = None
@@ -358,7 +359,7 @@ class TurnCallbacks:
     on_user_message: Callable[[str], None] | None = None
     on_inserted: Callable[[str, str], None] | None = None
     on_thinking: Callable[[ThinkingUpdate], None] | None = None
-    on_tool: Callable[[bool], None] | None = None
+    on_tool: Callable[[bool, str | None], None] | None = None
     on_compaction: Callable[[CompactionPhase], None] | None = None
 
 
