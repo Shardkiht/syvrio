@@ -165,6 +165,40 @@ function activeThinking(segments: Segment[], phase: number): Segment | undefined
   ) as Segment | undefined;
 }
 
+export const MEMORY_WRITE_TOOLS = new Set([
+  'memorize',
+  'correct',
+  'transition',
+  'deprecate',
+  'create_pending',
+]);
+
+/**
+ * 判断一条工具调用是否属于已落盘的记忆写入（排除核验态与失败态）。
+ * 此类调用沿用药丸样式，但默认展开并独立展示以便直接看到写入与前后改动。
+ */
+export function isMemoryWriteCommit(name: string, display: string, ok: boolean | null): boolean {
+  if (!MEMORY_WRITE_TOOLS.has(name) || ok === false) return false;
+  const trimmed = display.trim();
+  if (!trimmed.startsWith('{')) return false;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    const record = parsed as Record<string, unknown>;
+    if (record.status === 'review_required' || typeof record.error === 'string') return false;
+    return (
+      (typeof record.memory === 'object' && record.memory !== null && !Array.isArray(record.memory))
+      || (typeof record.pending === 'object' && record.pending !== null && !Array.isArray(record.pending))
+    );
+  } catch {
+    return (
+      /"(?:memory|pending)"\s*:/.test(trimmed)
+      && !/"status"\s*:\s*"review_required"/.test(trimmed)
+      && !/"error"\s*:/.test(trimmed)
+    );
+  }
+}
+
 export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
   const sessionId = event.session_id ?? state.sessionId;
   const base: ChatState = { ...state, sessionId };
@@ -330,12 +364,16 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
         const fallback = segments.findIndex((segment) => segment.kind === 'tool' && !segment.done);
         const target = index >= 0 ? index : fallback;
         if (target >= 0) {
+          const current = segments[target] as Extract<Segment, { kind: 'tool' }>;
+          const display = event.content || event.text || '';
+          const ok = event.ok ?? null;
           segments[target] = {
-            ...(segments[target] as Extract<Segment, { kind: 'tool' }>),
+            ...current,
             done: true,
-            display: event.text || '',
+            display,
             // 事件流携带调用结果，客户端可立即显示失败，无需等待重载历史。
-            ok: event.ok ?? null,
+            ok,
+            expanded: current.expanded || isMemoryWriteCommit(current.name, display, ok),
           };
         }
         return segments;
@@ -406,13 +444,18 @@ export function addInfo(state: ChatState, content: string): ChatState {
 }
 
 export function loadHistory(state: ChatState, history: HistoryResponse, archived = false): ChatState {
-  const toolSegment = (name: string, row?: HistoryItem): Extract<Segment, { kind: 'tool' }> => ({
-    kind: 'tool', id: nextId('tool'), name, done: true,
-    display: row?.content ?? '', ok: row ? Boolean(row.tool_ok) : null, expanded: false,
-    detail: row?.tool_content_truncated && row.id && row.tool_content_length
-      ? { sessionId: history.session_id, recordId: row.id, length: row.tool_content_length, archived }
-      : undefined,
-  });
+  const toolSegment = (name: string, row?: HistoryItem): Extract<Segment, { kind: 'tool' }> => {
+    const display = row?.content ?? '';
+    const ok = row ? Boolean(row.tool_ok) : null;
+    return {
+      kind: 'tool', id: nextId('tool'), name, done: true,
+      display, ok,
+      expanded: isMemoryWriteCommit(name, display, ok),
+      detail: row?.tool_content_truncated && row.id && row.tool_content_length
+        ? { sessionId: history.session_id, recordId: row.id, length: row.tool_content_length, archived }
+        : undefined,
+    };
+  };
   const messages: ChatMessage[] = [];
   if (history.earlier_cursor != null) {
     messages.push({ id: nextId('i'), role: 'info', content: '', earlierCursor: history.earlier_cursor });

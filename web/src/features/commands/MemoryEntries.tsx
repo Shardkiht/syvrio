@@ -5,11 +5,12 @@ import type { MemoryPage as MemoryPageData, MemoryRow, MemorySearchResponse } fr
 import { sortTopicsByEntries, topicLabels, type TopicListItem } from './commands';
 import { usePanelRead } from './usePanelRead';
 import { Highlight, literalPattern } from '../../shared/Highlight';
-import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { ConfirmPopover, type PopoverAlign } from '../../shared/ConfirmPopover';
 import { useT } from '../../shared/i18n';
 import { ChevronDownIcon, EditIcon, SearchIcon } from '../../shared/Icons';
 import { MemoryDetail } from './MemoryDetail';
 import { TopicSelect } from './TopicSelect';
+import './topics.css';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_MODES: Record<string, string> = {
@@ -21,8 +22,8 @@ const SEARCH_MODES: Record<string, string> = {
   vector: 'Semantic search',
 };
 
-function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
-  entry?: MemoryRow; topic: string; topics?: TopicListItem[]; onCancel: (refresh: boolean) => void; onSaved: () => void;
+export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onCancel, onSaved }: {
+  entry?: MemoryRow; topic: string; topics?: TopicListItem[]; confirmAlign?: PopoverAlign; onCancel: (refresh: boolean) => void; onSaved: () => void;
 }) {
   const t = useT();
   const orderedTopics = useMemo(() => sortTopicsByEntries(topics ?? []), [topics]);
@@ -139,7 +140,7 @@ function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
         </div>
       </label>
     )}
-    <label>{t('Memory text')}<textarea autoFocus={!!entry} rows={4} value={text} readOnly={confirm}
+    <label><span className="memory-text-label">{t('Memory text')}</span><textarea autoFocus={!!entry} rows={4} value={text} readOnly={confirm}
       onChange={e => setText(e.target.value)} /></label>
     {error && <p role="alert">{error}</p>}
     <div className="memory-editor-actions">
@@ -153,7 +154,7 @@ function MemoryEditor({ entry, topic, topics, onCancel, onSaved }: {
           onDismiss={() => setConfirm(false)}
           busy={busy}
           placement="bottom"
-          align="start"
+          align={confirmAlign}
           role="group"
           ariaLabel={t('Confirm save')}
         >
@@ -211,15 +212,18 @@ function MemoryPage({ topic, topics, search, after, page, editing, setEditing, d
             </p>
           )}
           <ul className="topics-entries">{rows.map(row => <li key={row.id}>
-            {!topic && <small title={row.topic}>{topicTitleMap.get(row.topic) ?? row.topic}</small>}
+            {!topic && (() => {
+              const label = topicTitleMap.get(row.topic) ?? row.topic;
+              return <small title={label !== row.topic ? row.topic : undefined}>{label}</small>;
+            })()}
             {editing === row.id ? <MemoryEditor entry={row} topic={row.topic} topics={topics}
               onCancel={refresh => { setEditing(null); if (refresh) retry(); }} onSaved={changed} />
               : <><p><Highlight text={row.text} pattern={pattern} /></p>
-                <button type="button" disabled={editing !== null} aria-label={t('Details')} title={t('Details')}
+                <button type="button" disabled={editing !== null} aria-label={t('Details')}
                   aria-expanded={detailId === row.id}
                   aria-controls={detailId === row.id ? detailDomId(row.id) : undefined}
                   onClick={() => toggleDetail(row.id)}><ChevronDownIcon size={16} /></button>
-                <button type="button" disabled={editing !== null} aria-label={t('Edit')} title={t('Edit')}
+                <button type="button" disabled={editing !== null} aria-label={t('Edit')}
                   onClick={() => setEditing(row.id)}><EditIcon size={16} /></button>
                 {detailId === row.id && (
                   <MemoryDetail

@@ -271,7 +271,6 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
             assert web.get("/api/missing").status_code == 404
             assert "/api/health" in web.get("/openapi.json").json()["paths"]
             assert web.get("/api/health").json()["static_ready"] is True
-            assert web.get("/api/health").json()["single_client"] is False
             assert (
                 web.post(
                     "/api/resident/shutdown", json={}, headers={"X-Syvrio-Token": first.token}

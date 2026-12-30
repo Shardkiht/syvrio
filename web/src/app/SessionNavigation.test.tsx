@@ -12,10 +12,11 @@ it('renders cached history immediately, validates its version in the switch, and
   const rows = ['a', 'b', 'empty'].map(id => ({ id, title: id, messages: 1, started_at: '', updated_at: '', current: false }));
   vi.spyOn(api, 'listSessions').mockResolvedValue({ items: rows });
   vi.spyOn(api, 'health').mockResolvedValue({ provider: 'test', model: 'model', status: 'ok',
-    version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null, single_client: false });
+    version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
   vi.spyOn(api, 'shortcutSettings').mockResolvedValue({ overrides: {} });
   vi.spyOn(api, 'contextUsage').mockResolvedValue({ session_id: null, used: 0, limit: 50000, compact_threshold: .8 });
+  vi.spyOn(api, 'sessionMemories').mockResolvedValue({ session_id: '', memories: [], pending: [], total: 0 });
   let bound: string | null = null;
   vi.spyOn(client, 'queueState').mockImplementation(async () => ({ session_id: bound, revision: 0,
     active: null, waiting: [], paused: false }));
@@ -132,7 +133,7 @@ it.each(['confirmed', 'failed', 'superseded'] as const)(
     const row = (id: string) => ({ id, title: id, messages: 1, started_at: '', updated_at: '', current: false });
     vi.spyOn(api, 'listSessions').mockResolvedValue({ items: ['a', 'b', 'c'].map(row) });
     vi.spyOn(api, 'health').mockResolvedValue({ provider: 'test', model: 'model', status: 'ok',
-      version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null, single_client: false });
+      version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null });
     vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
     const history = vi.spyOn(api, 'history').mockImplementation(async id => sessionHistory(id, 'History ' + id));
     const turn = { session_id: 'a', turn_id: 1, text: 'Running in A' };
@@ -200,7 +201,7 @@ it('assigns the original blank draft to a late first receipt and keeps the next 
   const origin = { id: 'a', title: 'First', messages: 1, started_at: '', updated_at: '', current: false };
   vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [origin] });
   vi.spyOn(api, 'health').mockResolvedValue({ provider: 'test', model: 'model', status: 'ok',
-    version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null, single_client: false });
+    version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
   vi.spyOn(client, 'queueState').mockResolvedValue({ session_id: null, revision: 0, waiting: [], paused: false, active: null });
   vi.spyOn(api, 'history').mockResolvedValue({ session_id: 'a', title: 'First', current: true, summary: null, has_earlier: false, items: [] });
@@ -234,10 +235,11 @@ it('focuses the composer when switching or starting a session on desktop, but no
   const rows = ['a', 'b'].map(id => ({ id, title: id, messages: 1, started_at: '', updated_at: '', current: false }));
   vi.spyOn(api, 'listSessions').mockResolvedValue({ items: rows });
   vi.spyOn(api, 'health').mockResolvedValue({ provider: 'test', model: 'model', status: 'ok',
-    version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null, single_client: false });
+    version: 'test', busy: false, attachment_policy: testAttachmentPolicy, static_ready: true, active_turn_id: null });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
   vi.spyOn(api, 'shortcutSettings').mockResolvedValue({ overrides: {} });
   vi.spyOn(api, 'contextUsage').mockResolvedValue({ session_id: null, used: 0, limit: 50000, compact_threshold: .8 });
+  vi.spyOn(api, 'sessionMemories').mockResolvedValue({ session_id: '', memories: [], pending: [], total: 0 });
   vi.spyOn(client, 'queueState').mockResolvedValue({ session_id: null, revision: 0, waiting: [], paused: false, active: null });
   vi.spyOn(api, 'switchSession').mockImplementation(async id => switchResponse(sessionHistory(id, 'History ' + id)));
   vi.spyOn(api, 'createSession').mockResolvedValue({ session_id: null, title: '' });

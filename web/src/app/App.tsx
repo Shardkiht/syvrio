@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CommandPalette, CommandResultDialog, ConfirmDialog, SessionCommandDialog } from '../features/commands/CommandUI';
 import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { Composer } from '../features/chat/Composer';
+import { isMemoryWriteCommit } from '../features/chat/chat';
 import { flushDrafts, loadDrafts } from '../features/chat/drafts';
 import type { MeterReading } from '../features/chat/ContextMeter';
-import { BellIcon, CommandsIcon, FileIcon, InboxIcon, PanelIcon, PlusIcon, SettingsIcon } from '../shared/Icons';
+import { BellIcon, CommandsIcon, FileIcon, InboxIcon, MemoryIcon, PanelIcon, PlusIcon, SettingsIcon } from '../shared/Icons';
 import { RecoveredEdit } from '../features/chat/MessageActions';
 import { MessageList } from '../features/chat/MessageList';
 import { OutgoingMessage } from '../features/chat/OutgoingMessage';
@@ -15,7 +16,7 @@ import { Sidebar } from '../features/sessions/Sidebar';
 import { SessionTitle, sessionPreviewTitle, useSessionTitleEdits } from '../features/sessions/SessionTitle';
 import { saveTopics } from '../features/commands/topicsCache';
 import { api } from '../api/client';
-import type { SessionInfo } from '../types';
+import type { SessionInfo, SessionMemoryChangesResponse } from '../types';
 import { panelFor, readPanelTitle } from '../features/commands/commands';
 import { useChat } from '../features/chat/useChat';
 import { isComposing, matchShortcut, type ShortcutOverrides } from '../shared/shortcuts';
@@ -38,6 +39,8 @@ const BackgroundPanel = lazy(() => import('../features/commands/BackgroundPanel'
   .then(module => ({ default: module.BackgroundPanel })));
 const DreamPanel = lazy(() => import('../features/commands/DreamPanel')
   .then(module => ({ default: module.DreamPanel })));
+const SessionMemoryDrawer = lazy(() => import('../features/chat/SessionMemoryDrawer')
+  .then(module => ({ default: module.SessionMemoryDrawer })));
 
 async function readTopicPanel(line: string, session: string | null) {
   const response = await api.runCommand({ line, session_id: session, confirmed: false });
@@ -109,6 +112,7 @@ function PanelLoading() {
 export default function App() {
   const t = useT();
   const picker = useRef<HTMLInputElement>(null);
+  const sessionMemoryPillRef = useRef<HTMLButtonElement>(null);
   const drafts = useRef(loadDrafts());
   const meterReading = useRef<MeterReading | null>(null);
   const composerInput = useRef<HTMLTextAreaElement | null>(null);
@@ -198,7 +202,49 @@ export default function App() {
   const home = chat.sessionId === null && chat.messages.length === 0 && !loadingHistory && !outgoing.length;
   const thread = useComposerTransition(home, selectionVersion);
   const currentSession = sessions.find(session => session.id === chat.sessionId);
+  const activeSessionId = chat.sessionId;
   const title = currentSession?.title || t('New chat');
+  const committedMemoryWrites = useMemo(() => {
+    let count = 0;
+    for (const msg of chat.messages) {
+      if (msg.role !== 'assistant') continue;
+      for (const seg of msg.segments) {
+        if (seg.kind === 'tool' && seg.done && isMemoryWriteCommit(seg.name, seg.display, seg.ok)) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }, [chat.messages]);
+  const [sessionMemorySummary, setSessionMemorySummary] = useState<SessionMemoryChangesResponse | null>(null);
+  useEffect(() => {
+    if (!activeSessionId) {
+      setSessionMemorySummary(null);
+      return;
+    }
+    setSessionMemorySummary(prev => (prev?.session_id === activeSessionId ? prev : null));
+    if (loadingHistory) return;
+    const controller = new AbortController();
+    void api.sessionMemories(activeSessionId, false, controller.signal)
+      .then(result => {
+        if (
+          !controller.signal.aborted
+          && result
+          && Array.isArray(result.memories)
+          && Array.isArray(result.pending)
+          && typeof result.total === 'number'
+        ) {
+          setSessionMemorySummary(result);
+        }
+      })
+      .catch(() => { /* 角标静默降级，打开抽屉后仍可查看状态并重试。 */ });
+    return () => controller.abort();
+  }, [activeSessionId, loadingHistory, committedMemoryWrites, chat.busy]);
+  useEffect(() => {
+    if (!activeSessionId && dialog?.kind === 'session-memories') {
+      closeDialog();
+    }
+  }, [activeSessionId, dialog, closeDialog]);
   const titleEditor = useSessionTitleEdits(renameSession);
   const [titlePreviews, setTitlePreviews] = useState<Record<string, string>>({});
   const [shortcutOverrides, setShortcutOverrides] = useState<ShortcutOverrides>({});
@@ -522,7 +568,6 @@ export default function App() {
               aria-controls="session-sidebar"
               aria-expanded={sidebarOpen}
               disabled={sidebarOpen}
-              title={t('Show sidebar (Ctrl+B)')}
             >
               <PanelIcon size={20} />
             </button>
@@ -530,6 +575,34 @@ export default function App() {
               {currentSession
                 ? <SessionTitle key={currentSession.id} session={currentSession} editor={titleEditor} />
                 : <div className="topbar-title">{title}</div>}
+              {activeSessionId && (
+                <button
+                  ref={sessionMemoryPillRef}
+                  type="button"
+                  className={`session-memory-pill${(sessionMemorySummary?.total ?? 0) > 0 ? ' has-items' : ''}${(sessionMemorySummary?.pending?.length ?? 0) > 0 ? ' has-pending' : ''}`}
+                  data-testid="session-memory-pill"
+                  aria-haspopup="dialog"
+                  aria-expanded={dialog?.kind === 'session-memories'}
+                  aria-label={
+                    sessionMemorySummary && sessionMemorySummary.total > 0
+                      ? t('Session memories ({count})', { count: sessionMemorySummary.total })
+                      : t('Session memories')
+                  }
+                  title={
+                    sessionMemorySummary && sessionMemorySummary.total > 0
+                      ? t('Session memories ({count})', { count: sessionMemorySummary.total })
+                      : t('Session memories')
+                  }
+                  onClick={event => openDialog({ kind: 'session-memories' }, event.currentTarget)}
+                >
+                  <MemoryIcon size={22} />
+                  {sessionMemorySummary && sessionMemorySummary.total > 0 && (
+                    <span className="session-memory-count" data-testid="session-memory-count">
+                      {sessionMemorySummary.total > 99 ? '99+' : sessionMemorySummary.total}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
             <div className="topbar-actions">
               <button
@@ -598,7 +671,6 @@ export default function App() {
               }}
               onClick={startNewSession}
               aria-label={t('Start new chat')}
-              title={t('New chat (Alt+N)')}
             >
               <PlusIcon size={22} />
             </button>
@@ -766,6 +838,25 @@ export default function App() {
               <BackgroundPanel
                 onClose={closeDialog}
                 onChanged={() => { void refreshHealth(); }}
+              />
+            </Suspense>
+          </DialogBoundary>
+        )}
+        {dialog?.kind === 'session-memories' && activeSessionId && (
+          <DialogBoundary key="session-memories" onDismiss={closeDialog}>
+            <Suspense fallback={null}>
+              <SessionMemoryDrawer
+                sessionId={activeSessionId}
+                anchorRef={sessionMemoryPillRef}
+                initialData={sessionMemorySummary}
+                onClose={closeDialog}
+                onChanged={next => {
+                  if (next && next.session_id === activeSessionId) {
+                    setSessionMemorySummary(next);
+                  }
+                  void refreshHealth();
+                }}
+                onOpenSource={openMemorySource}
               />
             </Suspense>
           </DialogBoundary>

@@ -25,7 +25,7 @@ const REQUIRED = new Set(['tavily', 'exa', 'you']);
 const DEFAULT_ROWS = ['open_websearch', 'exa', 'searxng', 'anysearch', 'parallel_mcp', 'tavily', 'you'];
 const HEALTH: HealthResponse = {
   status: 'ok', version: '0.4.0.dev0', provider: 'deepseek', model: 'deepseek-flash',
-  busy: false, active_turn_id: null, single_client: true, attachment_policy: testAttachmentPolicy,
+  busy: false, active_turn_id: null, attachment_policy: testAttachmentPolicy,
   static_ready: true,
 } as HealthResponse;
 

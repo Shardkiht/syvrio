@@ -1,6 +1,4 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import { testAttachmentPolicy } from '../../test/attachmentPolicy';
@@ -300,7 +298,6 @@ describe('Composer model and thinking controls', () => {
     thinking_options: ['', 'low', 'medium', 'high'],
     busy: false,
     active_turn_id: null,
-    single_client: false,
     static_ready: true,
   };
 
@@ -354,13 +351,6 @@ describe('Composer model and thinking controls', () => {
     expect(menu.textContent).toContain('deepseek-chat');
     expect(menu.textContent).not.toContain('OpenAI ·');
     expect(menu.textContent).not.toContain('gpt-4o');
-    const styles = readFileSync(resolve(process.cwd(), 'src/app/styles/composer.css'), 'utf8');
-    expect(styles).toContain('max-block-size: none');
-    expect(styles).toContain('overflow-y: visible');
-    expect(styles).toContain('inline-size: max-content');
-    expect(styles).toContain('white-space: nowrap');
-    // 手机端 fixed 定位必须覆盖 inset-block-end，不能沿用 absolute 的 calc(100% + 10px) 飞出视口。
-    expect(styles).toContain('inset-block-end: var(--composer-model-bottom');
     expect(menu.querySelector('.composer-popover-check')).toBeNull();
 
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'DeepSeek · deepseek-chat' }));

@@ -90,6 +90,7 @@ export interface StreamEvent {
   submission_id?: string;
   attachments?: HistoryItem['attachments'] | null;
   text?: string;
+  content?: string | null;
   name?: string | null;
   seconds?: number | null;
   phase?: number | null;
@@ -119,7 +120,6 @@ export interface HealthResponse {
   thinking_options?: string[];
   busy: boolean;
   active_turn_id: number | null;
-  single_client: boolean;
   static_ready: boolean;
   pending_count?: number;
   dream_state?: string;
@@ -555,4 +555,50 @@ export interface SoulDocument {
   tokens: number;
   max_tokens: number;
   truncated: boolean;
+}
+
+export type SessionMemoryChangeKind = 'added' | 'updated' | 'transitioned' | 'deprecated';
+
+export interface SessionMemorySnapshot {
+  id: string;
+  status: string;
+  topic: string;
+  text: string;
+  context?: MemoryContext | null;
+  revision?: number;
+}
+
+export interface SessionMemoryChange extends MemoryRow {
+  topic_title: string;
+  status: string;
+  changed_at: string;
+  change_kind: SessionMemoryChangeKind;
+  previous: SessionMemorySnapshot | null;
+}
+
+export interface SessionPendingItem {
+  id: string;
+  topic: string;
+  text: string;
+  question: string;
+  created_at: string;
+  context: MemoryContext | null;
+  related_ids: string[];
+}
+
+export interface SessionTopicOption {
+  topic: string;
+  title: string;
+  description?: string;
+  category?: string;
+  entries?: number;
+  updated?: string;
+}
+
+export interface SessionMemoryChangesResponse {
+  session_id: string;
+  memories: SessionMemoryChange[];
+  pending: SessionPendingItem[];
+  total: number;
+  topics?: SessionTopicOption[];
 }

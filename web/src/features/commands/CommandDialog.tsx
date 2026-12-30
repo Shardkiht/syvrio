@@ -1,11 +1,12 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { isComposing } from '../../shared/shortcuts';
 
 export function CommandDialog({
-  title, className, testId, role = 'dialog', overlayClass = '', onClose, onKeyDown, children,
+  title, className, style, testId, role = 'dialog', overlayClass = '', onClose, onKeyDown, children,
 }: {
   title: string;
   className: string;
+  style?: CSSProperties;
   testId?: string;
   role?: 'dialog' | 'alertdialog';
   overlayClass?: string;
@@ -20,7 +21,7 @@ export function CommandDialog({
   }, []);
   return (
     <div className={`overlay ${overlayClass}`} data-testid={testId} onClick={onClose}>
-      <div className={className} role={role} aria-label={title} aria-modal="true"
+      <div className={className} style={style} role={role} aria-label={title} aria-modal="true"
         tabIndex={-1} ref={dialog} onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (isComposing(event)) return;

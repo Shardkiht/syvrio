@@ -11,7 +11,7 @@ const encoder = new TextEncoder();
 
 const HEALTH = {
   status: 'ok', version: '0.4.0.dev0', provider: 'deepseek', model: 'deepseek-flash',
-  busy: false, active_turn_id: null, single_client: true, attachment_policy: testAttachmentPolicy, static_ready: true,
+  busy: false, active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
 };
 const SESSIONS = [{
   id: 's-1', title: 'Earlier chat', messages: 1,
@@ -252,6 +252,7 @@ function installFetch(overrides: Record<string, (init?: RequestInit) => Response
     if (key === '/api/inferences') return json({ items: [], total: 0, next: null });
     if (key === '/api/sessions') return json({ items: SESSIONS });
     if (key === '/api/settings/models') return json({ items: [], unavailable_providers: [] });
+    if (key === '/api/memories/session') return json({ session_id: session ?? '', memories: [], pending: [], total: 0 });
     if (key.endsWith('/deletion-preview')) return json({ pending: [], revision: '' });
     if (key === '/api/commands') return method === 'POST' ? json(commandResult()) : json({ items: CATALOG });
     return json({ error: { code: 'not_found', message: 'Not found' } }, 404);
@@ -1819,6 +1820,62 @@ describe('Background task alert pill', () => {
     await waitFor(() => expect(pill.className).toContain('is-attention'));
     expect(pill.getAttribute('aria-label')).toBe('Distillation attention');
     expect(pill.querySelector('.bg-job-dot.bg-job-alert')?.textContent).toBe('!');
+  });
+
+  it('shows the session memory pill next to the chat title and opens the right-side drawer', async () => {
+    const payload = {
+      session_id: 's-1',
+      total: 2,
+      topics: [{ topic: 'drinks', title: 'Drinks', entries: 1 }],
+      pending: [],
+      memories: [
+        {
+          id: 'm-1',
+          topic: 'drinks',
+          topic_title: 'Drinks',
+          text: '早饭喝黑咖啡',
+          status: 'active',
+          revision: 5,
+          timestamp: '2026-12-30T01:00:00Z',
+          changed_at: '2026-12-30T01:00:00Z',
+          change_kind: 'added',
+          context: null,
+          supersedes: null,
+          previous: null,
+        },
+        {
+          id: 'm-2',
+          topic: 'drinks',
+          topic_title: 'Drinks',
+          text: '下午喝岩茶',
+          status: 'active',
+          revision: 6,
+          timestamp: '2026-12-30T01:05:00Z',
+          changed_at: '2026-12-30T01:05:00Z',
+          change_kind: 'added',
+          context: null,
+          supersedes: null,
+          previous: null,
+        },
+      ],
+    };
+    installFetch({
+      '/api/sessions/s-1/switch': () => json(switchResponse(sessionHistory('s-1'))),
+      '/api/memories/session': () => json(payload),
+    });
+    render(<App />);
+    await screen.findByTestId('session-s-1');
+    // 空白新会话不显示会话记忆按钮
+    expect(screen.queryByTestId('session-memory-pill')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('session-s-1'));
+    const pill = await screen.findByTestId('session-memory-pill');
+    await waitFor(() => expect(screen.getByTestId('session-memory-count').textContent).toBe('2'));
+
+    fireEvent.click(pill);
+    const drawer = await screen.findByTestId('session-memory-drawer');
+    expect(drawer.textContent).toContain('早饭喝黑咖啡');
+    expect(drawer.textContent).toContain('下午喝岩茶');
   });
 });
 

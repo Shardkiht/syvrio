@@ -20,7 +20,7 @@ it('refreshes a pending title and stops polling once the generated title arrives
   try {
     vi.spyOn(api, 'health').mockResolvedValue({
       status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
-      active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+      active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
     });
     vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
     const row = { id: 'a', title: 'Untitled chat', messages: 1, current: false,
@@ -256,7 +256,7 @@ it('finishes restoring a tab before a newly selected chat can change its binding
       return switchResponse(sessionHistory(id));
     });
     vi.spyOn(api, 'health').mockResolvedValue({ status: 'ok', version: 'test', provider: 'spark', model: 'test',
-      busy: false, active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false });
+      busy: false, active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true });
     vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
     vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
     vi.spyOn(api, 'history').mockImplementation(async id => ({ session_id: id, title: id, items: [],
@@ -499,7 +499,7 @@ it('reattaches to the active turn when the page opens and then reloads saved his
   const finished = deferred<void>();
   vi.spyOn(api, 'health').mockResolvedValue({
     status: 'ok', version: 'test', provider: 'test', model: 'test', busy: true,
-    active_turn_id: 42, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+    active_turn_id: 42, attachment_policy: testAttachmentPolicy, static_ready: true,
   });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
   vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
@@ -537,7 +537,7 @@ it('reattaches to the active turn when the page opens and then reloads saved his
 it('loads saved history if the active reply finishes between the health and queue requests', async () => {
   vi.spyOn(api, 'health').mockResolvedValue({
     status: 'ok', version: 'test', provider: 'test', model: 'test', busy: true,
-    active_turn_id: 42, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+    active_turn_id: 42, attachment_policy: testAttachmentPolicy, static_ready: true,
   });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
   vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
@@ -647,7 +647,7 @@ it('offers a retry for a failed backend connection and clears the banner once it
 it('refetches the command catalog when the palette opens after a failed load', async () => {
   vi.spyOn(api, 'health').mockResolvedValue({
     status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
-    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
   });
   vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
   const commands = vi.spyOn(api, 'commands').mockRejectedValueOnce(new Error('down'))
@@ -697,7 +697,7 @@ it('serializes rapid pin and unpin toggles without letting stale refreshes bounc
   };
   vi.spyOn(api, 'health').mockResolvedValue({
     status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
-    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
   });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
   const list = vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [newer, older] });
@@ -748,7 +748,7 @@ it('serializes rapid pin and unpin toggles without letting stale refreshes bounc
 it('releases busy and surfaces the stream error when history reload fails after a failed turn', async () => {
   vi.spyOn(api, 'health').mockResolvedValue({
     status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
-    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true, single_client: false,
+    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
   });
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
   vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });

@@ -190,6 +190,34 @@ class MemoryUseCases:
     def browse_memories(self, topic: str, query: str, after: str, limit: int) -> dict:
         return self.service.store.browse_page(topic, query, after, limit)
 
+    def session_memory_changes(self, session_id: str, *, include_topics: bool = False) -> dict:
+        """汇总单条会话涉及的正式记忆变更与待审项，供会话右侧记忆面板展示与就地编辑。"""
+        with self.service.work.read():
+            memories = self.service.store.session_memory_changes(session_id)
+            pending_items = self.service.queue.for_session(session_id)
+            topics = self.service.store.topic_directory() if include_topics else None
+        pending = [
+            {
+                "id": item.id,
+                "topic": item.topic,
+                "text": item.text,
+                "question": item.question,
+                "created_at": item.created_at,
+                "context": item.context.model_dump(exclude_none=True) if item.context else None,
+                "related_ids": list(item.related_ids),
+            }
+            for item in pending_items
+        ]
+        result = {
+            "session_id": session_id,
+            "memories": memories,
+            "pending": pending,
+            "total": len(memories) + len(pending),
+        }
+        if topics is not None:
+            result["topics"] = topics
+        return result
+
     def read_memory(self, entry_id: str) -> dict:
         entry = self.service.require_entry(entry_id)
         return entry.model_dump(include={"id", "topic", "text", "revision"})

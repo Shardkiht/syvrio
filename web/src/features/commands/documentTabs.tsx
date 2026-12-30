@@ -7,6 +7,7 @@ import { resultPanelFor, type PendingAction, type ResultPanel, type ReviewPanel 
 type ReviewRow = ReviewPanel['rows'][number];
 import { usePanelRead } from './usePanelRead';
 import { Markdown } from '../../shared/Markdown';
+import { PanelCloseButton } from '../../shared/PanelButtons';
 import { TabBar } from '../../shared/TabBar';
 import { CommandDialog } from './CommandUI';
 import { MaintenanceReview } from './MaintenanceReview';
@@ -383,7 +384,7 @@ export function InboxPanel({
           <div className="confirm-title">{t('Inbox')}</div>
           {grandTotal !== null && <span className="inbox-total-count" aria-live="polite">{grandTotal}</span>}
         </div>
-        <button type="button" className="icon-button" aria-label={t('Close pending review')} onClick={onClose}>×</button>
+        <PanelCloseButton aria-label={t('Close pending review')} onClick={onClose} />
       </header>
       <TabBar
         tabs={inboxTabs}

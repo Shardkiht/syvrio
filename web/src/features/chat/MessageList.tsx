@@ -3,7 +3,7 @@ import { useT } from '../../shared/i18n';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import { api, attachmentUrl } from '../../api/client';
-import { findLastUserMessage, type ChatMessage, type Segment } from './chat';
+import { findLastUserMessage, isMemoryWriteCommit, type ChatMessage, type Segment } from './chat';
 import { Collapsible } from '../../shared/Collapsible';
 import { Markdown, MarkdownBody } from '../../shared/Markdown';
 import { splitStreamingText } from '../../shared/markdownBlocks';
@@ -482,7 +482,11 @@ function SegmentView({
   return <div className="event-line">{segment.text}</div>;
 }
 
-/** 将连续的工具片段合并为一个折叠组。 */
+function isDirectMemoryWrite(segment: ToolSegment): boolean {
+  return segment.done && isMemoryWriteCommit(segment.name, segment.display, segment.ok);
+}
+
+/** 将连续的常规工具片段合并为一个折叠组；已落盘的记忆写入保留独立药丸以便默认展开展示。 */
 function renderSegments(segments: Segment[], onToggle: (id: string) => void, live = false): ReactNode[] {
   const nodes: ReactNode[] = [];
   let group: ToolSegment[] = [];
@@ -493,6 +497,18 @@ function renderSegments(segments: Segment[], onToggle: (id: string) => void, liv
   };
   for (const segment of segments) {
     if (segment.kind === 'tool') {
+      if (isDirectMemoryWrite(segment)) {
+        flush();
+        nodes.push(
+          <ToolView
+            key={segment.id}
+            segment={segment}
+            onToggle={() => onToggle(segment.id)}
+            live={live}
+          />,
+        );
+        continue;
+      }
       group.push(segment);
       continue;
     }
@@ -1288,7 +1304,7 @@ export function MessageList({
       <div className="jump-to-bottom">
         <SurfacePresence>
           {showJump && (
-            <button type="button" aria-label={t('Scroll to bottom')} title={t('Scroll to bottom')}
+            <button type="button" aria-label={t('Scroll to bottom')}
               onClick={event => jumpToBottom(event.currentTarget)}>
               <ArrowUpIcon size={20} />
             </button>

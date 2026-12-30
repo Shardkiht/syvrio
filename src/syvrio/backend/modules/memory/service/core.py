@@ -232,6 +232,24 @@ class MemoryService:
         """返回指定会话产生的有效记忆，供聊天上下文展示并支持同会话原地修订。"""
         return self.store.session_entries(session_id)
 
+    def previous_revision_snapshot(
+        self,
+        entry_id: str,
+        *,
+        before_revision: int | None = None,
+        session_id: str | None = None,
+        current: dict | None = None,
+    ) -> dict | None:
+        return self.store.previous_revision_snapshot(
+            entry_id,
+            before_revision=before_revision,
+            session_id=session_id,
+            current=current,
+        )
+
+    def superseded_snapshot(self, entry_id: str) -> dict | None:
+        return self.store.superseded_snapshot(entry_id)
+
     def correct(
         self,
         entry_id: str,

@@ -10,7 +10,7 @@ import type { ActionResponse, CommandResponse, ModelSearchResponse } from '../..
 
 const HEALTH = {
   status: 'ok', version: '0.4.0.dev0', provider: 'deepseek', model: 'deepseek-flash',
-  busy: false, active_turn_id: null, single_client: true, attachment_policy: testAttachmentPolicy, static_ready: true,
+  busy: false, active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
 };
 
 function json(payload: unknown, status = 200): Response {
@@ -116,7 +116,7 @@ describe('settings panel', () => {
     await screen.findByTestId('model-deepseek-deepseek-pro');
     const search = screen.getByRole('searchbox', { name: 'Search models by name' });
     const refresh = screen.getByRole('button', { name: 'Refresh model list' });
-    expect(refresh.title).toBe('Refresh model list');
+    expect(refresh.title).toBe('');
     expect(search.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText('Switch by model ID')).toBeNull();
     expect(within(screen.getByTestId('settings-models')).queryByRole('button', { name: 'Apply' })).toBeNull();
