@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextvars import ContextVar
 from copy import copy
 from dataclasses import asdict, replace
 from threading import Event, Lock
@@ -39,6 +40,10 @@ from .summarizer import LLMSummarizer, Summarizer
 from .tools import build_tools
 from .turn_runner import append_assistant, run_turn
 from .turn_undo import undo_turn
+
+_PROFILE_ERROR_SINK: ContextVar[Callable[[str], None] | None] = ContextVar(
+    "syvrio_profile_error_sink", default=None
+)
 
 
 class TurnSettings:
@@ -458,6 +463,15 @@ class AgentRuntime:
         return result
 
     def _system_prompt(self) -> str:
+        try:
+            profile = self.service.profile.read_text()
+        except (ValueError, OSError):
+            profile = ""
+            sink = _PROFILE_ERROR_SINK.get()
+            if sink is not None:
+                sink("画像读取失败，本轮仅使用事实记忆。")
         return build_runtime_system_prompt(
-            self.app_config.vault, search_enabled=self.app_config.search.enabled
+            self.app_config.vault,
+            search_enabled=self.app_config.search.enabled,
+            profile=profile,
         )

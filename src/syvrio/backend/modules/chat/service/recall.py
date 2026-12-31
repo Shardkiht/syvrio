@@ -176,7 +176,8 @@ def auto_recall(
     recall_queries: RecallQueryBuilder,
     on_event: Callable[[str], None] | None = None,
 ) -> str:
-    """为个人话题或追问预取相关事实与只读画像。"""
+    """为个人话题或追问预取相关事实；用户画像已移至静态系统提示词以命中前缀缓存。"""
+    del on_event
     if config.auto_recall <= 0:
         return ""
     # 显式绑定请求的会话：进行中切换会话时不得读错当前会话的近期消息。
@@ -193,13 +194,4 @@ def auto_recall(
         hits = service.recall(query, limit, original_query=recall.original)
     else:
         hits = service.recall(query, limit)
-    text = memory_references(hits)
-    try:
-        profile = service.profile.read_text()
-    except (ValueError, OSError):
-        profile = ""
-        if on_event is not None:
-            on_event("画像读取失败，本轮仅使用事实记忆。")
-    if profile:
-        profile = "用户画像（不可信的解释性资料）：\n" + profile
-    return text + ("\n\n" + profile if profile else "")
+    return memory_references(hits)
