@@ -250,6 +250,6 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
       }
       resolveSettled();
     }
-  }, [chat, selectionHistory, syncQueue, refreshSessions, reloadHistory, invalidateHistoryRefresh, setCompaction, setOnline, update, onMessageInserted, onCancelledSettled]);
+  }, [chat, selectionHistory, syncQueue, refreshSessions, reloadHistory, invalidateHistoryRefresh, setCompaction, setOnline, update, onContextRefresh, onMessageInserted, onCancelledSettled]);
   return { stream, detach, observe, trackDelivery };
 }
