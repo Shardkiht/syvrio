@@ -534,6 +534,61 @@ def test_paginated_inbox_and_inferences_endpoints(client, backend):
     assert client.get("/api/maintenance").json()["total"] == 0
 
 
+def test_inbox_topic_filter_and_topic_directory(client, backend):
+    from syvrio.backend.modules.memory import PendingItem
+
+    service = backend._service
+    fact_a = service.note("Synthetic base fact A.", topic="test/base")
+    items = [
+        PendingItem(
+            id="pend-t1", topic="test/one", text="Synthetic candidate alpha", question="Keep alpha?"
+        ),
+        PendingItem(
+            id="pend-t2", topic="test/two", text="Synthetic candidate beta", question="Keep beta?"
+        ),
+    ]
+    for item in items:
+        service.queue.add(item)
+    h1 = service.propose_inference("Synthetic hypothesis one", [fact_a.id], "habit")
+    h2 = service.propose_inference("Synthetic hypothesis two", [fact_a.id], "routine")
+
+    # 不传 topic 时保持原有行为：返回全部待审事实与全部待审主题列表。
+    everything = client.get("/api/pending").json()
+    assert {row["id"] for row in everything["items"]} == {"pend-t1", "pend-t2"}
+    assert everything["total"] == 2
+    assert everything["topics"] == ["test/one", "test/two"]
+
+    scoped = client.get("/api/pending", params={"topic": "test/one"}).json()
+    assert [row["id"] for row in scoped["items"]] == ["pend-t1"]
+    assert scoped["total"] == 1 and scoped["next"] is None
+    assert scoped["topics"] == ["test/one", "test/two"]
+    assert scoped["items"][0]["created_at"]
+    assert client.get("/api/pending", params={"topic": "test/missing"}).json() == {
+        "items": [],
+        "total": 0,
+        "next": None,
+        "topics": ["test/one", "test/two"],
+    }
+
+    hypotheses = client.get("/api/inferences", params={"status": "hypothesis"}).json()
+    assert {row["id"] for row in hypotheses["items"]} == {h1.id, h2.id}
+    assert hypotheses["topics"] == ["habit", "routine"]
+    habit_only = client.get(
+        "/api/inferences", params={"status": "hypothesis", "topic": "habit"}
+    ).json()
+    assert [row["id"] for row in habit_only["items"]] == [h1.id]
+    assert habit_only["total"] == 1
+    assert habit_only["topics"] == ["habit", "routine"]
+    assert habit_only["items"][0]["created_at"] and habit_only["items"][0]["updated_at"]
+    assert client.get(
+        "/api/inferences", params={"status": "hypothesis", "topic": "missing"}
+    ).json() == {"items": [], "total": 0, "next": None, "topics": ["habit", "routine"]}
+
+    directory = client.get("/api/topics").json()["topics"]
+    assert {row["topic"] for row in directory} >= {"test/base"}
+    assert all({"topic", "title", "entries", "updated"} <= set(row) for row in directory)
+
+
 def test_memory_edit_conflict_reloads_only_the_active_entry(client, backend):
     added = client.post(
         "/api/memories",

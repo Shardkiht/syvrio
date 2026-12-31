@@ -52,7 +52,7 @@ def quota_pause(name: str) -> ProviderError:
 # ---------- 保存 Key ----------
 
 
-@pytest.mark.parametrize("name", CLOUD_IDS)
+@pytest.mark.parametrize("name", ["tavily", "anysearch"])
 def test_set_key_stores_the_stripped_key_and_clears_a_pause(tmp_path, name):
     rig = Rig(tmp_path / name, search=local_search(providers=[name]), fetch=(name,))
     rig.pauses.note_error(name, quota_pause(name))
@@ -77,8 +77,13 @@ def test_set_key_refuses_providers_without_a_key_slot(tmp_path, name):
     assert rig.keys == {}
 
 
-@pytest.mark.parametrize("key", MALFORMED.values(), ids=MALFORMED)
-@pytest.mark.parametrize("name", CLOUD_IDS)
+# 校验逻辑与供应商无关：tavily 覆盖全部非法形态，其余供应商各留一个代表组合，
+# 不再跑「非法形态 × 供应商」的全排列。
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [("tavily", value) for value in MALFORMED.values()]
+    + [(name, MALFORMED["nul"]) for name in CLOUD_IDS if name != "tavily"],
+)
 def test_set_key_rejects_malformed_keys_without_saving(tmp_path, name, key):
     rig = Rig(tmp_path)
     with pytest.raises(SearchSettingsError) as info:

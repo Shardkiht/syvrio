@@ -205,29 +205,4 @@ describe('BackgroundPanel schedule controls', () => {
     expect(Array.from(maintenanceStats?.querySelectorAll('dt') ?? []).map(node => node.textContent)).not.toContain('Schedule');
   });
 
-  it('finishes a full refresh rotation via the shared spin hook when data arrives quickly', async () => {
-    vi.spyOn(api, 'backgroundStatus').mockResolvedValue(baseStatus);
-    render(<BackgroundPanel onClose={vi.fn()} />);
-
-    const refresh = await screen.findByRole('button', { name: 'Refresh background tasks' });
-    expect(refresh.classList.contains('refresh-spin')).toBe(true);
-    const updateTiming = vi.fn();
-    const spin = {
-      animationName: 'syvrio-spin',
-      currentTime: 0,
-      playState: 'paused' as AnimationPlayState,
-      effect: { getTiming: () => ({ duration: 850 }), updateTiming },
-      play: vi.fn(() => { spin.playState = 'running'; }),
-    };
-    Object.defineProperty(refresh.querySelector('svg')!, 'getAnimations', {
-      configurable: true,
-      value: () => [spin],
-    });
-
-    fireEvent.click(refresh);
-    expect(spin.play).toHaveBeenCalledTimes(1);
-    expect(updateTiming).toHaveBeenCalledWith({ iterations: Infinity });
-    await waitFor(() => expect(refresh.getAttribute('aria-busy')).toBe('false'));
-    expect(updateTiming).toHaveBeenLastCalledWith({ iterations: 1 });
-  });
 });

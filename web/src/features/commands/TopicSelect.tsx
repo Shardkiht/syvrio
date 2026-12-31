@@ -70,12 +70,16 @@ export function TopicSelect({
       const trigger = triggerRef.current;
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom - EDGE_MARGIN;
+      // 用布局尺寸测量触发按钮：:active 缩放或过渡中 getBoundingClientRect 会偏小。
+      const triggerWidth = trigger.offsetWidth || rect.width;
+      const triggerHeight = trigger.offsetHeight || rect.height;
+      const triggerBottom = rect.top + triggerHeight;
+      const spaceBelow = window.innerHeight - triggerBottom - EDGE_MARGIN;
       const spaceAbove = rect.top - EDGE_MARGIN;
       const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
       const available = Math.max(110, (openUp ? spaceAbove : spaceBelow) - 56);
       const maxListHeight = Math.min(MAX_LIST_HEIGHT, available);
-      const width = Math.min(Math.max(rect.width, 220), window.innerWidth - EDGE_MARGIN * 2);
+      const width = Math.min(Math.max(triggerWidth, 220), window.innerWidth - EDGE_MARGIN * 2);
       const left = Math.max(
         EDGE_MARGIN,
         Math.min(rect.left, window.innerWidth - width - EDGE_MARGIN),
@@ -83,7 +87,7 @@ export function TopicSelect({
       setPos(
         openUp
           ? { left, width, bottom: window.innerHeight - rect.top + 4, maxListHeight }
-          : { left, width, top: rect.bottom + 4, maxListHeight },
+          : { left, width, top: triggerBottom + 4, maxListHeight },
       );
     }
     updatePosition();
@@ -119,6 +123,10 @@ export function TopicSelect({
       event.preventDefault();
       event.stopPropagation();
       close();
+    } else if (event.key === 'Tab') {
+      // 让浏览器把焦点交给下一个控件，不抢回触发按钮。
+      setOpen(false);
+      setQuery('');
     }
   }
 

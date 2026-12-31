@@ -70,9 +70,11 @@
   transition: background var(--control-motion), color var(--control-motion),
     border-color var(--control-motion), scale var(--scale-motion);
 }
-.session-memory-pill:hover {
-  background: var(--panel-2);
-  color: var(--text);
+@media (hover: hover) {
+  .session-memory-pill:hover {
+    background: var(--panel-2);
+    color: var(--text);
+  }
 }
 .session-memory-pill[aria-expanded="true"] {
   background: color-mix(in srgb, var(--accent) 12%, var(--panel));
@@ -132,12 +134,16 @@
   background: var(--panel);
   transition: background .15s ease;
 }
-.topbar-identity > .topbar-title:hover { background: var(--panel-2); }
+@media (hover: hover) {
+  .topbar-identity > .topbar-title:hover { background: var(--panel-2); }
+}
 
 /* 顶栏会话标题与侧边会话标题同级（15px），字重 500 避免 Windows 微软雅黑 600/700 粗体糊成一团。 */
 .topbar-identity .session-name { font-size: var(--text-md); font-weight: 500; }
 
-.session-name { white-space: normal; }
+.session-name { position: relative; white-space: normal; }
+/* 标题胶囊内要显示下方浮标，不能被外框裁掉；超长文本由输入框自身省略。 */
+.topbar-identity > .topbar-title.session-name { overflow: visible; }
 .session-name-field {
   position: relative;
   display: inline-grid;
@@ -175,6 +181,34 @@
 }
 .session-name small { display: block; font-size: var(--text-xs); font-weight: 400; color: var(--muted); }
 .session-name [role="alert"] { color: var(--danger); }
+/* 保存中/报错提示浮在标题正下方居中显示，不占顶栏布局高度。 */
+.session-name .session-name-status {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: block;
+  max-width: min(240px, 60vw);
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: var(--shadow-sm);
+}
+.session-name .session-name-status.is-error {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -248,7 +282,9 @@
 
 /* 悬浮顶栏的图标用实心圆底，避免滚动到下方的对话文字从图标里透出。 */
 .topbar .icon-button { background: var(--panel); border-radius: 50%; }
-.topbar .icon-button:hover { background: var(--panel-2); color: var(--text); }
+@media (hover: hover) {
+  .topbar .icon-button:hover { background: var(--panel-2); color: var(--text); }
+}
 .topbar .icon-button:enabled:active { background: var(--panel-3); color: var(--text); }
 
 .sessions-toggle, .topbar-new-chat { display: none; }
@@ -380,7 +416,13 @@
   color: var(--text);
   box-shadow: var(--shadow-md);
 }
-.jump-to-bottom button:hover, .jump-to-bottom button:focus-visible {
+@media (hover: hover) {
+  .jump-to-bottom button:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+}
+.jump-to-bottom button:focus-visible {
   color: var(--accent);
   border-color: var(--accent);
 }
@@ -457,9 +499,11 @@
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-a.message-file-link:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+@media (hover: hover) {
+  a.message-file-link:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 .draft-image, .message-image {
   display: grid; place-items: center; overflow: hidden; padding: 0; cursor: zoom-in;
@@ -477,7 +521,9 @@ a.message-file-link:hover {
 .draft-image img { object-fit: cover; }
 .message-image img { min-height: 0; min-width: 0; object-fit: scale-down; }
 .draft-image:focus-visible, .message-image:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.draft-image:hover, .message-image:hover { border-color: var(--accent); }
+@media (hover: hover) {
+  .draft-image:hover, .message-image:hover { border-color: var(--accent); }
+}
 .image-unavailable { color: var(--muted); font-size: var(--text-sm); }
 .command-panel.attachment-viewer {
   width: fit-content; max-width: 100%; max-height: 100%; padding: var(--space-4); gap: var(--space-3);
@@ -489,8 +535,10 @@ a.message-file-link:hover {
 .attachment-viewer .image-download { flex: none; text-decoration: none; }
 .attachment-viewer .image-download { margin-left: auto; }
 .attachment-viewer header strong + .image-size-toggle { margin-left: auto; }
-.attachment-viewer .image-download:hover,
-.attachment-viewer .image-size-toggle:hover { border-color: var(--accent); color: var(--accent); }
+@media (hover: hover) {
+  .attachment-viewer .image-download:hover,
+  .attachment-viewer .image-size-toggle:hover { border-color: var(--accent); color: var(--accent); }
+}
 .image-viewport { min-height: 0; min-width: 0; max-height: 76dvh; overflow: auto; overscroll-behavior: contain; }
 .image-viewport img { display: block; margin-inline: auto; max-width: 100%; max-height: 76dvh; object-fit: contain; }
 .image-viewport[data-actual-size] img { max-width: none; max-height: none; }
@@ -527,9 +575,13 @@ a.message-file-link:hover {
   height: 30px;
   color: var(--muted);
 }
-.assistant-retry:hover:enabled,
 .assistant-retry:focus-visible {
   color: var(--text);
+}
+@media (hover: hover) {
+  .assistant-retry:hover:enabled {
+    color: var(--text);
+  }
 }
 .message-action-label { display: none; font-size: var(--text-xs); font-weight: 500; }
 .message-draft-spinner {
@@ -635,7 +687,9 @@ a.message-file-link:hover {
   color: inherit;
   text-decoration: none;
 }
-.attachment-chip-name a:hover { color: var(--accent); }
+@media (hover: hover) {
+  .attachment-chip-name a:hover { color: var(--accent); }
+}
 .attachment-chip-image {
   position: relative;
   padding: 0;
@@ -668,7 +722,11 @@ a.message-file-link:hover {
   font-size: var(--text-base);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--text) 14%, transparent);
 }
-.attachment-chip-image .attachment-remove:hover:not(:disabled),
+@media (hover: hover) {
+  .attachment-chip-image .attachment-remove:hover:not(:disabled) {
+    background: var(--panel-3);
+  }
+}
 .attachment-chip-image .attachment-remove:focus-visible {
   background: var(--panel-3);
 }

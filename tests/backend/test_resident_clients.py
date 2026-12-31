@@ -241,7 +241,9 @@ def test_automatic_process_discovery_cli_mcp_and_vault_ownership(tmp_path, headl
         )
         assert cli.returncode == 0, cli.stderr
         assert "habits" in cli.stdout
-        with httpx.Client(trust_env=False) as http:
+        # 首次 /api/health 会冷加载模型能力元数据（测试端点是黑洞地址，探测可能数秒），
+        # 这里验证的是访问控制与 static_ready，不是响应时延，故放宽超时避免偶发 ReadTimeout。
+        with httpx.Client(trust_env=False, timeout=30) as http:
             assert http.post(first.base + "/api/resident/status", json={}).status_code == 403
             assert http.get(first.base + "/").status_code == 404
             assert http.get(first.base + "/api/health").json()["static_ready"] is False

@@ -1,22 +1,43 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, ApiError } from '../../api/client';
 import type { MemoryDetail, MemoryRow } from '../../types';
-import { MemoryEntries } from './MemoryEntries';
+import { MemoryRows } from './MemoryEntries';
 
 const original: MemoryRow = { id: 'mem-example', topic: 'notes', text: 'Original text', revision: 1 };
+const other: MemoryRow = { id: 'mem-other', topic: 'notes', text: 'Second row', revision: 1 };
 const conflict = new ApiError('Memory changed.', 'memory_changed', 409);
 const unavailable = new ApiError('Memory unavailable.', 'memory_unavailable', 404);
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 afterEach(() => vi.restoreAllMocks());
 
-async function openDraft() {
-  const list = vi.spyOn(api, 'memories').mockResolvedValue({ entries: [original], next: null });
-  const view = render(<MemoryEntries topic="notes" onChanged={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+type RowProps = Parameters<typeof MemoryRows>[0];
+
+function renderRows(overrides: Partial<RowProps> = {}) {
+  const props: RowProps = {
+    rows: [original],
+    topics: undefined,
+    pattern: null,
+    editingId: null,
+    onStartEdit: vi.fn(),
+    onCancelEdit: vi.fn(),
+    onSaved: vi.fn(),
+    detailId: null,
+    onToggleDetail: vi.fn(),
+    onDeprecated: vi.fn(),
+    onOpenSource: undefined,
+    showTopic: false,
+    ...overrides,
+  };
+  const view = render(<MemoryRows {...props} />);
+  return { props, view };
+}
+
+function openDraft() {
+  const rendered = renderRows({ editingId: original.id });
   const input = screen.getByLabelText<HTMLTextAreaElement>('Memory text');
   fireEvent.change(input, { target: { value: 'My draft' } });
-  return { input, list, view };
+  return { ...rendered, input };
 }
 
 function confirmSave() {
@@ -30,7 +51,7 @@ it('preserves the draft at each conflict and writes only after reviewing the lat
   const read = vi.spyOn(api, 'memory')
     .mockResolvedValueOnce({ ...original, text: 'Second text', revision: 2 })
     .mockResolvedValueOnce({ ...original, text: 'Third text', revision: 3 });
-  const { input } = await openDraft();
+  const { props, input } = openDraft();
   expect(read).not.toHaveBeenCalled();
   confirmSave();
   expect(await screen.findByText('Second text')).toBeTruthy();
@@ -46,7 +67,7 @@ it('preserves the draft at each conflict and writes only after reviewing the lat
   fireEvent.click(button('Back'));
   expect(edit).toHaveBeenCalledTimes(2);
   confirmSave();
-  expect(await screen.findByText('Memory saved.')).toBeTruthy();
+  await waitFor(() => expect(props.onSaved).toHaveBeenCalledOnce());
   expect(edit.mock.calls).toEqual([
     [original.id, 'My draft', 1], [original.id, 'Merged draft', 2], [original.id, 'Merged draft', 3],
   ]);
@@ -56,7 +77,7 @@ it('lets the user retry the read without writing, and keeps a copyable draft if 
   const edit = vi.spyOn(api, 'editMemory').mockRejectedValue(conflict);
   const read = vi.spyOn(api, 'memory').mockRejectedValueOnce(new Error('Network unavailable'))
     .mockRejectedValueOnce(unavailable);
-  const { input, list } = await openDraft();
+  const { input } = openDraft();
   confirmSave();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry loading' }));
   expect(await screen.findByText(/no longer available to edit/)).toBeTruthy();
@@ -64,15 +85,12 @@ it('lets the user retry the read without writing, and keeps a copyable draft if 
   expect(input.value).toBe('My draft');
   expect(read).toHaveBeenCalledTimes(2);
   expect(edit).toHaveBeenCalledOnce();
-  list.mockResolvedValue({ entries: [], next: null });
-  fireEvent.click(button('Cancel'));
-  expect(await screen.findByText('No entries in this topic.')).toBeTruthy();
 });
 
 it('recognizes an identical edit already saved elsewhere without creating another revision', async () => {
   const edit = vi.spyOn(api, 'editMemory').mockRejectedValue(conflict);
   vi.spyOn(api, 'memory').mockResolvedValue({ ...original, text: 'My draft', revision: 2 });
-  await openDraft();
+  openDraft();
   confirmSave();
   expect(await screen.findByText(/draft already matches saved revision 2/)).toBeTruthy();
   expect(button('Save').disabled).toBe(true);
@@ -83,55 +101,61 @@ it('blocks a stale save during refresh and cancels the read when its editor clos
   vi.spyOn(api, 'editMemory').mockRejectedValue(conflict);
   let finish!: (row: MemoryRow) => void;
   const read = vi.spyOn(api, 'memory').mockReturnValue(new Promise(resolve => { finish = resolve; }));
-  const { input } = await openDraft();
+  const { props, view, input } = openDraft();
   confirmSave();
   expect(await screen.findByText(/Loading the latest text/)).toBeTruthy();
   expect(button('Save').disabled).toBe(true);
   expect(input.value).toBe('My draft');
   const signal = read.mock.calls[0][1];
-  fireEvent.click(button('Cancel'));
+  view.rerender(<MemoryRows {...props} editingId={null} />);
   expect(signal.aborted).toBe(true);
   await act(async () => finish({ ...original, text: 'Obsolete response', revision: 2 }));
   expect(screen.queryByText('Obsolete response')).toBeNull();
   expect(screen.queryByLabelText('Memory text')).toBeNull();
 });
 
-it('searches semantically inside the topic and marks literal matches in the hits', async () => {
-  const list = vi.spyOn(api, 'memories').mockResolvedValue({ entries: [original], next: null });
-  const search = vi.spyOn(api, 'searchMemories').mockResolvedValue({
-    mode: 'hybrid',
-    hits: [{ id: 'mem-hit', topic: 'notes', text: 'A semantic neighbour', revision: 1, score: 0.7 }],
-  });
-  render(<MemoryEntries topic="notes" onChanged={vi.fn()} />);
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' neighbour ' } });
-  await waitFor(() => expect(search).toHaveBeenCalledWith('neighbour', 'notes', expect.any(AbortSignal)));
-  const row = await screen.findByRole('listitem');
-  expect(row.querySelector('p')?.textContent).toBe('A semantic neighbour');
-  expect(row.querySelector('mark')?.textContent).toBe('neighbour');
-  // 列表请求不再携带查询词：有查询时完全走语义检索。
-  expect(list).toHaveBeenCalledWith('notes', '', '', expect.any(AbortSignal));
-  expect(screen.queryByText('Original text')).toBeNull();
+it('starts editing from the body click, but never while text is selected', () => {
+  const { props } = renderRows();
+  const editable = screen.getAllByRole('button', { name: 'Edit' })[0];
+  fireEvent.click(editable);
+  expect(props.onStartEdit).toHaveBeenCalledWith(original.id);
+
+  const selected = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'Original' } as Selection);
+  fireEvent.click(editable);
+  expect(props.onStartEdit).toHaveBeenCalledOnce();
+  selected.mockRestore();
+
+  fireEvent.keyDown(editable, { key: 'Enter' });
+  expect(props.onStartEdit).toHaveBeenCalledTimes(2);
 });
 
-it('keeps a deprecated memory in place until its details close', async () => {
+it('keeps a single edit open at a time and toggles details through the row action', async () => {
   const detail: MemoryDetail = {
     id: original.id, topic: 'notes', topic_title: 'Notes', text: original.text, revision: 1, status: 'active',
     timestamp: '2026-01-05T10:00:00+00:00', context: null, supersedes: null, source: null, versions: [], chain: [],
   };
-  const list = vi.spyOn(api, 'memories').mockResolvedValue({ entries: [original], next: null });
-  vi.spyOn(api, 'memoryDetail')
-    .mockResolvedValueOnce(detail)
-    .mockResolvedValue({ ...detail, revision: 2, status: 'deprecated' });
-  vi.spyOn(api, 'deprecateMemory').mockResolvedValue({ id: original.id, revision: 2, status: 'deprecated' });
-  const onChanged = vi.fn();
-  render(<MemoryEntries topic="notes" onChanged={onChanged} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Details' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Deprecate' }));
-  fireEvent.click(button('Confirm deprecate'));
-  expect(await screen.findByText('Memory deprecated.')).toBeTruthy();
-  expect(list).toHaveBeenCalledOnce();
-  expect(onChanged).toHaveBeenCalledOnce();
-  fireEvent.click(button('Details'));
-  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
-  expect(screen.queryByRole('region', { name: 'Memory details' })).toBeNull();
+  vi.spyOn(api, 'memoryDetail').mockResolvedValue(detail);
+  const { props, view } = renderRows({ rows: [original, other], detailId: original.id });
+  expect(screen.getAllByRole('button', { name: 'Details' })).toHaveLength(2);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Details' })[1]);
+  expect(props.onToggleDetail).toHaveBeenCalledWith(other.id);
+  expect(await screen.findByRole('region', { name: 'Memory details' })).toBeTruthy();
+
+  // 另一行处于编辑态时，本行的详情开关必须禁用。
+  view.unmount();
+  const editing = renderRows({ rows: [original, other], editingId: other.id });
+  expect(editing.props.onToggleDetail).not.toHaveBeenCalled();
+  // 编辑中的那一行渲染编辑器，不再有详情开关；其余行的开关被禁用。
+  expect(screen.getByRole('textbox', { name: 'Memory text' })).toBeTruthy();
+  const toggles = screen.getAllByRole('button', { name: 'Details' });
+  expect(toggles).toHaveLength(1);
+  for (const toggle of toggles) expect((toggle as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(toggles[0]);
+  expect(editing.props.onToggleDetail).not.toHaveBeenCalled();
+});
+
+it('labels the topic on each row only when the caller asks for it', () => {
+  renderRows({ rows: [original], showTopic: true, topics: [{ topic: 'notes', title: 'Notes', entries: 1 }] });
+  const item = screen.getByRole('listitem');
+  expect(within(item).getByText('Notes')).toBeTruthy();
 });

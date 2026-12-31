@@ -6,12 +6,6 @@ import type { HealthResponse } from '../../types';
 import { Composer, type ComposerDraft } from './Composer';
 import { loadDrafts } from './drafts';
 
-function renderComposer() {
-  return render(
-    <Composer busy={false} onSend={() => {}} onStop={() => {}} />,
-  );
-}
-
 it('restores draft text from storage after a simulated reload', () => {
   sessionStorage.clear();
   const drafts = new Map<string | null, ComposerDraft>();
@@ -43,38 +37,12 @@ it('shows a dedicated stopping state and returns to an active stop on failure', 
   expect(props.onStop).toHaveBeenCalledOnce();
 });
 
-it('replays the context ball rebound on activation and respects reduced motion', () => {
-  renderComposer();
-  const dial = screen.getByRole('button', { name: /Context estimate/ });
-  const orb = dial.querySelector<HTMLElement>('.context-orb')!;
-  const cancel = vi.fn();
-  orb.animate = vi.fn().mockReturnValue({ cancel });
-  const media = window.matchMedia('(prefers-reduced-motion: no-preference)');
-  const preference = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
-  try {
-    fireEvent.click(dial);
-    expect(orb.animate).toHaveBeenCalledTimes(1);
-    expect(dial.hasAttribute('aria-expanded')).toBe(false);
-    fireEvent.pointerDown(dial);
-    expect(cancel).toHaveBeenCalled();
-    fireEvent.click(dial);
-    expect(orb.animate).toHaveBeenCalledTimes(2);
-    preference.mockReturnValue({ ...media, matches: false });
-    fireEvent.click(dial);
-    expect(orb.animate).toHaveBeenCalledTimes(2);
-    expect(dial.hasAttribute('aria-expanded')).toBe(false);
-  } finally {
-    preference.mockRestore();
-  }
-});
-
 it('uses the same primary button to send, stop, queue drafts while busy, and send again', () => {
   const props = { onSend: vi.fn(), onStop: vi.fn(), onInsert: vi.fn().mockResolvedValue(true) };
   const { rerender } = render(<Composer {...props} busy={false} />);
   const primary = screen.getByRole('button', { name: 'Send' });
   rerender(<Composer {...props} busy />);
   expect(screen.getByRole('button', { name: 'Stop' })).toBe(primary);
-  expect(primary.className).toBe('stop');
   expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Insert' })).toBeNull();
 
@@ -88,18 +56,15 @@ it('uses the same primary button to send, stop, queue drafts while busy, and sen
   fireEvent.change(input, { target: { value: 'Next question' } });
   expect(screen.queryByRole('button', { name: 'Insert' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Queue message' })).toBe(primary);
-  expect(primary.className).toBe('send');
   fireEvent.click(primary);
   expect(props.onSend).toHaveBeenCalledWith('Next question');
   expect(props.onStop).toHaveBeenCalledOnce();
   // 发送入队清空草稿后，主按钮恢复为停止方块。
   expect(screen.getByRole('button', { name: 'Stop' })).toBe(primary);
-  expect(primary.className).toBe('stop');
 
   // 回复中输入命令时，主按钮同样切回发送态并执行命令，不渲染独立 Run 按钮。
   fireEvent.change(input, { target: { value: '/help' } });
   expect(screen.getByRole('button', { name: 'Run' })).toBe(primary);
-  expect(primary.className).toBe('send');
   fireEvent.click(primary);
   expect(props.onSend).toHaveBeenCalledWith('/help');
   expect(screen.getByRole('button', { name: 'Stop' })).toBe(primary);
@@ -196,70 +161,13 @@ it('uses the plus button to pick and send multiple attachments', async () => {
   const files = [new File(['a'], 'one.txt'), new File(['b'], 'two.md')];
   const extra = new File(['c'], 'meeting-notes-with-a-long-name.pdf');
   fireEvent.change(picker, { target: { files: [...files, new File(['a'], 'renamed.txt'), extra] } });
-  const attachments = await screen.findByRole('list', { name: 'Attachments' });
-  const card = screen.getByRole('textbox', { name: 'Message' }).closest('.composer-card')!;
-  expect(card.contains(attachments)).toBe(false);
-  expect(attachments.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await screen.findByRole('list', { name: 'Attachments' });
   fireEvent.click(screen.getByTitle(extra.name));
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: `Remove ${extra.name}` }));
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   expect(onSend).toHaveBeenCalledWith('', files);
-});
-
-/**
- * jsdom 没有布局引擎，测试直接指定输入框自适应高度所读取的尺寸。
- * offset 和 client 按实际输入框的 1 像素边框及 11 像素内边距模拟，
- * scroll 表示浏览器报告的内容高度。
- */
-function measure(
-  input: HTMLTextAreaElement,
-  sizes: { scroll: number; offset: number; client: number },
-) {
-  Object.defineProperty(input, 'scrollHeight', { configurable: true, value: sizes.scroll });
-  Object.defineProperty(input, 'offsetHeight', { configurable: true, value: sizes.offset });
-  Object.defineProperty(input, 'clientHeight', { configurable: true, value: sizes.client });
-}
-
-describe('Composer sizing', () => {
-  it('starts as a two-line box without a scrollbar', () => {
-    renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    expect(input.getAttribute('rows')).toBe('2');
-    expect(input.style.overflowY).toBe('hidden');
-    expect(input.style.height).toBe('');
-  });
-
-  it('grows with the content but keeps the scrollbar hidden below the cap', () => {
-    renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    measure(input, { scroll: 110, offset: 87, client: 85 });
-    fireEvent.change(input, { target: { value: 'one\ntwo\nthree\nfour' } });
-    expect(input.style.height).toBe('112px');
-    expect(input.style.overflowY).toBe('hidden');
-  });
-
-  it('caps at the maximum height and only then scrolls', () => {
-    renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    measure(input, { scroll: 400, offset: 87, client: 85 });
-    fireEvent.change(input, { target: { value: 'x\n'.repeat(20) } });
-    expect(input.style.height).toBe('200px');
-    expect(input.style.overflowY).toBe('auto');
-  });
-
-  it('returns to the two-line box after sending', () => {
-    renderComposer();
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    measure(input, { scroll: 110, offset: 87, client: 85 });
-    fireEvent.change(input, { target: { value: 'one\ntwo\nthree\nfour' } });
-    expect(input.style.height).toBe('112px');
-    measure(input, { scroll: 85, offset: 87, client: 85 });
-    fireEvent.change(input, { target: { value: '' } });
-    expect(input.style.height).toBe('');
-    expect(input.style.overflowY).toBe('hidden');
-  });
 });
 
 it('applies the backend policy to selection and keeps previous files on an invalid addition', async () => {

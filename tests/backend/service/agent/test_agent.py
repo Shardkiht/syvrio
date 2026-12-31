@@ -86,6 +86,39 @@ def test_corrupt_profile_does_not_block_chat_or_fact_recall(tmp_path):
     assert rows(service.paths, "profile")[0]["metadata"] == "invalid"
 
 
+def test_published_profile_is_injected_into_static_system_prompt_without_duplicating_references(
+    tmp_path,
+):
+    from syvrio.backend.infra.base.tokens import estimate_tokens
+    from syvrio.backend.modules.chat.service.prompts import PROFILE_MAX_TOKENS, build_system_prompt
+
+    model = FakeChatModel([AssistantTurn(content="收到"), AssistantTurn(content="好的")])
+    runtime, service = build_runtime(tmp_path, model)
+    service.note("合成偏好：平时喝无糖茶", topic="preferences")
+    service.profile.publish("你平时偏好无糖茶饮，常在桌面端写代码。", {"version": "v1"})
+
+    # 不带“我”字的普通问题不会触发 auto_recall，但仍应在静态 system 前缀中携带画像。
+    runtime.ask("推荐一款适合办公的杯子")
+    first_messages = model.calls[0][0]
+    assert first_messages[0]["role"] == "system"
+    assert "你平时偏好无糖茶饮" in first_messages[0]["content"]
+    assert "涉及用户个人信息" in first_messages[0]["content"]
+    assert all("你平时偏好无糖茶饮" not in str(m["content"]) for m in first_messages[1:])
+
+    # 触发 auto_recall 的个人提问，画像只在 system 前缀出现一次，不再重复塞进动态 references。
+    runtime.ask("我平时喝什么茶")
+    second_messages = model.calls[1][0]
+    assert second_messages[0]["content"] == first_messages[0]["content"]
+    assert any("合成偏好：平时喝无糖茶" in str(m["content"]) for m in second_messages[1:])
+    assert all("你平时偏好无糖茶饮" not in str(m["content"]) for m in second_messages[1:])
+
+    # 超长画像受硬截断兜底，不会无限撑爆上下文。
+    huge_profile = "合成画像条文。" * 2500
+    base_tokens = estimate_tokens(build_system_prompt())
+    bounded_tokens = estimate_tokens(build_system_prompt(profile=huge_profile))
+    assert bounded_tokens - base_tokens <= PROFILE_MAX_TOKENS + 60
+
+
 def test_start_defers_session_creation(tmp_path):
     runtime, service = build_runtime(tmp_path, FakeChatModel([AssistantTurn(content="收到")]))
 

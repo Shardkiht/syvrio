@@ -31,19 +31,30 @@ const POPOVER_EDGE_MARGIN = 12;
 const POPOVER_OFFSET = 8;
 
 function computePopoverStyle(anchor: HTMLElement | null | undefined): CSSProperties {
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const width = Math.min(POPOVER_MAX_WIDTH, Math.max(260, vw - POPOVER_EDGE_MARGIN * 2));
+  // 结合 visualViewport：软键盘弹出或页面缩放时，可用区域是可视视口而不是布局视口。
+  const viewport = typeof window !== 'undefined' ? window.visualViewport : null;
+  const vw = viewport?.width ?? (typeof window !== 'undefined' ? window.innerWidth : 1280);
+  const vh = viewport?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 800);
+  const offsetX = viewport?.offsetLeft ?? 0;
+  const offsetY = viewport?.offsetTop ?? 0;
+  // 极窄视口下宽度上限直接收紧到可用宽度，不再强制大于视口的固定最小宽。
+  const width = Math.min(POPOVER_MAX_WIDTH, Math.max(0, vw - POPOVER_EDGE_MARGIN * 2));
   const rect = anchor?.getBoundingClientRect();
   const hasRect = Boolean(rect && (rect.width > 0 || rect.height > 0));
-  const top = hasRect && rect
-    ? Math.round(Math.min(rect.bottom + POPOVER_OFFSET, Math.max(POPOVER_EDGE_MARGIN, vh - 220)))
-    : 56;
-  const preferredLeft = hasRect && rect ? rect.left : POPOVER_EDGE_MARGIN;
-  const left = Math.round(
-    Math.max(POPOVER_EDGE_MARGIN, Math.min(preferredLeft, vw - width - POPOVER_EDGE_MARGIN)),
+  // 极矮视口下给浮窗保留的可视高度不超过实际可用高度，不再强制固定最小高。
+  const minVisible = Math.min(120, Math.max(0, vh - POPOVER_EDGE_MARGIN * 2));
+  const preferredTop = hasRect && rect ? rect.bottom - offsetY + POPOVER_OFFSET : POPOVER_EDGE_MARGIN;
+  const relativeTop = Math.max(
+    POPOVER_EDGE_MARGIN,
+    Math.min(preferredTop, vh - POPOVER_EDGE_MARGIN - minVisible),
   );
-  const maxHeight = Math.max(220, Math.min(POPOVER_MAX_HEIGHT, vh - top - 16));
+  const top = Math.round(offsetY + relativeTop);
+  const preferredLeft = hasRect && rect ? rect.left - offsetX : POPOVER_EDGE_MARGIN;
+  const left = Math.round(
+    offsetX + Math.max(POPOVER_EDGE_MARGIN, Math.min(preferredLeft, vw - width - POPOVER_EDGE_MARGIN)),
+  );
+  const visibleBottom = offsetY + vh;
+  const maxHeight = Math.max(0, Math.min(POPOVER_MAX_HEIGHT, visibleBottom - top - 16));
   const originX = hasRect && rect
     ? Math.round(Math.max(16, Math.min(width - 16, rect.left + rect.width / 2 - left)))
     : 24;
@@ -477,8 +488,15 @@ export function SessionMemoryDrawer({
   useLayoutEffect(() => {
     const updatePosition = () => setPopoverStyle(computePopoverStyle(anchorRef?.current));
     updatePosition();
+    const viewport = window.visualViewport;
     window.addEventListener('resize', updatePosition);
-    return () => window.removeEventListener('resize', updatePosition);
+    viewport?.addEventListener('resize', updatePosition);
+    viewport?.addEventListener('scroll', updatePosition);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      viewport?.removeEventListener('resize', updatePosition);
+      viewport?.removeEventListener('scroll', updatePosition);
+    };
   }, [anchorRef, sessionId]);
 
   useEffect(() => {

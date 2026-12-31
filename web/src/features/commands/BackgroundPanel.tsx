@@ -394,9 +394,9 @@ function NextDatePicker({
       const popoverEl = popover.current;
       if (!triggerEl || !popoverEl) return;
       const rect = triggerEl.getBoundingClientRect();
-      const popRect = popoverEl.getBoundingClientRect();
-      const width = popRect.width || CALENDAR_FALLBACK_WIDTH;
-      const height = popRect.height || CALENDAR_FALLBACK_HEIGHT;
+      // 用布局尺寸测量弹层：入场 scale(.98) 或过渡期间 getBoundingClientRect 会偏小。
+      const width = popoverEl.offsetWidth || CALENDAR_FALLBACK_WIDTH;
+      const height = popoverEl.offsetHeight || CALENDAR_FALLBACK_HEIGHT;
       const fitsBelow = rect.bottom + CALENDAR_GAP + height <= window.innerHeight - CALENDAR_MARGIN;
       const fitsAbove = rect.top - CALENDAR_GAP - height >= CALENDAR_MARGIN;
       const placeAbove = !fitsBelow && (fitsAbove || rect.top > window.innerHeight - rect.bottom);
@@ -856,7 +856,9 @@ export function BackgroundPanel({
   const dreamProg = dream ? dreamProgress(dream, t) : null;
   const dreamQueuedRetry = Boolean(dream?.state === 'queued' && (dream.retry_at || dream.failures || dream.error));
   const dreamActive = Boolean(dream && (dream.state === 'running' || (dream.state === 'queued' && !dreamQueuedRetry)));
-  const dreamActionLabel = dream?.state === 'paused' ? t('Resume Dream')
+  const dreamActionLabel = busy === 'dream' ? t('Starting…')
+    : dreamActive ? t('Running…')
+    : dream?.state === 'paused' ? t('Resume Dream')
     : (dream?.state === 'failed' || dreamQueuedRetry) ? t('Retry now') : t('Run Dream');
 
   const maint = status?.maintenance;
@@ -912,32 +914,30 @@ export function BackgroundPanel({
                 <span className={`bg-badge is-${badgeTone(dream.state)}`}>{t(dream.state)}</span>
               </div>
               <div className="bg-card-actions">
-                {!dreamActive && (
-                  <span className="confirm-anchor">
-                    <button type="button" className={dream.state === 'failed' || dreamQueuedRetry ? 'is-primary' : undefined}
-                      disabled={!dream.can_run || busy !== null}
-                      aria-expanded={confirmDream}
-                      onClick={() => setConfirmDream(open => !open)}>
-                      {dreamActionLabel}
-                    </button>
-                    <ConfirmPopover
-                      open={confirmDream}
-                      onDismiss={() => setConfirmDream(false)}
-                      busy={busy === 'dream'}
-                      placement="bottom"
-                      align="end"
-                      ariaLabel={t('Confirm {action}', { action: dreamActionLabel })}
-                    >
-                      <p>{t('Start or resume Dream in the background?')}</p>
-                      <div className="confirm-popover-actions">
-                        <button type="button" disabled={busy !== null} onClick={() => setConfirmDream(false)}>{t('Cancel')}</button>
-                        <button type="button" className="is-primary" autoFocus disabled={busy !== null} onClick={() => void runDream()}>
-                          {busy === 'dream' ? t('Starting…') : t('Confirm')}
-                        </button>
-                      </div>
-                    </ConfirmPopover>
-                  </span>
-                )}
+                <span className="confirm-anchor">
+                  <button type="button" className={!dreamActive && (dream.state === 'failed' || dreamQueuedRetry) ? 'is-primary' : undefined}
+                    disabled={dreamActive || !dream.can_run || busy !== null}
+                    aria-expanded={!dreamActive && confirmDream}
+                    onClick={() => setConfirmDream(open => !open)}>
+                    {dreamActionLabel}
+                  </button>
+                  <ConfirmPopover
+                    open={!dreamActive && confirmDream}
+                    onDismiss={() => setConfirmDream(false)}
+                    busy={busy === 'dream'}
+                    placement="bottom"
+                    align="end"
+                    ariaLabel={t('Confirm {action}', { action: dreamActionLabel })}
+                  >
+                    <p>{t('Start or resume Dream in the background?')}</p>
+                    <div className="confirm-popover-actions">
+                      <button type="button" disabled={busy !== null} onClick={() => setConfirmDream(false)}>{t('Cancel')}</button>
+                      <button type="button" className="is-primary" autoFocus disabled={busy !== null} onClick={() => void runDream()}>
+                        {busy === 'dream' ? t('Starting…') : t('Confirm')}
+                      </button>
+                    </div>
+                  </ConfirmPopover>
+                </span>
                 <button
                   type="button"
                   role="switch"
@@ -998,7 +998,7 @@ export function BackgroundPanel({
                 busy={savingTask === 'dream'}
                 onChange={nextAt => void updateSchedule('dream', { next_at: nextAt })}
               />
-              {savingTask === 'dream' && <span className="bg-saving" role="status">{t('Saving…')}</span>}
+              <span className="bg-saving" role="status">{savingTask === 'dream' ? t('Saving…') : ''}</span>
             </div>
             {dreamHasStats && (
               <dl className="bg-stats">
@@ -1078,7 +1078,7 @@ export function BackgroundPanel({
                 busy={savingTask === 'maintenance'}
                 onChange={nextAt => void updateSchedule('maintenance', { next_at: nextAt })}
               />
-              {savingTask === 'maintenance' && <span className="bg-saving" role="status">{t('Saving…')}</span>}
+              <span className="bg-saving" role="status">{savingTask === 'maintenance' ? t('Saving…') : ''}</span>
             </div>
             <dl className="bg-stats">
               <div><dt>{t('Audit')}</dt><dd>{maint.through != null ? `${maint.cursor} / ${maint.through}` : maint.cursor}</dd></div>
@@ -1106,7 +1106,7 @@ export function BackgroundPanel({
                     {busy === 'distillation' ? t('Retrying…') : t('Retry now')}
                   </button>
                 )}
-                {savingTask === 'distillation' && <span className="bg-saving" role="status">{t('Saving…')}</span>}
+                <span className="bg-saving" role="status">{savingTask === 'distillation' ? t('Saving…') : ''}</span>
                 <button
                   type="button"
                   role="switch"

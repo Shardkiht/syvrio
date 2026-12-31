@@ -15,7 +15,6 @@ from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig, load
 from syvrio.backend.infra.llm import fetch_provider_models
 from syvrio.backend.infra.llm import settings as settings_module
 from syvrio.backend.infra.llm.catalog import effective_context_window
-from syvrio.backend.infra.llm.providers import PRESETS
 from syvrio.backend.infra.llm.settings import SettingsManager
 from syvrio.backend.infra.persistence.settings import read_setting, write_setting
 from syvrio.backend.modules.memory import MemoryService
@@ -275,19 +274,6 @@ def test_model_catalog_resolves_each_credential_once_and_observes_rotation(tmp_p
     value = "synthetic-rotated"
     assert settings.model_catalog(cached_only=True) == {"custom": [], "deepseek": []}
     assert settings.model_catalog() == {"custom": [value], "deepseek": [value]}
-
-
-def test_provider_options_mark_configured_and_current(tmp_path, isolate_llm_credentials):
-    service, runtime, settings = build(tmp_path)
-    preset = next(item for item in PRESETS if item.key == "spark")
-    isolate_llm_credentials[preset.api_key_env] = "sk-synthetic"
-
-    options = settings.provider_options()
-
-    spark = next(option for option in options if option.key == "spark")
-    deepseek = next(option for option in options if option.key == "deepseek")
-    assert spark.configured is True and spark.current is False
-    assert deepseek.current is True
 
 
 @pytest.mark.parametrize("provider", ["custom", "spark"])

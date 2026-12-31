@@ -15,9 +15,10 @@ it('loads every source only on expansion and distinguishes changed, unchanged an
   render(<PendingReview panel={{ kind: 'inferences', title: 'Inference review', count: 1,
     rows: [{ id: 'example', text: 'Synthetic inference', topic: 'habit', status: 'hypothesis' }] }}
     onRetry={vi.fn()} onResolve={vi.fn()} onClose={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: /Synthetic inference/ }));
+  // 单列卡片直接展示完整正文；依据默认折叠，展开前不请求。
+  expect(screen.getByText('Synthetic inference')).toBeTruthy();
   expect(load).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Compare sources'));
+  fireEvent.click(screen.getByRole('button', { name: 'Compare evidence' }));
   expect(await screen.findByText('Updated evidence')).toBeTruthy();
   expect(screen.getByText('Original evidence')).toBeTruthy();
   expect(screen.getAllByText('Unchanged evidence')).toHaveLength(1);

@@ -45,6 +45,9 @@
   border: 0;
   border-radius: var(--radius-full);
   background: var(--panel-3);
+  /* 向外扩展的命中区伪元素不再计入滚动溢出，同时用 clip-margin 保留外部可点击热区。 */
+  overflow: clip;
+  overflow-clip-margin: 8px;
   /* 展开时只做平移：位移由脚本给出目标位置，这里只负责过渡。 */
   transition: transform var(--rail-duration) var(--rail-ease), background var(--control-motion),
     opacity var(--rail-duration) var(--rail-ease), clip-path var(--rail-grow-duration) var(--rail-ease);
@@ -63,9 +66,11 @@
   position: absolute;
   inset: -5px -6px;
 }
-.message-rail-tick:hover,
 .message-rail-tick:focus-visible,
 .message-rail-tick[data-active] { background: var(--accent); }
+@media (hover: hover) {
+  .message-rail-tick:hover { background: var(--accent); }
+}
 .message-rail-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* 展开态：一块浮窗列表，每行一条用户消息，行尾带它自己的小横条，与列表融为一体。 */
@@ -147,9 +152,11 @@
   color: var(--text);
   font-weight: 600;
 }
-.message-rail-row:hover,
 .message-rail-row[data-hover],
 .message-rail-row:focus-visible { background: var(--panel-2); }
+@media (hover: hover) {
+  .message-rail-row:hover { background: var(--panel-2); }
+}
 .message-rail[data-phase="open"] .message-rail-panel {
   opacity: 1;
   clip-path: inset(-24px -24px -24px -24px round var(--radius-lg));

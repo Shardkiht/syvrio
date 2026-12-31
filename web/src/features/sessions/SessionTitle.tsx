@@ -83,7 +83,8 @@ export function SessionTitle({ session, editor }: {
           event.currentTarget.blur();
         }} />
     </label>
-    {edit?.saving && <small role="status">{t('Saving…')}</small>}
-    {edit?.error && <small role="alert" id="session-title-error">{edit.error}</small>}
+    {/* 保存/报错提示走绝对定位浮标，不参与顶栏高度计算，避免按钮垂直抖动。 */}
+    {edit?.saving && <small className="session-name-status" role="status">{t('Saving…')}</small>}
+    {edit?.error && <small className="session-name-status is-error" role="alert" id="session-title-error">{edit.error}</small>}
   </div>;
 }

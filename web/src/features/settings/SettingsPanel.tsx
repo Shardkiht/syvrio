@@ -13,6 +13,7 @@ import { groupModelsByProvider, modelDisplayName, sortProviderGroups, type Provi
 import { FeedbackMessage } from '../../shared/ActionFeedback';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { ProvidersSection } from './ProvidersSection';
+import { RemoteSection } from './RemoteSection';
 import { SearchSection } from './SearchSection';
 import { SoftwareUpdate } from './SoftwareUpdate';
 import { UsageSection } from './UsageSection';
@@ -124,7 +125,7 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
   );
 }
 
-type SectionKey = 'model' | 'appearance' | 'providers' | 'search' | 'usage' | 'shortcuts' | 'about';
+type SectionKey = 'model' | 'appearance' | 'providers' | 'search' | 'remote' | 'usage' | 'shortcuts' | 'about';
 type InitialSection = SectionKey | 'thinking' | 'context';
 
 const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
@@ -132,6 +133,7 @@ const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
   { key: 'appearance', label: 'Appearance', description: 'Colour theme' },
   { key: 'providers', label: 'Providers', description: 'API keys and endpoints' },
   { key: 'search', label: 'Search', description: 'Web search and fetch routing' },
+  { key: 'remote', label: 'Remote', description: 'ngrok tunnel route acceleration' },
   { key: 'usage', label: 'Usage', description: 'LLM token usage' },
   { key: 'shortcuts', label: 'Shortcuts', description: 'Keyboard shortcuts' },
   { key: 'about', label: 'About', description: 'Project and runtime information' },
@@ -378,7 +380,7 @@ export function SettingsPanel({
         }}
       >
         <span>{displayName}</span>
-        {selected && <CheckIcon size={15} />}
+        <CheckIcon size={15} className={selected ? 'choice-check' : 'choice-check choice-check-idle'} />
       </button>
     );
   };
@@ -501,7 +503,7 @@ export function SettingsPanel({
                     >
                       <span className={`theme-swatch theme-swatch-${item.key}`} aria-hidden="true" />
                       <span>{t(item.label)}</span>
-                      {theme === item.key && <CheckIcon size={14} />}
+                      <CheckIcon size={14} className={theme === item.key ? 'choice-check' : 'choice-check choice-check-idle'} />
                     </button>
                   ))}
                 </div>
@@ -518,7 +520,7 @@ export function SettingsPanel({
                         onClick={() => setLanguage(item.key)}
                       >
                         <span>{item.label}</span>
-                        {language === item.key && <CheckIcon size={14} />}
+                        <CheckIcon size={14} className={language === item.key ? 'choice-check' : 'choice-check choice-check-idle'} />
                       </button>
                     ))}
                   </div>
@@ -555,7 +557,7 @@ export function SettingsPanel({
                           }}
                         >
                           <span>{t(value || 'default')}</span>
-                          {think.current === value && <CheckIcon size={14} />}
+                          <CheckIcon size={14} className={think.current === value ? 'choice-check' : 'choice-check choice-check-idle'} />
                         </button>
                       ))}
                     </div>
@@ -564,7 +566,14 @@ export function SettingsPanel({
                   <div className="model-control-row" ref={contextSectionRef} data-testid="settings-context">
                     <div className="model-control-head">
                       <span className="model-control-label">{t('Context')}</span>
-                      <span className="model-control-note">{t('Min {count} tokens', { count: minimumContext.toLocaleString() })}</span>
+                      <span className="model-control-notes">
+                        {context && !context.options.includes(context.current) && (
+                          <span className="model-control-note">
+                            {t('Current: {count} tokens', { count: context.current.toLocaleString() })}
+                          </span>
+                        )}
+                        <span className="model-control-note">{t('Min {count} tokens', { count: minimumContext.toLocaleString() })}</span>
+                      </span>
                     </div>
                     <div className="model-context-inline">
                       {context && context.options.length > 0 && (
@@ -580,7 +589,7 @@ export function SettingsPanel({
                               onClick={() => { if (!busy) applyContext(value); }}
                             >
                               <span>{value % 1000 === 0 ? `${value / 1000}k` : value.toLocaleString()}</span>
-                              {context.current === value && <CheckIcon size={14} />}
+                              <CheckIcon size={14} className={context.current === value ? 'choice-check' : 'choice-check choice-check-idle'} />
                             </button>
                           ))}
                         </div>
@@ -614,7 +623,7 @@ export function SettingsPanel({
                                 </button>
                                 <button type="button" className="is-primary" disabled={busy}
                                   onClick={() => { setConfirmContext(false); applyContext(customContextValue); }}>
-                                  {busy ? t('Saving…') : t('Confirm')}
+                                  {t('Confirm')}
                                 </button>
                               </div>
                             </ConfirmPopover>
@@ -622,11 +631,6 @@ export function SettingsPanel({
                         </div>
                       </form>
                     </div>
-                    {context && !context.options.includes(context.current) && (
-                      <span className="model-control-note">
-                        {t('Current: {count} tokens', { count: context.current.toLocaleString() })}
-                      </span>
-                    )}
                   </div>
                 </div>
 
@@ -710,6 +714,9 @@ export function SettingsPanel({
 
             {/* 打开设置即后台预加载 Search 配置，切到 Search 分区时零等待且保留草稿。 */}
             <SearchSection active={section === 'search'} />
+
+            {/* Remote 仅在切到该页签时读取配置，保留已加载的数据。 */}
+            <RemoteSection active={section === 'remote'} />
 
             {/* Usage 首次进入才拉取用量，避免打开设置就多一次请求。 */}
             {section === 'usage' && <UsageSection />}

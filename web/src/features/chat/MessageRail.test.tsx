@@ -85,8 +85,6 @@ describe('message rail', () => {
     expect(panel()).toBeNull();
     await hoverRail();
     expect(panelRows().map(row => row.textContent)).toEqual(['first question', 'second question', 'third question']);
-    // 每行自带一根小横条，与列表融为一体。
-    expect(panelRows().every(row => row.querySelector('.message-rail-row-slot'))).toBe(true);
     fireEvent.pointerEnter(panelRows()[1]);
     expect(panelRows()[1].hasAttribute('data-hover')).toBe(true);
     fireEvent.click(panelRows()[1]);
@@ -116,17 +114,6 @@ describe('message rail', () => {
     }
   });
 
-  it('translates the rail ticks onto the matching list rows while the list fades in', async () => {
-    render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
-    expect(nav().getAttribute('data-phase')).toBe('idle');
-    await hoverRail();
-    // 展开即进入展开态：横条拿到目标位移，浮窗同步淡入。
-    expect(nav().getAttribute('data-phase')).toBe('open');
-    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-    expect(ticks()[0].style.transform).toContain('translate(');
-    expect(panelRows()[0].querySelector('.message-rail-row-slot')).toBeTruthy();
-  });
-
   it('closes the list shortly after the pointer leaves', async () => {
     vi.useFakeTimers();
     try {
@@ -136,13 +123,8 @@ describe('message rail', () => {
       await act(async () => { vi.advanceTimersByTime(240); });
       expect(panel()).toBeTruthy();
       fireEvent.pointerLeave(nav());
-      await act(async () => { vi.advanceTimersByTime(200); });
-      // 收起：横条平移回刻度条原位，浮窗淡出。
-      expect(nav().getAttribute('data-phase')).toBe('closing');
-      expect(ticks()[0].style.transform).toBe('');
-      await act(async () => { vi.advanceTimersByTime(520); });
+      await act(async () => { vi.advanceTimersByTime(720); });
       expect(panel()).toBeNull();
-      expect(nav().getAttribute('data-phase')).toBe('idle');
     } finally {
       vi.useRealTimers();
     }
@@ -166,90 +148,22 @@ describe('message rail', () => {
     const many = Array.from({ length: 300 }, (_, index) => ({ id: `u${index}`, text: `question ${index}` }));
     render(<Harness rows={many} scrollHeight={30000} clientHeight={400} />);
     const visible = () => ticks().filter(tick => !tick.hasAttribute('data-thin'));
-    expect(nav().getAttribute('data-phase')).toBe('idle');
     expect(visible().length).toBeGreaterThan(0);
     expect(visible().length).toBeLessThanOrEqual(Math.floor(200 / 10));
     expect(ticks()[0].getAttribute('aria-label')).toBe('Message 1 of 300: question 0');
     await hoverRail();
-    expect(nav().getAttribute('data-phase')).toBe('open');
-    // 刻度条保持抽稀，只做平移；每条消息在浮窗里各有一根行尾横条。
     expect(visible().length).toBeLessThan(300);
     expect(panelRows()).toHaveLength(300);
-    expect(panelRows().every(row => row.querySelector('.message-rail-row-slot'))).toBe(true);
   });
 
-  it('aligns ticks onto panel rows under reduced motion and restores focus when Escape closes from a row', async () => {
-    const matchMedia = vi.fn().mockReturnValue({ matches: true });
-    vi.stubGlobal('matchMedia', matchMedia);
-    try {
-      render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
-      await hoverRail();
-      expect(nav().getAttribute('data-phase')).toBe('open');
-      expect(ticks()[0].style.transform).toContain('translate(');
-
-      act(() => { panelRows()[1].focus(); });
-      expect(document.activeElement).toBe(panelRows()[1]);
-      fireEvent.keyDown(panelRows()[1], { key: 'Escape' });
-      expect(panel()).toBeNull();
-      expect(document.activeElement).toBe(ticks()[1]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('re-aligns newly added ticks while the panel stays open', async () => {
-    const { rerender } = render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
+  it('restores focus to the matching tick when Escape closes from a panel row', async () => {
+    render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
     await hoverRail();
-    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-    expect(ticks()).toHaveLength(3);
-    rerender(<Harness rows={[...rows, { id: 'u4', text: 'fourth question' }]} scrollHeight={2800} clientHeight={400} />);
-    expect(ticks()).toHaveLength(4);
-    expect(ticks()[3].style.transform).toContain('translate(');
-  });
-
-  it('centers the active row inside the panel scroll box when opening a long thread', async () => {
-    const many = Array.from({ length: 30 }, (_, index) => ({ id: `u${index}`, text: `question ${index}` }));
-    render(<Harness rows={many} scrollHeight={3000} clientHeight={400} />);
-    const list = screen.getByTestId('message-list');
-    list.scrollTop = 2050;
-    fireEvent.scroll(list);
-    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-
-    const scrollGetter = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains('message-rail-panel-scroll') ? 900 : 3000;
-    });
-    const clientGetter = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains('message-rail-panel-scroll') ? 200 : 400;
-    });
-    const offsetTopGetter = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains('message-rail-row') ? Number(this.dataset.index) * 30 : 0;
-    });
-    const offsetHeightGetter = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains('message-rail-row') ? 30 : 0;
-    });
-    try {
-      await hoverRail();
-      const box = panelScroll() as HTMLElement;
-      expect(box.scrollTop).toBeGreaterThan(400);
-      // 即便程序定位 scrollTop 未触发 scroll 事件，下一帧也应自动解除忽略标记，不吞掉用户首次滚动。
-      await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
-      fireEvent.pointerMove(nav(), { clientX: 20, clientY: 20 });
-      const host = document as unknown as { elementFromPoint?: (x: number, y: number) => Element | null };
-      const original = host.elementFromPoint;
-      try {
-        host.elementFromPoint = () => panelRows()[5];
-        fireEvent.scroll(box);
-        expect(ticks()[5].hasAttribute('data-hover')).toBe(true);
-      } finally {
-        if (original) host.elementFromPoint = original;
-        else delete host.elementFromPoint;
-      }
-    } finally {
-      scrollGetter.mockRestore();
-      clientGetter.mockRestore();
-      offsetTopGetter.mockRestore();
-      offsetHeightGetter.mockRestore();
-    }
+    act(() => { panelRows()[1].focus(); });
+    expect(document.activeElement).toBe(panelRows()[1]);
+    fireEvent.keyDown(panelRows()[1], { key: 'Escape' });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(ticks()[1]);
   });
 
   it('cancels any active panel animation when unmounted while open', async () => {

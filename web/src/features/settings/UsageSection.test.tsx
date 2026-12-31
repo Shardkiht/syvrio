@@ -121,7 +121,7 @@ describe('usage section', () => {
     expect(state.urls).toHaveLength(3);
   });
 
-  it('shows a loading transition while switching ranges instead of stale numbers', async () => {
+  it('keeps the previous usage layout mounted while switching ranges', async () => {
     let resolveToday: (response: Response) => void = () => {};
     const urls: string[] = [];
     vi.stubGlobal('fetch', (url: string) => {
@@ -137,8 +137,11 @@ describe('usage section', () => {
 
     fireEvent.click(screen.getByTestId('usage-range-today'));
     expect(screen.getByTestId('usage-range-today').getAttribute('aria-pressed')).toBe('true');
-    // 新范围高亮期间不展示旧范围数字，而是给出明确的加载过渡态。
-    expect(screen.queryByTestId('usage-totals')).toBeNull();
+    // 新范围加载期间保留旧内容占位，并在头部报告加载状态，防止页面塌缩。
+    expect(screen.getByTestId('usage-totals')).toBe(totals);
+    const body = screen.getByTestId('usage-totals').parentElement!;
+    expect(body.getAttribute('data-switching')).toBe('true');
+    expect(body.getAttribute('aria-busy')).toBe('true');
     const loading = screen.getByTestId('usage-loading');
     expect(loading.textContent).toBe('Loading usage…');
     expect(loading.getAttribute('aria-busy')).toBe('true');
@@ -175,27 +178,12 @@ describe('usage section', () => {
     expect(within(providerRow).getByText('78.4K').getAttribute('title')).toBe((78_350).toLocaleString());
   });
 
-  it('plays a full refresh spin animation and reports refreshed status on manual refresh', async () => {
-    installFetch();
-    const updateTiming = vi.fn();
-    const play = vi.fn(() => { fakeAnimation.playState = 'running'; });
-    const fakeAnimation = {
-      playState: 'paused',
-      currentTime: 0,
-      effect: { getTiming: () => ({ duration: 900 }), updateTiming },
-      play,
-    };
-
+  it('reports refreshed status on manual refresh', async () => {
+    const state = installFetch();
     render(<UsageSection />);
     await screen.findByTestId('usage-totals');
-    const refreshBtn = screen.getByTestId('usage-refresh');
-    const svg = refreshBtn.querySelector('svg')!;
-    Object.defineProperty(svg, 'getAnimations', { configurable: true, value: () => [fakeAnimation] });
-
-    fireEvent.click(refreshBtn);
+    fireEvent.click(screen.getByTestId('usage-refresh'));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Usage refreshed.'));
-    expect(play).toHaveBeenCalledTimes(1);
-    expect(updateTiming).toHaveBeenCalledWith({ iterations: Infinity });
-    expect(updateTiming).toHaveBeenLastCalledWith({ iterations: 1 });
+    expect(state.urls).toHaveLength(2);
   });
 });

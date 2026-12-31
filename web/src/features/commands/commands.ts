@@ -70,6 +70,9 @@ export interface PendingCandidate {
   question?: string;
   related_ids?: string[];
   status?: string;
+  /** 后端分页接口返回的记录时间，用于卡片上的时间标签。 */
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface ReviewPanel {

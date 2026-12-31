@@ -1,12 +1,13 @@
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
 import { DownloadIcon } from '../../shared/Icons';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../../api/client';
 import { resultPanelFor, type PendingAction, type ResultPanel, type ReviewPanel } from './commands';
 type ReviewRow = ReviewPanel['rows'][number];
 import { usePanelRead } from './usePanelRead';
 import { Markdown } from '../../shared/Markdown';
+import type { TopicDirectoryItem } from '../../types';
 import { PanelCloseButton } from '../../shared/PanelButtons';
 import { TabBar } from '../../shared/TabBar';
 import { CommandDialog } from './CommandUI';
@@ -133,14 +134,18 @@ export function InferenceReview({
   keyHandler,
   scope = 'documents',
   onCountChange,
+  onResolved,
 }: {
   keyHandler?: { current: ((event: KeyboardEvent<HTMLDivElement>) => void) | null };
   scope?: 'documents' | 'inbox';
   onCountChange?: (total: number) => void;
+  onResolved?: () => void;
 }) {
   const [filterIndex, setFilterIndex] = useState(0);
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounced(query, SEARCH_DEBOUNCE_MS);
+  const [topic, setTopic] = useState('');
+  const [availableKinds, setAvailableKinds] = useState<string[]>([]);
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [total, setTotal] = useState(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -151,8 +156,21 @@ export function InferenceReview({
   const moreInFlight = useRef(false);
   const onCountChangeRef = useRef(onCountChange);
   useEffect(() => { onCountChangeRef.current = onCountChange; }, [onCountChange]);
+  const onResolvedRef = useRef(onResolved);
+  useEffect(() => { onResolvedRef.current = onResolved; }, [onResolved]);
 
   const status = scope === 'inbox' ? 'hypothesis' : DOCUMENT_STATUSES[filterIndex] ?? 'confirmed';
+  const keepsEdited = scope === 'documents' && status === 'confirmed';
+
+  const topicOptions = useMemo<TopicDirectoryItem[]>(() => {
+    const names = topic && !availableKinds.includes(topic) ? [topic, ...availableKinds] : availableKinds;
+    return names.map((kind) => ({ topic: kind, title: kind, entries: 0, updated: '' }));
+  }, [availableKinds, topic]);
+
+  const handleFilterChange = useCallback((next: number) => {
+    setFilterIndex(next);
+    setTopic('');
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -160,13 +178,16 @@ export function InferenceReview({
     setLoading(true);
     setLoadingMore(false);
     setLoadError('');
+    setRows([]);
+    setTotal(0);
     setNextCursor(null);
-    api.inferencesPage(status, debouncedQuery, '', REVIEW_PAGE_SIZE, controller.signal).then(
+    api.inferencesPage(status, debouncedQuery, '', REVIEW_PAGE_SIZE, controller.signal, topic).then(
       (page) => {
         if (controller.signal.aborted) return;
         setRows(page.items);
         setTotal(page.total);
-        if (!debouncedQuery) onCountChangeRef.current?.(page.total);
+        if (page.topics) setAvailableKinds(page.topics);
+        if (!debouncedQuery && !topic) onCountChangeRef.current?.(page.total);
         setNextCursor(page.next);
         setLoading(false);
       },
@@ -177,14 +198,14 @@ export function InferenceReview({
       },
     );
     return () => controller.abort();
-  }, [status, debouncedQuery, attempt]);
+  }, [status, debouncedQuery, topic, attempt]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || moreInFlight.current) return;
     moreInFlight.current = true;
     setLoadingMore(true);
     try {
-      const page = await api.inferencesPage(status, debouncedQuery, nextCursor, REVIEW_PAGE_SIZE);
+      const page = await api.inferencesPage(status, debouncedQuery, nextCursor, REVIEW_PAGE_SIZE, undefined, topic);
       setRows((prev) => {
         const seen = new Set(prev.map((item) => item.id));
         return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
@@ -197,23 +218,28 @@ export function InferenceReview({
       moreInFlight.current = false;
       setLoadingMore(false);
     }
-  }, [debouncedQuery, nextCursor, status]);
+  }, [debouncedQuery, nextCursor, status, topic]);
 
   const resolve = useCallback(async (action: PendingAction, id: string, text?: string) => {
     const result = await api.resolveInference(id, action, text);
-    if (scope === 'documents' && action === 'edit' && status === 'confirmed') {
+    if (keepsEdited && action === 'edit') {
+      // 已确认推断的修正就地更新，不移出列表。
       setRows((prev) => prev.map((row) => (
         row.id === id ? { ...row, id: result.id, text: text?.trim() || row.text } : row
       )));
-    } else {
-      setRows((prev) => prev.filter((row) => row.id !== id));
-      setTotal((prev) => {
-        const next = Math.max(0, prev - 1);
-        if (!debouncedQuery) onCountChange?.(next);
-        return next;
-      });
+      return;
     }
-  }, [debouncedQuery, onCountChange, scope, status]);
+    setTotal((prev) => {
+      const next = Math.max(0, prev - 1);
+      if (onResolvedRef.current) onResolvedRef.current();
+      else if (!debouncedQuery && !topic) onCountChangeRef.current?.(next);
+      return next;
+    });
+  }, [debouncedQuery, keepsEdited, topic]);
+
+  const removeRow = useCallback((id: string) => {
+    setRows((prev) => prev.filter((row) => row.id !== id));
+  }, []);
 
   const panel: ReviewPanel = {
     kind: 'inferences',
@@ -229,6 +255,8 @@ export function InferenceReview({
       panel={panel}
       onRetry={() => setAttempt((value) => value + 1)}
       onResolve={resolve}
+      onRemove={removeRow}
+      keepsEdited={keepsEdited}
       onClose={() => {}}
       embedded
       inferenceScope={scope}
@@ -239,7 +267,10 @@ export function InferenceReview({
       query={query}
       onQueryChange={setQuery}
       filterIndex={filterIndex}
-      onFilterChange={setFilterIndex}
+      onFilterChange={handleFilterChange}
+      topicOptions={topicOptions}
+      topic={topic}
+      onTopicChange={setTopic}
       keyHandler={keyHandler}
     />
   );
@@ -260,6 +291,9 @@ export function InboxPanel({
   const [counts, setCounts] = useState<{ facts: number; inferences: number; suggestions: number } | null>(null);
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounced(query, SEARCH_DEBOUNCE_MS);
+  const [topic, setTopic] = useState('');
+  const [directoryTopics, setDirectoryTopics] = useState<TopicDirectoryItem[]>([]);
+  const [pendingTopics, setPendingTopics] = useState<string[] | null>(null);
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [total, setTotal] = useState(0);
   const [nextCursor, setNextCursor] = useState<number | null>(null);
@@ -271,6 +305,22 @@ export function InboxPanel({
   const childKeyHandler = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
 
   useEffect(() => { setTab(initialTab); }, [initialTab]);
+  // 主题目录用于为候选主题补齐可读标题；读取失败时回退展示原始路径。
+  useEffect(() => {
+    const controller = new AbortController();
+    api.topics(controller.signal).then(
+      (result) => { if (!controller.signal.aborted) setDirectoryTopics(result.topics); },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, []);
+
+  const topicOptions = useMemo<TopicDirectoryItem[]>(() => {
+    if (pendingTopics === null) return directoryTopics;
+    const byKey = new Map(directoryTopics.map((item) => [item.topic, item]));
+    const names = topic && !pendingTopics.includes(topic) ? [topic, ...pendingTopics] : pendingTopics;
+    return names.map((key) => byKey.get(key) ?? { topic: key, title: '', entries: 0, updated: '' });
+  }, [directoryTopics, pendingTopics, topic]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -289,6 +339,9 @@ export function InboxPanel({
     setCounts((prev) => (prev ? { ...prev, [key]: value } : prev));
   }, []);
   const updateInferencesCount = useCallback((value: number) => updateCount('inferences', value), [updateCount]);
+  const decrementInferencesCount = useCallback(() => {
+    setCounts((prev) => (prev ? { ...prev, inferences: Math.max(0, prev.inferences - 1) } : prev));
+  }, []);
   const updateSuggestionsCount = useCallback((value: number) => updateCount('suggestions', value), [updateCount]);
 
   useEffect(() => {
@@ -298,13 +351,16 @@ export function InboxPanel({
     setLoading(true);
     setLoadingMore(false);
     setLoadError('');
+    setRows([]);
+    setTotal(0);
     setNextCursor(null);
-    api.pendingPage(debouncedQuery, 0, REVIEW_PAGE_SIZE, controller.signal).then(
+    api.pendingPage(debouncedQuery, 0, REVIEW_PAGE_SIZE, controller.signal, topic).then(
       (page) => {
         if (controller.signal.aborted) return;
         setRows(page.items);
         setTotal(page.total);
-        if (!debouncedQuery) updateCount('facts', page.total);
+        if (page.topics) setPendingTopics(page.topics);
+        if (!debouncedQuery && !topic) updateCount('facts', page.total);
         setNextCursor(page.next);
         setLoading(false);
       },
@@ -315,14 +371,14 @@ export function InboxPanel({
       },
     );
     return () => controller.abort();
-  }, [tab, debouncedQuery, attempt, updateCount]);
+  }, [tab, debouncedQuery, topic, attempt, updateCount]);
 
   const loadMoreFacts = useCallback(async () => {
     if (nextCursor === null || moreInFlight.current) return;
     moreInFlight.current = true;
     setLoadingMore(true);
     try {
-      const page = await api.pendingPage(debouncedQuery, nextCursor, REVIEW_PAGE_SIZE);
+      const page = await api.pendingPage(debouncedQuery, nextCursor, REVIEW_PAGE_SIZE, undefined, topic);
       setRows((prev) => {
         const seen = new Set(prev.map((item) => item.id));
         return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
@@ -335,15 +391,18 @@ export function InboxPanel({
       moreInFlight.current = false;
       setLoadingMore(false);
     }
-  }, [debouncedQuery, nextCursor]);
+  }, [debouncedQuery, nextCursor, topic]);
 
   const resolveFact = useCallback(async (action: PendingAction, id: string, text?: string) => {
     const result = await api.resolvePending(id, action, text);
-    setRows((prev) => prev.filter((row) => row.id !== id));
-    setTotal(result.pending_count);
+    setTotal((prev) => (debouncedQuery || topic ? Math.max(0, prev - 1) : result.pending_count));
     updateCount('facts', result.pending_count);
     onChanged?.();
-  }, [onChanged, updateCount]);
+  }, [debouncedQuery, onChanged, topic, updateCount]);
+
+  const removeFact = useCallback((id: string) => {
+    setRows((prev) => prev.filter((row) => row.id !== id));
+  }, []);
 
   const grandTotal = counts ? counts.facts + counts.inferences + counts.suggestions : null;
   const inboxTabs = INBOX_TABS.map((item) => ({
@@ -398,6 +457,7 @@ export function InboxPanel({
           scope="inbox"
           keyHandler={childKeyHandler}
           onCountChange={updateInferencesCount}
+          onResolved={decrementInferencesCount}
         />
       ) : tab === 'suggestions' ? (
         <MaintenanceReview
@@ -415,8 +475,12 @@ export function InboxPanel({
           onLoadMore={() => { void loadMoreFacts(); }}
           query={query}
           onQueryChange={setQuery}
+          topicOptions={topicOptions}
+          topic={topic}
+          onTopicChange={setTopic}
           onRetry={() => setAttempt((value) => value + 1)}
           onResolve={resolveFact}
+          onRemove={removeFact}
           onClose={onClose}
           keyHandler={childKeyHandler}
         />

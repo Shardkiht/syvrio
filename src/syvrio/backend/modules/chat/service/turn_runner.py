@@ -364,7 +364,13 @@ def run_turn(
     schema_tokens = estimate_tool_tokens(tools.schemas())
     if not paths:
         runtime._meter_tools = runtime._tool_settings(), schema_tokens
-    system_prompt = runtime._system_prompt()
+    from .runtime import _PROFILE_ERROR_SINK
+
+    profile_token = _PROFILE_ERROR_SINK.set(recall_events.append)
+    try:
+        system_prompt = runtime._system_prompt()
+    finally:
+        _PROFILE_ERROR_SINK.reset(profile_token)
     current_at = next(
         (
             item.get("at")

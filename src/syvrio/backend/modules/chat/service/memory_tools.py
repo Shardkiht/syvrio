@@ -104,7 +104,7 @@ def register_memory_tools(
 
     register(
         "recall",
-        "检索相关正式事实，可使用自然问句和同义词。time_range 匹配事件日期或事实成立的时段。",
+        "检索与用户相关的已存事实；涉及用户个人信息或向用户询问个人情况前先调用，可按所需维度使用自然问句和同义词。time_range 匹配事件日期或事实成立的时段。",
         _Recall,
         lambda request: {
             "results": [

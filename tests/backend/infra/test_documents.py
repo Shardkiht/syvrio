@@ -10,8 +10,13 @@ from syvrio.backend.infra.persistence.documents import DocumentError, read_docum
 pytestmark = pytest.mark.cli
 
 
-@pytest.mark.parametrize("suffix", [".MD", ".txt", ".json", ".jsonl", ".csv", ".yaml", ".xml"])
-@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "gb18030"])
+# 编码探测与后缀路由相互独立：.txt 覆盖全部编码，其余后缀各留一个代表组合，
+# 不再跑「后缀 × 编码」的全排列。
+@pytest.mark.parametrize(
+    ("suffix", "encoding"),
+    [(".txt", encoding) for encoding in ("utf-8-sig", "utf-16", "gb18030")]
+    + [(suffix, "utf-8-sig") for suffix in (".MD", ".json", ".jsonl", ".csv", ".yaml", ".xml")],
+)
 def test_text_import_preserves_roles_and_dates(tmp_path, suffix, encoding):
     path = tmp_path / ("conversation" + suffix)
     text = '2024-06-01\n{"role":"user","content":"我喜欢合成茶饮"}\n{"role":"assistant","content":"仅为建议"}'

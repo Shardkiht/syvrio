@@ -318,9 +318,9 @@ export function SearchSection({ active }: { active: boolean }) {
                 </ConfirmPopover>
               </span>
             </div>
-            {!draft.enabled && (
-              <p className="settings-hint search-off-hint">{t('When off, conversations and MCP no longer register search tools.')}</p>
-            )}
+            <p className="settings-hint search-off-hint" data-visible={!draft.enabled} aria-hidden={draft.enabled}>
+              {t('When off, conversations and MCP no longer register search tools.')}
+            </p>
 
             <TabBar tabs={tabs} active={tab} onChange={setTab} idPrefix="search" ariaLabel={t('Search settings views')} />
             <div id="search-tabpanel" role="tabpanel" aria-labelledby={`search-tab-${tab}`} data-testid="search-tabpanel">
@@ -334,7 +334,8 @@ export function SearchSection({ active }: { active: boolean }) {
                       active={active}
                       order={draft.order}
                       providers={providers}
-                      locked={!draft.enabled || busy}
+                      disabledBySwitch={!draft.enabled}
+                      busy={busy}
                       onToggle={requestToggle}
                       onMove={move}
                       onDrop={drop}
@@ -369,6 +370,7 @@ export function SearchSection({ active }: { active: boolean }) {
                   <button type="button" disabled={busy} onClick={discard}>{t('Discard')}</button>
                   <span className="confirm-anchor">
                     <button type="button" className="search-save" disabled={busy || !canSave}
+                      aria-busy={busy || undefined}
                       aria-expanded={confirmSave}
                       onClick={() => { setError(''); setConfirmSave(open => !open); }}>
                       {busy ? t('Saving…') : t('Save')}
@@ -389,7 +391,7 @@ export function SearchSection({ active }: { active: boolean }) {
                         </button>
                         <button type="button" className="is-primary" disabled={busy}
                           onClick={() => { setConfirmSave(false); void save(); }}>
-                          {busy ? t('Saving…') : t('Confirm')}
+                          {t('Confirm')}
                         </button>
                       </div>
                     </ConfirmPopover>

@@ -34,7 +34,7 @@ export function CommandDialog({
           } else if (event.key === 'Tab') {
             const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
               'button:not([disabled]):not([tabindex="-1"]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]',
-            )).filter((node) => !node.closest('[hidden]'));
+            )).filter((node) => !node.closest('[inert], [aria-hidden="true"], [hidden]'));
             const first = items[0];
             const last = items.at(-1);
             if (!first || event.target === event.currentTarget || event.target === (event.shiftKey ? first : last)) {

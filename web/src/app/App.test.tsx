@@ -476,20 +476,15 @@ describe('Web client interactions', () => {
       }
     });
     render(<App />);
-    const empty = await screen.findByRole('button', { name: 'Context estimate: 0 / 4,000 tokens (0%)' });
-    expect(empty.getAttribute('data-wave')).toBe('still');
+    await screen.findByRole('button', { name: 'Context estimate: 0 / 4,000 tokens (0%)' });
     fireEvent.click(screen.getByTestId('session-s-1'));
-    const dial = await screen.findByRole('button', { name: 'Context estimate: 2,400 / 4,000 tokens (60%)' });
-    expect(dial.getAttribute('data-wave')).toBe('moving');
-    fireEvent.click(dial);
-    expect(dial.parentElement?.querySelector('.context-detail')?.textContent).toContain('2,400 / 4,000 tokens (60%)');
+    await screen.findByRole('button', { name: 'Context estimate: 2,400 / 4,000 tokens (60%)' });
 
     fireEvent.click(screen.getByTestId('session-s-9'));
     const loading = await screen.findByRole('button', { name: /Context estimate: Loading estimate/ });
     expect(loading.textContent).toBe('60%');
     await act(async () => releaseEstimate());
-    const nine = await screen.findByRole('button', { name: 'Context estimate: 360 / 4,000 tokens (9%)' });
-    expect(nine.getAttribute('data-wave')).toBe('moving');
+    await screen.findByRole('button', { name: 'Context estimate: 360 / 4,000 tokens (9%)' });
 
     vi.spyOn(api, 'createSession').mockResolvedValue({ session_id: null, title: 'New chat' });
     fireEvent.click(screen.getByRole('button', { name: /^New chat/ }));
@@ -1191,11 +1186,11 @@ describe('Slash commands and shortcuts', () => {
     send('/inferences');
     const dialog = within(await screen.findByRole('dialog', { name: 'Documents' }));
     const list = within(await dialog.findByRole('group', { name: 'Inferences' }));
-    expect(list.getAllByRole('button')).toHaveLength(24);
+    expect(list.getAllByRole('article')).toHaveLength(24);
     fireEvent.click(dialog.getByRole('button', { name: 'Deprecated' }));
-    await waitFor(() => expect(list.getAllByRole('button')).toHaveLength(2));
+    await waitFor(() => expect(list.getAllByRole('article')).toHaveLength(2));
     fireEvent.change(dialog.getByRole('searchbox', { name: 'Search inferences' }), { target: { value: 'INF-25' } });
-    await waitFor(() => expect(list.getAllByRole('button')).toHaveLength(1));
+    await waitFor(() => expect(list.getAllByRole('article')).toHaveLength(1));
     fireEvent.change(dialog.getByRole('searchbox', { name: 'Search inferences' }), { target: { value: 'missing' } });
     expect(await dialog.findByText('No matches.')).toBeTruthy();
   });
@@ -1247,20 +1242,24 @@ describe('Slash commands and shortcuts', () => {
     send('/pending');
     const dialog = within(await screen.findByRole('dialog', { name: 'Inbox' }));
     const list = within(dialog.getByRole('group', { name: 'Candidates' }));
-    fireEvent.click(list.getByRole('button', { name: /First candidate/ }));
+    // 单列卡片直接展示完整正文；来源默认折叠，展开前不请求。
+    const cards = list.getAllByRole('article');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector('.pending-text')?.textContent).toBe('First candidate\nSecond line');
     expect(evidence).not.toHaveBeenCalled();
-    fireEvent.click(dialog.getByText('View evidence'));
+    fireEvent.click(within(list.getAllByRole('article')[0]).getByRole('button', { name: 'View source' }));
     expect(await dialog.findByText('Exact source wording.')).toBeTruthy();
-    fireEvent.click(dialog.getByRole('button', { name: 'Edit' }));
+    // 点击正文进入原地编辑，保存走向下二次确认。
+    fireEvent.click(within(list.getAllByRole('article')[0]).getByRole('button', { name: 'Edit' }));
     const editor = dialog.getByRole('textbox', { name: 'Edit candidate' }) as HTMLTextAreaElement;
     fireEvent.change(editor, { target: { value: 'Revised preference\nWith a note' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Save and approve' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
     expect((await dialog.findByRole('alert')).textContent).toBe('Write failed');
     fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => expect(list.getAllByRole('button')).toHaveLength(1));
+    await waitFor(() => expect(list.getAllByRole('article')).toHaveLength(1));
     expect(requests[2]).toMatchObject({ line: '/pending edit p-1', confirmed: true, pending_text: 'Revised preference\nWith a note' });
-    fireEvent.click(list.getByRole('button', { name: /Another candidate/ }));
+    // 剩下的一条直接拒绝：拒绝走向下二次确认。
     fireEvent.click(dialog.getByRole('button', { name: 'Reject' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
     expect(await dialog.findByText('No pending candidates')).toBeTruthy();
@@ -1280,7 +1279,7 @@ describe('Slash commands and shortcuts', () => {
     send('/inferences');
     const surface = await screen.findByRole('dialog', { name: 'Documents' });
     const dialog = within(surface);
-    await dialog.findByRole('button', { name: /Original draft/ });
+    await dialog.findByText('Original draft.');
     fireEvent.keyDown(surface, { key: 'ArrowDown' });
     fireEvent.keyDown(document.activeElement!, { key: 'e' });
     const input = dialog.getByRole('textbox', { name: 'Edit inference' }) as HTMLTextAreaElement;
@@ -1436,18 +1435,21 @@ describe('Slash commands and shortcuts', () => {
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Read documents' }));
     const dialog = await screen.findByRole('dialog', { name: 'Documents' });
-    fireEvent.change(await within(dialog).findByRole('searchbox'), { target: { value: 'seed' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: /Seed notes/ }));
+    // 主题卡片默认折叠，展开后按主题懒加载；收起再展开沿用已加载内容，不重复请求。
+    const toggle = await within(dialog).findByRole('button', { name: /Seed notes/ });
+    fireEvent.click(toggle);
     await within(dialog).findByText('Sow after frost.');
-    expect(calls).toContain('GET /api/memories?topic=garden%2Fseed-notes&q=&after=');
-    fireEvent.click(within(dialog).getByRole('button', { name: /back|all topics/i }));
-    expect(within(dialog).getByRole<HTMLInputElement>('searchbox').value).toBe('seed');
+    expect(calls).toContain('GET /api/memories?topic=garden%2Fseed-notes&q=&after=&limit=25');
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(within(dialog).getByText('Sow after frost.')).toBeTruthy();
+    expect(calls.filter(entry => entry.startsWith('GET /api/memories?topic='))).toHaveLength(1);
 
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Profile' }));
     await within(dialog).findByRole('heading', { name: 'Published profile' });
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Inferences' }));
-    fireEvent.click(await within(dialog).findByRole('button', { name: /Original inference/ }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    // 单列卡片直接展示正文，点击正文原地编辑。
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Edit inference' }), { target: { value: 'Corrected inference.' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save correction' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
@@ -1754,72 +1756,22 @@ describe('Session archive', () => {
     expect(await screen.findByRole('dialog', { name: 'Inbox' })).toBeTruthy();
   });
 
-  it('skips Android transient toolbar overshoot frame on keyboard open and falls back for iOS', async () => {
-    installFetch();
-    const listeners = new Map<string, Set<() => void>>();
-    const viewport = {
-      width: 390, height: 651, offsetTop: 0, scale: 1,
-      addEventListener(type: string, fn: () => void) { (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(fn); },
-      removeEventListener(type: string, fn: () => void) { listeners.get(type)?.delete(fn); },
-    };
-    const original = window.visualViewport;
-    const originalInnerHeight = window.innerHeight;
-    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 651 });
-    try {
-      const { unmount } = render(<App />);
-      await ready();
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 333 });
-      viewport.height = 334;
-      listeners.get('resize')?.forEach(fn => fn());
-      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('651px');
-
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 385 });
-      viewport.height = 386;
-      listeners.get('resize')?.forEach(fn => fn());
-      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('');
-
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
-      viewport.height = 844;
-      listeners.get('resize')?.forEach(fn => fn());
-      viewport.height = 510;
-      viewport.offsetTop = 212;
-      listeners.get('resize')?.forEach(fn => fn());
-      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('510px');
-
-      unmount();
-      expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('');
-    } finally {
-      Object.defineProperty(window, 'visualViewport', { configurable: true, value: original });
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
-    }
-  });
 });
 
 describe('Background task alert pill', () => {
-  it('surfaces paused Dream as an attention badge even while maintenance is running', async () => {
+  it.each([
+    { name: 'paused Dream', health: { dream_state: 'paused', maintenance_state: 'running' }, label: 'Dream paused', runningExcluded: true },
+    { name: 'failed distillation', health: { distillation_state: 'failed' }, label: 'Distillation attention', runningExcluded: false },
+  ])('surfaces $name as an attention badge', async ({ health, label, runningExcluded }) => {
     installFetch({
-      '/api/health': () => json({ ...HEALTH, dream_state: 'paused', maintenance_state: 'running' }),
+      '/api/health': () => json({ ...HEALTH, ...health }),
     });
     render(<App />);
     await ready();
     const pill = screen.getByTestId('bg-job-pill');
     await waitFor(() => expect(pill.className).toContain('is-attention'));
-    expect(pill.className).not.toContain('is-running');
-    expect(pill.getAttribute('aria-label')).toBe('Dream paused');
-    expect(pill.querySelector('.bg-job-dot.bg-job-alert')?.textContent).toBe('!');
-  });
-
-  it('surfaces failed distillation as an attention badge', async () => {
-    installFetch({
-      '/api/health': () => json({ ...HEALTH, distillation_state: 'failed' }),
-    });
-    render(<App />);
-    await ready();
-    const pill = screen.getByTestId('bg-job-pill');
-    await waitFor(() => expect(pill.className).toContain('is-attention'));
-    expect(pill.getAttribute('aria-label')).toBe('Distillation attention');
-    expect(pill.querySelector('.bg-job-dot.bg-job-alert')?.textContent).toBe('!');
+    if (runningExcluded) expect(pill.className).not.toContain('is-running');
+    expect(pill.getAttribute('aria-label')).toBe(label);
   });
 
   it('shows the session memory pill next to the chat title and opens the right-side drawer', async () => {

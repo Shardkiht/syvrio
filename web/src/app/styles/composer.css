@@ -1,6 +1,9 @@
 /* 输入框、附件、队列与上下文用量。 */
 /* 输入框 */
 
+:root { --orb-rim-highlight: rgb(255 255 255 / .24); }
+:root[data-theme="dark"] { --orb-rim-highlight: rgb(255 255 255 / .12); }
+
 .composer {
   pointer-events: none;
   flex: 0 0 auto;
@@ -848,7 +851,7 @@
   inset: 6.25%;
   border-radius: inherit;
   background: radial-gradient(circle at 30% 25%,
-    transparent 60%, rgb(255 255 255 / .24) 81%, transparent 96%);
+    transparent 60%, var(--orb-rim-highlight) 81%, transparent 96%);
 }
 
 .context-ring {
@@ -889,16 +892,14 @@
 }
 
 @keyframes context-squeeze {
-  40% { transform: scale(.87, .94); }
-  75% { transform: scale(1.03, 1); }
+  40% { scale: .87 .94; }
+  75% { scale: 1.03 1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .context-dial[data-wave="moving"] .context-water {
     animation: context-wave 4s linear infinite;
   }
-  .context-orb { transition: scale 80ms ease-out; }
-  .context-dial:active .context-orb { scale: .92; }
   .context-meter[data-compaction="running"] .context-orb { animation: context-squeeze 460ms ease-out; }
   .context-meter[data-compaction="running"] .context-dial[data-wave="moving"] .context-water {
     animation-duration: 1.8s;

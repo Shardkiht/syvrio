@@ -1,12 +1,15 @@
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { usePageHidden } from '../../shared/usePageHidden';
 import { formatLocalTimestamp } from '../../shared/time';
 import type { MaintenanceDecision, MaintenanceJob, MaintenancePage, MaintenanceSuggestion } from '../../types';
 import { CommandDialog } from './CommandUI';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
+import { DateInput } from '../../shared/DateInput';
+import { CheckIcon } from '../../shared/Icons';
+import { hasTextSelection } from '../../shared/selection';
 import { PanelCloseButton } from '../../shared/PanelButtons';
 import './maintenance.css';
 
@@ -69,8 +72,21 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
   const [decision, setDecision] = useState<MaintenanceDecision | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const endId = useId();
+  const startId = useId();
   const chosen = item.facts.find(fact => fact.id === selected);
   const previous = item.facts.find(fact => fact.id !== selected);
+  function choose(id: string) {
+    if (busy) return;
+    setDecision(null);
+    select(id);
+  }
+  function switchMode(next: 'deprecate' | 'transition') {
+    if (busy || next === mode) return;
+    setDecision(null);
+    setMode(next);
+    select('');
+  }
   async function confirm() {
     if (!decision || busy) return;
     setBusy(true);
@@ -87,31 +103,55 @@ function Suggestion({ item, onResolved }: { item: MaintenanceSuggestion; onResol
   return <article className="maintenance-card">
     <h3>{item.kind === 'duplicate' ? t('Possible duplicate') : t('Possible conflict')}</h3>
     <p>{item.reason}</p>
-    {item.facts.map((fact, index) => <section className="source-fact" key={fact.id}>
-      <small>{t('Fact {index}', { index: index + 1 })} · {fact.topic} · {formatLocalTimestamp(fact.recorded_at)}</small>
-      <p>{fact.text}</p>
-      {Object.entries(fact.context).filter(([k]) => ['event_time','valid_from','valid_to','location'].includes(k))
-        .map(([k,v]) => <small key={k}>{k.replaceAll('_', ' ')} · {String(v)} </small>)}
-      <details><summary>{t('Original source')}</summary>
-        <small>{fact.session_id ? `${fact.session_id} / ${fact.message_id}` : t('No session source recorded.')}</small>
-        {fact.source_archived && <small> · {t('Archived')}</small>}
-        {fact.source_at && <small> · {formatLocalTimestamp(fact.source_at)}</small>}
-        {fact.source != null ? <blockquote>{fact.source}</blockquote> : fact.session_id && <p>{t('Source unavailable.')}</p>}
-      </details>
-    </section>)}
+    {item.kind === 'conflict' && (
+      <div className="maintenance-modes" role="group" aria-label={t('Resolution')}>
+        <button type="button" aria-pressed={mode === 'deprecate'} disabled={busy}
+          onClick={() => switchMode('deprecate')}>{t('One fact was incorrect')}</button>
+        <button type="button" aria-pressed={mode === 'transition'} disabled={busy}
+          onClick={() => switchMode('transition')}>{t('The situation changed')}</button>
+      </div>
+    )}
+    <p className="maintenance-hint">{mode === 'transition' ? t('Click the newer fact') : t('Click the fact to keep')}</p>
+    <div className="maintenance-facts">
+      {item.facts.map((fact, index) => <div key={fact.id}
+        className={`source-fact maintenance-fact${selected === fact.id ? ' is-selected' : ''}`}
+        onClick={(event) => {
+          // 展开原始来源与拖选复制文本都不算选择。
+          if (event.target instanceof HTMLElement && event.target.closest('details')) return;
+          if (hasTextSelection()) return;
+          choose(fact.id);
+        }}>
+        <button type="button" className="maintenance-fact-select" aria-pressed={selected === fact.id} disabled={busy}
+          onClick={() => choose(fact.id)}>
+          <span className="maintenance-fact-head">
+            <small>{t('Fact {index}', { index: index + 1 })} · {fact.topic} · {formatLocalTimestamp(fact.recorded_at)}</small>
+            {selected === fact.id && <CheckIcon size={14} className="maintenance-fact-check" />}
+          </span>
+          <span className="maintenance-fact-text">{fact.text}</span>
+          {Object.entries(fact.context).filter(([k]) => ['event_time','valid_from','valid_to','location'].includes(k))
+            .map(([k,v]) => <small key={k} className="maintenance-fact-context">{k.replaceAll('_', ' ')} · {String(v)}</small>)}
+        </button>
+        <details><summary>{t('Original source')}</summary>
+          <small>{fact.session_id ? `${fact.session_id} / ${fact.message_id}` : t('No session source recorded.')}</small>
+          {fact.source_archived && <small> · {t('Archived')}</small>}
+          {fact.source_at && <small> · {formatLocalTimestamp(fact.source_at)}</small>}
+          {fact.source != null ? <blockquote>{fact.source}</blockquote> : fact.session_id && <p>{t('Source unavailable.')}</p>}
+        </details>
+      </div>)}
+    </div>
     {error && <p role="alert">{error}</p>}
-    {item.kind === 'conflict' && <label>{t('Resolution')} <select value={mode} disabled={busy}
-      onChange={e => { setDecision(null); setMode(e.target.value as typeof mode); select(''); }}>
-      <option value="deprecate">{t('One fact was incorrect')}</option>
-      <option value="transition">{t('The situation changed')}</option></select></label>}
-    <label>{mode === 'transition' ? t('Later fact') : t('Fact to keep')} <select value={selected} disabled={busy}
-      onChange={e => { setDecision(null); select(e.target.value); }}>
-      <option value="">{t('Choose a fact')}</option>{item.facts.map((f,i) => <option key={f.id} value={f.id}>{t('Fact {index}', { index: i + 1 })}</option>)}
-    </select></label>
-    {mode === 'transition' && <><label>{t('Previous fact valid through')} <input value={end} disabled={busy} placeholder={t('YYYY, YYYY-MM or YYYY-MM-DD')}
-      onChange={e => { setDecision(null); setEnd(e.target.value); }} /></label>
-      <label>{t('Later fact valid from')} <input value={start} disabled={busy} placeholder={t('YYYY, YYYY-MM or YYYY-MM-DD')}
-        onChange={e => { setDecision(null); setStart(e.target.value); }} /></label></>}
+    {mode === 'transition' && <div className="maintenance-dates">
+      <div className="maintenance-date-field">
+        <label htmlFor={endId}>{t('Previous fact valid through')}</label>
+        <DateInput id={endId} value={end} placeholder={t('YYYY, YYYY-MM or YYYY-MM-DD')} disabled={busy}
+          allowPartialMonth onChange={next => { setDecision(null); setEnd(next); }} />
+      </div>
+      <div className="maintenance-date-field">
+        <label htmlFor={startId}>{t('Later fact valid from')}</label>
+        <DateInput id={startId} value={start} placeholder={t('YYYY, YYYY-MM or YYYY-MM-DD')} disabled={busy}
+          allowPartialMonth onChange={next => { setDecision(null); setStart(next); }} />
+      </div>
+    </div>}
     <div className="maintenance-card-actions">
       <span className="confirm-anchor">
         <button type="button" disabled={busy || !chosen || (mode === 'transition' && (!end.trim() || !start.trim()))}

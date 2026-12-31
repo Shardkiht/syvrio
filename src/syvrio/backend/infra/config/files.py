@@ -59,6 +59,8 @@ DYNAMIC_DEFAULTS: dict[str, dict] = {
     "web_share": {
         "domain": "",
         "github_user_id": "",
+        "auto_route": False,
+        "preferred_route": "",
     },
 }
 DYNAMIC_KEYS = frozenset(DYNAMIC_DEFAULTS)

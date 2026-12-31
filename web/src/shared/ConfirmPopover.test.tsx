@@ -46,7 +46,6 @@ describe('ConfirmPopover', () => {
     vi.stubGlobal('innerHeight', 768);
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this.classList.contains('confirm-anchor')) return rect(900, 740, 100, 30);
-      if (this.classList.contains('confirm-popover')) return rect(0, 0, 300, 120);
       return rect(0, 0, 0, 0);
     });
     render(
@@ -59,10 +58,12 @@ describe('ConfirmPopover', () => {
     );
     const dialog = screen.getByRole('alertdialog', { name: 'Bottom placed' });
     expect(dialog.getAttribute('data-placement')).toBe('bottom');
-    // top: min(770 + 8, max(8, 768 - 120 - 8)) = 640，始终在触发按钮下方或视口内，不回翻到按钮上方。
-    expect(dialog.style.top).toBe('640px');
-    // left: min(max(12, 1000 - 300 = 700), max(12, 1024 - 300 - 12 = 712)) = 700。
-    expect(dialog.style.left).toBe('700px');
+    // 始终从按钮下方开始：anchor.bottom(770) + 8 = 778，不回翻到按钮上方。
+    expect(dialog.style.top).toBe('778px');
+    // 下方空间不足时用 maxHeight 限制高度并内部滚动，至少保留 120px。
+    expect(dialog.style.maxHeight).toBe('120px');
+    // left: anchor.right(1000) - fallbackWidth(260) = 740，仍在视口右边界内。
+    expect(dialog.style.left).toBe('740px');
   });
 
   it('clamps a start-aligned popover to the viewport margin', () => {
@@ -70,7 +71,6 @@ describe('ConfirmPopover', () => {
     vi.stubGlobal('innerHeight', 768);
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this.classList.contains('confirm-anchor')) return rect(1000, 100, 40, 30);
-      if (this.classList.contains('confirm-popover')) return rect(0, 0, 300, 100);
       return rect(0, 0, 0, 0);
     });
     render(
@@ -83,7 +83,35 @@ describe('ConfirmPopover', () => {
     );
     const dialog = screen.getByRole('alertdialog', { name: 'Start placed' });
     expect(dialog.style.top).toBe('138px');
-    expect(dialog.style.left).toBe('712px');
+    // left 被夹取到 1024 - 260 - 12 = 752。
+    expect(dialog.style.left).toBe('752px');
+    expect(dialog.style.maxHeight).toBe('618px');
+  });
+
+  it('measures layout offsetWidth instead of the scaled entrance bounding rect', () => {
+    vi.stubGlobal('innerWidth', 1024);
+    vi.stubGlobal('innerHeight', 768);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('confirm-anchor')) return rect(900, 700, 100, 30);
+      // 模拟入场 scale(.96) 时被缩小的视觉矩形。
+      if (this.classList.contains('confirm-popover')) return rect(0, 0, 240, 120);
+      return rect(0, 0, 0, 0);
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('confirm-popover') ? 260 : 0;
+    });
+    render(
+      <span className="confirm-anchor">
+        <button type="button">Trigger</button>
+        <ConfirmPopover open onDismiss={() => {}} align="end" ariaLabel="Layout width">
+          <p>Confirm?</p>
+        </ConfirmPopover>
+      </span>,
+    );
+    const dialog = screen.getByRole('alertdialog', { name: 'Layout width' });
+    expect(dialog.style.top).toBe('738px');
+    // 按 offsetWidth(260) 计算：1000 - 260 = 740；若误用缩放后宽度 240 会得到 752。
+    expect(dialog.style.left).toBe('740px');
   });
 
   it('dismisses on outside pointerdown but not on clicks inside the anchor', () => {
