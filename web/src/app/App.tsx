@@ -689,8 +689,8 @@ export default function App() {
               <MessageList sendRevision={sendRevision} messages={chat.messages} sessionId={chat.sessionId} selectionVersion={selectionVersion} cachedSelection={cachedSelection} onToggle={toggle} loading={loadingHistory}
                 compaction={preview ? null : compaction}
                 outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
-                undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={checkingSelection ? undefined : actOnLastMessage} onEdit={openMessageEditor}
-                onRetry={checkingSelection ? undefined : retryLastTurn}
+                undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={actOnLastMessage} onEdit={openMessageEditor}
+                onRetry={retryLastTurn}
                 inlineEditor={messageEdit?.mode === 'compose' ? { messageId: messageEdit.messageId, content: editor } : undefined} locate={locate} />
             </ErrorBoundary>
             {messageEdit?.mode !== 'compose' && editor}

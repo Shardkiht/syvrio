@@ -391,7 +391,7 @@
   padding-bottom: calc(var(--message-bottom-gap) + var(--composer-radius));
 }
 @media (prefers-reduced-motion: no-preference) {
-  .main:not(.is-empty) .messages {
+  .main:not(.is-empty) .messages:has(+ .jump-to-bottom + .composer > :is(.web-send-queue, .surface-frame, .attachment-list, .progress)) {
     transition:
       margin-bottom var(--queue-motion-duration) var(--queue-motion-ease),
       padding-bottom var(--queue-motion-duration) var(--queue-motion-ease);

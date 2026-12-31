@@ -223,13 +223,13 @@ button.fold-summary:hover {
     transform: translateX(-120%);
     animation: fold-shimmer 1.8s ease-in-out infinite;
   }
-  .fold-panel {
+  .fold-panel[data-animate-open="true"] {
     animation: fold-panel-in var(--fold-open-motion) both;
   }
   .surface-frame[data-closing] > .fold-panel {
     animation: fold-panel-out var(--fold-close-motion) both;
   }
-  .fold-body {
+  .fold-panel[data-animate-open="true"] .fold-body {
     animation: fold-body-in var(--fold-open-motion) both;
   }
   .surface-frame[data-closing] > .fold-panel .fold-body {
