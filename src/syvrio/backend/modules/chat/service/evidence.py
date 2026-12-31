@@ -4,12 +4,56 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 
 from syvrio.backend.infra.base.errors import SyvrioError
 from syvrio.backend.modules.chat.models import ReviewedEvidence
-from syvrio.backend.modules.memory import MemoryService, pending_view
+from syvrio.backend.modules.memory import MemoryService, PendingItem, pending_view
 from syvrio.backend.modules.sessions import Session
+
+MAX_REVIEW_PENDING = 10
+_ASCII_TOKEN_RE = re.compile(r"[a-z0-9_]{2,}")
+_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
+
+
+def _review_tokens(text: str) -> set[str]:
+    lowered = text.lower()
+    tokens = set(_ASCII_TOKEN_RE.findall(lowered))
+    for run in _CJK_RUN_RE.findall(lowered):
+        if len(run) == 1:
+            tokens.add(run)
+        else:
+            for idx in range(len(run) - 1):
+                tokens.add(run[idx : idx + 2])
+    return tokens
+
+
+def _select_review_pending(
+    items: list[PendingItem],
+    queries: tuple[str, ...],
+    topics: set[str],
+    *,
+    limit: int = MAX_REVIEW_PENDING,
+) -> list[PendingItem]:
+    if len(items) <= limit:
+        return items
+    query_text = " ".join(q for q in queries if q)
+    query_tokens = _review_tokens(query_text)
+    normalized_topics = {topic.strip().lower() for topic in topics if topic and topic.strip()}
+    lowered_query = query_text.lower()
+
+    def rank(item: PendingItem) -> tuple[int, str, str]:
+        topic = item.topic.strip().lower()
+        score = 0
+        if topic and (topic in normalized_topics or topic in lowered_query):
+            score += 4
+        if query_tokens:
+            item_tokens = _review_tokens(f"{item.topic} {item.text} {item.question}")
+            score += len(query_tokens & item_tokens)
+        return (score, item.created_at or "", item.id)
+
+    return sorted(items, key=rank, reverse=True)[:limit]
 
 
 def emotion_sources(session: Session, message_id: str) -> list[str]:
@@ -209,7 +253,18 @@ class RecallContext:
                     "results": [entry.model_dump(exclude_none=True) for entry in by_id.values()],
                 }
                 if include_pending:
-                    result["pending"] = [pending_view(item) for item in service.pending()]
+                    all_pending = service.pending()
+                    recalled_topics = {
+                        entry.topic for entry in by_id.values() if getattr(entry, "topic", None)
+                    }
+                    selected_pending = _select_review_pending(
+                        all_pending,
+                        (primary, *additional_queries),
+                        recalled_topics,
+                    )
+                    result["pending"] = [pending_view(item) for item in selected_pending]
+                    if len(all_pending) > len(selected_pending):
+                        result["pending_total"] = len(all_pending)
                     result["existing_topics"] = service.topic_catalog()
                 return version, result
         raise ProposalError("The facts changed during recall. Request fresh evidence.")

@@ -13,6 +13,7 @@ type Options = {
   refreshSessions: () => Promise<void>;
   setCompaction: Dispatch<SetStateAction<CompactionPhase | null>>;
   setOnline: (online: boolean) => void;
+  onContextRefresh?: () => void;
   onMessageInserted?: (sessionId: string | null, text: string) => string | undefined;
   onCancelledSettled?: (sessionId: string) => Promise<{ reloaded: boolean; queueSynced: boolean }>;
 };
@@ -20,7 +21,7 @@ type Options = {
 const terminal = new Set(['done', 'cancelled', 'failed']);
 
 export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloadHistory, invalidateHistoryRefresh,
-  refreshSessions, setCompaction, setOnline, onMessageInserted, onCancelledSettled }: Options) {
+  refreshSessions, setCompaction, setOnline, onContextRefresh, onMessageInserted, onCancelledSettled }: Options) {
   const stream = useRef<{ controller: AbortController; turnId: number; settled: Promise<void> } | null>(null);
   // 只保留从提交到回执处理完毕的窗口。断流或切换会话都不代表生成结束。
   const deliveries = useRef(new Map<string, boolean>());
@@ -76,6 +77,9 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         const phase = event.text;
         if (phase === 'running' || phase === 'done' || phase === 'failed') setCompaction(phase);
         return;
+      }
+      if (event.type === 'tool_end') {
+        onContextRefresh?.();
       }
       if (event.type === 'failed' || event.type === 'cancelled') {
         setCompaction(value => value === 'running' ? 'failed' : value);
