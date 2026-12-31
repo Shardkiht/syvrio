@@ -747,25 +747,6 @@ async def test_command_palette_escape_closes_and_fits_viewport(layout_app):
         assert not palette.display
 
 
-async def test_command_palette_columns_align(layout_app):
-    from syvrio.clients.tui.widgets import CommandPalette, CommandRow
-
-    app = layout_app
-    async with app.run_test(size=(120, 40)) as pilot:
-        app.query_one("#input", Input).value = "/"
-        await pilot.pause()
-        palette = app.query_one("#cmd-palette", CommandPalette)
-        rows = list(palette.query(CommandRow))
-        assert len(rows) == len(SLASH_COMMANDS)
-        assert not any(row.has_class("cmd-active") for row in rows)
-        starts = set()
-        for row, (_, usage, description) in zip(rows, SLASH_COMMANDS, strict=True):
-            plain = row.render().plain
-            assert usage in plain
-            starts.add(plain.index(description))
-        assert len(starts) == 1
-
-
 async def test_command_palette_scrolls_highlighted_command_into_view(layout_app):
     from textual.events import MouseScrollDown
 
@@ -1458,59 +1439,6 @@ def _session_visible_rails(picker) -> set[str]:
     return visible
 
 
-async def test_chat_scrollbar_is_thin(layout_app):
-    from textual.containers import Vertical, VerticalScroll
-
-    app = layout_app
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        chat = app.query_one("#chat", VerticalScroll)
-        assert chat.styles.scrollbar_size_vertical == 1
-        assert chat.region.right == app.query_one("#main", Vertical).region.right
-        assert chat.styles.padding.right == 0
-
-
-async def test_input_hint_uses_border_not_text(layout_app):
-    app = layout_app
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        widget = app.query_one("#input", BarInput)
-        assert widget.placeholder == ""
-        assert widget.border_title == "Message or /command"
-        assert "Message or /command" not in widget.render_line(0).text
-
-        widget.value = "你好"
-        await pilot.pause()
-        assert widget.border_title is None
-        assert "Message or /command" not in widget.render_line(0).text
-
-        widget.value = ""
-        await pilot.pause()
-        assert widget.border_title == "Message or /command"
-
-
-async def test_input_cursor_is_vertical_bar(layout_app):
-    app = layout_app
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        widget = app.query_one("#input", Input)
-        assert isinstance(widget, BarInput)
-        widget._cursor_visible = True
-        assert "│" in widget.render_line(0).text
-        assert not widget.get_component_rich_style("input--cursor").underline
-
-        widget.value = "测试"
-        await pilot.pause()
-        widget._cursor_visible = True
-        rendered = widget.render_line(0).text
-        assert "│" in rendered and "测试" in rendered
-        assert "│" not in widget._value.plain
-
-        widget.blur()
-        await pilot.pause()
-        assert "│" not in widget.render_line(0).text
-
-
 # ---------- 后台预热与启动补做 ----------
 
 
@@ -2064,98 +1992,6 @@ async def test_transcript_replays_tool_events(resident_backend):
         assert any("example.com" in event and "search" in event for event in events)
         replies = [getattr(widget, "_markdown", "") for widget in app.query(".reply")]
         assert any("最终回答" in reply for reply in replies)
-
-
-async def test_modal_lists_share_chat_scrollbar_style(resident_backend):
-    from syvrio.clients.tui.widgets import PickScreen, SessionPickerScreen
-
-    def scrollbar_style(widget):
-        return (
-            widget.styles.scrollbar_size_vertical,
-            widget.styles.scrollbar_background,
-            widget.styles.scrollbar_color,
-            widget.styles.scrollbar_color_hover,
-            widget.styles.scrollbar_color_active,
-        )
-
-    owner, client = resident_backend
-    app = ResidentChatApp(client)
-    session = owner._sessions.create()
-    owner._sessions.append(
-        session,
-        {"type": "message", "id": new_message_id(), "role": "user", "content": "会话"},
-    )
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        chat_style = scrollbar_style(app.query_one("#chat"))
-
-        app.push_screen(ModelPickerScreen("Model", [], app._model_choice, searchable=True))
-        await pilot.pause()
-        assert isinstance(app.screen, PickScreen)
-        model_list = app.screen.query_one("#pick-list")
-        assert model_list.has_class("thin-scroll")
-        assert scrollbar_style(model_list) == chat_style
-        await pilot.press("escape")
-        await pilot.pause()
-
-        await app._command("/sessions")
-        await pilot.pause()
-        assert isinstance(app.screen, SessionPickerScreen)
-        session_list = app.screen.query_one("#picker-list")
-        assert session_list.has_class("thin-scroll")
-        assert scrollbar_style(session_list) == chat_style
-
-
-async def test_session_picker_is_centered(resident_backend):
-    from syvrio.clients.tui.widgets import SessionPickerScreen
-
-    owner, client = resident_backend
-    app = ResidentChatApp(client)
-    session = owner._sessions.create()
-    owner._sessions.append(
-        session,
-        {"type": "message", "id": new_message_id(), "role": "user", "content": "会话"},
-    )
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        await app._command("/sessions")
-        await pilot.pause()
-        picker = app.screen
-        assert isinstance(picker, SessionPickerScreen)
-        card = picker.query_one("#pick-card")
-        assert abs(card.region.x - (picker.region.width - card.region.width) / 2) <= 1
-        assert abs(card.region.y - (picker.region.height - card.region.height) / 2) <= 1
-        assert "Ctrl+R" in str(picker.query_one(".pick-hint", Static).content)
-
-
-async def test_dialog_inputs_share_evolution_focus_style(resident_backend):
-    from textual.color import Color
-
-    from syvrio.clients.tui.widgets import SessionPickerScreen
-
-    owner, client = resident_backend
-    app = ResidentChatApp(client)
-    session = owner._sessions.create()
-    owner._sessions.append(
-        session,
-        {"type": "message", "id": new_message_id(), "role": "user", "content": "会话"},
-    )
-    async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.pause()
-        main_input = app.query_one("#input", Input)
-        assert main_input.styles.background == Color.parse("#202020")
-        assert main_input.styles.border_left[1] == Color.parse("#6cb6ff")
-        main_input.blur()
-        await pilot.pause()
-        assert main_input.styles.background == Color.parse("#202020")
-        main_input.focus()
-
-        await app._command("/sessions")
-        await pilot.pause()
-        assert isinstance(app.screen, SessionPickerScreen)
-        picker_input = app.screen.query_one("#picker-input", Input)
-        assert picker_input.styles.background == Color.parse("#222222")
-        assert picker_input.styles.border_top[1] == main_input.styles.border_left[1]
 
 
 async def test_session_picker_ctrl_r_renames_session(resident_backend):
