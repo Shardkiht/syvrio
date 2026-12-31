@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ from syvrio.backend.entries.http.http import guard_hosts
 
 from .assets import WebAssets
 from .http import gateway_error, web_hosts
+from .ngrok_route import GatewayActivity
 
 # 故意不透传 accept-encoding：httpx 会自动解压并改写 content-encoding，与上游响应头冲突。
 # 压缩统一在网关出口由 GZipMiddleware 完成，它默认排除 text/event-stream，不会缓冲 SSE。
@@ -61,94 +63,203 @@ def create_gateway(
     gateway = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
     gateway.add_middleware(GZipMiddleware, compresslevel=6)
     guard_hosts(gateway, host, web_hosts(domains))
+    gateway.state.activity = GatewayActivity()
+    gateway.state.route_controller = None
 
     @gateway.api_route(
         "/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
     )
     async def forward(request: Request, path: str):
         nonlocal upstream, token
-        if path.startswith("api/resident"):
-            return gateway_error("not_found", "Not found.", 404)
-        if path != "api" and not path.startswith("api/") and path not in _API_DOCS:
-            if request.method in {"GET", "HEAD"}:
-                return assets.serve(path, request.headers)
-            return gateway_error("http_error", "Method Not Allowed", 405)
-        route = request.scope["raw_path"]
-        query = request.scope.get("query_string", b"")
-        url = upstream.copy_with(raw_path=route + (b"?" + query if query else b""))
-        headers = {
-            key: value for key, value in request.headers.items() if key.lower() in _REQUEST_HEADERS
-        }
-        # 软件更新接口仅接受来自回环网关的授权，包括经 GitHub 验证的分享入口。
-        # 不转发浏览器令牌。
-        admin = path == "api/update" and host in {"localhost", "127.0.0.1", "::1"}
-        if admin and token:
-            headers["X-Syvrio-Token"] = token
-        client = request.app.state.client
-        outgoing = client.build_request(
-            request.method, url, headers=headers, content=request.stream()
-        )
+        activity = getattr(request.app.state, "activity", None)
+        if not isinstance(activity, GatewayActivity):
+            activity = GatewayActivity()
+            request.app.state.activity = activity
+        controller = getattr(request.app.state, "route_controller", None)
+        activity.enter(request.method, path)
+        release_deferred = False
+
+        def release_request() -> None:
+            # 控制类请求触发的热切/快照不应把自己算作阻塞排空的在途请求。
+            nonlocal release_deferred
+            if not release_deferred:
+                release_deferred = True
+                activity.leave(is_stream=False)
+
         try:
-            response = await client.send(outgoing, stream=True)
-        except httpx.ConnectError:
-            # 常驻服务重启后临时端口可能变更，只重放可安全重复的请求。
-            endpoint = await asyncio.to_thread(locate) if locate else None
-            if endpoint:
-                upstream = httpx.URL(endpoint[0])
-                token = endpoint[1]
-                if admin:
-                    headers["X-Syvrio-Token"] = token
-            if not endpoint or request.method not in {"GET", "HEAD"}:
-                return gateway_error(
-                    "backend_unavailable",
-                    "The resident backend is unavailable.",
-                    503,
-                )
-            retry = client.build_request(
-                request.method, upstream.copy_with(raw_path=url.raw_path), headers=headers
+            if path.startswith("api/resident"):
+                return gateway_error("not_found", "Not found.", 404)
+            if path != "api" and not path.startswith("api/") and path not in _API_DOCS:
+                if request.method in {"GET", "HEAD"}:
+                    return assets.serve(path, request.headers)
+                return gateway_error("http_error", "Method Not Allowed", 405)
+            route = request.scope["raw_path"]
+            query = request.scope.get("query_string", b"")
+            url = upstream.copy_with(raw_path=route + (b"?" + query if query else b""))
+            headers = {
+                key: value
+                for key, value in request.headers.items()
+                if key.lower() in _REQUEST_HEADERS
+            }
+            # 软件更新接口仅接受来自回环网关的授权，包括经 GitHub 验证的分享入口。
+            # 不转发浏览器令牌。
+            admin = path == "api/update" and host in {"localhost", "127.0.0.1", "::1"}
+            if admin and token:
+                headers["X-Syvrio-Token"] = token
+            probe_settings = (
+                controller is not None
+                and path == "api/settings/remote/probe"
+                and request.method == "POST"
             )
+            put_settings = (
+                controller is not None and path == "api/settings/remote" and request.method == "PUT"
+            )
+            get_settings = (
+                controller is not None and path == "api/settings/remote" and request.method == "GET"
+            )
+            body_bytes: bytes | None = None
+            if probe_settings or put_settings:
+                body_bytes = await request.body()
+            if probe_settings:
+                try:
+                    payload = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+                except (UnicodeDecodeError, ValueError, TypeError):
+                    payload = {}
+                switch = bool(payload.get("switch")) if isinstance(payload, dict) else False
+                release_request()
+                try:
+                    result = await controller.probe_now(switch=switch)
+                except Exception:
+                    return gateway_error("http_error", "Failed to probe remote settings.", 500)
+                if not isinstance(result, dict):
+                    result = controller.snapshot()
+                return JSONResponse(result)
+            client = request.app.state.client
+            if body_bytes is not None:
+                outgoing = client.build_request(
+                    request.method, url, headers=headers, content=body_bytes
+                )
+            else:
+                outgoing = client.build_request(
+                    request.method, url, headers=headers, content=request.stream()
+                )
             try:
-                response = await client.send(retry, stream=True)
+                response = await client.send(outgoing, stream=True)
+            except httpx.ConnectError:
+                # 常驻服务重启后临时端口可能变更，只重放可安全重复的请求。
+                endpoint = await asyncio.to_thread(locate) if locate else None
+                if endpoint:
+                    upstream = httpx.URL(endpoint[0])
+                    token = endpoint[1]
+                    if admin:
+                        headers["X-Syvrio-Token"] = token
+                if not endpoint or request.method not in {"GET", "HEAD"}:
+                    return gateway_error(
+                        "backend_unavailable",
+                        "The resident backend is unavailable.",
+                        503,
+                    )
+                retry = client.build_request(
+                    request.method, upstream.copy_with(raw_path=url.raw_path), headers=headers
+                )
+                try:
+                    response = await client.send(retry, stream=True)
+                except httpx.HTTPError:
+                    return gateway_error(
+                        "backend_unavailable",
+                        "The resident backend is unavailable.",
+                        503,
+                    )
             except httpx.HTTPError:
                 return gateway_error(
-                    "backend_unavailable",
-                    "The resident backend is unavailable.",
-                    503,
+                    "backend_unavailable", "The resident backend is unavailable.", 503
                 )
-        except httpx.HTTPError:
-            return gateway_error("backend_unavailable", "The resident backend is unavailable.", 503)
-        if path == "api/health" and request.method == "GET" and response.status_code == 200:
-            try:
-                await response.aread()
-                health = response.json()
-                health["static_ready"] = assets.ready
-                return JSONResponse(health)
-            except (httpx.HTTPError, ValueError, TypeError):
-                return gateway_error(
-                    "backend_unavailable",
-                    "The resident returned an invalid health response.",
-                    503,
+            if path == "api/health" and request.method == "GET" and response.status_code == 200:
+                try:
+                    await response.aread()
+                    health = response.json()
+                    health["static_ready"] = assets.ready
+                    return JSONResponse(health)
+                except (httpx.HTTPError, ValueError, TypeError):
+                    return gateway_error(
+                        "backend_unavailable",
+                        "The resident returned an invalid health response.",
+                        503,
+                    )
+                finally:
+                    await response.aclose()
+            if (get_settings or put_settings) and response.status_code == 200:
+                try:
+                    await response.aread()
+                    persisted_raw = response.json()
+                except (httpx.HTTPError, ValueError, TypeError):
+                    return gateway_error(
+                        "backend_unavailable",
+                        "The resident returned an invalid remote settings response.",
+                        503,
+                    )
+                finally:
+                    await response.aclose()
+                persisted = persisted_raw if isinstance(persisted_raw, dict) else None
+                if get_settings:
+                    release_request()
+                    return JSONResponse(controller.snapshot(persisted))
+                try:
+                    payload = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+                except (UnicodeDecodeError, ValueError, TypeError):
+                    payload = {}
+                if not isinstance(payload, dict):
+                    payload = {}
+                if "auto_route" in payload:
+                    auto_route = payload.get("auto_route")
+                elif persisted and "auto_route" in persisted:
+                    auto_route = persisted.get("auto_route")
+                else:
+                    auto_route = bool(getattr(controller, "_auto_route", False))
+                if "preferred_route" in payload:
+                    preferred_route = payload.get("preferred_route")
+                elif persisted and "preferred_route" in persisted:
+                    preferred_route = persisted.get("preferred_route")
+                else:
+                    preferred_route = ""
+                try:
+                    release_request()
+                    await controller.apply_settings(
+                        auto_route=bool(auto_route),
+                        preferred_route=str(preferred_route or ""),
+                    )
+                except Exception:
+                    return gateway_error("http_error", "Failed to apply remote settings.", 500)
+                return JSONResponse(controller.snapshot(persisted))
+            headers = {k: v for k, v in response.headers.items() if k not in _HOP_HEADERS}
+            content_type = response.headers.get("content-type", "")
+            declared = response.headers.get("content-length", "")
+            if content_type.startswith("text/event-stream") or (
+                declared.isdigit() and int(declared) > _BUFFER_LIMIT
+            ):
+                activity.mark_stream()
+                release_deferred = True
+
+                async def finish_stream() -> None:
+                    try:
+                        await response.aclose()
+                    finally:
+                        activity.leave(is_stream=True)
+
+                return StreamingResponse(
+                    response.aiter_raw(),
+                    status_code=response.status_code,
+                    headers=headers,
+                    background=BackgroundTask(finish_stream),
                 )
-            finally:
-                await response.aclose()
-        headers = {k: v for k, v in response.headers.items() if k not in _HOP_HEADERS}
-        background = BackgroundTask(response.aclose)
-        content_type = response.headers.get("content-type", "")
-        declared = response.headers.get("content-length", "")
-        if content_type.startswith("text/event-stream") or (
-            declared.isdigit() and int(declared) > _BUFFER_LIMIT
-        ):
-            return StreamingResponse(
-                response.aiter_raw(),
+            return Response(
+                content=await response.aread(),
                 status_code=response.status_code,
                 headers=headers,
-                background=background,
+                background=BackgroundTask(response.aclose),
             )
-        return Response(
-            content=await response.aread(),
-            status_code=response.status_code,
-            headers=headers,
-            background=background,
-        )
+        finally:
+            if not release_deferred:
+                activity.leave(is_stream=False)
 
     return gateway

@@ -407,6 +407,13 @@ class ErrorMessage:
     USE_A_TOPIC_NAME_OR_A_RELATIVE_TOPIC_SUCH_AS = (
         "Use a topic name or a relative topic such as general/reading."
     )
+    CONFIGURE_WEB_SHARE_BEFORE_ROUTE = (
+        "Configure ngrok sharing locally via `syvrio web share --domain <domain> --github-id <id>` "
+        "before enabling route acceleration."
+    )
+    UNSUPPORTED_NGROK_ROUTE_KEY = (
+        "Unsupported ngrok route key; use ap, jp, au or leave empty for auto."
+    )
     USE_DOMAIN_TO_PROVIDE_THE_FULL_NGROK_HOSTNAME_FOR_EXAMPLE = (
         "Use --domain to provide the full ngrok hostname, for example demo.ngrok-free.dev."
     )

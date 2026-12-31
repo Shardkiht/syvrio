@@ -1,0 +1,690 @@
+"""ngrok 线路叠加、网关活动追踪、蓝绿热切与远程设置拦截测试。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import stat
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+from fastapi import FastAPI
+
+from syvrio.backend.entries.local.contracts import (
+    NGROK_ROUTE_CANDIDATES,
+    NGROK_ROUTE_URLS,
+    WebShareConfig,
+)
+from syvrio.clients.web import gateway as gateway_module
+from syvrio.clients.web import ngrok_route, share
+from syvrio.clients.web.ngrok_route import (
+    GatewayActivity,
+    NgrokRouteController,
+    build_ngrok_command,
+    parse_ngrok_log_line,
+    write_route_overlay,
+)
+
+pytestmark = pytest.mark.web
+
+
+class _FakeStdout:
+    def __init__(self, lines: list[str]) -> None:
+        self._lines = list(lines)
+        self._index = 0
+        self.closed = False
+
+    def readline(self) -> str:
+        if self._index < len(self._lines):
+            line = self._lines[self._index]
+            self._index += 1
+            return line
+        return ""
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakeProcess:
+    def __init__(self, lines: list[str] | None = None, returncode: int | None = None) -> None:
+        self.stdout = _FakeStdout(lines or [])
+        self._returncode = returncode
+        self.terminated = False
+        self.killed = False
+
+    def poll(self) -> int | None:
+        return self._returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self._returncode = 0
+        self.stdout.close()
+
+    def kill(self) -> None:
+        self.killed = True
+        self._returncode = -9
+        self.stdout.close()
+
+    def wait(self, timeout: float | None = None) -> int:
+        return self._returncode if self._returncode is not None else 0
+
+
+def _make_server(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    share_config: WebShareConfig,
+    *,
+    activity: GatewayActivity | None = None,
+    route_controller: NgrokRouteController | None = None,
+) -> tuple[share._SharedServer, list[list[str]]]:
+    commands: list[list[str]] = []
+
+    def fake_popen(command: list[str], *args, **kwargs):
+        commands.append(list(command))
+        if len(commands) == 1:
+            return _FakeProcess()
+        raise AssertionError("unexpected spawn")
+
+    monkeypatch.setattr(share.subprocess, "Popen", fake_popen)
+    policy_dir = tmp_path / "policy"
+    policy_dir.mkdir(mode=0o700)
+    policy_path = policy_dir / "policy.json"
+    policy_path.write_text("{}", encoding="utf-8")
+    command = build_ngrok_command(
+        9876,
+        share_config.domain,
+        policy_path,
+        route_overlay=policy_dir / "route-ap.yml",
+        pooling=True,
+        json_log=True,
+    )
+    server = share._SharedServer(
+        uvicorn.Config(FastAPI(), host="127.0.0.1", port=0, lifespan="off"),
+        command,
+        policy={"on_http_request": []},
+        policy_dir=policy_dir,
+        share=share_config,
+        port=9876,
+        activity=activity or GatewayActivity(),
+        route_controller=route_controller,
+    )
+    return server, commands
+
+
+async def test_gateway_activity_tracks_requests_streams_and_polling():
+    activity = GatewayActivity()
+    activity.last_interactive_at = time.monotonic() - 100.0
+
+    activity.enter("GET", "api/pending?limit=1")
+    assert activity.in_flight == 1
+    activity.leave()
+    assert activity.in_flight == 0
+    assert activity.idle_seconds() >= 99.0
+
+    activity.enter("POST", "api/pending")
+    assert activity.in_flight == 1
+    assert activity.idle_seconds() < 1.0
+    activity.leave()
+    assert activity.in_flight == 0
+    assert activity.last_zero_at <= time.monotonic()
+
+    activity.enter("GET", "api/chat/stream")
+    activity.mark_stream()
+    assert activity.in_flight == 1 and activity.active_streams == 1
+    activity.leave(is_stream=True)
+    assert activity.in_flight == 0 and activity.active_streams == 0
+
+
+async def test_wait_until_drained_waits_for_stream_close_and_quiet_window():
+    activity = GatewayActivity()
+
+    async def close_stream_soon() -> None:
+        await asyncio.sleep(0.03)
+        activity.leave(is_stream=True)
+
+    activity.enter("GET", "api/chat/stream")
+    activity.mark_stream()
+    closer = asyncio.create_task(close_stream_soon())
+    started = time.monotonic()
+    assert await activity.wait_until_drained(timeout=1.0, quiet_seconds=0.05) is True
+    assert time.monotonic() - started >= 0.07
+    await closer
+
+    activity.enter("GET", "api/messages")
+    assert await activity.wait_until_drained(timeout=0.05, quiet_seconds=0.01) is False
+    assert (
+        await activity.wait_until_drained(timeout=1.0, quiet_seconds=0.01, stop_check=lambda: True)
+        is False
+    )
+    activity.leave()
+
+
+def test_write_route_overlay_preserves_base_and_adapts_versions(tmp_path):
+    v2 = tmp_path / "ngrok-v2.yml"
+    base_v2 = 'version: "2"\nauthtoken: secret\n'
+    v2.write_text(base_v2, encoding="utf-8")
+    private = tmp_path / "private"
+    overlay = write_route_overlay(private, "jp", NGROK_ROUTE_URLS["jp"], base_config=v2)
+    assert overlay == private / "route-jp.yml"
+    assert overlay.read_text(encoding="utf-8") == (
+        f'version: "2"\nconnect_url: {NGROK_ROUTE_URLS["jp"]}\n'
+    )
+    assert v2.read_text(encoding="utf-8") == base_v2
+    if os.name == "posix":
+        assert stat.S_IMODE(os.stat(private).st_mode) == 0o700
+        assert stat.S_IMODE(os.stat(overlay).st_mode) == 0o600
+
+    v3 = tmp_path / "ngrok-v3.yml"
+    v3.write_text("version: 3\nauthtoken: secret\n", encoding="utf-8")
+    overlay_v3 = write_route_overlay(private, "au", NGROK_ROUTE_URLS["au"], base_config=v3)
+    assert overlay_v3.read_text(encoding="utf-8") == (
+        f'version: "3"\nagent:\n  connect_url: {NGROK_ROUTE_URLS["au"]}\n'
+    )
+
+
+def test_build_command_and_parse_ngrok_log_lines(tmp_path):
+    policy = tmp_path / "policy.json"
+    overlay = tmp_path / "route-jp.yml"
+    base = tmp_path / "ngrok.yml"
+    command = build_ngrok_command(
+        9876,
+        "demo.example",
+        policy,
+        route_overlay=overlay,
+        base_config=base,
+        pooling=True,
+        json_log=True,
+    )
+    assert command[:5] == [
+        "ngrok",
+        "http",
+        "http://127.0.0.1:9876",
+        "--url",
+        "https://demo.example",
+    ]
+    assert command[command.index("--traffic-policy-file") + 1] == str(policy)
+    assert "--inspect=false" in command
+    assert "--pooling-enabled=true" in command
+    assert "--log=stdout" in command and "--log-format=json" in command
+    config_positions = [index for index, item in enumerate(command) if item == "--config"]
+    assert command[config_positions[0] + 1] == str(base)
+    assert command[config_positions[1] + 1] == str(overlay)
+
+    only_overlay = build_ngrok_command(
+        9876, "demo.example", policy, route_overlay=overlay, pooling=False, json_log=False
+    )
+    assert "--pooling-enabled=true" not in only_overlay
+    assert only_overlay.count("--config") == 1
+
+    started = parse_ngrok_log_line('{"msg":"started tunnel"}')
+    assert started is not None and started["event"] == "started"
+    unsupported = parse_ngrok_log_line('{"err":"ERR_NGROK_108"}')
+    assert unsupported is not None and unsupported["event"] == "pooling_unsupported"
+    assert parse_ngrok_log_line("plain log") is None
+
+
+async def test_blue_green_pooled_switch_drains_before_retiring_old_agent(monkeypatch, tmp_path):
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    server, commands = _make_server(monkeypatch, tmp_path, share_config, activity=activity)
+    server._spawn()
+    old_agent = server.agent
+    assert isinstance(old_agent, _FakeProcess)
+    old_command = list(server.command)
+
+    new_agent = _FakeProcess(lines=['{"msg":"started tunnel"}\n'])
+
+    def fake_popen(command: list[str], *args, **kwargs):
+        commands.append(list(command))
+        return new_agent
+
+    monkeypatch.setattr(share.subprocess, "Popen", fake_popen)
+    activity.enter("GET", "api/chat/stream")
+    activity.mark_stream()
+    task = asyncio.create_task(server.switch_route("jp"))
+    await asyncio.sleep(0.25)
+    assert old_agent.terminated is False
+    assert server.agent is old_agent
+    assert server.command == old_command
+
+    activity.leave(is_stream=True)
+    try:
+        ok, error = await asyncio.wait_for(task, timeout=4.0)
+        assert ok is True and error == ""
+        assert server.agent is new_agent
+        assert old_agent.terminated is True
+        assert server.restarts == 0
+        assert server.route_key == "jp"
+        assert "--pooling-enabled=true" in server.command
+        assert any(str(item).endswith("route-jp.yml") for item in server.command)
+        assert activity.in_flight == 0 and activity.active_streams == 0
+    finally:
+        await server._stop_agent()
+
+
+async def test_failed_new_agent_keeps_old_agent_and_penalizes_target(monkeypatch, tmp_path):
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    server, commands = _make_server(monkeypatch, tmp_path, share_config, activity=activity)
+    server._spawn()
+    old_agent = server.agent
+    controller = NgrokRouteController(share_config, activity, server.switch_route)
+    server.route_controller = controller
+
+    failed_agent = _FakeProcess(
+        lines=['{"lvl":"error","msg":"authentication failed"}\n'], returncode=1
+    )
+
+    def fake_popen(command: list[str], *args, **kwargs):
+        commands.append(list(command))
+        return failed_agent
+
+    monkeypatch.setattr(share.subprocess, "Popen", fake_popen)
+    switched = await controller._switch_to("jp")
+    assert switched is False
+    assert old_agent.terminated is False
+    assert server.agent is old_agent
+    assert controller.current_key == "ap"
+    assert "jp" in controller.penalties
+    assert controller.penalties["jp"] - time.monotonic() > 7000.0
+    assert controller.last_error
+
+    def no_switch(command: list[str], *args, **kwargs):
+        raise AssertionError("penalized route must not be retried or respawned")
+
+    monkeypatch.setattr(share.subprocess, "Popen", no_switch)
+    scores = [
+        {
+            "key": "ap",
+            "url": NGROK_ROUTE_URLS["ap"],
+            "reachable": True,
+            "effective_ms": 1000.0,
+            "failure_rate": 0.0,
+        },
+        {
+            "key": "jp",
+            "url": NGROK_ROUTE_URLS["jp"],
+            "reachable": True,
+            "effective_ms": 300.0,
+            "failure_rate": 0.0,
+        },
+        {
+            "key": "au",
+            "url": NGROK_ROUTE_URLS["au"],
+            "reachable": True,
+            "effective_ms": 950.0,
+            "failure_rate": 0.0,
+        },
+    ]
+    assert controller._choose_target(scores) == ""
+
+
+async def test_pooling_unsupported_falls_back_to_zero_backoff_cutover(monkeypatch, tmp_path):
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    server, commands = _make_server(monkeypatch, tmp_path, share_config, activity=activity)
+    server._spawn()
+    old_agent = server.agent
+    controller = NgrokRouteController(share_config, activity, server.switch_route)
+    server.route_controller = controller
+
+    unsupported_agent = _FakeProcess(lines=['{"err":"ERR_NGROK_108"}\n'])
+    fallback_agent = _FakeProcess(lines=['{"msg":"started tunnel"}\n'])
+    scheduled = [unsupported_agent, fallback_agent]
+
+    def fake_popen(command: list[str], *args, **kwargs):
+        commands.append(list(command))
+        return scheduled.pop(0)
+
+    monkeypatch.setattr(share.subprocess, "Popen", fake_popen)
+    try:
+        ok, error = await asyncio.wait_for(server.switch_route("jp"), timeout=4.0)
+        assert ok is True and error == ""
+        assert server.pooling_supported is False
+        assert controller.pooling_supported is False
+        assert unsupported_agent.terminated is True
+        assert old_agent.terminated is True
+        assert server.agent is fallback_agent
+        assert server.restarts == 0
+        assert "--pooling-enabled=true" not in server.command
+        assert any(str(item).endswith("route-jp.yml") for item in server.command)
+    finally:
+        await server._stop_agent()
+
+
+async def test_controller_never_switches_when_all_candidates_unreachable(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        calls.append(key)
+        return True, ""
+
+    async def fake_health(domain: str, count: int = 3) -> dict:
+        return {
+            "ok": False,
+            "probes": 3,
+            "failures": 3,
+            "p50_s": 9.0,
+            "p90_s": 9.0,
+        }
+
+    async def fake_probe() -> list[dict]:
+        return [
+            {
+                "key": key,
+                "url": url,
+                "reachable": False,
+                "p50_ms": None,
+                "p90_ms": None,
+                "effective_ms": None,
+                "failure_rate": 1.0,
+            }
+            for key, url in NGROK_ROUTE_CANDIDATES
+        ]
+
+    monkeypatch.setattr(ngrok_route, "probe_public_health", fake_health)
+    monkeypatch.setattr(ngrok_route, "probe_candidates", fake_probe)
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    controller = NgrokRouteController(share_config, activity, fake_switch)
+    await controller._periodic_check()
+    assert calls == []
+    assert controller.current_key == "ap"
+    assert controller.pending_target_key == ""
+    assert controller.state == "idle"
+
+
+async def test_controller_respects_improvement_thresholds_and_soft_pending(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        calls.append(key)
+        return True, ""
+
+    async def fake_health(domain: str, count: int = 3) -> dict:
+        return {
+            "ok": False,
+            "probes": 3,
+            "failures": 1,
+            "p50_s": 2.5,
+            "p90_s": 3.0,
+        }
+
+    scores_insufficient = [
+        {
+            "key": "ap",
+            "url": NGROK_ROUTE_URLS["ap"],
+            "reachable": True,
+            "effective_ms": 1000.0,
+            "p90_ms": 1100.0,
+            "failure_rate": 0.0,
+        },
+        {
+            "key": "jp",
+            "url": NGROK_ROUTE_URLS["jp"],
+            "reachable": True,
+            "effective_ms": 820.0,
+            "p90_ms": 900.0,
+            "failure_rate": 0.0,
+        },
+        {
+            "key": "au",
+            "url": NGROK_ROUTE_URLS["au"],
+            "reachable": True,
+            "effective_ms": 810.0,
+            "p90_ms": 900.0,
+            "failure_rate": 0.0,
+        },
+    ]
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    controller = NgrokRouteController(share_config, activity, fake_switch)
+    assert controller._choose_target(scores_insufficient) == ""
+    # 绝对改善不足 120ms：200ms -> 140ms 虽相对 30%，但只改善 60ms。
+    assert (
+        controller._choose_target(
+            [
+                {
+                    "key": "ap",
+                    "url": NGROK_ROUTE_URLS["ap"],
+                    "reachable": True,
+                    "effective_ms": 200.0,
+                    "failure_rate": 0.0,
+                },
+                {
+                    "key": "jp",
+                    "url": NGROK_ROUTE_URLS["jp"],
+                    "reachable": True,
+                    "effective_ms": 140.0,
+                    "failure_rate": 0.0,
+                },
+            ]
+        )
+        == ""
+    )
+
+    async def fake_probe_insufficient() -> list[dict]:
+        return scores_insufficient
+
+    monkeypatch.setattr(ngrok_route, "probe_public_health", fake_health)
+    monkeypatch.setattr(ngrok_route, "probe_candidates", fake_probe_insufficient)
+    controller.bad_runs = controller.REQUIRED_BAD_RUNS - 1
+    await controller._periodic_check()
+    assert calls == []
+
+    async def fake_probe_improved() -> list[dict]:
+        return [
+            {
+                "key": "ap",
+                "url": NGROK_ROUTE_URLS["ap"],
+                "reachable": True,
+                "effective_ms": 1000.0,
+                "p90_ms": 1100.0,
+                "failure_rate": 0.0,
+            },
+            {
+                "key": "jp",
+                "url": NGROK_ROUTE_URLS["jp"],
+                "reachable": True,
+                "effective_ms": 600.0,
+                "p90_ms": 700.0,
+                "failure_rate": 0.0,
+            },
+            {
+                "key": "au",
+                "url": NGROK_ROUTE_URLS["au"],
+                "reachable": True,
+                "effective_ms": 950.0,
+                "p90_ms": 1000.0,
+                "failure_rate": 0.0,
+            },
+        ]
+
+    monkeypatch.setattr(ngrok_route, "probe_candidates", fake_probe_improved)
+    controller.bad_runs = controller.REQUIRED_BAD_RUNS - 1
+    await controller._periodic_check()
+    assert controller.state == "pending_idle"
+    assert controller.pending_target_key == "jp"
+    assert calls == []
+
+    monkeypatch.setattr(ngrok_route, "PENDING_POLL_INTERVAL", 0.01)
+    stop = asyncio.Event()
+    loop_task = asyncio.create_task(controller.run_loop(stop))
+    try:
+        await asyncio.sleep(0.05)
+        assert calls == []
+        activity.last_interactive_at = time.monotonic() - 200.0
+        for _ in range(50):
+            if calls:
+                break
+            await asyncio.sleep(0.01)
+        assert calls == ["jp"]
+        assert controller.current_key == "jp"
+    finally:
+        stop.set()
+        await asyncio.gather(loop_task, return_exceptions=True)
+
+
+class _FakeUpstreamResponse:
+    def __init__(self, payload: dict) -> None:
+        self.status_code = 200
+        self.headers = httpx.Headers({"content-type": "application/json"})
+        self._payload = payload
+        self._body = json.dumps(payload).encode("utf-8")
+        self.closed = False
+
+    async def aread(self) -> bytes:
+        return self._body
+
+    def json(self) -> dict:
+        return dict(self._payload)
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def aiter_raw(self):
+        yield self._body
+
+
+class _FakeAsyncClient:
+    def __init__(self, persisted: dict) -> None:
+        self.persisted = dict(persisted)
+        self.calls: list[dict] = []
+
+    def build_request(
+        self,
+        method: str,
+        url: httpx.URL,
+        headers: dict | None = None,
+        content=None,
+    ) -> dict:
+        return {
+            "method": method,
+            "url": str(url),
+            "headers": headers or {},
+            "content": content,
+        }
+
+    async def send(self, request: dict, stream: bool = False) -> _FakeUpstreamResponse:
+        content = request.get("content")
+        if content is not None and hasattr(content, "__aiter__"):
+            chunks = []
+            async for chunk in content:
+                chunks.append(chunk)
+            request["content"] = b"".join(chunks)
+        self.calls.append(request)
+        if request["method"] == "PUT":
+            payload = json.loads(request["content"].decode("utf-8"))
+            self.persisted = {**self.persisted, **payload}
+        return _FakeUpstreamResponse(self.persisted)
+
+
+async def test_gateway_intercepts_remote_settings_get_put_and_probe(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        calls.append(key)
+        return True, ""
+
+    async def fake_probe() -> list[dict]:
+        return [
+            {
+                "key": key,
+                "url": url,
+                "reachable": True,
+                "p50_ms": 40.0 if key == "jp" else 200.0,
+                "p90_ms": 60.0 if key == "jp" else 240.0,
+                "effective_ms": 40.0 if key == "jp" else 200.0,
+                "failure_rate": 0.0,
+            }
+            for key, url in NGROK_ROUTE_CANDIDATES
+        ]
+
+    async def fake_health(domain: str, count: int = 3) -> dict:
+        return {"ok": True, "probes": 3, "failures": 0, "p50_s": 0.2, "p90_s": 0.3}
+
+    monkeypatch.setattr(ngrok_route, "probe_candidates", fake_probe)
+    monkeypatch.setattr(ngrok_route, "probe_public_health", fake_health)
+    persisted = {
+        "configured": True,
+        "domain": "demo.example",
+        "share_active": False,
+        "auto_route": True,
+        "preferred_route": "ap",
+        "candidates": [],
+        "scores": [],
+        "scores_at": None,
+        "runtime": None,
+    }
+    gateway = gateway_module.create_gateway(
+        "http://backend.local", host="127.0.0.1", token="secret"
+    )
+    fake_client = _FakeAsyncClient(persisted)
+    gateway.state.client = fake_client
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    controller = NgrokRouteController(share_config, gateway.state.activity, fake_switch)
+    gateway.state.route_controller = controller
+    transport = httpx.ASGITransport(app=gateway)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        response = await client.get("/api/settings/remote")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["share_active"] is True
+        assert payload["runtime"]["current_key"] == "ap"
+        assert payload["runtime"]["in_flight"] == 0
+        assert [call["method"] for call in fake_client.calls] == ["GET"]
+        assert gateway.state.activity.in_flight == 0
+
+        response = await client.put(
+            "/api/settings/remote",
+            json={"auto_route": True, "preferred_route": "jp"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["preferred_route"] == "jp"
+        assert payload["runtime"]["current_key"] == "jp"
+        assert [call["method"] for call in fake_client.calls] == ["GET", "PUT"]
+        put_call = fake_client.calls[-1]
+        assert json.loads(put_call["content"].decode("utf-8")) == {
+            "auto_route": True,
+            "preferred_route": "jp",
+        }
+        assert calls == ["jp"]
+        assert gateway.state.activity.in_flight == 0
+
+        call_count = len(fake_client.calls)
+        response = await client.post("/api/settings/remote/probe", json={"switch": False})
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["scores"]
+        assert payload["runtime"]["current_key"] == "jp"
+        assert len(fake_client.calls) == call_count
+        assert gateway.state.activity.in_flight == 0
+
+
+async def test_gateway_without_controller_forwards_remote_settings_unchanged():
+    persisted = {
+        "configured": False,
+        "domain": "",
+        "share_active": False,
+        "auto_route": True,
+        "preferred_route": "",
+        "candidates": [],
+        "scores": [],
+        "scores_at": None,
+        "runtime": None,
+    }
+    gateway = gateway_module.create_gateway("http://backend.local", host="127.0.0.1")
+    fake_client = _FakeAsyncClient(persisted)
+    gateway.state.client = fake_client
+    transport = httpx.ASGITransport(app=gateway)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        response = await client.get("/api/settings/remote")
+        assert response.status_code == 200
+        assert response.json() == persisted
+    assert [call["method"] for call in fake_client.calls] == ["GET"]
+    assert gateway.state.activity.in_flight == 0

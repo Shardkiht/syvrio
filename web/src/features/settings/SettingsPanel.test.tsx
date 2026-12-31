@@ -515,6 +515,44 @@ describe('settings panel', () => {
     expect(onTheme).toHaveBeenCalledWith('light');
   });
 
+  it('opens the Remote tab only when selected and renders remote route controls', async () => {
+    installFetch();
+    const read = vi.spyOn(api, 'remoteSettings').mockResolvedValue({
+      configured: true,
+      domain: 'tunnel.example.test',
+      share_active: false,
+      auto_route: false,
+      preferred_route: '',
+      candidates: [
+        { key: 'ap', url: 'https://ap.example.test' },
+        { key: 'jp', url: 'https://jp.example.test' },
+        { key: 'au', url: 'https://au.example.test' },
+      ],
+      scores: [],
+      scores_at: null,
+      runtime: null,
+    });
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} initialSection="remote" />);
+    expect(await screen.findByTestId('remote-scores')).toBeTruthy();
+    expect(screen.getByTestId('settings-remote').hidden).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    const tabs = screen.getAllByRole('button').filter(button => button.getAttribute('data-testid')?.startsWith('settings-tab-'));
+    expect(tabs.map(tab => tab.getAttribute('data-testid'))).toEqual([
+      'settings-tab-model',
+      'settings-tab-appearance',
+      'settings-tab-providers',
+      'settings-tab-search',
+      'settings-tab-remote',
+      'settings-tab-usage',
+      'settings-tab-shortcuts',
+      'settings-tab-about',
+    ]);
+    fireEvent.click(screen.getByTestId('settings-tab-about'));
+    expect(screen.getByTestId('settings-remote').hidden).toBe(true);
+    fireEvent.click(screen.getByTestId('settings-tab-remote'));
+    expect(await screen.findByTestId('remote-scores')).toBeTruthy();
+  });
+
   it('opens the Usage tab and shows LLM token totals', async () => {
     installFetch();
     render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);

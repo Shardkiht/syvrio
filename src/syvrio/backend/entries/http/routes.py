@@ -6,6 +6,7 @@ import asyncio
 import re
 import secrets
 import tempfile
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import FastAPI, Query, Request
@@ -34,10 +35,15 @@ from syvrio.backend.modules.memory import register_memory_routes
 from syvrio.backend.modules.search import register_search_routes
 from syvrio.backend.modules.sessions import register_sessions_routes
 from syvrio.backend.modules.system import (
+    NGROK_ROUTE_CANDIDATES,
     ShortcutSettingsError,
+    detect_ngrok_environment,
     load_shortcuts,
+    normalize_route_key,
+    probe_candidates,
     register_update_routes,
     save_shortcuts,
+    update_web_share_route,
 )
 
 from .api_channel import APIChannel
@@ -51,8 +57,13 @@ from .models import (
     HealthResponse,
     LLMUsageResponse,
     ModelSearchResponse,
+    NgrokCandidateInfo,
+    NgrokCandidateScore,
     ProviderActionRequest,
     ProviderListResponse,
+    RemoteProbeRequest,
+    RemoteSettingsResponse,
+    RemoteSettingsUpdateRequest,
     ShortcutSettingsRequest,
     ShortcutSettingsResponse,
 )
@@ -268,6 +279,65 @@ def create_api(
         except ShortcutSettingsError as exc:
             raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc
         return ShortcutSettingsResponse(overrides=overrides)
+
+    # 常驻进程内缓存最近一次本地测速结果，供远程设置接口在刷新前复用。
+    remote_scores: list[dict] = []
+    remote_scores_at: str | None = None
+
+    def remote_settings_response() -> RemoteSettingsResponse:
+        share = owner.app_service.settings.config.web_share
+        env = detect_ngrok_environment()
+        try:
+            preferred_route = normalize_route_key(share.preferred_route)
+        except ValueError:
+            preferred_route = ""
+        return RemoteSettingsResponse(
+            configured=bool(share.domain and share.github_user_id),
+            domain=share.domain,
+            ngrok_installed=env["ngrok_installed"],
+            ngrok_token_configured=env["ngrok_token_configured"],
+            share_active=False,
+            auto_route=bool(share.auto_route),
+            preferred_route=preferred_route,
+            candidates=[
+                NgrokCandidateInfo(key=key, url=url) for key, url in NGROK_ROUTE_CANDIDATES
+            ],
+            scores=[NgrokCandidateScore(**item) for item in remote_scores],
+            scores_at=remote_scores_at,
+            runtime=None,
+        )
+
+    @app.get("/api/settings/remote", response_model=RemoteSettingsResponse, tags=["web"])
+    def remote_settings():
+        with owner.scheduling.settings_lock:
+            return remote_settings_response()
+
+    @app.put("/api/settings/remote", response_model=RemoteSettingsResponse, tags=["web"])
+    def update_remote_settings(body: RemoteSettingsUpdateRequest):
+        settings = owner.app_service.settings
+        with owner.scheduling.settings_lock:
+            try:
+                update_web_share_route(
+                    settings.config,
+                    settings.config_path,
+                    auto_route=body.auto_route,
+                    preferred_route=body.preferred_route,
+                )
+            except ConfigError:
+                raise
+            except ValueError as exc:
+                raise APIError(ErrorCode.INVALID_REQUEST, str(exc), 422) from exc
+            return remote_settings_response()
+
+    @app.post("/api/settings/remote/probe", response_model=RemoteSettingsResponse, tags=["web"])
+    async def probe_remote_settings(body: RemoteProbeRequest | None = None):
+        nonlocal remote_scores, remote_scores_at
+        _ = body.switch if body else False
+        scores = await probe_candidates()
+        with owner.scheduling.settings_lock:
+            remote_scores = scores
+            remote_scores_at = datetime.now(timezone.utc).isoformat()
+            return remote_settings_response()
 
     @app.get("/api/commands", response_model=CommandCatalogResponse, tags=["web"])
     async def commands():

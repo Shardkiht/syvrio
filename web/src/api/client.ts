@@ -28,6 +28,8 @@ import type {
   MaintenanceDecision,
   MaintenanceJob,
   MaintenancePage,
+  NgrokRouteKey,
+  RemoteSettingsResponse,
   MemoryContext,
   MemoryDetail,
   MemoryRow,
@@ -444,6 +446,18 @@ export const api = {
   resumeSearchProvider: (id: string) =>
     jsonRequest<SearchSettingsUpdate>(`/api/search/providers/${encodeURIComponent(id)}/resume`, {
       method: 'POST', headers: jsonHeaders,
+    }),
+
+  // ngrok 远程访问：配置读写与实时测速/热切。
+  remoteSettings: (signal?: AbortSignal) =>
+    jsonRequest<RemoteSettingsResponse>('/api/settings/remote', { signal, cache: 'no-store' }),
+  updateRemoteSettings: (body: { auto_route?: boolean; preferred_route?: NgrokRouteKey }) =>
+    jsonRequest<RemoteSettingsResponse>('/api/settings/remote', {
+      method: 'PUT', headers: jsonHeaders, body: JSON.stringify(body),
+    }),
+  probeRemoteRoutes: (switchRoute = false) =>
+    jsonRequest<RemoteSettingsResponse>('/api/settings/remote/probe', {
+      method: 'POST', headers: jsonHeaders, body: JSON.stringify({ switch: switchRoute }),
     }),
 
   commands: () => jsonRequest<CommandCatalogResponse>('/api/commands'),

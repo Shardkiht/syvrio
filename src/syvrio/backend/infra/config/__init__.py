@@ -214,6 +214,8 @@ class FetchConfig:
 class WebShareConfig:
     domain: str = DEFAULTS["web_share"]["domain"]
     github_user_id: str = DEFAULTS["web_share"]["github_user_id"]
+    auto_route: bool = DEFAULTS["web_share"]["auto_route"]
+    preferred_route: str = DEFAULTS["web_share"]["preferred_route"]
 
 
 @dataclass(slots=True)
@@ -550,7 +552,15 @@ def _build(
         dream=DreamConfig(**_options(DreamConfig, data["dream"])),
         retrieval=RetrievalConfig(**retrieval),
         search=SearchConfig(**search),
-        web_share=WebShareConfig(**_options(WebShareConfig, data["web_share"])),
+        web_share=WebShareConfig(
+            **_options(
+                WebShareConfig,
+                {
+                    **defaults["web_share"],
+                    **(data["web_share"] if isinstance(data.get("web_share"), dict) else {}),
+                },
+            )
+        ),
         backup=BackupConfig(**_options(BackupConfig, data["backup"])),
         update=UpdateConfig(**_options(UpdateConfig, data["update"])),
         fetch=FetchConfig(providers=[p for p in routing["fetch_providers"] if p.strip()]),

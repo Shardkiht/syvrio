@@ -72,7 +72,7 @@ uv run syvrio web
 
 - Default URL: `http://127.0.0.1:8746/` (override with `SYVRIO_WEB_PORT`; frontend dev server runs on Vite at `http://127.0.0.1:7987/`).
 - Web, TUI, CLI, and MCP share one resident backend; manage it with `syvrio backend status|start|stop`.
-- For temporary authenticated sharing over ngrok v3, run `syvrio web share --domain <domain> --github-id <numeric-id>`. See the [Web client guide](docs/web.md) for Tailscale, systemd, and managed updates.
+- For temporary authenticated sharing over ngrok v3, run `syvrio web share --domain <domain> --github-id <numeric-id>` (includes multi-region latency probing and blue-green zero-downtime route acceleration in **Settings → Remote**). See the [Web client guide](docs/web.md) for Tailscale, systemd, and managed updates.
 
 ### Docker Compose
 
