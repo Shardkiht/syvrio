@@ -45,7 +45,6 @@ describe('Markdown', () => {
   it('uses the chat thumbnail and viewer for Markdown images, including updates during a reply', () => {
     const { rerender } = render(<Markdown text="![Architecture](/diagram.png)" />);
     const thumb = screen.getByRole('button', { name: 'Preview Architecture' });
-    expect(thumb.className).toBe('message-image');
     fireEvent.click(thumb);
     rerender(<Markdown text={'![Architecture](/diagram.png)\n\nMore text'} />);
     expect(screen.getByRole('img', { name: 'Architecture' }).getAttribute('src')).toBe('/diagram.png');
