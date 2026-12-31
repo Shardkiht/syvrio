@@ -548,11 +548,12 @@ const SEND_POP_KEYFRAMES: Keyframe[] = [
   { opacity: 0, transform: 'translateY(16px) scale(0.97)' },
   { opacity: 1, transform: 'translateY(0) scale(1)' },
 ];
-const SESSION_SWITCH_DURATION = 210;
+const SESSION_SWITCH_DURATION = 140;
 const SESSION_SWITCH_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+// 切会话只做极轻透明度过渡，不做纵向位移，避免整个聊天区上下抽搐。
 const SESSION_SWITCH_KEYFRAMES: Keyframe[] = [
-  { opacity: 0.25, transform: 'translateY(6px)' },
-  { opacity: 1, transform: 'translateY(0)' },
+  { opacity: 0.45 },
+  { opacity: 1 },
 ];
 const SEND_RESEND_WINDOW_MS = 6000;
 
@@ -689,6 +690,9 @@ export function MessageList({
   const previousSession = useRef<string | null | undefined>(undefined);
   // 切换会话后直到首批历史消息渲染到位都应瞬时贴底，避免冷加载历史时从顶部一路滑到底部。
   const pendingInitialSnap = useRef(true);
+  const lastSessionSwitchAt = useRef(0);
+  const isStreamingRef = useRef(false);
+  isStreamingRef.current = messages.some(message => message.role === 'assistant' && Boolean(message.streaming));
   // 定位到某条消息后停在这里：内容继续增长也不把读者拉回底部，直到本人滚动或点回底部。
   const locateHold = useRef(false);
   const revealAbort = useRef<AbortController | null>(null);
@@ -1007,9 +1011,15 @@ export function MessageList({
     if (!element) return;
     const sessionChanged = previousSession.current !== sessionId;
     previousSession.current = sessionId;
-    if (sessionChanged) pendingInitialSnap.current = true;
+    if (sessionChanged) {
+      pendingInitialSnap.current = true;
+      lastSessionSwitchAt.current = performance.now();
+    }
     const initialSnap = sessionChanged || (pendingInitialSnap.current && messages.length > 0);
-    if (messages.length > 0) pendingInitialSnap.current = false;
+    if (messages.length > 0) {
+      if (pendingInitialSnap.current) lastSessionSwitchAt.current = performance.now();
+      pendingInitialSnap.current = false;
+    }
     // 发送新消息的这一帧让位给 jumpToBottom 平滑上推，避免 instant 硬切导致整个会话界面抖一下。
     if (!initialSnap && lastSend.current !== sendRevision) return;
     followLatest(element, initialSnap);
@@ -1244,7 +1254,12 @@ export function MessageList({
       syncScrollbarWidth();
       const viewportResized = element.clientHeight !== lastClientHeight;
       lastClientHeight = element.clientHeight;
-      followLatest(element, false, viewportResized);
+      // 切会话后的排版稳定期和非流式状态下直接瞬时贴底，避免触发 rAF 滑动导致上下抽搐。
+      const instant =
+        viewportResized ||
+        !isStreamingRef.current ||
+        performance.now() - lastSessionSwitchAt.current < 600;
+      followLatest(element, false, instant);
       // 刻度条跟着列表尺寸重排，位置由它自己测量。
       railMeasure.current?.();
     });
