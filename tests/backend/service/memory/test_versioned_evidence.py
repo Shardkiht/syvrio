@@ -295,3 +295,28 @@ def test_task_pins_only_facts_visible_at_its_cut(service):
         journal.restore()
     save_job(job, {"evidence_commit": from_after_archive})
     assert journal.restore()
+
+
+def test_undo_new_inference_removes_inference_sources(service):
+    fact = service.note("source fact")
+    session = SessionStore(service.paths).create()
+    journal = TurnJournal(service.paths, session.id, "undo-new-inference")
+    with journal.capture():
+        inference = service.propose_inference("new idea", [fact.id], kind="habit")
+    with transaction(service.paths, write=False) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM inference_sources WHERE inference_id=?", (inference.id,)
+            ).fetchone()[0]
+            == 1
+        )
+
+    assert journal.restore()
+    assert service.inferences.all() == []
+    with transaction(service.paths, write=False) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM inference_sources WHERE inference_id=?", (inference.id,)
+            ).fetchone()[0]
+            == 0
+        )

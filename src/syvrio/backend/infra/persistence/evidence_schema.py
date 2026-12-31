@@ -10,9 +10,7 @@ def install(db: sqlite3.Connection) -> None:
         context TEXT, supersedes TEXT, session_id TEXT, message_id TEXT,
         extensions TEXT NOT NULL, revision INTEGER NOT NULL,
         changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
-        PRIMARY KEY(memory_id,commit_id),
-        FOREIGN KEY(session_id,message_id) REFERENCES session_events(session_id,message_id)
-            DEFERRABLE INITIALLY DEFERRED) WITHOUT ROWID""")
+        PRIMARY KEY(memory_id,commit_id)) WITHOUT ROWID""")
     db.execute("CREATE INDEX version_origin ON memory_versions(session_id,message_id)")
     db.execute("""CREATE TABLE IF NOT EXISTS topic_versions(
         name TEXT NOT NULL, commit_id INTEGER NOT NULL, archived INTEGER NOT NULL,
@@ -22,10 +20,6 @@ def install(db: sqlite3.Connection) -> None:
         kind TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
         PRIMARY KEY(inference_id,commit_id)) WITHOUT ROWID""")
     # 来源随推断正文保持不可变；人工更正推断时原有逻辑会新建 ID。
-    fields = (
-        "topic,text,status,recorded_at,context,supersedes,session_id,message_id,extensions,revision"
-    )
-    _track(db, "memories", "id", "memory_versions", fields)
     _track(db, "inferences", "id", "inference_versions", "text,kind,status,created_at,updated_at")
     _track(db, "topics", "name", "topic_versions", "archived")
 
@@ -41,9 +35,20 @@ def _track(db, table, key, history, fields):
         # BEFORE INSERT 在 UPSERT 命中更新分支时也会执行。已有行交给 UPDATE 触发器记录。
         if operation == "INSERT":
             guard = f"WHEN NOT EXISTS(SELECT 1 FROM {table} WHERE {key}=NEW.{key})"
+        # 新建主题只记录归档状态，不改变已有事实的可见性；仅在事实内容或归档状态变化时推进证据提交号。
+        bump = (
+            ""
+            if table == "topics" and operation == "INSERT"
+            else "UPDATE revisions SET version=coalesce(reserved,version+1) WHERE domain='evidence';"
+        )
+        version = (
+            "coalesce(reserved,version)"
+            if table == "topics" and operation == "INSERT"
+            else "version"
+        )
         db.execute(f"""CREATE TRIGGER history_{table}_{operation} BEFORE {event} ON {table}
             {guard} BEGIN
-                UPDATE revisions SET version=coalesce(reserved,version+1) WHERE domain='evidence';
-                INSERT INTO {history}({history_key},commit_id,{fields}) SELECT NEW.{key},version,{values} FROM revisions WHERE domain='evidence'
+                {bump}
+                INSERT INTO {history}({history_key},commit_id,{fields}) SELECT NEW.{key},{version},{values} FROM revisions WHERE domain='evidence'
                 ON CONFLICT DO UPDATE SET {",".join(f"{c}=excluded.{c}" for c in columns)};
             END""")

@@ -190,6 +190,7 @@ class PendingQueue:
             if item:
                 before = image(db, "candidates", item_id)
                 if status == "approved":
+                    db.execute("DELETE FROM candidate_related WHERE candidate_id=?", (item_id,))
                     db.execute("DELETE FROM candidates WHERE id=?", (item_id,))
                 else:
                     db.execute(
@@ -234,6 +235,11 @@ class PendingQueue:
                 raise SessionDeletionChanged(
                     "The related pending items changed. Review the updated list."
                 )
+            db.execute(
+                """DELETE FROM candidate_related WHERE candidate_id IN
+                   (SELECT id FROM candidates WHERE state='pending' AND session_id=?)""",
+                (session_id,),
+            )
             db.execute(
                 "DELETE FROM candidates WHERE state='pending' AND session_id=?", (session_id,)
             )

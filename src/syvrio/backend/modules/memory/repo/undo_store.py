@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from syvrio.backend.infra.base.paths import SyvrioPaths
+from syvrio.backend.infra.base.time import serialize_timestamp, utc_now
 from syvrio.backend.modules.memory.models import UndoEffect
 
 from ....infra.persistence.database import encode, transaction
@@ -23,6 +24,17 @@ _KEYS = {
     "candidates": "id",
     "audit": "seq",
 }
+_MEMORY_CONTENT_COLUMNS = (
+    "text",
+    "status",
+    "recorded_at",
+    "context",
+    "supersedes",
+    "session_id",
+    "message_id",
+    "extensions",
+    "revision",
+)
 
 
 def image(db, entity, key):
@@ -83,8 +95,30 @@ class UndoBatch:
         if table == "audit":
             revert_memory_change(db, effect.after)
             return
-        evidence_versions.group_changes(db)
         before = effect.before.copy() if effect.before is not None else None
+        if table == "memories" and before is not None:
+            current = image(db, "memories", key)
+            if (
+                current is not None
+                and before.get("topic") != current.get("topic")
+                and all(
+                    before.get(column) == current.get(column) for column in _MEMORY_CONTENT_COLUMNS
+                )
+            ):
+                # 仅恢复归属主题：不推进证据提交号，也不产生新的内容版本。
+                now = serialize_timestamp(utc_now())
+                db.execute("UPDATE memories SET topic=? WHERE id=?", (before["topic"], key))
+                db.execute(
+                    "UPDATE memory_versions SET topic=? WHERE memory_id=?",
+                    (before["topic"], key),
+                )
+                db.execute(
+                    "UPDATE topics SET updated_at=? WHERE name IN (?,?)",
+                    (now, before["topic"], current["topic"]),
+                )
+                evidence_versions.bump_topic_revision(db)
+                return
+        evidence_versions.group_changes(db)
         if table == "topics":
             expected = effect.after
             db.execute(
@@ -97,6 +131,14 @@ class UndoBatch:
                 evidence_versions.forget_new_memory(db, key)
                 if db.execute("DELETE FROM memories WHERE id=?", (key,)).rowcount:
                     evidence_versions.bump_memory_revision(db)
+                return
+            if table == "inferences":
+                db.execute("DELETE FROM inference_sources WHERE inference_id=?", (key,))
+                db.execute("DELETE FROM inferences WHERE id=?", (key,))
+                return
+            if table == "candidates":
+                db.execute("DELETE FROM candidate_related WHERE candidate_id=?", (key,))
+                db.execute("DELETE FROM candidates WHERE id=?", (key,))
                 return
             db.execute(f"DELETE FROM {table} WHERE {_KEYS[table]}=?", (key,))
             return
@@ -123,6 +165,8 @@ class UndoBatch:
             f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join('?' for _ in cols)}) ON CONFLICT({_KEYS[table]}) DO UPDATE SET {assignments}",
             tuple(before.values()),
         )
+        if table == "memories":
+            evidence_versions.record_memory_version(db, key)
         if source := SOURCES_BY_OWNER.get(table):
             source.restore(db, key, links)
 

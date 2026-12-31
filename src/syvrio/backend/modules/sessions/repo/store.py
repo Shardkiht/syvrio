@@ -339,6 +339,9 @@ class SessionStore(SessionQuery):
                 return False
             if before_delete:
                 before_delete()
+            db.execute("DELETE FROM attachments WHERE session_id=?", (session_id,))
+            db.execute("DELETE FROM session_events WHERE session_id=?", (session_id,))
+            db.execute("DELETE FROM undo_effects WHERE session_id=?", (session_id,))
             db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
             delete_jobs(db, session_id, ("title", "distillation"))
             on_commit(lambda: cleanup(self.paths))

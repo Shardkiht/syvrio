@@ -13,11 +13,12 @@ from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.chat import AgentRuntime
 from syvrio.backend.modules.memory import (
     IMPORT_PROMPT,
+    Dream,
     MemoryCorrection,
     MemoryDraft,
     MemoryService,
 )
-from syvrio.backend.modules.memory.background import distillation
+from syvrio.backend.modules.memory.background import distillation, dream
 from syvrio.backend.modules.memory.prompts import DISTILL_PROMPT, SYSTEM_PROMPT
 from syvrio.backend.modules.memory.repo import evidence_versions
 from syvrio.backend.modules.sessions.repo.store import SessionStore
@@ -242,3 +243,53 @@ def test_cross_session_topic_only_correct_updates_in_place_preserving_source(tmp
     assert moved.source_session_id == s_origin.id
     assert moved.source_message_id == "m-origin"
     assert len(service.store.entries(include_inactive=True)) == 2
+
+
+@pytest.mark.parametrize("operation", ["correct", "update_topic", "merge_topic"])
+def test_topic_moves_sync_versions_without_new_evidence_or_dream_work(service, operation):
+    source_topic = "general/games"
+    target_topic = "misc/games"
+    if operation == "merge_topic":
+        service.note("existing target fact", topic=target_topic)
+    entry = service.note("topic move fact", topic=source_topic)
+    inference, created = service.propose_inference_with_status(
+        "derived from topic move fact", [entry.id], "habit"
+    )
+    assert created
+
+    commit = service.store.evidence_commit()
+    memory_revision = service.store.revision()
+    history = service.store.version_history(entry.id)
+    engine = Dream(service)
+    engine.request()
+    cut = engine.status()["evidence_commit"]
+    assert cut == commit
+    fingerprint = dream._state(service)[3]
+
+    if operation == "correct":
+        moved = service.correct(entry.id, MemoryCorrection(topic=target_topic))
+    elif operation == "update_topic":
+        service.update_topic(source_topic, title="Games", description="", category="misc")
+        moved = service.store.find(entry.id)
+    else:
+        service.merge_topic(source_topic, target_topic)
+        moved = service.store.find(entry.id)
+
+    assert moved.topic == target_topic
+    synced = service.store.version_history(entry.id)
+    assert len(synced) == len(history)
+    assert {row["topic"] for row in synced} == {target_topic}
+    assert service.store.evidence_commit() == commit
+    assert service.store.revision() == memory_revision
+
+    comparison = service.store.compare_versions([(entry.id, history[-1]["commit_id"])])[0]
+    assert comparison["cited"] == comparison["current"]
+
+    again, created_again = service.propose_inference_with_status(
+        "derived from topic move fact", [entry.id], "habit"
+    )
+    assert again.id == inference.id and not created_again
+    assert dream._state(service)[3] == fingerprint
+
+    assert engine.status()["evidence_commit"] == cut
+    assert entry.id in {row.id for row in service.store.active_entries_at(cut)}

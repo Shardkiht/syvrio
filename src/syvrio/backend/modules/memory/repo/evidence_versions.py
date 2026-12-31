@@ -20,6 +20,27 @@ def _finish_changes(db: sqlite3.Connection) -> None:
     db.execute("UPDATE revisions SET reserved=NULL WHERE domain='evidence'")
 
 
+def record_memory_version(db: sqlite3.Connection, memory_id: str) -> None:
+    """由记忆写入路径显式推进证据提交号并保存当前内容版本。"""
+    db.execute("UPDATE revisions SET version=coalesce(reserved,version+1) WHERE domain='evidence'")
+    db.execute(
+        """INSERT INTO memory_versions(
+               memory_id,commit_id,topic,text,status,recorded_at,context,supersedes,
+               session_id,message_id,extensions,revision)
+           SELECT m.id,r.version,m.topic,m.text,m.status,m.recorded_at,m.context,m.supersedes,
+                  m.session_id,m.message_id,m.extensions,m.revision
+           FROM memories m CROSS JOIN revisions r
+           WHERE m.id=? AND r.domain='evidence'
+           ON CONFLICT(memory_id,commit_id) DO UPDATE SET
+               topic=excluded.topic,text=excluded.text,status=excluded.status,
+               recorded_at=excluded.recorded_at,context=excluded.context,
+               supersedes=excluded.supersedes,session_id=excluded.session_id,
+               message_id=excluded.message_id,extensions=excluded.extensions,
+               revision=excluded.revision""",
+        (memory_id,),
+    )
+
+
 def forget_new_memory(db: sqlite3.Connection, memory_id: str) -> None:
     """无依赖的新事实被本回合撤回时，同时作废其版本并推进证据提交号。"""
     group_changes(db)
@@ -72,14 +93,23 @@ def bump_memory_revision(db: sqlite3.Connection) -> int:
     return row[0]
 
 
+def bump_topic_revision(db: sqlite3.Connection) -> int:
+    """主题归档或记忆归属发生变化时推进主题域版本，用于刷新检索快照。"""
+    db.execute("INSERT OR IGNORE INTO revisions(domain,version) VALUES ('topics',0)")
+    row = db.execute(
+        "UPDATE revisions SET version=version+1 WHERE domain='topics' RETURNING version"
+    ).fetchone()
+    return row[0]
+
+
 # 读取和保护读视图共用可见性规则。先按记忆 ID 查切点对应的版本，避免扫描全部历史。
 _VISIBLE_FACTS = """
     FROM memories m CROSS JOIN cuts c
     CROSS JOIN memory_versions v ON v.memory_id=m.id AND v.commit_id=(
         SELECT max(h.commit_id) FROM memory_versions h
         WHERE h.memory_id=m.id AND h.commit_id<=c.commit_id)
-    WHERE v.status='active' AND (SELECT t.archived FROM topic_versions t
-        WHERE t.name=v.topic AND t.commit_id<=c.commit_id ORDER BY t.commit_id DESC LIMIT 1)=0
+    WHERE v.status='active' AND coalesce((SELECT t.archived FROM topic_versions t
+        WHERE t.name=v.topic AND t.commit_id<=c.commit_id ORDER BY t.commit_id DESC LIMIT 1), 0)=0
 """
 
 

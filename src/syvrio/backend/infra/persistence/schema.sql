@@ -17,7 +17,7 @@ CREATE INDEX session_listing ON sessions(archived,pinned_at DESC,last_message_at
 
 CREATE TABLE IF NOT EXISTS session_events (
     seq INTEGER PRIMARY KEY,
-    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
     kind TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0, 1)),
     message_id TEXT,
@@ -43,18 +43,17 @@ CREATE TABLE IF NOT EXISTS topics (
 
 CREATE TABLE IF NOT EXISTS memories (
     id TEXT PRIMARY KEY,
-    topic TEXT NOT NULL REFERENCES topics,
+    topic TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('active', 'deprecated')),
     text TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
     context TEXT CHECK(json_valid(context) OR context IS NULL),
-    supersedes TEXT REFERENCES memories DEFERRABLE INITIALLY DEFERRED,
+    supersedes TEXT,
     session_id TEXT,
     message_id TEXT,
     extensions TEXT NOT NULL CHECK(json_valid(extensions)),
     revision INTEGER NOT NULL DEFAULT 1,
-    CHECK ((session_id IS NULL) = (message_id IS NULL)),
-    FOREIGN KEY(session_id, message_id) REFERENCES session_events(session_id, message_id) DEFERRABLE INITIALLY DEFERRED
+    CHECK ((session_id IS NULL) = (message_id IS NULL))
 );
 CREATE INDEX memory_topic_status ON memories(topic,status);
 CREATE INDEX memory_source ON memories(session_id,message_id);
@@ -76,7 +75,7 @@ CREATE TABLE IF NOT EXISTS candidates (
 CREATE INDEX candidates_source ON candidates(session_id,state);
 
 CREATE TABLE IF NOT EXISTS candidate_related (
-    candidate_id TEXT NOT NULL REFERENCES candidates ON DELETE CASCADE,
+    candidate_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     memory_id TEXT NOT NULL,
     PRIMARY KEY(candidate_id, position),
@@ -97,11 +96,10 @@ CREATE INDEX inference_kind_order ON inferences(kind,id);
 CREATE INDEX inference_status_kind_order ON inferences(status,kind,id);
 
 CREATE TABLE IF NOT EXISTS inference_sources (
-    inference_id TEXT NOT NULL REFERENCES inferences ON DELETE CASCADE,
-    memory_id TEXT NOT NULL REFERENCES memories DEFERRABLE INITIALLY DEFERRED,
+    inference_id TEXT NOT NULL,
+    memory_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     memory_version INTEGER,
-    FOREIGN KEY(memory_id,memory_version) REFERENCES memory_versions(memory_id,commit_id) DEFERRABLE INITIALLY DEFERRED,
     PRIMARY KEY(inference_id, memory_id),
     UNIQUE(inference_id, position)
 );
@@ -112,7 +110,7 @@ CREATE TABLE IF NOT EXISTS audit (
     at TEXT NOT NULL,
     action TEXT NOT NULL,
     details TEXT NOT NULL CHECK(json_valid(details)),
-    reverts INTEGER REFERENCES audit(seq),
+    reverts INTEGER,
     memory_change TEXT CHECK(memory_change IS NULL OR json_valid(memory_change))
 );
 CREATE UNIQUE INDEX audit_reversal ON audit(reverts) WHERE reverts IS NOT NULL;
@@ -122,7 +120,7 @@ CREATE TABLE IF NOT EXISTS revisions (
     version INTEGER NOT NULL,
     reserved INTEGER CHECK(reserved IS NULL OR domain='evidence')
 );
-INSERT INTO revisions(domain,version) VALUES ('memories',0),('inferences',0),('candidates',0),('evidence',0);
+INSERT INTO revisions(domain,version) VALUES ('memories',0),('inferences',0),('candidates',0),('evidence',0),('topics',0);
 
 CREATE TABLE IF NOT EXISTS maintenance_suggestions (
     id INTEGER PRIMARY KEY,
@@ -179,7 +177,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 CREATE TABLE IF NOT EXISTS undo_effects (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
     turn_id TEXT NOT NULL,
     entity TEXT NOT NULL,
     entity_id TEXT NOT NULL,
@@ -207,8 +205,7 @@ CREATE TABLE IF NOT EXISTS attachments (
     size INTEGER NOT NULL CHECK(size>0),
     name TEXT NOT NULL,
     media_type TEXT NOT NULL,
-    PRIMARY KEY(session_id, message_id, id),
-    FOREIGN KEY(session_id, message_id) REFERENCES session_events(session_id, message_id) ON DELETE CASCADE
+    PRIMARY KEY(session_id, message_id, id)
 );
 CREATE INDEX object_refs ON attachments(sha256);
 
