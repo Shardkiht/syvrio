@@ -111,6 +111,7 @@ def test_vector_cache_writes_only_changed_rows(tmp_path):
     with transaction(store.paths) as db:
         changed = store.entries()[0]
         db.execute("UPDATE memories SET text=text||' updated' WHERE id=?", (changed.id,))
+        db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
     retriever.sync()
     with cache_transaction(store.paths, "vectors", write=False) as db:
         assert [r[0] for r in db.execute("SELECT id FROM updated_vectors")] == [changed.id]
@@ -370,6 +371,7 @@ def _change_vector_in_another_process(paths, memory_id):
     store = MemoryStore(paths)
     with transaction(paths) as db:
         db.execute("UPDATE memories SET text='住房' WHERE id=?", (memory_id,))
+        db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
     return persisted_vector(store, FakeEmbedder(GROUPS)).search("房子")[0].id
 
 

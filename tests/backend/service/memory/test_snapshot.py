@@ -191,6 +191,7 @@ def test_unpaired_compensation_cannot_cover_an_unlogged_write(tmp_path):
         original = dict(db.execute("SELECT * FROM audit ORDER BY seq LIMIT 1").fetchone())
         revert_memory_change(db, original)
         db.execute("UPDATE memories SET text='unlogged' WHERE id=?", (other.id,))
+        db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
     assert_full(store, store.snapshot())
 
 

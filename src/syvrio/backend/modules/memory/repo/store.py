@@ -211,7 +211,7 @@ class MemoryStore:
             )
             if new_topic:
                 track(db, "topics", topic, before=None)
-            revision = self.revision() + 1
+            revision = evidence_versions.bump_memory_revision(db)
             db.execute(
                 """INSERT INTO memories(id,topic,status,text,recorded_at,context,supersedes,session_id,message_id,extensions,revision)
                 VALUES(?,?,'active',?,?,?,?,?,?,?,?)""",
@@ -471,14 +471,18 @@ class MemoryStore:
             }
 
     def memory_history(self, entry_id: str) -> list[dict]:
-        """按提交倒序返回单条记忆的完整版本历史快照。"""
+        """按提交倒序返回单条记忆的版本历史快照；同一 revision 只保留最新主题快照。"""
         with transaction(self.paths, write=False) as db:
             rows = db.execute(
-                """SELECT commit_id, revision, topic, status, text, recorded_at,
-                          context, supersedes, changed_at
-                   FROM memory_versions
-                   WHERE memory_id=?
-                   ORDER BY commit_id DESC""",
+                """SELECT v.commit_id, v.revision, v.topic, v.status, v.text, v.recorded_at,
+                          v.context, v.supersedes, v.changed_at
+                   FROM memory_versions v
+                   WHERE v.memory_id=?
+                     AND v.commit_id=(
+                         SELECT max(h.commit_id) FROM memory_versions h
+                         WHERE h.memory_id=v.memory_id AND h.revision=v.revision
+                     )
+                   ORDER BY v.commit_id DESC""",
                 (entry_id,),
             ).fetchall()
             return [
@@ -674,6 +678,25 @@ class MemoryStore:
                 incoming = context.model_dump(exclude_none=True) if context else {}
                 if (text, topic, incoming) == (old.text, old.topic, current):
                     return old
+                if text == old.text and incoming == current:
+                    self._ensure_topic(db, topic)
+                    self._move_topic_assignments(
+                        db,
+                        source_topic=old.topic,
+                        target_topic=topic,
+                        memory_id=entry_id,
+                    )
+                    audit.append_audit(
+                        db,
+                        "topic_move",
+                        {
+                            "memory_id": entry_id,
+                            "from": old.topic,
+                            "to": topic,
+                            **(source or {}),
+                        },
+                    )
+                    return self.find(entry_id)
                 status, action, detail = old.status, "correct", "corrected"
                 origin = source or {}
                 if preserve_source:
@@ -684,16 +707,8 @@ class MemoryStore:
             evidence_versions.group_changes(db)
             now = serialize_timestamp(utc_now())
             if topic != old.topic:
-                target = db.execute("SELECT archived FROM topics WHERE name=?", (topic,)).fetchone()
-                if target and target["archived"]:
-                    raise ValueError("Topic is archived.")
-                if target is None:
-                    db.execute(
-                        "INSERT INTO topics(name,title,updated_at) VALUES(?,?,?)",
-                        (topic, topic.split("/")[-1], now),
-                    )
-                    track(db, "topics", topic, before=None)
-            revision = self.revision() + 1
+                self._ensure_topic(db, topic)
+            revision = evidence_versions.bump_memory_revision(db)
             stored_context = context.model_dump(exclude_none=True) if context else {}
             before = dict(row)
             del before["title"]
@@ -720,6 +735,54 @@ class MemoryStore:
             track(db, "memories", entry_id, before=before)
             self._change(db, entry_id, action, detail, revision, **(source or {}))
             return self.find(entry_id)
+
+    def _ensure_topic(
+        self,
+        db,
+        topic: str,
+        *,
+        title: str | None = None,
+        description: str = "",
+    ) -> None:
+        row = db.execute("SELECT archived FROM topics WHERE name=?", (topic,)).fetchone()
+        if row is not None:
+            if row["archived"]:
+                raise ValueError("Topic is archived.")
+            return
+        now = serialize_timestamp(utc_now())
+        db.execute(
+            "INSERT INTO topics(name,title,description,updated_at) VALUES(?,?,?,?)",
+            (topic, title or topic.split("/")[-1], description, now),
+        )
+        track(db, "topics", topic, before=None)
+
+    def _move_topic_assignments(
+        self,
+        db,
+        *,
+        source_topic: str,
+        target_topic: str,
+        memory_id: str | None = None,
+    ) -> int:
+        """统一变更记忆的归属主题：不递增 memories.revision，不写 memory_change。"""
+        evidence_versions.group_changes(db)
+        if memory_id is None:
+            moved = db.execute(
+                "UPDATE memories SET topic=? WHERE topic=?", (target_topic, source_topic)
+            ).rowcount
+            self._move_topic_candidates(db, source_topic, target_topic)
+        else:
+            moved = db.execute(
+                "UPDATE memories SET topic=? WHERE id=? AND topic=?",
+                (target_topic, memory_id, source_topic),
+            ).rowcount
+        now = serialize_timestamp(utc_now())
+        db.execute(
+            "UPDATE topics SET updated_at=? WHERE name IN (?,?)", (now, source_topic, target_topic)
+        )
+        # 主题属于目录元数据，不推进记忆内容版本；仅让进程内检索快照重新读取主题名。
+        self._snapshot = None
+        return moved
 
     def evidence_commit(self) -> int:
         with transaction(self.paths, write=False) as db:
@@ -877,14 +940,14 @@ class MemoryStore:
         """追溯同一条记忆在原地修订前的快照（memory_versions 优先，其次 undo_effects）。"""
         with transaction(self.paths, write=False) as db:
             if before_revision is not None:
-                row = db.execute(
-                    """SELECT topic, status, text, context, revision
+                rows = db.execute(
+                    f"""SELECT topic, status, text, context, revision
                        FROM memory_versions
-                       WHERE memory_id=? AND revision<?
-                       ORDER BY revision DESC, commit_id DESC LIMIT 1""",
+                       WHERE memory_id=? AND revision{"<=" if current is not None else "<"}?
+                       ORDER BY revision DESC, commit_id DESC""",
                     (entry_id, before_revision),
-                ).fetchone()
-                if row is not None:
+                )
+                for row in rows:
                     cand = self._recall_snapshot(
                         entry_id,
                         row["topic"],
@@ -1079,23 +1142,13 @@ class MemoryStore:
                     "UPDATE topics SET title=?, description=?, updated_at=? WHERE name=?",
                     (clean_title, clean_desc, now, old_name),
                 )
-                db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
+                self._snapshot = None
             else:
                 if db.execute("SELECT 1 FROM topics WHERE name=?", (new_name,)).fetchone():
                     raise ValueError("A topic with that path already exists.")
-                evidence_versions.group_changes(db)
-                db.execute(
-                    "INSERT INTO topics(name,title,description,updated_at) VALUES(?,?,?,?)",
-                    (new_name, clean_title, clean_desc, now),
-                )
-                new_rev = self.revision() + 1
-                db.execute(
-                    "UPDATE memories SET topic=?, revision=? WHERE topic=?",
-                    (new_name, new_rev, old_name),
-                )
-                self._move_topic_candidates(db, old_name, new_name)
+                self._ensure_topic(db, new_name, title=clean_title, description=clean_desc)
+                self._move_topic_assignments(db, source_topic=old_name, target_topic=new_name)
                 db.execute("DELETE FROM topics WHERE name=?", (old_name,))
-                db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
                 audit.append_audit(
                     db, "topic_rename", {"from": old_name, "to": new_name, "title": clean_title}
                 )
@@ -1120,19 +1173,11 @@ class MemoryStore:
             target = self._resolve_active_topic(db, target_topic)
             if source == target:
                 raise ValueError("Source and target topics must differ.")
-            evidence_versions.group_changes(db)
-            now = serialize_timestamp(utc_now())
             moved = db.execute(
                 "SELECT count(*) FROM memories WHERE topic=? AND status='active'", (source,)
             ).fetchone()[0]
-            new_rev = self.revision() + 1
-            db.execute(
-                "UPDATE memories SET topic=?, revision=? WHERE topic=?", (target, new_rev, source)
-            )
-            self._move_topic_candidates(db, source, target)
-            db.execute("UPDATE topics SET updated_at=? WHERE name=?", (now, target))
+            self._move_topic_assignments(db, source_topic=source, target_topic=target)
             db.execute("DELETE FROM topics WHERE name=?", (source,))
-            db.execute("UPDATE revisions SET version=version+1 WHERE domain='memories'")
             audit.append_audit(
                 db, "topic_merge", {"source": source, "target": target, "moved": moved}
             )

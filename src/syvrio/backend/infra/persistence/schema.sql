@@ -231,6 +231,7 @@ WHEN new.reasoning IS NOT old.reasoning BEGIN
     UPDATE sessions SET revision=revision+1,history_revision=history_revision+1 WHERE id=new.session_id;
 END;
 
-CREATE TRIGGER topic_visibility AFTER UPDATE OF archived,title ON topics WHEN new.archived<>old.archived OR new.title<>old.title BEGIN
+CREATE TRIGGER topic_visibility AFTER UPDATE OF archived ON topics
+WHEN new.archived<>old.archived BEGIN
     UPDATE revisions SET version=version+1 WHERE domain='memories';
 END;
