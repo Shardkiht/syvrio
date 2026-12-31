@@ -81,12 +81,17 @@
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
   }
-  .session-list:hover, .session-list:focus-within { scrollbar-color: var(--border-strong) transparent; }
+  .session-list:focus-within { scrollbar-color: var(--border-strong) transparent; }
+  @media (hover: hover) {
+    .session-list:hover { scrollbar-color: var(--border-strong) transparent; }
+  }
 }
 .session-list::-webkit-scrollbar-thumb { background-color: transparent; }
-.session-list:hover::-webkit-scrollbar-thumb,
 .session-list:focus-within::-webkit-scrollbar-thumb { background-color: var(--border-strong); }
-.session-list::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+@media (hover: hover) {
+  .session-list:hover::-webkit-scrollbar-thumb { background-color: var(--border-strong); }
+  .session-list::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+}
 
 .session-group { display: flex; flex-direction: column; }
 .session-group + .session-group { margin-top: var(--space-5); }
@@ -102,19 +107,29 @@
   transition: background .12s ease;
 }
 
-.session-row:hover,
 .session-row.is-menu-open {
   --session-row-bg: color-mix(in srgb, var(--text) 8%, var(--sidebar-bg));
   background: var(--session-row-bg);
+}
+@media (hover: hover) {
+  .session-row:hover {
+    --session-row-bg: color-mix(in srgb, var(--text) 8%, var(--sidebar-bg));
+    background: var(--session-row-bg);
+  }
 }
 .session-row.active {
   --session-row-bg: color-mix(in srgb, var(--accent) 12%, var(--sidebar-bg));
   background: var(--session-row-bg);
 }
-.session-row.active:hover,
 .session-row.active.is-menu-open {
   --session-row-bg: color-mix(in srgb, var(--accent) 16%, var(--sidebar-bg));
   background: var(--session-row-bg);
+}
+@media (hover: hover) {
+  .session-row.active:hover {
+    --session-row-bg: color-mix(in srgb, var(--accent) 16%, var(--sidebar-bg));
+    background: var(--session-row-bg);
+  }
 }
 /* 选中态用左侧强调条定位，避免只靠底色区分。 */
 .session-row.active::before {
@@ -197,25 +212,37 @@
     background-color var(--control-motion);
 }
 
-.session-row:hover .session-more,
 .session-row:focus-within .session-more,
 .session-row.active .session-more,
 .session-row.is-menu-open .session-more {
   opacity: 1;
   pointer-events: auto;
 }
+@media (hover: hover) {
+  .session-row:hover .session-more {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 
-.session-more:hover,
 .session-more:focus-visible,
 .session-more[aria-expanded="true"] {
   color: var(--text);
   background: color-mix(in srgb, var(--text) 12%, transparent);
   outline: none;
 }
-
-.session-row.active .session-more:hover,
 .session-row.active .session-more[aria-expanded="true"] {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+@media (hover: hover) {
+  .session-more:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 12%, transparent);
+    outline: none;
+  }
+  .session-row.active .session-more:hover {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
 }
 
 .session-menu {
@@ -260,29 +287,34 @@
   color: var(--accent);
 }
 
-.session-menu-item:hover:not(:disabled),
 .session-menu-item:focus-visible:not(:disabled) {
   background: var(--panel-2);
   outline: none;
 }
-
-.session-menu-item:hover:not(:disabled) svg {
-  color: var(--text);
+@media (hover: hover) {
+  .session-menu-item:hover:not(:disabled) {
+    background: var(--panel-2);
+    outline: none;
+  }
+  .session-menu-item:hover:not(:disabled) svg { color: var(--text); }
+  .session-menu-item.is-pinned:hover:not(:disabled) svg { color: var(--accent); }
 }
 
-.session-menu-item.is-pinned:hover:not(:disabled) svg {
-  color: var(--accent);
-}
-
-.session-menu-item.is-danger:hover:not(:disabled),
 .session-menu-item.is-danger:focus-visible:not(:disabled) {
   background: var(--danger-soft);
   color: var(--danger);
 }
-
-.session-menu-item.is-danger:hover:not(:disabled) svg,
 .session-menu-item.is-danger:focus-visible:not(:disabled) svg {
   color: var(--danger);
+}
+@media (hover: hover) {
+  .session-menu-item.is-danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .session-menu-item.is-danger:hover:not(:disabled) svg {
+    color: var(--danger);
+  }
 }
 
 .session-menu-item:disabled {
@@ -308,7 +340,9 @@
 .sidebar-mobile-actions { display: none; }
 .archive-link, .archive-controls { display: flex; align-items: center; gap: var(--space-3); }
 .archive-link { padding: var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--text-base); }
-.archive-link:hover { color: var(--text); }
+@media (hover: hover) {
+  .archive-link:hover { color: var(--text); }
+}
 .sidebar-action-dot {
   margin-inline-start: auto;
   width: 8px;
@@ -332,7 +366,9 @@
 }
 .archive-panel { width: min(600px, 94vw); height: min(530px, 85dvh); display: flex; flex-direction: column; gap: var(--space-5); }
 .archive-list { min-height: 0; overflow: auto; scrollbar-gutter: stable; display: grid; align-content: start; }
-.archive-list .session:hover { background: var(--panel-2); }
+@media (hover: hover) {
+  .archive-list .session:hover { background: var(--panel-2); }
+}
 .archive-controls button { padding: var(--space-2) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); }
 .archive-controls .archive-purge { color: var(--danger); }
 .archive-controls strong { overflow-wrap: anywhere; }

@@ -125,7 +125,7 @@ export function ShortcutsSection({
                 </button>
                 <button type="button" className="is-danger" disabled={busy}
                   onClick={() => { setConfirmResetAll(false); void save({}); }}>
-                  {busy ? t('Saving shortcuts…') : t('Confirm')}
+                  {t('Confirm')}
                 </button>
               </div>
             </ConfirmPopover>
@@ -200,7 +200,7 @@ export function ShortcutsSection({
                                     setPendingKey(null);
                                     void save(next, action);
                                   }}>
-                                  {busy ? t('Saving shortcuts…') : t('Confirm')}
+                                  {t('Confirm')}
                                 </button>
                               </div>
                             </ConfirmPopover>
@@ -232,7 +232,7 @@ export function ShortcutsSection({
                                   </button>
                                   <button type="button" className="is-danger" disabled={busy}
                                     onClick={() => { setConfirmReset(null); resetAction(action); }}>
-                                    {busy ? t('Saving shortcuts…') : t('Confirm')}
+                                    {t('Confirm')}
                                   </button>
                                 </div>
                               </ConfirmPopover>

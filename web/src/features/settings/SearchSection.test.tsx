@@ -220,6 +220,36 @@ describe('search settings section', () => {
     await waitFor(() => expect(bar().getAttribute('data-open')).toBe('false'));
   });
 
+  it('keeps routing controls visible and only disables them while a save is in flight', async () => {
+    vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
+    let resolveSave: (value: SearchSettingsUpdate) => void = () => {};
+    vi.spyOn(api, 'updateSearchRouting').mockImplementation(
+      () => new Promise<SearchSettingsUpdate>((resolve) => { resolveSave = resolve; }),
+    );
+    const { scope } = await openSection();
+    fireEvent.click(within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa up' }));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    confirmRoutingSave();
+
+    const routes = screen.getByTestId('search-routes').parentElement!;
+    expect(routes.getAttribute('data-busy')).toBe('true');
+    expect(routes.hasAttribute('data-switch-off')).toBe(false);
+    // 请求进行中保留所有控件可见（仅 disabled），不隐藏也不闪暗整表。
+    const exaSwitch = within(row(scope, 'exa')).getByRole('switch', { name: 'Disable Exa' });
+    const moveDown = within(row(scope, 'exa')).getByRole('button', { name: 'Move Exa down' });
+    expect(isDisabled(exaSwitch)).toBe(true);
+    expect(isDisabled(moveDown)).toBe(true);
+    expect(moveDown.parentElement!.parentElement!.classList.contains('search-route-actions')).toBe(true);
+    expect(within(bar()).getByRole('button', { name: 'Saving…' })).toBeTruthy();
+
+    resolveSave(updateOf(settings({
+      search_providers: ['exa', 'open_websearch'], fetch_providers: ['exa', 'open_websearch'],
+    })));
+    await waitFor(() => expect(routes.hasAttribute('data-busy')).toBe(false));
+    expect(rows(scope).slice(0, 2)).toEqual(['exa', 'open_websearch']);
+    expect(isDisabled(within(row(scope, 'exa')).getByRole('switch', { name: 'Disable Exa' }))).toBe(false);
+  });
+
   it('routes search-only providers and merges fetch-only entries into the shared order', async () => {
     vi.spyOn(api, 'searchSettings').mockResolvedValue(settings({
       search_providers: ['open_websearch', 'exa'], fetch_providers: ['open_websearch', 'tavily'],
@@ -268,9 +298,13 @@ describe('search settings section', () => {
     const save = vi.spyOn(api, 'updateSearchRouting');
     const { scope } = await openSection();
     const toggle = within(scope).getByRole('switch', { name: 'Enable web search' });
+    // 关闭提示常驻占位，只切换可见性，避免拨动总开关时下方内容上下跳动。
+    const offHint = scope.querySelector<HTMLElement>('.search-off-hint')!;
+    expect(offHint.getAttribute('data-visible')).toBe('false');
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(offHint.getAttribute('data-visible')).toBe('true');
     expect(isDisabled(within(row(scope, 'exa')).getByRole('switch', { name: 'Disable Exa' }))).toBe(true);
 
     save.mockResolvedValue(updateOf(settings({ enabled: false })));

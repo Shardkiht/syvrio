@@ -96,6 +96,13 @@
   font-size: var(--text-sm);
   color: var(--muted);
 }
+.model-control-notes {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
 .model-context-inline {
   display: flex;
   align-items: center;
@@ -259,7 +266,7 @@
   gap: var(--space-4);
 }
 .model-provider-section {
-  border: 1px solid var(--border);
+  border: var(--card-border-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
   overflow: hidden;
@@ -371,17 +378,18 @@
 .setting-choice {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   max-width: 100%;
   min-width: 0;
   min-height: 32px;
-  padding: var(--space-1) var(--space-4);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--panel);
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
+  font-weight: 500;
   line-height: var(--leading-tight);
   text-align: start;
 }
@@ -400,6 +408,7 @@
   color: var(--text);
   font: inherit;
   font-size: var(--text-base);
+  font-weight: 500;
   line-height: var(--leading-tight);
   text-align: start;
   transition: background-color var(--control-motion), border-color var(--control-motion),
@@ -408,6 +417,8 @@
 .model-choice span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setting-choice span { min-width: 0; overflow-wrap: anywhere; }
 .model-choice svg, .setting-choice svg { flex: none; }
+/* 勾选图标在未选中态也占住同一宽度，只隐藏绘制；切换选项时相邻按钮 0px 横移。 */
+.choice-check-idle { opacity: 0; visibility: hidden; }
 .model-choice:hover, .model-choice:focus-visible {
   background: var(--panel-2);
   border-color: var(--border-strong);
@@ -417,7 +428,6 @@
   color: var(--accent);
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  font-weight: 500;
 }
 .setting-choice[aria-pressed="true"], .setting-choice[aria-checked="true"] {
   color: var(--accent);
@@ -476,7 +486,7 @@
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-6) var(--space-7);
-  border: 1px solid var(--border);
+  border: var(--card-border-width) solid var(--border);
   border-radius: var(--radius);
   background: linear-gradient(135deg, var(--accent-soft) 0%, var(--sidebar-bg) 56%);
 }
@@ -563,12 +573,15 @@
 .settings-about-version-body {
   flex: 1;
   min-width: 0;
+  min-height: 36px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-3);
 }
 .settings-about-version-body .software-update {
+  flex: none;
+  flex-wrap: nowrap;
   gap: var(--space-2) var(--space-3);
 }
 .settings-about-version-body .software-update > span {
@@ -577,21 +590,23 @@
   font-weight: 600;
   color: var(--text);
 }
-.settings-about-version-body .update-detail {
+/* 无论空闲、结果文字还是更新进度条，版本号这一行始终锁定同一高度，切换状态时窗口与卡片 0px 跳动。 */
+.settings-about-version-body .update-detail,
+.settings-about-version-body .update-detail[data-active] {
+  flex: 1 1 0;
   min-width: 0;
+  max-width: 24rem;
+  height: 36px;
+  margin-inline-start: auto;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: var(--space-1);
-}
-.settings-about-version-body .update-detail[data-active] {
-  flex: 1 1 15rem;
-  max-width: 24rem;
-  margin-inline-start: auto;
 }
 .settings-about-version-body .update-progress {
   max-width: none;
   margin-top: 0;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 .update-progress-head {
   display: flex;
@@ -603,20 +618,31 @@
 .update-progress-head .update-steps {
   flex: 1 1 auto;
   min-width: 0;
+  flex-wrap: nowrap;
   margin: 0;
   gap: var(--space-2);
 }
-.update-progress-head .update-result {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.update-progress-head .update-steps li {
   white-space: nowrap;
 }
 .settings-about-version-body .update-result {
   margin: 0;
   font-size: var(--text-xs);
-  line-height: var(--leading-snug);
+  line-height: 1.3;
+  text-align: end;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.settings-about-version-body .update-progress-head .update-result {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings-about-meta {
@@ -648,7 +674,7 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: var(--card-border-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
 }
@@ -756,6 +782,17 @@
   .settings-about-hero { padding: var(--space-5); gap: var(--space-4); }
   .settings-about-hero-top { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
   .settings-about-version-row { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+  .settings-about-version-body { width: 100%; flex-wrap: wrap; min-height: auto; }
+  .settings-about-version-body .software-update { flex-wrap: wrap; }
+  .settings-about-version-body .update-detail,
+  .settings-about-version-body .update-detail[data-active] {
+    flex: 1 1 100%;
+    max-width: none;
+    height: auto;
+    min-height: 36px;
+    margin-inline-start: 0;
+  }
+  .settings-about-version-body .update-result { text-align: start; }
   .settings-about-meta { flex-direction: column; align-items: stretch; gap: var(--space-2); }
   .settings-about-meta-item { justify-content: space-between; }
   .settings-about-meta-dot { display: none; }
@@ -945,7 +982,7 @@
   flex-direction: column;
   gap: var(--space-3);
 }
-.provider-row { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-4) var(--space-4); }
+.provider-row { border: var(--card-border-width) solid var(--border); border-radius: var(--radius); padding: var(--space-4) var(--space-4); }
 .provider-head { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-base); }
 .provider-head > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .provider-state { color: var(--muted); flex: 0 0 auto; }

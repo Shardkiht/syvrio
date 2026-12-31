@@ -126,8 +126,13 @@ export function ChatSearchPanel({ children, onOpen, search }: {
   const t = useT();
   return <section className="sidebar-chat-search" aria-label={t('Chat history')} onKeyDown={search.onKeyDown}>
     <div className="chat-browse" hidden={!!search.keyword}>{children}</div>
-    {search.resultQuery && <div className="chat-search-matches" ref={search.matches}>
-      <Matches key={search.resultQuery} query={search.resultQuery} onSelect={onOpen} />
-    </div>}
+    {search.resultQuery ? (
+      // 防抖等待与请求进行中立即显示占位，避免输入首字符时列表空闪 300ms。
+      <div className="chat-search-matches" ref={search.matches}>
+        <Matches key={search.resultQuery} query={search.resultQuery} onSelect={onOpen} />
+      </div>
+    ) : search.keyword ? (
+      <p className="chat-search-status" role="status">{t('Searching…')}</p>
+    ) : null}
   </section>;
 }

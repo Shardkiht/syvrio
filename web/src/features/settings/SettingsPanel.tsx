@@ -378,7 +378,7 @@ export function SettingsPanel({
         }}
       >
         <span>{displayName}</span>
-        {selected && <CheckIcon size={15} />}
+        <CheckIcon size={15} className={selected ? 'choice-check' : 'choice-check choice-check-idle'} />
       </button>
     );
   };
@@ -501,7 +501,7 @@ export function SettingsPanel({
                     >
                       <span className={`theme-swatch theme-swatch-${item.key}`} aria-hidden="true" />
                       <span>{t(item.label)}</span>
-                      {theme === item.key && <CheckIcon size={14} />}
+                      <CheckIcon size={14} className={theme === item.key ? 'choice-check' : 'choice-check choice-check-idle'} />
                     </button>
                   ))}
                 </div>
@@ -518,7 +518,7 @@ export function SettingsPanel({
                         onClick={() => setLanguage(item.key)}
                       >
                         <span>{item.label}</span>
-                        {language === item.key && <CheckIcon size={14} />}
+                        <CheckIcon size={14} className={language === item.key ? 'choice-check' : 'choice-check choice-check-idle'} />
                       </button>
                     ))}
                   </div>
@@ -555,7 +555,7 @@ export function SettingsPanel({
                           }}
                         >
                           <span>{t(value || 'default')}</span>
-                          {think.current === value && <CheckIcon size={14} />}
+                          <CheckIcon size={14} className={think.current === value ? 'choice-check' : 'choice-check choice-check-idle'} />
                         </button>
                       ))}
                     </div>
@@ -564,7 +564,14 @@ export function SettingsPanel({
                   <div className="model-control-row" ref={contextSectionRef} data-testid="settings-context">
                     <div className="model-control-head">
                       <span className="model-control-label">{t('Context')}</span>
-                      <span className="model-control-note">{t('Min {count} tokens', { count: minimumContext.toLocaleString() })}</span>
+                      <span className="model-control-notes">
+                        {context && !context.options.includes(context.current) && (
+                          <span className="model-control-note">
+                            {t('Current: {count} tokens', { count: context.current.toLocaleString() })}
+                          </span>
+                        )}
+                        <span className="model-control-note">{t('Min {count} tokens', { count: minimumContext.toLocaleString() })}</span>
+                      </span>
                     </div>
                     <div className="model-context-inline">
                       {context && context.options.length > 0 && (
@@ -580,7 +587,7 @@ export function SettingsPanel({
                               onClick={() => { if (!busy) applyContext(value); }}
                             >
                               <span>{value % 1000 === 0 ? `${value / 1000}k` : value.toLocaleString()}</span>
-                              {context.current === value && <CheckIcon size={14} />}
+                              <CheckIcon size={14} className={context.current === value ? 'choice-check' : 'choice-check choice-check-idle'} />
                             </button>
                           ))}
                         </div>
@@ -614,7 +621,7 @@ export function SettingsPanel({
                                 </button>
                                 <button type="button" className="is-primary" disabled={busy}
                                   onClick={() => { setConfirmContext(false); applyContext(customContextValue); }}>
-                                  {busy ? t('Saving…') : t('Confirm')}
+                                  {t('Confirm')}
                                 </button>
                               </div>
                             </ConfirmPopover>
@@ -622,11 +629,6 @@ export function SettingsPanel({
                         </div>
                       </form>
                     </div>
-                    {context && !context.options.includes(context.current) && (
-                      <span className="model-control-note">
-                        {t('Current: {count} tokens', { count: context.current.toLocaleString() })}
-                      </span>
-                    )}
                   </div>
                 </div>
 
