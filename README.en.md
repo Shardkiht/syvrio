@@ -49,7 +49,7 @@ Recorded from the Web client using a synthetic vault and local playback. The sec
   - No black-box relevance re-ranking: supports ordered fallback, round-robin interleaving, and **`compare` two-source cross-checking** (identical URLs do not count as independent evidence). Quotas, empty results, and incomplete cross-checks are reported honestly, and fetched pages are kept strictly separate from instructions.
 - **One resident backend & zero lock-in data ownership**
   - Web, TUI, CLI, and MCP connect to a single lease-holding resident backend so clients never corrupt or lock each other out; supports a customizable Soul persona.
-  - Source-of-truth state lives in `syvrio.sqlite3` plus SHA-256 deduplicated attachment blobs, physically separated from rebuildable caches (vectors, search cache, parsed documents). Includes scheduled online `.zip` backups with SHA-256 manifests and SQLite integrity/foreign-key checks, `syvrio backup` / `syvrio restore` portability between host and Docker, and one-click readable Markdown export for both sessions and Documents.
+  - Source-of-truth state lives in `syvrio.sqlite3` plus SHA-256 deduplicated attachment blobs, physically separated from rebuildable caches (vectors, search cache, parsed documents). Includes scheduled online `.zip` backups with SHA-256 manifests and SQLite integrity/consistency checks, `syvrio backup` / `syvrio restore` portability between host and Docker, and one-click readable Markdown export for both sessions and Documents.
 
 ## Quick start
 
