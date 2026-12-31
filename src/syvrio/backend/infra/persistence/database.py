@@ -129,12 +129,29 @@ def _trigger_sql(db: sqlite3.Connection, name: str) -> str | None:
     return row[0] if row is not None else None
 
 
+_OBSOLETE_EXPORT_TRIGGER_RE = re.compile(r"^export_[A-Za-z0-9_]+$")
+
+
+def _obsolete_export_triggers(db: sqlite3.Connection) -> list[str]:
+    return [
+        row[0]
+        for row in db.execute(
+            "SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'export\\_%' ESCAPE '\\'"
+        ).fetchall()
+        if _OBSOLETE_EXPORT_TRIGGER_RE.fullmatch(row[0])
+    ]
+
+
 def _memory_trigger_sync_needed(db: sqlite3.Connection) -> bool:
     placeholders = ",".join("?" for _ in _OBSOLETE_MEMORY_TRIGGERS)
     if db.execute(
         f"SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name IN ({placeholders}) LIMIT 1",
         _OBSOLETE_MEMORY_TRIGGERS,
     ).fetchone():
+        return True
+    if _obsolete_export_triggers(db):
+        return True
+    if db.execute("SELECT 1 FROM revisions WHERE domain='git_export' LIMIT 1").fetchone():
         return True
     trigger_sql = _trigger_sql(db, "topic_visibility")
     if trigger_sql is None or "title" in trigger_sql.lower():
@@ -148,6 +165,9 @@ def _memory_trigger_sync_needed(db: sqlite3.Connection) -> bool:
 def _apply_memory_trigger_sync(db: sqlite3.Connection) -> None:
     for name in _OBSOLETE_MEMORY_TRIGGERS:
         db.execute(f"DROP TRIGGER IF EXISTS {name}")
+    for name in _obsolete_export_triggers(db):
+        db.execute(f'DROP TRIGGER IF EXISTS "{name}"')
+    db.execute("DELETE FROM revisions WHERE domain='git_export'")
     trigger_sql = _trigger_sql(db, "topic_visibility")
     if trigger_sql is None or "title" in trigger_sql.lower():
         db.execute("DROP TRIGGER IF EXISTS topic_visibility")
