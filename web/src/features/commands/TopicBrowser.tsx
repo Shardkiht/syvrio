@@ -1,21 +1,36 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../../api/client';
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
 import { usePanelRead } from './usePanelRead';
 import { topicLabels, type TopicListItem } from './commands';
-import { MemoryEntries } from './MemoryEntries';
+import { MemoryEditor, MemoryRows } from './MemoryEntries';
 import { SoulEditor } from './SoulEditor';
 import { TopicEditor } from './TopicEditor';
 import { CommandDialog, moveOption } from './CommandUI';
 import { DocumentResult, InferenceReview } from './documentTabs';
-import { ArrowUpIcon, DownloadIcon, EditIcon, FileIcon, SearchIcon } from '../../shared/Icons';
-import { Highlight, literalPattern } from '../../shared/Highlight';
+import { ArrowUpIcon, ChevronDownIcon, DownloadIcon, EditIcon, SearchIcon } from '../../shared/Icons';
+import { literalPattern } from '../../shared/Highlight';
 import { PanelCloseButton } from '../../shared/PanelButtons';
 import { TabBar } from '../../shared/TabBar';
+import type { MemoryRow, MemorySearchHit } from '../../types';
 import './topics.css';
 
 type TFunc = (text: string, params?: Record<string, string | number>) => string;
+
+const TOPIC_PAGE_SIZE = 25;
+const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_LIMIT = 50;
+const CATEGORY_PREFIX = 'category:';
+
+const SEARCH_MODES: Record<string, string> = {
+  keyword: 'Keyword search',
+  'keyword-fallback-keyword': 'Keyword search',
+  'hybrid-fallback-keyword': 'Keyword search',
+  'vector-fallback-keyword': 'Keyword search',
+  hybrid: 'Semantic search',
+  vector: 'Semantic search',
+};
 
 function memoryCount(n: number, t: TFunc) {
   return n === 1 ? t('1 memory') : t('{count} memories', { count: n });
@@ -38,7 +53,6 @@ function ReadError({ label, detail, retry }: { label: string; detail: string; re
   );
 }
 
-type DocumentSubview = { kind: 'memories'; topic: string };
 type DocumentTab = 'topics' | 'profile' | 'inferences' | 'soul';
 
 const DOCUMENT_TABS = [
@@ -47,6 +61,28 @@ const DOCUMENT_TABS = [
   { key: 'inferences', label: 'Inferences' },
   { key: 'soul', label: 'Soul' },
 ] as const;
+
+/** 单个主题的懒加载分页状态：收起再展开保留已拉数据。 */
+type TopicMemoryState = {
+  entries: MemoryRow[];
+  next: string | null;
+  loading: boolean;
+  error: string;
+  loaded: boolean;
+};
+
+const EMPTY_TOPIC_STATE: TopicMemoryState = {
+  entries: [], next: null, loading: false, error: '', loaded: false,
+};
+
+function useDebounced(value: string, delayMs: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 export function TopicBrowser({ initialTopics, initialTopic, initialView, readTopics, loading, loadError, onRetryTopics, onRun, onOpenSource, onClose }: {
   initialTopics?: TopicListItem[];
@@ -61,24 +97,30 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   onClose: () => void;
 }) {
   const t = useT();
-  const [directoryOpened, setDirectoryOpened] = useState(initialTopic === undefined && initialView === undefined);
-  const [dirty, setDirty] = useState(false);
-  const { value: topics, error, retry } = usePanelRead(dirty ? undefined : initialTopics, readTopics, directoryOpened);
-  const [subview, setSubview] = useState<DocumentSubview | null>(
-    initialTopic !== undefined ? { kind: 'memories', topic: initialTopic } : null,
-  );
   const [tab, setTab] = useState<DocumentTab>(initialView ?? 'topics');
-  const [filter, setFilter] = useState('');
-  const [editingTopic, setEditingTopic] = useState<string | null>(null);
-  const [topicNotice, setTopicNotice] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const { value: topics, error, retry } = usePanelRead(dirty ? undefined : initialTopics, readTopics, tab === 'topics');
+  const [query, setQuery] = useState('');
+  const search = useDebounced(query, SEARCH_DEBOUNCE_MS);
+  const [topicFilter, setTopicFilter] = useState('');
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(initialTopic ? [initialTopic] : []));
+  const [groups, setGroups] = useState<Record<string, TopicMemoryState>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [editingTopic, setEditingTopic] = useState<string | null>(null);
   const [inferencesCount, setInferencesCount] = useState<number | undefined>(undefined);
-  const back = useRef<HTMLButtonElement>(null);
-  const inferenceKeys = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const [searchState, setSearchState] = useState<{
+    hits: MemorySearchHit[]; mode: string; loading: boolean; error: string;
+  } | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const lastRow = useRef<HTMLButtonElement | null>(null);
-  const scrollPosition = useRef(0);
+  const cardRefs = useRef(new Map<string, HTMLDivElement>());
+  const inferenceKeys = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
+  const pendingInitialTopic = useRef(initialTopic);
 
   const refreshDocumentCounts = useCallback((signal?: AbortSignal) => {
     api.documentCounts(signal).then(
@@ -98,40 +140,105 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
     return () => controller.abort();
   }, [refreshDocumentCounts]);
 
-  useLayoutEffect(() => {
-    if (subview !== null) {
-      back.current?.focus({ preventScroll: true });
-    } else {
-      (lastRow.current ?? list.current?.closest<HTMLElement>('[role="dialog"]'))?.focus({ preventScroll: true });
-      if (list.current) list.current.scrollTop = scrollPosition.current;
-    }
-  }, [subview]);
-
-  // 命令路由可以把窗口切到指定页签（如 /profile）；目录在首次离开直达页签时才加载。
-  useLayoutEffect(() => {
-    if (initialView) {
-      setTab(initialView);
-      setSubview(null);
-    }
+  // 命令路由可以把窗口切到指定页签（如 /profile）。
+  useEffect(() => {
+    if (initialView) setTab(initialView);
   }, [initialView]);
+
+  const loadTopic = useCallback(async (topic: string, after = '') => {
+    setGroups(prev => ({
+      ...prev,
+      [topic]: { ...(prev[topic] ?? EMPTY_TOPIC_STATE), loading: true, error: '' },
+    }));
+    try {
+      const page = await api.memories(topic, '', after, new AbortController().signal, TOPIC_PAGE_SIZE);
+      setGroups(prev => {
+        const current = prev[topic] ?? EMPTY_TOPIC_STATE;
+        const entries = after
+          ? [...current.entries, ...page.entries.filter(row => !current.entries.some(existing => existing.id === row.id))]
+          : page.entries;
+        return { ...prev, [topic]: { entries, next: page.next, loading: false, error: '', loaded: true } };
+      });
+    } catch (reason) {
+      setGroups(prev => ({
+        ...prev,
+        [topic]: { ...(prev[topic] ?? EMPTY_TOPIC_STATE), loading: false, error: describeError(reason) },
+      }));
+    }
+  }, []);
+
+  const toggleTopic = useCallback((topic: string) => {
+    setExpanded(prev => {
+      const next = new Set(prev);
+      if (next.has(topic)) next.delete(topic);
+      else next.add(topic);
+      return next;
+    });
+    setDetailId(null);
+    const state = groups[topic];
+    if (!state?.loaded && !state?.loading) void loadTopic(topic);
+  }, [groups, loadTopic]);
+
+  const reloadExpanded = useCallback(() => {
+    for (const topic of expanded) void loadTopic(topic);
+  }, [expanded, loadTopic]);
+
+  // 直达某个主题时自动展开并滚动定位。
+  useEffect(() => {
+    const topic = pendingInitialTopic.current;
+    if (!topic || !topics) return;
+    pendingInitialTopic.current = undefined;
+    const state = groups[topic];
+    if (!state?.loaded && !state?.loading) void loadTopic(topic);
+    const node = cardRefs.current.get(topic);
+    window.requestAnimationFrame(() => node?.scrollIntoView({ block: 'nearest' }));
+  }, [topics, groups, loadTopic]);
+
+  // 统一搜索：防抖后跨主题检索，命中按主题归组。
+  useEffect(() => {
+    const needle = search.trim();
+    if (!needle) {
+      setSearchState(null);
+      return;
+    }
+    const controller = new AbortController();
+    setSearchState({ hits: [], mode: '', loading: true, error: '' });
+    const scoped = topicFilter && !topicFilter.startsWith(CATEGORY_PREFIX) ? topicFilter : '';
+    api.searchMemories(needle, scoped, controller.signal, SEARCH_LIMIT).then(
+      page => {
+        if (!controller.signal.aborted) {
+          setSearchState({ hits: page.hits, mode: page.mode, loading: false, error: '' });
+        }
+      },
+      reason => {
+        if (!controller.signal.aborted) {
+          setSearchState({ hits: [], mode: '', loading: false, error: describeError(reason) });
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [search, topicFilter, searchAttempt]);
+
+  function refreshTopics() {
+    setDirty(true);
+    retry();
+  }
 
   function chooseTab(next: DocumentTab) {
     setTab(next);
-    setSubview(null);
     setEditingTopic(null);
-    setTopicNotice('');
+    setNotice('');
     setExportError('');
-    if (next === 'topics') setDirectoryOpened(true);
   }
 
-  async function handleExport(scope: 'all' | 'memories' | 'profile', topic = '') {
+  async function handleExport() {
     if (exporting) return;
     setExporting(true);
-    setTopicNotice('');
+    setNotice('');
     setExportError('');
     try {
-      const filename = await api.exportDocumentsMarkdown(scope, topic);
-      setTopicNotice(t('Exported {filename}', { filename }));
+      const filename = await api.exportDocumentsMarkdown('all');
+      setNotice(t('Exported {filename}', { filename }));
     } catch (failure) {
       setExportError(describeError(failure));
     } finally {
@@ -139,65 +246,271 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
     }
   }
 
-  function refreshTopics() {
-    setDirty(true);
-    retry();
+  function startEdit(id: string) {
+    setAdding(false);
+    setDetailId(null);
+    setNotice('');
+    setEditingId(id);
   }
 
-  function handleTopicSaved(updated: TopicListItem, inDetail: boolean) {
+  function refreshAfterMutation() {
+    refreshTopics();
+    reloadExpanded();
+    if (search.trim()) setSearchAttempt(value => value + 1);
+  }
+
+  function cancelEdit(refresh: boolean) {
+    setEditingId(null);
+    if (refresh) refreshAfterMutation();
+  }
+
+  function handleSaved() {
+    setEditingId(null);
+    setAdding(false);
+    setNotice(t('Memory saved.'));
+    refreshAfterMutation();
+  }
+
+  function handleDeprecated() {
+    setDetailId(null);
+    setNotice(t('Memory deprecated.'));
+    refreshAfterMutation();
+  }
+
+  function toggleDetail(id: string) {
+    setDetailId(current => (current === id ? null : id));
+  }
+
+  function handleTopicSaved() {
     setEditingTopic(null);
-    setTopicNotice(t('Topic updated.'));
-    if (inDetail && subview && updated.topic !== subview.topic) {
-      setSubview({ kind: 'memories', topic: updated.topic });
+    setNotice(t('Topic updated.'));
+    refreshAfterMutation();
+  }
+
+  function handleTopicMerged(target: string, moved: number) {
+    setEditingTopic(null);
+    setNotice(moved === 1 ? t('Merged 1 memory.') : t('Merged {count} memories.', { count: moved }));
+    setGroups({});
+    setExpanded(new Set([target]));
+    setDetailId(null);
+    refreshTopics();
+    void loadTopic(target);
+    if (search.trim()) setSearchAttempt(value => value + 1);
+  }
+
+  const topicTitles = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of topics ?? []) map.set(item.topic, topicLabels(item.topic, item.title).title);
+    return map;
+  }, [topics]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, TopicListItem[]>();
+    for (const row of topics ?? []) {
+      const { category } = topicLabels(row.topic, row.title);
+      const bucket = map.get(category);
+      if (bucket) bucket.push(row);
+      else map.set(category, [row]);
     }
-    refreshTopics();
-  }
+    return map;
+  }, [topics]);
 
-  function handleTopicMerged(target: string, moved: number, inDetail: boolean) {
-    setEditingTopic(null);
-    setTopicNotice(moved === 1 ? t('Merged 1 memory.') : t('Merged {count} memories.', { count: moved }));
-    if (inDetail) setSubview({ kind: 'memories', topic: target });
-    refreshTopics();
-  }
+  const visibleGroups = useMemo(() => {
+    const out: [string, TopicListItem[]][] = [];
+    for (const [category, rows] of grouped) {
+      const kept = topicFilter.startsWith(CATEGORY_PREFIX)
+        ? (category === topicFilter.slice(CATEGORY_PREFIX.length) ? rows : [])
+        : topicFilter ? rows.filter(row => row.topic === topicFilter) : rows;
+      if (kept.length) out.push([category, kept]);
+    }
+    return out;
+  }, [grouped, topicFilter]);
 
-  const pattern = literalPattern(filter);
-  const groups = new Map<string, TopicListItem[]>();
-  let matches = 0;
-  let totalEntries: number | null = topics && topics.length > 0 && topics.every((row) => typeof row.entries === 'number')
-    ? 0 : null;
-  for (const row of topics ?? []) {
-    if (totalEntries !== null && typeof row.entries === 'number') totalEntries += row.entries;
-    const { category, path, title } = topicLabels(row.topic, row.title);
-    const desc = row.description ?? '';
-    if (pattern && !pattern.test(title) && !pattern.test(path) && !pattern.test(desc)) continue;
-    const group = groups.get(category);
-    if (group) group.push(row);
-    else groups.set(category, [row]);
-    matches++;
-  }
-  const selected = subview?.kind === 'memories' ? subview.topic : null;
-  const selectedRow = selected === null ? undefined
-    : topics?.find((row) => row.topic === selected);
-  const editingRow = editingTopic !== null
-    ? topics?.find((row) => row.topic === editingTopic)
-    : undefined;
-  const subviewCount = selected === null ? undefined
-    : selected ? selectedRow?.entries : totalEntries ?? undefined;
-  const closeButton = <PanelCloseButton className="topics-close" aria-label={t('Close documents')} onClick={onClose} />;
+  const totalEntries = useMemo(() => {
+    if (!topics?.length || !topics.every(row => typeof row.entries === 'number')) return null;
+    return topics.reduce((sum, row) => sum + (row.entries ?? 0), 0);
+  }, [topics]);
+
+  const searchGroups = useMemo(() => {
+    const map = new Map<string, MemorySearchHit[]>();
+    const category = topicFilter.startsWith(CATEGORY_PREFIX) ? topicFilter.slice(CATEGORY_PREFIX.length) : null;
+    for (const hit of searchState?.hits ?? []) {
+      if (category !== null && topicLabels(hit.topic).category !== category) continue;
+      const bucket = map.get(hit.topic);
+      if (bucket) bucket.push(hit);
+      else map.set(hit.topic, [hit]);
+    }
+    return Array.from(map, ([topic, hits]) => ({ topic, hits }));
+  }, [searchState, topicFilter]);
+
+  const hitCount = useMemo(
+    () => searchGroups.reduce((sum, group) => sum + group.hits.length, 0),
+    [searchGroups],
+  );
+  const searching = search.trim() !== '';
+  const pattern = useMemo(() => literalPattern(search.trim(), 'ascii'), [search]);
+  const editingRow = editingTopic !== null ? topics?.find(row => row.topic === editingTopic) : undefined;
   const editorVisible = tab === 'topics' && editingRow !== undefined;
-  const catalogVisible = tab === 'topics' && subview === null && !editorVisible;
-  const detailVisible = tab === 'topics' && subview !== null && !editorVisible;
+  const addTopic = topicFilter && !topicFilter.startsWith(CATEGORY_PREFIX) ? topicFilter : '';
   const documentTabs = DOCUMENT_TABS.map((item) => ({
     key: item.key,
     label: t(item.label),
     count: item.key === 'topics' ? topics?.length : item.key === 'inferences' ? inferencesCount : undefined,
   }));
 
+  const searchBody = (
+    <>
+      {searchState?.loading ? <p className="topics-notice" role="status">{t('Searching…')}</p>
+        : searchState?.error ? (
+          <div role="alert">{searchState.error} <button type="button" onClick={() => setSearchAttempt(value => value + 1)}>{t('Retry')}</button></div>
+        ) : !searchGroups.length ? <p className="topics-notice">{t('No matching memories.')}</p>
+        : (
+          <>
+            <p className="memory-search-summary">
+              {hitCount === 1 ? t('1 result') : t('{count} results', { count: hitCount })} · {t(SEARCH_MODES[searchState?.mode ?? ''] ?? 'Search')}
+            </p>
+            {searchGroups.map(group => (
+              <section className="topics-group topics-search-group" key={group.topic}>
+                <h3>
+                  <span className="topics-group-name">{topicTitles.get(group.topic) ?? group.topic}</span>{' '}
+                  <span className="topics-group-count">{group.hits.length}</span>
+                </h3>
+                <MemoryRows
+                  rows={group.hits}
+                  topics={topics ?? undefined}
+                  pattern={pattern}
+                  editingId={editingId}
+                  onStartEdit={startEdit}
+                  onCancelEdit={cancelEdit}
+                  onSaved={handleSaved}
+                  detailId={detailId}
+                  onToggleDetail={toggleDetail}
+                  onDeprecated={handleDeprecated}
+                  onOpenSource={onOpenSource}
+                />
+              </section>
+            ))}
+          </>
+        )}
+    </>
+  );
+
+  const catalogBody = (
+    <>
+      {loadError && onRetryTopics && <ReadError label={loadError} detail="" retry={onRetryTopics} />}
+      {error !== null ? <ReadError label={t('Couldn’t load topics.')} detail={error} retry={retry} />
+        : !topics ? (loadError ? null : <p className="topics-notice" role="status">{t('Loading topics…')}</p>)
+        : !visibleGroups.length ? (
+          <p className="topics-notice" role="status">
+            {topics.length ? t('No matching topics.') : t('No topics yet.')}
+          </p>
+        ) : visibleGroups.map(([category, rows]) => (
+          <section className="topics-group" key={category || '__root__'}>
+            {category && (
+              <h3>
+                <span className="topics-group-name">{category}</span>{' '}
+                <span className="topics-group-count">{rows.length}</span>
+              </h3>
+            )}
+            {rows.map((row) => {
+              const { title } = topicLabels(row.topic, row.title);
+              const open = expanded.has(row.topic);
+              const state = groups[row.topic];
+              const remaining = Math.max(0, (row.entries ?? 0) - (state?.entries.length ?? 0));
+              return (
+                <div
+                  key={row.topic}
+                  className="topic-card"
+                  data-open={open || undefined}
+                  ref={(node) => {
+                    if (node) cardRefs.current.set(row.topic, node);
+                    else cardRefs.current.delete(row.topic);
+                  }}
+                >
+                  <div className="topic-card-head">
+                    <button
+                      type="button"
+                      className="topic-card-toggle"
+                      aria-expanded={open}
+                      onClick={() => toggleTopic(row.topic)}
+                    >
+                      <ChevronDownIcon size={16} className="topic-card-chevron" />
+                      <span className="topics-row-title">
+                        {title}
+                        {row.description && <small className="topics-row-desc">{row.description}</small>}
+                      </span>
+                      {row.entries !== undefined && <span className="topics-count">{entryCount(row.entries, t)}</span>}
+                    </button>
+                    <button
+                      type="button"
+                      className="topics-row-edit"
+                      aria-label={t('Edit topic')}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setNotice('');
+                        setExportError('');
+                        setEditingTopic(row.topic);
+                      }}
+                    >
+                      <EditIcon size={15} />
+                    </button>
+                  </div>
+                  {state && (
+                    <div className="topic-card-body">
+                      <div className="topic-card-body-clip">
+                        {state.loading && !state.entries.length ? (
+                          <p className="topics-notice" role="status">{t('Loading entries…')}</p>
+                        ) : state.error ? (
+                          <div role="alert">
+                            {state.error}{' '}
+                            <button type="button" onClick={() => void loadTopic(row.topic)}>{t('Retry')}</button>
+                          </div>
+                        ) : !state.entries.length ? (
+                          <p className="topics-notice">{t('No entries in this topic.')}</p>
+                        ) : (
+                          <MemoryRows
+                            rows={state.entries}
+                            topics={topics ?? undefined}
+                            pattern={null}
+                            editingId={editingId}
+                            onStartEdit={startEdit}
+                            onCancelEdit={cancelEdit}
+                            onSaved={handleSaved}
+                            detailId={detailId}
+                            onToggleDetail={toggleDetail}
+                            onDeprecated={handleDeprecated}
+                            onOpenSource={onOpenSource}
+                          />
+                        )}
+                        {state.loading && state.entries.length > 0 && (
+                          <p className="topics-notice" role="status">{t('Loading more…')}</p>
+                        )}
+                        {!state.loading && state.next && (
+                          <button
+                            type="button"
+                            className="topics-load-more"
+                            disabled={editingId !== null || adding}
+                            onClick={() => void loadTopic(row.topic, state.next!)}
+                          >
+                            {remaining > 0 ? t('Load more ({count} remaining)', { count: remaining }) : t('Load more')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        ))}
+    </>
+  );
+
   return (
     <CommandDialog title={t('Documents')} className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
       onKeyDown={(event) => {
-        if (catalogVisible && editingTopic === null) {
-          moveOption(event, Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.topics-row') ?? []));
+        if (tab === 'topics' && editingTopic === null && !searching) {
+          moveOption(event, Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.topic-card-toggle') ?? []));
         } else if (tab === 'inferences' && !event.defaultPrevented) {
           // 页签内容收不到窗口上的按键：转发给内嵌的审核区。
           inferenceKeys.current?.(event);
@@ -206,190 +519,122 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       <header className="topics-head">
         <div className="topics-title">
           <h2>{t('Documents')}</h2>
-          {catalogVisible && topics && (
+          {tab === 'topics' && topics && (
             <span className="topics-total-badge" aria-live="polite">
-              {loading ? t('Refreshing…') : pattern ? t('{matches} of {total}', { matches, total: topics.length }) : totalEntries !== null ? memoryCount(totalEntries, t) : topics.length}
+              {loading ? t('Refreshing…')
+                : searching ? (searchState?.loading ? t('Searching…') : memoryCount(hitCount, t))
+                : totalEntries !== null ? memoryCount(totalEntries, t) : topics.length}
             </span>
           )}
         </div>
-        {closeButton}
+        <PanelCloseButton className="topics-close" aria-label={t('Close documents')} onClick={onClose} />
       </header>
       <TabBar tabs={documentTabs} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel={t('Document views')} />
-      <div className="topics-view" hidden={!catalogVisible}>
-        {topics && (
+      {tab === 'topics' && !editorVisible && (
+        <div className="topics-view">
           <div className="topics-toolbar">
-            {topics.length > 0 && (
-              <label className="review-search topics-search">
-                <SearchIcon size={16} />
-                <input type="search" aria-label={t('Filter topics')} placeholder={t('Filter topics')} value={filter}
-                  onChange={(event) => {
-                    setFilter(event.target.value);
-                    if (list.current) list.current.scrollTop = 0;
-                  }} />
-              </label>
+            {topics && topics.length > 0 && (
+              <>
+                <label className="review-search topics-search">
+                  <SearchIcon size={16} />
+                  <input
+                    type="search"
+                    aria-label={t('Search memories')}
+                    placeholder={t('Search memories')}
+                    value={query}
+                    disabled={editingId !== null || adding}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setDetailId(null);
+                      setNotice('');
+                    }}
+                  />
+                </label>
+              <select
+                className="topics-filter"
+                aria-label={t('Filter by topic')}
+                value={topicFilter}
+                disabled={editingId !== null || adding}
+                onChange={(event) => {
+                  setTopicFilter(event.target.value);
+                  setDetailId(null);
+                }}
+              >
+                <option value="">{t('All topics')}</option>
+                {Array.from(grouped, ([category, rows]) => (
+                  <optgroup key={category || '__root__'} label={category || t('No category')}>
+                    <option value={`${CATEGORY_PREFIX}${category}`}>{t('All in {category}', { category: category || t('No category') })}</option>
+                    {rows.map(row => (
+                      <option key={row.topic} value={row.topic}>{topicLabels(row.topic, row.title).title}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              </>
             )}
             <button
               type="button"
               className="topics-all-btn"
-              disabled={exporting}
-              onClick={() => void handleExport('all')}
+              disabled={editingId !== null || adding}
+              onClick={() => {
+                setEditingId(null);
+                setDetailId(null);
+                setNotice('');
+                setAdding(true);
+              }}
             >
+              {t('Add memory')}
+            </button>
+            <button type="button" className="topics-all-btn" disabled={exporting} onClick={() => void handleExport()}>
               <DownloadIcon size={14} />
               <span>{exporting ? t('Exporting…') : t('Export Markdown')}</span>
             </button>
           </div>
-        )}
-        <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label={t('Topic list')}>
-          {catalogVisible && exportError && <p className="memory-notice topics-inline-notice topics-export-error" role="alert">{exportError}</p>}
-          {catalogVisible && topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
-          {topics && !pattern && (
-            <div className="topics-all-section">
-              <button
-                type="button"
-                className="topics-row topics-all-row"
-                onClick={() => {
-                  setEditingTopic(null);
-                  setTopicNotice('');
-                  setSubview({ kind: 'memories', topic: '' });
-                }}
-              >
-                <SearchIcon size={16} />
-                <span className="topics-row-title">{t('All memories')}</span>
-                {totalEntries !== null && <span className="topics-count">{entryCount(totalEntries, t)}</span>}
-                <span className="topics-chevron" aria-hidden="true" />
-              </button>
+          {exportError && <p className="memory-notice topics-inline-notice topics-export-error" role="alert">{exportError}</p>}
+          {notice && <p className="memory-notice topics-inline-notice" role="status">{notice}</p>}
+          {adding && (
+            <div className="topics-add">
+              <MemoryEditor
+                topic={addTopic}
+                topics={topics ?? undefined}
+                confirmAlign="end"
+                onCancel={() => setAdding(false)}
+                onSaved={handleSaved}
+              />
             </div>
           )}
-          {loadError && onRetryTopics && <ReadError label={loadError} detail="" retry={onRetryTopics} />}
-          {error !== null ? <ReadError label={t('Couldn’t load topics.')} detail={error} retry={retry} />
-            : !topics ? loadError ? null : <p className="topics-notice" role="status">{t('Loading topics…')}</p>
-            : !matches ? <p className="topics-notice" role="status">
-              {topics.length ? t('No matching topics.') : t('No topics yet.')}
-            </p>
-            : Array.from(groups, ([category, rows]) => (
-              <section className="topics-group" key={category}>
-                {category && <h3><span className="topics-group-name"><Highlight text={category} pattern={pattern} /></span>{' '}<span className="topics-group-count">{rows.length}</span></h3>}
-                <ul>
-                  {rows.map((row) => {
-                    const { title, path } = topicLabels(row.topic, row.title);
-                    return (
-                      <li key={row.topic} className="topics-row-item">
-                        <button
-                          type="button"
-                          className="topics-row"
-                          onClick={(event) => {
-                            lastRow.current = event.currentTarget;
-                            scrollPosition.current = list.current?.scrollTop ?? 0;
-                            setEditingTopic(null);
-                            setTopicNotice('');
-                            setSubview({ kind: 'memories', topic: row.topic });
-                          }}
-                        >
-                          <FileIcon size={16} />
-                          <span className="topics-row-title">
-                            <Highlight text={title} pattern={pattern} />
-                            {row.description && (
-                              <small className="topics-row-desc">
-                                <Highlight text={row.description} pattern={pattern} />
-                              </small>
-                            )}
-                            {pattern && !pattern.test(title) && !pattern.test(category) && !(row.description && pattern.test(row.description)) && (
-                              <small className="topics-match-path"><Highlight text={path} pattern={pattern} /></small>
-                            )}
-                          </span>
-                          {row.entries !== undefined && <span className="topics-count">{entryCount(row.entries, t)}</span>}
-                          <span className="topics-chevron" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          className="topics-row-edit"
-                          aria-label={t('Edit topic')}
-                          onClick={() => {
-                            scrollPosition.current = list.current?.scrollTop ?? 0;
-                            setTopicNotice('');
-                            setEditingTopic(row.topic);
-                          }}
-                        >
-                          <EditIcon size={15} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))}
-        </div>
-      </div>
-      {tab === 'topics' && subview !== null && <div className="topics-view" hidden={!detailVisible}>
-        <div className="topics-head topics-nav">
-          <button type="button" className="topics-back" ref={back} aria-label={t('Back to documents')}
-            onClick={() => { setDirectoryOpened(true); setEditingTopic(null); setTopicNotice(''); setExportError(''); setSubview(null); }}><ArrowUpIcon size={16} />{t('Documents')}</button>
-        </div>
-        <header className="topics-reader-head">
-          <div className="topics-reader-bar">
-            <div className="topics-reader-title">
-              <h2>{subview.topic ? topicLabels(subview.topic, selectedRow?.title).title : t('All memories')}</h2>
-              {subviewCount !== undefined && <span className="topics-total-badge">{entryCount(subviewCount, t)}</span>}
-            </div>
-            <div className="topics-reader-actions">
-              <button
-                type="button"
-                className="topics-all-btn"
-                disabled={exporting}
-                onClick={() => void handleExport('memories', subview.topic)}
-              >
-                <DownloadIcon size={14} />
-                <span>{exporting ? t('Exporting…') : t('Export Markdown')}</span>
-              </button>
-              {subview.topic && selectedRow && (
-                <button
-                  type="button"
-                  className="topics-all-btn"
-                  onClick={() => {
-                    setTopicNotice('');
-                    setExportError('');
-                    setEditingTopic(subview.topic);
-                  }}
-                >
-                  <EditIcon size={14} />
-                  <span>{t('Edit topic')}</span>
-                </button>
-              )}
-            </div>
+          <div ref={list} className="topics-scroll topics-catalog" role="region" aria-label={t('Topic list')}>
+            {searching ? searchBody : catalogBody}
           </div>
-          {subview.topic && selectedRow?.description && (
-            <p className="topics-reader-desc">{selectedRow.description}</p>
-          )}
-          {detailVisible && exportError && <p className="memory-notice topics-inline-notice topics-export-error" role="alert">{exportError}</p>}
-          {detailVisible && topicNotice && <p className="memory-notice topics-inline-notice" role="status">{topicNotice}</p>}
-        </header>
-        <MemoryEntries key={subview.topic} topic={subview.topic} topics={topics ?? undefined} onChanged={refreshTopics} onOpenSource={onOpenSource} />
-      </div>}
-      {editorVisible && editingRow && <div className="topics-view topics-editor-view">
-        <header className="topics-editor-head">
-          <button
-            type="button"
-            className="topics-back"
-            aria-label={t('Back from edit topic')}
-            onClick={() => setEditingTopic(null)}
-          >
-            <ArrowUpIcon size={16} />
-            {subview ? t('Back') : t('Topics')}
-          </button>
-          <div className="topics-editor-heading">
-            <h2>{topicLabels(editingRow.topic, editingRow.title).title}</h2>
-            {editingRow.entries !== undefined && <span className="topics-total-badge">{entryCount(editingRow.entries, t)}</span>}
-          </div>
-        </header>
-        <TopicEditor
-          key={editingRow.topic}
-          item={editingRow}
-          allTopics={topics ?? [editingRow]}
-          onCancel={() => setEditingTopic(null)}
-          onSaved={(updated) => handleTopicSaved(updated, subview !== null)}
-          onMerged={(target, moved) => handleTopicMerged(target, moved, subview !== null)}
-        />
-      </div>}
+        </div>
+      )}
+      {editorVisible && editingRow && (
+        <div className="topics-view topics-editor-view">
+          <header className="topics-editor-head">
+            <button
+              type="button"
+              className="topics-back"
+              aria-label={t('Back from edit topic')}
+              onClick={() => setEditingTopic(null)}
+            >
+              <ArrowUpIcon size={16} />
+              {t('Topics')}
+            </button>
+            <div className="topics-editor-heading">
+              <h2>{topicLabels(editingRow.topic, editingRow.title).title}</h2>
+              {editingRow.entries !== undefined && <span className="topics-total-badge">{entryCount(editingRow.entries, t)}</span>}
+            </div>
+          </header>
+          <TopicEditor
+            key={editingRow.topic}
+            item={editingRow}
+            allTopics={topics ?? [editingRow]}
+            onCancel={() => setEditingTopic(null)}
+            onSaved={handleTopicSaved}
+            onMerged={handleTopicMerged}
+          />
+        </div>
+      )}
       {tab === 'soul' && <div className="topics-view">
         <header className="topics-reader-head"><h2>{t('Soul')}</h2></header>
         <SoulEditor />
@@ -398,7 +643,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
         <DocumentResult line="/profile" onRun={onRun} />
       </div>}
       {tab === 'inferences' && <div className="topics-view documents-tab-view">
-        <InferenceReview keyHandler={inferenceKeys} onCountChange={handleInferencesChange} />
+        <InferenceReview keyHandler={inferenceKeys} onCountChange={handleInferencesChange} onResolved={handleInferencesChange} />
       </div>}
     </CommandDialog>
   );

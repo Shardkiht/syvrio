@@ -524,16 +524,16 @@ export interface InboxCounts {
   total: number;
 }
 export interface PendingPageItem {
-  id: string; topic: string; text: string; question?: string;
+  id: string; topic: string; text: string; question?: string; created_at?: string;
 }
 export interface PendingPageResponse {
-  items: PendingPageItem[]; total: number; next: number | null;
+  items: PendingPageItem[]; total: number; next: number | null; topics?: string[];
 }
 export interface InferencePageItem {
-  id: string; topic: string; text: string; status: string;
+  id: string; topic: string; text: string; status: string; created_at?: string; updated_at?: string;
 }
 export interface InferencePageResponse {
-  items: InferencePageItem[]; total: number; next: string | null;
+  items: InferencePageItem[]; total: number; next: string | null; topics?: string[];
 }
 export interface SourceVersion {
   commit: number; text: string; topic: string; status: string; context: Record<string, unknown> | null;
@@ -541,6 +541,11 @@ export interface SourceVersion {
 export interface InferenceSource {
   id: string; cited_commit: number | null; cited: SourceVersion | null; current: SourceVersion | null;
 }
+
+export interface TopicDirectoryItem {
+  topic: string; title: string; description?: string; entries: number; updated: string;
+}
+export interface TopicsResponse { topics: TopicDirectoryItem[]; }
 
 export interface PendingEvidence {
   state: 'found' | 'unrecorded' | 'unavailable';

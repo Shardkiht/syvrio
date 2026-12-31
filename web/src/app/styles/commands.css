@@ -184,7 +184,8 @@
 .deletion-pending li { margin-block: 0.35em; white-space: pre-wrap; }
 .confirm-actions .confirm-ok { border-color: var(--danger); color: var(--danger); }
 
-.dream-panel .confirm-actions { flex-wrap: wrap; }
+.command-panel.dream-panel { min-height: min(340px, 76dvh); }
+.dream-panel .confirm-actions { flex-wrap: wrap; margin-top: auto; }
 .dream-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .dream-heading strong { font-size: 1.375rem; line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); }
 .dream-panel .dream-run {
@@ -289,16 +290,13 @@
   height: min(656px, 100%);
   max-height: 100%;
 }
-/* Documents 与 Settings 同样使用固定高度：窗口尺寸不随条目多少变化，
-   列表与详情在窗口内滚动，切换页签时面板不跳动。 */
+/* Documents、Inbox、Settings 与 Background tasks 共用固定窗口高度：
+   随不同设备视口按 min(656px, 100%) 自适应；同一屏幕内加载、切页签或进度条与文字切换 0px 跳动。 */
 .fixed-panel-overlay > .command-panel.topics-browser,
-.fixed-panel-overlay > .command-panel.inbox-dialog {
+.fixed-panel-overlay > .command-panel.inbox-dialog,
+.fixed-panel-overlay > .command-panel.background-panel {
   height: min(656px, 100%);
   max-height: 100%;
-}
-.fixed-panel-overlay > .command-panel.background-panel {
-  height: auto;
-  max-height: min(740px, 100%);
 }
 .inbox-dialog > .pending-header {
   align-items: center;

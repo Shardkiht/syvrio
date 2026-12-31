@@ -88,9 +88,14 @@ class InferenceStore:
             return int(row[0]) if row else 0
 
     def browse_page(
-        self, status: str = "", query: str = "", after: str = "", limit: int = 30
+        self,
+        status: str = "",
+        query: str = "",
+        after: str = "",
+        limit: int = 30,
+        topic: str = "",
     ) -> dict:
-        """按 (kind, id) 稳定游标分页读取推断，不预加载来源原文（由 /sources 按需加载）。"""
+        """按 (kind, id) 稳定游标分页读取推断，支持主题精确过滤；来源原文由 /sources 按需加载。"""
         with transaction(self.paths, write=False) as db:
             base_filters: list[str] = []
             base_args: list = []
@@ -104,10 +109,22 @@ class InferenceStore:
                     "OR instr(lower(id),lower(?))>0)"
                 )
                 base_args.extend([needle, needle, needle])
+            exact = topic.strip()
+            if exact:
+                base_filters.append("kind=?")
+                base_args.append(exact)
             where_base = (" WHERE " + " AND ".join(base_filters)) if base_filters else ""
             total = int(
                 db.execute(f"SELECT count(*) FROM inferences{where_base}", base_args).fetchone()[0]
             )
+            kind_where = " WHERE status=? AND kind<>''" if status else " WHERE kind<>''"
+            kind_args = (status,) if status else ()
+            topics = [
+                row[0]
+                for row in db.execute(
+                    f"SELECT DISTINCT kind FROM inferences{kind_where} ORDER BY kind", kind_args
+                )
+            ]
             page_filters = list(base_filters)
             page_args = list(base_args)
             if after and "\n" in after:
@@ -116,7 +133,8 @@ class InferenceStore:
                 page_args.extend([after_kind, after_kind, after_id])
             where_page = (" WHERE " + " AND ".join(page_filters)) if page_filters else ""
             rows = db.execute(
-                f"SELECT id,kind,status,text FROM inferences{where_page} ORDER BY kind,id LIMIT ?",
+                f"SELECT id,kind,status,text,created_at,updated_at FROM inferences{where_page}"
+                " ORDER BY kind,id LIMIT ?",
                 (*page_args, limit + 1),
             ).fetchall()
             page_rows = rows[:limit]
@@ -127,6 +145,8 @@ class InferenceStore:
                         "topic": row["kind"],
                         "text": row["text"],
                         "status": row["status"],
+                        "created_at": row["created_at"],
+                        "updated_at": row["updated_at"],
                     }
                     for row in page_rows
                 ],
@@ -134,6 +154,7 @@ class InferenceStore:
                 "next": (
                     f"{page_rows[-1]['kind']}\n{page_rows[-1]['id']}" if len(rows) > limit else None
                 ),
+                "topics": topics,
             }
 
     def candidates_for_source(self, kind: str, key: str, version: int) -> list[tuple[str, str]]:

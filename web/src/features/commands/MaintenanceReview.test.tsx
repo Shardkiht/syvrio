@@ -25,10 +25,10 @@ it('shows the drawer before loading and requires direction, boundaries and a sec
   expect(screen.getByText('Loading suggestions…')).toBeTruthy();
   await act(async () => finish(page));
   expect(screen.getAllByText('Original bus message')).toHaveLength(2);
-  fireEvent.change(screen.getByLabelText('Resolution'),{target:{value:'transition'}});
+  fireEvent.click(screen.getByRole('button',{name:'The situation changed'}));
   const review=screen.getByRole('button',{name:'Review change'}) as HTMLButtonElement;
   expect(review.disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText('Later fact'),{target:{value:'b'}});
+  fireEvent.click(screen.getByRole('button',{name:/Travels by bike/}));
   expect(review.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Previous fact valid through'),{target:{value:'2026-08'}});
   fireEvent.change(screen.getByLabelText('Later fact valid from'),{target:{value:'2026-09'}});
@@ -37,12 +37,12 @@ it('shows the drawer before loading and requires direction, boundaries and a sec
   expect(screen.getByText('Previous fact “Travels by bus” is valid through 2026-08.')).toBeTruthy();
   expect(screen.getByText('Later fact “Travels by bike” is valid from 2026-09.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Back'}));
-  fireEvent.change(screen.getByLabelText('Later fact'),{target:{value:'a'}});
+  fireEvent.click(screen.getByRole('button',{name:/Travels by bus/}));
   fireEvent.click(screen.getByRole('button',{name:'Review change'}));
   expect(screen.getByText('Previous fact “Travels by bike” is valid through 2026-08.')).toBeTruthy();
   expect(screen.getByText('Later fact “Travels by bus” is valid from 2026-09.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Back'}));
-  fireEvent.change(screen.getByLabelText('Later fact'),{target:{value:'b'}});
+  fireEvent.click(screen.getByRole('button',{name:/Travels by bike/}));
   fireEvent.click(screen.getByRole('button',{name:'Review change'}));
   fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
   await waitFor(() => expect(apply).toHaveBeenCalledWith(42,{action:'transition',selected_id:'b',previous_end:'2026-08',current_start:'2026-09'}));

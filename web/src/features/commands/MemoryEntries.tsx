@@ -1,26 +1,18 @@
 import { describeError, ErrorCode } from '../../shared/errors';
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { api, ApiError, newRequestId } from '../../api/client';
-import type { MemoryPage as MemoryPageData, MemoryRow, MemorySearchResponse } from '../../types';
+import type { MemoryRow } from '../../types';
 import { sortTopicsByEntries, topicLabels, type TopicListItem } from './commands';
 import { usePanelRead } from './usePanelRead';
-import { Highlight, literalPattern } from '../../shared/Highlight';
+import { Highlight } from '../../shared/Highlight';
 import { ConfirmPopover, type PopoverAlign } from '../../shared/ConfirmPopover';
 import { useT } from '../../shared/i18n';
-import { ChevronDownIcon, EditIcon, SearchIcon } from '../../shared/Icons';
+import { ChevronDownIcon } from '../../shared/Icons';
 import { MemoryDetail } from './MemoryDetail';
+import { SurfacePresence } from '../../shared/SurfacePresence';
 import { TopicSelect } from './TopicSelect';
+import { hasTextSelection } from '../../shared/selection';
 import './topics.css';
-
-const SEARCH_DEBOUNCE_MS = 250;
-const SEARCH_MODES: Record<string, string> = {
-  keyword: 'Keyword search',
-  'keyword-fallback-keyword': 'Keyword search',
-  'hybrid-fallback-keyword': 'Keyword search',
-  'vector-fallback-keyword': 'Keyword search',
-  hybrid: 'Semantic search',
-  vector: 'Semantic search',
-};
 
 export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onCancel, onSaved }: {
   entry?: MemoryRow; topic: string; topics?: TopicListItem[]; confirmAlign?: PopoverAlign; onCancel: (refresh: boolean) => void; onSaved: () => void;
@@ -171,61 +163,69 @@ export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onC
 
 type OpenSource = (sessionId: string, messageId: string, options?: { archived?: boolean; title?: string }) => void;
 
-type PageProps = {
-  topic: string; topics?: TopicListItem[]; search: string; after: string; page: number;
-  editing: string | null; setEditing: (id: string | null) => void;
-  detailId: string | null; toggleDetail: (id: string) => void; onDeprecated: () => void;
-  onOpenSource?: OpenSource;
-  previous: () => void; next: (cursor: string) => void; changed: () => void;
-};
-
 function detailDomId(id: string): string {
   return `memory-detail-${encodeURIComponent(id)}`;
 }
 
-function MemoryPage({ topic, topics, search, after, page, editing, setEditing, detailId, toggleDetail, onDeprecated, onOpenSource, previous, next, changed }: PageProps) {
+function handleEditableKeyDown(event: KeyboardEvent<HTMLDivElement>, onActivate: () => void) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  onActivate();
+}
+
+/** 单条记忆：点击正文原地编辑，⌄ 用 SurfacePresence 平滑展开详情。 */
+function MemoryEntryRow({
+  row, topics, pattern, editing, anyEditing, onStartEdit, onCancelEdit, onSaved,
+  detailOpen, onToggleDetail, onDeprecated, onOpenSource, topicTitle,
+}: {
+  row: MemoryRow;
+  topics?: TopicListItem[];
+  pattern: RegExp | null;
+  editing: boolean;
+  anyEditing: boolean;
+  onStartEdit: () => void;
+  onCancelEdit: (refresh: boolean) => void;
+  onSaved: () => void;
+  detailOpen: boolean;
+  onToggleDetail: () => void;
+  onDeprecated: () => void;
+  onOpenSource?: OpenSource;
+  topicTitle?: string;
+}) {
   const t = useT();
-  const searching = search !== '';
-  const { value, error, retry } = usePanelRead<MemoryPageData | MemorySearchResponse>(undefined, signal =>
-    searching ? api.searchMemories(search, topic, signal) : api.memories(topic, '', after, signal));
-  const rows = !value ? null : 'hits' in value ? value.hits : value.entries;
-  const nextCursor = value && 'entries' in value ? value.next : null;
-  const pattern = literalPattern(search, 'ascii');
-  const topicTitleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of topics ?? []) {
-      const info = topicLabels(item.topic, item.title);
-      map.set(item.topic, info.title);
-    }
-    return map;
-  }, [topics]);
-  return <>
-    <div className="topics-scroll topics-reader-body" role="region" aria-label={t('Topic entries')} tabIndex={0}>
-      {editing === '' && <MemoryEditor topic={topic} topics={topics} onCancel={() => setEditing(null)} onSaved={changed} />}
-      {error ? <div role="alert">{error} <button type="button" onClick={retry}>{t('Retry')}</button></div>
-        : !rows ? <p className="topics-notice" role="status">{searching ? t('Searching…') : t('Loading entries…')}</p>
-        : !rows.length ? <p className="topics-notice">{searching ? t('No matching memories.') : t('No entries in this topic.')}</p>
-        : <>
-          {searching && value && 'hits' in value && (
-            <p className="memory-search-summary">
-              {rows.length === 1 ? t('1 result') : t('{count} results', { count: rows.length })} · {t(SEARCH_MODES[value.mode] ?? 'Search')}
-            </p>
-          )}
-          <ul className="topics-entries">{rows.map(row => <li key={row.id}>
-            {!topic && (() => {
-              const label = topicTitleMap.get(row.topic) ?? row.topic;
-              return <small title={label !== row.topic ? row.topic : undefined}>{label}</small>;
-            })()}
-            {editing === row.id ? <MemoryEditor entry={row} topic={row.topic} topics={topics}
-              onCancel={refresh => { setEditing(null); if (refresh) retry(); }} onSaved={changed} />
-              : <><p><Highlight text={row.text} pattern={pattern} /></p>
-                <button type="button" disabled={editing !== null} aria-label={t('Details')}
-                  aria-expanded={detailId === row.id}
-                  aria-controls={detailId === row.id ? detailDomId(row.id) : undefined}
-                  onClick={() => toggleDetail(row.id)}><ChevronDownIcon size={16} /></button>
-                <button type="button" disabled={editing !== null} aria-label={t('Edit')}
-                  onClick={() => setEditing(row.id)}><EditIcon size={16} /></button>
-                {detailId === row.id && (
+  return (
+    <li className="topics-entry" data-memory-id={row.id}>
+      {topicTitle && <small>{topicTitle}</small>}
+      {editing ? (
+        <MemoryEditor entry={row} topic={row.topic} topics={topics} confirmAlign="end"
+          onCancel={onCancelEdit} onSaved={onSaved} />
+      ) : (
+        <>
+          <div
+            role="button"
+            tabIndex={0}
+            className="topics-entry-editable"
+            aria-label={t('Edit')}
+            onClick={() => { if (!hasTextSelection()) onStartEdit(); }}
+            onKeyDown={event => handleEditableKeyDown(event, onStartEdit)}
+          >
+            <p><Highlight text={row.text} pattern={pattern} /></p>
+          </div>
+          <button
+            type="button"
+            className="topics-entry-toggle"
+            disabled={anyEditing}
+            aria-label={t('Details')}
+            aria-expanded={detailOpen}
+            aria-controls={detailOpen ? detailDomId(row.id) : undefined}
+            onClick={onToggleDetail}
+          >
+            <ChevronDownIcon size={16} />
+          </button>
+          <SurfacePresence>
+            {detailOpen ? (
+              <div key="detail" className="topics-detail-collapse">
+                <div className="topics-detail-collapse-clip">
                   <MemoryDetail
                     key={row.id}
                     id={row.id}
@@ -233,81 +233,59 @@ function MemoryPage({ topic, topics, search, after, page, editing, setEditing, d
                     onDeprecated={onDeprecated}
                     onOpenSource={onOpenSource}
                   />
-                )}</>}
-          </li>)}</ul>
-        </>}
-    </div>
-    {(page > 1 || nextCursor) && <nav className="memory-pages" aria-label={t('Memory pages')}>
-      <button disabled={page === 1 || editing !== null} onClick={previous}>{t('Previous')}</button><span>{t('Page {page}', { page })}</span>
-      <button disabled={!nextCursor || editing !== null} onClick={() => nextCursor && next(nextCursor)}>{t('Next')}</button>
-    </nav>}
-  </>;
+                </div>
+              </div>
+            ) : null}
+          </SurfacePresence>
+        </>
+      )}
+    </li>
+  );
 }
 
-export function MemoryEntries({ topic, topics, onChanged, onOpenSource }: {
-  topic: string;
+/** 记忆行列表：主题卡片与搜索结果分组共用，同一时间只允许一条处于编辑态。 */
+export function MemoryRows({
+  rows, topics, pattern, editingId, onStartEdit, onCancelEdit, onSaved,
+  detailId, onToggleDetail, onDeprecated, onOpenSource, showTopic = false,
+}: {
+  rows: MemoryRow[];
   topics?: TopicListItem[];
-  onChanged: () => void;
+  pattern: RegExp | null;
+  editingId: string | null;
+  onStartEdit: (id: string) => void;
+  onCancelEdit: (refresh: boolean) => void;
+  onSaved: () => void;
+  detailId: string | null;
+  onToggleDetail: (id: string) => void;
+  onDeprecated: (id: string) => void;
   onOpenSource?: OpenSource;
+  showTopic?: boolean;
 }) {
-  const t = useT();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [search, setSearch] = useState('');
-  const [cursors, setCursors] = useState(['']);
-  const [generation, setGeneration] = useState(0);
-  const [notice, setNotice] = useState('');
-  const [detailId, setDetailId] = useState<string | null>(null);
-  const [deprecatedId, setDeprecatedId] = useState<string | null>(null);
-  const after = cursors[cursors.length - 1];
-  const pending = query.trim() !== search;
-
-  // 语义检索按输入防抖：停笔后才请求，避免每个按键都触发一次检索。
-  useEffect(() => {
-    const next = query.trim();
-    if (next === search) return;
-    const timer = window.setTimeout(() => setSearch(next), SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [query, search]);
-
-  // 已弃用的条目在详情关闭后才从列表消失，让弃用结果先在原处可见。
-  function reloadAfterDeprecation() {
-    setDeprecatedId(null);
-    setGeneration(value => value + 1);
-    setNotice(t('Memory deprecated.'));
-  }
-
-  function toggleDetail(id: string) {
-    if (detailId === id) {
-      if (deprecatedId !== null) reloadAfterDeprecation();
-      setDetailId(null);
-      return;
-    }
-    if (deprecatedId !== null) reloadAfterDeprecation();
-    setDetailId(id);
-  }
-
-  return <>
-    <div className="topics-toolbar">
-      <label className="review-search topics-search">
-        <SearchIcon size={16} />
-        <input type="search" aria-label={t('Search memories')}
-          placeholder={t('Search memories')} value={query} disabled={editing !== null} onChange={e => {
-            setQuery(e.target.value); setCursors(['']); setNotice(''); setDetailId(null); setDeprecatedId(null);
-          }} />
-      </label>
-      <button type="button" className="topics-all-btn" disabled={editing !== null}
-        onClick={() => setEditing('')}>{t('Add memory')}</button>
-    </div>
-    {pending && <p className="memory-notice memory-search-pending" role="status">{t('Searching…')}</p>}
-    {notice && <p className="memory-notice" role="status">{notice}</p>}
-    <MemoryPage key={JSON.stringify([search, after, generation])} topic={topic} topics={topics} search={search} after={after}
-      editing={editing} setEditing={setEditing} detailId={detailId} toggleDetail={toggleDetail}
-      onOpenSource={onOpenSource}
-      onDeprecated={() => { setDeprecatedId(detailId); onChanged(); }}
-      page={cursors.length} previous={() => setCursors(v => v.slice(0, -1))}
-      next={cursor => setCursors(v => [...v, cursor])} changed={() => {
-        setEditing(null); setCursors(['']); setGeneration(v => v + 1); setNotice(t('Memory saved.')); onChanged();
-      }} />
-  </>;
+  const topicTitles = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of topics ?? []) map.set(item.topic, topicLabels(item.topic, item.title).title);
+    return map;
+  }, [topics]);
+  return (
+    <ul className="topics-entries">
+      {rows.map(row => (
+        <MemoryEntryRow
+          key={row.id}
+          row={row}
+          topics={topics}
+          pattern={pattern}
+          editing={editingId === row.id}
+          anyEditing={editingId !== null}
+          onStartEdit={() => onStartEdit(row.id)}
+          onCancelEdit={onCancelEdit}
+          onSaved={onSaved}
+          detailOpen={detailId === row.id}
+          onToggleDetail={() => onToggleDetail(row.id)}
+          onDeprecated={() => onDeprecated(row.id)}
+          onOpenSource={onOpenSource}
+          topicTitle={showTopic ? (topicTitles.get(row.topic) ?? row.topic) : undefined}
+        />
+      ))}
+    </ul>
+  );
 }

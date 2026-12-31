@@ -85,8 +85,10 @@ class MemoryUseCases:
     def pending_count(self) -> int:
         return self.service.queue.count()
 
-    def browse_pending(self, query: str = "", after: int = 0, limit: int = 30) -> dict:
-        return self.service.queue.browse_page(query, after, limit)
+    def browse_pending(
+        self, query: str = "", after: int = 0, limit: int = 30, topic: str = ""
+    ) -> dict:
+        return self.service.queue.browse_page(query, after, limit, topic=topic)
 
     def pending_item(self, item_id: str):
         return self.service.queue.get(item_id)
@@ -122,9 +124,14 @@ class MemoryUseCases:
         return self.service.inferences.count(status)
 
     def browse_inferences(
-        self, status: str = "", query: str = "", after: str = "", limit: int = 30
+        self,
+        status: str = "",
+        query: str = "",
+        after: str = "",
+        limit: int = 30,
+        topic: str = "",
     ) -> dict:
-        return self.service.inferences.browse_page(status, query, after, limit)
+        return self.service.inferences.browse_page(status, query, after, limit, topic=topic)
 
     def resolve_inference(self, item_id: str, action: str, text: str | None = None):
         return self.service.review_inference(item_id, action, text)
