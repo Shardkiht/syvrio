@@ -5,7 +5,7 @@ import sqlite3
 import pytest
 
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.memory import PendingItem
+from syvrio.backend.modules.memory import MemoryDraft, PendingItem
 from syvrio.backend.modules.memory.repo.queue import PendingQueue
 from tests.support.storage import rejected
 
@@ -210,3 +210,46 @@ def test_delete_rechecks_revision_in_write_transaction(tmp_path, change):
     with pytest.raises(SessionDeletionChanged):
         queue.remove_for_session("s-test", revision)
     assert queue.all() == before
+
+
+def test_candidate_related_cascades_on_approve_and_session_removal(service):
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
+
+    source = service.note("来源事实")
+    approved = service.create_pending(
+        MemoryDraft(text="批准候选", topic="preferences"), "确认加入？", [source.id]
+    )
+    service.approve(approved.id)
+    with transaction(service.paths, write=False) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM candidate_related WHERE candidate_id=?", (approved.id,)
+            ).fetchone()[0]
+            == 0
+        )
+
+    sessions = SessionStore(service.paths)
+    session = sessions.create()
+    sessions.append(
+        session, {"type": "message", "role": "user", "id": "m-1", "content": "synthetic"}
+    )
+    pending = service.create_pending(
+        MemoryDraft(text="批量候选", topic="preferences"),
+        "确认加入？",
+        [source.id],
+        session_id=session.id,
+        message_id="m-1",
+    )
+    _, revision = service.queue.deletion_preview(session.id)
+    service.queue.remove_for_session(session.id, revision)
+    with transaction(service.paths, write=False) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM candidate_related WHERE candidate_id=?", (pending.id,)
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            db.execute("SELECT count(*) FROM candidates WHERE id=?", (pending.id,)).fetchone()[0]
+            == 0
+        )

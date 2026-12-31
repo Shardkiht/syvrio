@@ -110,19 +110,33 @@ class MemorySnapshot:
     records: _Records
     by_id: _Lookup
     audit_seq: int = field(compare=False, repr=False)
+    topic_revision: int | None = None
 
     @classmethod
-    def read(cls, db: sqlite3.Connection, revision: int | None, audit_seq: int) -> MemorySnapshot:
+    def read(
+        cls,
+        db: sqlite3.Connection,
+        revision: int | None,
+        audit_seq: int,
+        *,
+        topic_revision: int | None = None,
+    ) -> MemorySnapshot:
         rows = db.execute(_ROWS + " ORDER BY m.topic,m.rowid")
         records = _Records.of(batched(map(RecallRecord.from_row, rows), _PAGE))
         buckets = [{} for _ in range(_BUCKETS)]
         for row in records:
             buckets[hash(row.id) % _BUCKETS][row.id] = row
         lookup = _Lookup(records, tuple(map(MappingProxyType, buckets)))
-        return cls(revision, records, lookup, audit_seq)
+        return cls(revision, records, lookup, audit_seq, topic_revision)
 
     def refresh(
-        self, db: sqlite3.Connection, version: int, audit_seq: int, ids: set[str]
+        self,
+        db: sqlite3.Connection,
+        version: int,
+        audit_seq: int,
+        ids: set[str],
+        *,
+        topic_revision: int | None = None,
     ) -> MemorySnapshot:
         rows = tuple(
             map(
@@ -133,4 +147,8 @@ class MemorySnapshot:
             )
         )
         records = self.records.updated(ids, self.by_id, rows)
-        return MemorySnapshot(version, records, self.by_id.updated(records, ids, rows), audit_seq)
+        if topic_revision is None:
+            topic_revision = self.topic_revision
+        return MemorySnapshot(
+            version, records, self.by_id.updated(records, ids, rows), audit_seq, topic_revision
+        )

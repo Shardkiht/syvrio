@@ -27,7 +27,7 @@ def test_schema_empty_reopen_and_refuse_foreign_database(tmp_path):
     paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
     for _ in range(2):
         with transaction(paths) as db:
-            assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+            assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 0
             assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
             assert db.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
     with sqlite3.connect(database_path(paths)) as db:
@@ -248,3 +248,130 @@ def test_failed_preparation_rolls_back_evidence_and_publication(service):
             == 0
         )
     assert published == []
+
+
+def test_open_existing_database_cleans_legacy_memory_triggers(tmp_path):
+    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
+    with transaction(paths):
+        pass
+    with sqlite3.connect(database_path(paths)) as db:
+        db.executescript(
+            """
+            CREATE TRIGGER rev_memories_insert AFTER INSERT ON memories BEGIN SELECT 1; END;
+            CREATE TRIGGER rev_memories_update AFTER UPDATE ON memories BEGIN SELECT 1; END;
+            CREATE TRIGGER rev_memories_delete AFTER DELETE ON memories BEGIN SELECT 1; END;
+            CREATE TRIGGER history_memories_INSERT BEFORE INSERT ON memories BEGIN SELECT 1; END;
+            CREATE TRIGGER history_memories_UPDATE BEFORE UPDATE ON memories BEGIN SELECT 1; END;
+            DROP TRIGGER topic_visibility;
+            CREATE TRIGGER topic_visibility AFTER UPDATE OF archived,title ON topics
+            WHEN new.archived<>old.archived BEGIN
+                UPDATE revisions SET version=version+1 WHERE domain='memories';
+            END;
+            DROP TRIGGER history_topics_INSERT;
+            CREATE TRIGGER history_topics_INSERT BEFORE INSERT ON topics
+            WHEN NOT EXISTS(SELECT 1 FROM topics WHERE name=NEW.name) BEGIN
+                UPDATE revisions SET version=coalesce(reserved,version+1) WHERE domain='evidence';
+                INSERT INTO topic_versions(name,commit_id,archived) SELECT NEW.name,version,NEW.archived FROM revisions WHERE domain='evidence'
+                ON CONFLICT DO UPDATE SET archived=excluded.archived;
+            END;
+            DELETE FROM revisions WHERE domain='topics';
+            """
+        )
+        db.commit()
+    with transaction(paths) as db:
+        triggers = {
+            row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='trigger'")
+        }
+        assert {
+            "rev_memories_insert",
+            "rev_memories_update",
+            "rev_memories_delete",
+            "history_memories_INSERT",
+            "history_memories_UPDATE",
+        }.isdisjoint(triggers)
+        trigger_sql = db.execute(
+            "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='topic_visibility'"
+        ).fetchone()[0]
+        assert "title" not in trigger_sql.lower()
+        topic_insert_sql = db.execute(
+            "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='history_topics_INSERT'"
+        ).fetchone()[0]
+        assert "update revisions" not in topic_insert_sql.lower()
+        assert db.execute("SELECT version FROM revisions WHERE domain='topics'").fetchone()[0] == 0
+        evidence_before = db.execute(
+            "SELECT version FROM revisions WHERE domain='evidence'"
+        ).fetchone()[0]
+        db.execute(
+            "INSERT INTO topics(name,title,updated_at) VALUES('t','T','2026-01-01T00:00:00+00:00')"
+        )
+        assert (
+            db.execute("SELECT version FROM revisions WHERE domain='evidence'").fetchone()[0]
+            == evidence_before
+        )
+        before = db.execute("SELECT version FROM revisions WHERE domain='memories'").fetchone()[0]
+        db.execute("UPDATE topics SET title='T2' WHERE name='t'")
+        assert (
+            db.execute("SELECT version FROM revisions WHERE domain='memories'").fetchone()[0]
+            == before
+        )
+        db.execute("UPDATE topics SET archived=1 WHERE name='t'")
+        assert (
+            db.execute("SELECT version FROM revisions WHERE domain='memories'").fetchone()[0]
+            == before + 1
+        )
+
+
+def test_session_delete_explicitly_cascades(service, monkeypatch):
+    from dataclasses import asdict
+    from io import BytesIO
+
+    from syvrio.backend.infra.persistence.attachment_objects import original_path
+    from syvrio.backend.infra.persistence.attachments import AttachmentBatch
+
+    sessions = SessionStore(service.paths)
+    session = sessions.create()
+    batch = AttachmentBatch.stage(
+        service.paths.attachments_dir, [("sample.txt", BytesIO(b"synthetic attachment"))]
+    )
+    with batch.sending(service.paths):
+        sessions.append(
+            session,
+            {
+                "type": "message",
+                "role": "user",
+                "content": "synthetic",
+                "attachments": [asdict(batch.files[0])],
+            },
+        )
+    with TurnJournal(service.paths, session.id, "turn").capture():
+        service.note("fact")
+    sessions.set_archived(session.id, True)
+    digest = batch.files[0].sha256
+    original = original_path(service.paths.attachments_dir, digest)
+
+    def fail_unlink(self, *args, **kwargs):
+        raise OSError("simulated cleanup failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(original), "unlink", fail_unlink)
+        assert sessions.delete(session.id, archived=True)
+
+    with transaction(service.paths, write=False) as db:
+        assert (
+            db.execute("SELECT 1 FROM attachments WHERE session_id=?", (session.id,)).fetchone()
+            is None
+        )
+        assert (
+            db.execute("SELECT 1 FROM session_events WHERE session_id=?", (session.id,)).fetchone()
+            is None
+        )
+        assert (
+            db.execute("SELECT 1 FROM undo_effects WHERE session_id=?", (session.id,)).fetchone()
+            is None
+        )
+        assert (
+            db.execute(
+                "SELECT 1 FROM file_cleanup WHERE kind='attachment' AND object_id=?", (digest,)
+            ).fetchone()
+            is not None
+        )

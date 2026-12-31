@@ -214,3 +214,36 @@ def test_refresh_across_page_splits_and_empty_pages(tmp_path):
         assert_full(store, trimmed)
     assert trimmed.records[0].id == "row-256"
     assert snap.records[0].id == "row-0"
+
+
+def test_topic_only_undo_restores_history_and_same_store_snapshot(tmp_path):
+    store = MemoryStore(tmp_path)
+    session = SessionStore(store.paths).create()
+    entry = store.append("test/a", "original")
+    journal = TurnJournal(store.paths, session.id, "topic-only")
+    revision = store.revision()
+    commit = store.evidence_commit()
+    history = store.version_history(entry.id)
+
+    with journal.capture():
+        store.save_revision(entry.id, MemoryDraft(text="original", topic="test/b"))
+
+    moved = store.find(entry.id)
+    assert moved.topic == "test/b" and moved.revision == entry.revision
+    assert len(store.version_history(entry.id)) == len(history)
+    assert {row["topic"] for row in store.version_history(entry.id)} == {"test/b"}
+    assert store.revision() == revision and store.evidence_commit() == commit
+    moved_snapshot = store.snapshot()
+    assert moved_snapshot.by_id[entry.id].topic == "test/b"
+
+    assert journal.restore()
+
+    restored = store.find(entry.id)
+    assert restored.topic == entry.topic and restored.revision == entry.revision
+    assert len(store.version_history(entry.id)) == len(history)
+    assert {row["topic"] for row in store.version_history(entry.id)} == {entry.topic}
+    assert store.revision() == revision and store.evidence_commit() == commit
+    assert all(topic.topic != "test/b" for topic in store.topics())
+    restored_snapshot = store.snapshot()
+    assert restored_snapshot is not moved_snapshot
+    assert restored_snapshot.by_id[entry.id].topic == entry.topic

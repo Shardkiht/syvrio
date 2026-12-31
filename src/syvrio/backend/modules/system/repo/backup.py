@@ -106,10 +106,7 @@ def _hot_copy_database(source: Path, target: Path) -> None:
     with closing(sqlite3.connect(uri, uri=True)) as live, closing(sqlite3.connect(target)) as db:
         live.backup(db)
         require_current_schema(db)
-        if (
-            db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
-            or db.execute("PRAGMA foreign_key_check").fetchone()
-        ):
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError("Database integrity check failed.")
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 

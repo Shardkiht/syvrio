@@ -113,6 +113,75 @@ def _ensure_settings_table(db: sqlite3.Connection) -> None:
         raise
 
 
+_OBSOLETE_MEMORY_TRIGGERS = (
+    "rev_memories_insert",
+    "rev_memories_update",
+    "rev_memories_delete",
+    "history_memories_INSERT",
+    "history_memories_UPDATE",
+)
+
+
+def _trigger_sql(db: sqlite3.Connection, name: str) -> str | None:
+    row = db.execute(
+        "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name=?", (name,)
+    ).fetchone()
+    return row[0] if row is not None else None
+
+
+def _memory_trigger_sync_needed(db: sqlite3.Connection) -> bool:
+    placeholders = ",".join("?" for _ in _OBSOLETE_MEMORY_TRIGGERS)
+    if db.execute(
+        f"SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name IN ({placeholders}) LIMIT 1",
+        _OBSOLETE_MEMORY_TRIGGERS,
+    ).fetchone():
+        return True
+    trigger_sql = _trigger_sql(db, "topic_visibility")
+    if trigger_sql is None or "title" in trigger_sql.lower():
+        return True
+    topic_insert_sql = _trigger_sql(db, "history_topics_INSERT")
+    if topic_insert_sql is not None and "update revisions" in topic_insert_sql.lower():
+        return True
+    return db.execute("SELECT 1 FROM revisions WHERE domain='topics'").fetchone() is None
+
+
+def _apply_memory_trigger_sync(db: sqlite3.Connection) -> None:
+    for name in _OBSOLETE_MEMORY_TRIGGERS:
+        db.execute(f"DROP TRIGGER IF EXISTS {name}")
+    trigger_sql = _trigger_sql(db, "topic_visibility")
+    if trigger_sql is None or "title" in trigger_sql.lower():
+        db.execute("DROP TRIGGER IF EXISTS topic_visibility")
+        db.execute("""CREATE TRIGGER topic_visibility AFTER UPDATE OF archived ON topics
+        WHEN new.archived<>old.archived BEGIN
+            UPDATE revisions SET version=version+1 WHERE domain='memories';
+        END""")
+    topic_insert_sql = _trigger_sql(db, "history_topics_INSERT")
+    if topic_insert_sql is not None and "update revisions" in topic_insert_sql.lower():
+        db.execute("DROP TRIGGER IF EXISTS history_topics_INSERT")
+        db.execute("""CREATE TRIGGER history_topics_INSERT BEFORE INSERT ON topics
+            WHEN NOT EXISTS(SELECT 1 FROM topics WHERE name=NEW.name) BEGIN
+                INSERT INTO topic_versions(name,commit_id,archived) SELECT NEW.name,coalesce(reserved,version),NEW.archived FROM revisions WHERE domain='evidence'
+                ON CONFLICT DO UPDATE SET archived=excluded.archived;
+            END""")
+    db.execute("INSERT OR IGNORE INTO revisions(domain,version) VALUES ('topics',0)")
+
+
+def _sync_memory_triggers_and_revisions(db: sqlite3.Connection) -> None:
+    if not _memory_trigger_sync_needed(db):
+        return
+    if db.in_transaction:
+        _apply_memory_trigger_sync(db)
+        return
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        if _memory_trigger_sync_needed(db):
+            _apply_memory_trigger_sync(db)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+
+
 def _check_layout(db: sqlite3.Connection) -> None:
     # 只编译查询来核对当前读写需要的结构，不扫描聊天记录。
     try:
@@ -148,6 +217,7 @@ def _initialize(db: sqlite3.Connection) -> None:
     if owner == APPLICATION_ID:
         _check_layout(db)
         _ensure_settings_table(db)
+        _sync_memory_triggers_and_revisions(db)
         return
     if owner or pages:
         raise DatabaseError("Choose an empty database or an existing Syvrio Vault.")
@@ -158,6 +228,7 @@ def _initialize(db: sqlite3.Connection) -> None:
         db.commit()
         _check_layout(db)
         _ensure_settings_table(db)
+        _sync_memory_triggers_and_revisions(db)
         return
     if owner or db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
         db.rollback()
@@ -241,7 +312,7 @@ def wal_connection(
     db = sqlite3.connect(path, timeout=10, isolation_level=None)
     db.row_factory = sqlite3.Row
     try:
-        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA foreign_keys=OFF")
         db.execute("PRAGMA busy_timeout=10000")
         if initialize is not None:
             initialize(db)

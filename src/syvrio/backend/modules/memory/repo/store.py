@@ -135,17 +135,27 @@ class MemoryStore:
 
     def snapshot(self) -> MemorySnapshot:
         with transaction(self.paths, write=False) as db, self._snapshot_lock:
-            version = db.execute(
-                "SELECT version FROM revisions WHERE domain='memories'"
-            ).fetchone()[0]
+            version, topic_revision = db.execute(
+                """SELECT (SELECT version FROM revisions WHERE domain='memories'),
+                          (SELECT version FROM revisions WHERE domain='topics')"""
+            ).fetchone()
             cached = self._snapshot
-            if cached is not None and cached.revision == version:
+            if (
+                cached is not None
+                and cached.revision == version
+                and cached.topic_revision == topic_revision
+            ):
                 return cached
             # 写事务的版本在回滚后可被另一份数据复用，不能发布到任一检索索引。
             revision = None if transaction_mode() == "write" else version
             audit_seq = audit.latest_sequence(db)
             snapshot = None
-            if cached is not None and revision is not None:
+            if (
+                cached is not None
+                and revision is not None
+                and cached.revision < revision
+                and cached.topic_revision == topic_revision
+            ):
                 ids = audit.changed_memory_ids(
                     db,
                     from_revision=cached.revision,
@@ -155,10 +165,18 @@ class MemoryStore:
                     previous_ids=cached.by_id.keys(),
                 )
                 if ids is not None:
-                    snapshot = cached.refresh(db, revision, audit_seq, ids)
+                    snapshot = cached.refresh(
+                        db, revision, audit_seq, ids, topic_revision=topic_revision
+                    )
             if snapshot is None:
-                snapshot = MemorySnapshot.read(db, revision, audit_seq)
-            if revision is not None and (cached is None or cached.revision < revision):
+                snapshot = MemorySnapshot.read(
+                    db, revision, audit_seq, topic_revision=topic_revision
+                )
+            if revision is not None and (
+                cached is None
+                or cached.revision < revision
+                or (cached.revision == revision and cached.topic_revision != topic_revision)
+            ):
                 self._snapshot = snapshot
             return snapshot
 
@@ -230,6 +248,7 @@ class MemoryStore:
                     revision,
                 ),
             )
+            evidence_versions.record_memory_version(db, key)
             track(db, "memories", key, before=None)
             origin = {"session_id": sid, "message_id": mid} if sid is not None else {}
             self._change(db, key, "add", "created", revision, **origin)
@@ -679,6 +698,8 @@ class MemoryStore:
                 if (text, topic, incoming) == (old.text, old.topic, current):
                     return old
                 if text == old.text and incoming == current:
+                    before = dict(row)
+                    del before["title"]
                     self._ensure_topic(db, topic)
                     self._move_topic_assignments(
                         db,
@@ -686,6 +707,7 @@ class MemoryStore:
                         target_topic=topic,
                         memory_id=entry_id,
                     )
+                    track(db, "memories", entry_id, before=before)
                     audit.append_audit(
                         db,
                         "topic_move",
@@ -727,6 +749,7 @@ class MemoryStore:
                     entry_id,
                 ),
             )
+            evidence_versions.record_memory_version(db, entry_id)
             db.execute(
                 "UPDATE topics SET updated_at=? WHERE name IN (?,?)", (now, old.topic, topic)
             )
@@ -765,21 +788,29 @@ class MemoryStore:
         memory_id: str | None = None,
     ) -> int:
         """统一变更记忆的归属主题：不递增 memories.revision，不写 memory_change。"""
-        evidence_versions.group_changes(db)
         if memory_id is None:
             moved = db.execute(
                 "UPDATE memories SET topic=? WHERE topic=?", (target_topic, source_topic)
             ).rowcount
+            db.execute(
+                "UPDATE memory_versions SET topic=? WHERE topic=?",
+                (target_topic, source_topic),
+            )
             self._move_topic_candidates(db, source_topic, target_topic)
         else:
             moved = db.execute(
                 "UPDATE memories SET topic=? WHERE id=? AND topic=?",
                 (target_topic, memory_id, source_topic),
             ).rowcount
+            db.execute(
+                "UPDATE memory_versions SET topic=? WHERE memory_id=?",
+                (target_topic, memory_id),
+            )
         now = serialize_timestamp(utc_now())
         db.execute(
             "UPDATE topics SET updated_at=? WHERE name IN (?,?)", (now, source_topic, target_topic)
         )
+        evidence_versions.bump_topic_revision(db)
         # 主题属于目录元数据，不推进记忆内容版本；仅让进程内检索快照重新读取主题名。
         self._snapshot = None
         return moved
@@ -1015,6 +1046,31 @@ class MemoryStore:
                 )
                 if current is None or not self._same_snapshot(cand, current):
                     return cand
+            if current is not None and (
+                before_revision is None or before_revision == current.get("revision")
+            ):
+                for row in db.execute(
+                    """SELECT json_extract(details,'$.from') AS topic
+                       FROM audit
+                       WHERE action='topic_move'
+                         AND json_extract(details,'$.memory_id')=?
+                         AND json_extract(details,'$.to')=?
+                       ORDER BY seq DESC""",
+                    (entry_id, current.get("topic")),
+                ):
+                    topic = row["topic"]
+                    if not isinstance(topic, str) or not topic:
+                        continue
+                    cand = self._recall_snapshot(
+                        entry_id,
+                        topic,
+                        current.get("status"),
+                        current.get("text"),
+                        current.get("context"),
+                        current.get("revision"),
+                    )
+                    if not self._same_snapshot(cand, current):
+                        return cand
         return None
 
     def superseded_snapshot(self, entry_id: str) -> dict | None:
@@ -1142,6 +1198,7 @@ class MemoryStore:
                     "UPDATE topics SET title=?, description=?, updated_at=? WHERE name=?",
                     (clean_title, clean_desc, now, old_name),
                 )
+                evidence_versions.bump_topic_revision(db)
                 self._snapshot = None
             else:
                 if db.execute("SELECT 1 FROM topics WHERE name=?", (new_name,)).fetchone():

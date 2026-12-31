@@ -47,7 +47,8 @@ def _state(service, commit=None):
         ),
         key=lambda row: row["id"],
     )
-    return facts, confirmed, inferences, _fingerprint(facts + confirmed)
+    fact_rows = [{k: v for k, v in row.items() if k != "topic"} for row in facts]
+    return facts, confirmed, inferences, _fingerprint(fact_rows + confirmed)
 
 
 def _largest_prefix(length: int, fits: Callable[[int], bool]) -> int:
