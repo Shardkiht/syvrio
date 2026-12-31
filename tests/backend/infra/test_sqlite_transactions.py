@@ -262,6 +262,9 @@ def test_open_existing_database_cleans_legacy_memory_triggers(tmp_path):
             CREATE TRIGGER rev_memories_delete AFTER DELETE ON memories BEGIN SELECT 1; END;
             CREATE TRIGGER history_memories_INSERT BEFORE INSERT ON memories BEGIN SELECT 1; END;
             CREATE TRIGGER history_memories_UPDATE BEFORE UPDATE ON memories BEGIN SELECT 1; END;
+            CREATE TRIGGER export_memories_INSERT AFTER INSERT ON memories BEGIN SELECT 1; END;
+            CREATE TRIGGER export_topics_UPDATE AFTER UPDATE ON topics BEGIN SELECT 1; END;
+            INSERT OR REPLACE INTO revisions(domain,version) VALUES ('git_export', 42);
             DROP TRIGGER topic_visibility;
             CREATE TRIGGER topic_visibility AFTER UPDATE OF archived,title ON topics
             WHEN new.archived<>old.archived BEGIN
@@ -288,7 +291,11 @@ def test_open_existing_database_cleans_legacy_memory_triggers(tmp_path):
             "rev_memories_delete",
             "history_memories_INSERT",
             "history_memories_UPDATE",
+            "export_memories_INSERT",
+            "export_topics_UPDATE",
         }.isdisjoint(triggers)
+        assert not any(name.startswith("export_") for name in triggers)
+        assert db.execute("SELECT 1 FROM revisions WHERE domain='git_export'").fetchone() is None
         trigger_sql = db.execute(
             "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='topic_visibility'"
         ).fetchone()[0]
