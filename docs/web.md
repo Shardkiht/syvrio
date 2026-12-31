@@ -331,6 +331,10 @@ ngrok 校验 GitHub 账号的数字 ID，邮箱可以隐藏。手机和电脑使
 
 使用 PyPI 自更新部署时，可在已配置以上设置后，将现有用户服务的 Web 启动命令设为 `%h/syvrio/update/current web share --yes`。服务应使用保存 API Key 时的系统账号运行。`--yes` 代表同意使用已指定的公开入口。服务的 PATH 需要包含 ngrok 可执行文件。安装包更新后仍读取同一份本地设置。外部网址、账号和令牌均由部署方提供。
 
+### 线路加速与蓝绿热切（Settings → Remote）
+
+完成本地 `syvrio web share` 配置后，可在 Web 的 **Settings → Remote** 查看本机 ngrok 环境状态（CLI、令牌、分享配置、隧道运行态），测试 `ap`（新加坡）/ `jp`（东京）/ `au`（悉尼）接入点的 TCP+TLS 握手延迟，并开启自动优选或手动指定区域（持久化在主库 `settings` 表的 `web_share.auto_route` 与 `web_share.preferred_route`；只通过临时 `--config` 叠加生效，不修改用户的 `~/.config/ngrok/ngrok.yml`）。分享运行中切换区域时默认采用 ngrok Endpoint Pooling 蓝绿热切：先拉起新节点隧道并等待网关在途流排空，再优雅下线旧节点；若旧版 CLI 或受限账号不支持池化则自动降级为 0 退避受控快切。
+
 ## Tailscale Serve（仅 tailnet，不启用 Funnel）
 
 ### 拓扑：浏览器访问远程部署的实例

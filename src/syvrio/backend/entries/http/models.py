@@ -159,6 +159,71 @@ class ShortcutSettingsRequest(BaseModel):
     overrides: dict[str, str] = Field(default_factory=dict)
 
 
+class NgrokCandidateInfo(BaseModel):
+    key: Literal["ap", "jp", "au"]
+    url: str
+
+
+class NgrokCandidateScore(BaseModel):
+    key: Literal["ap", "jp", "au"]
+    url: str
+    reachable: bool
+    p50_ms: float | None = None
+    p90_ms: float | None = None
+    effective_ms: float | None = None
+    failure_rate: float = 0.0
+    stall_rate: float = 0.0
+    penalized_until: str | None = None
+    error: str = ""
+
+
+class NgrokHealthSample(BaseModel):
+    ok: bool
+    probes: int
+    failures: int
+    p50_s: float
+    p90_s: float
+    checked_at: str
+
+
+class NgrokRouteRuntime(BaseModel):
+    state: Literal["idle", "probing", "pending_idle", "switching", "cooldown"]
+    current_key: Literal["", "ap", "jp", "au"] = ""
+    current_url: str = ""
+    pending_target_key: Literal["", "ap", "jp", "au"] = ""
+    pooling_supported: bool = True
+    active_streams: int = 0
+    in_flight: int = 0
+    last_health: NgrokHealthSample | None = None
+    last_scores_at: str | None = None
+    last_switch_at: str | None = None
+    cooldown_remaining_s: int = 0
+    last_error: str = ""
+
+
+class RemoteSettingsResponse(BaseModel):
+    configured: bool
+    domain: str
+    ngrok_installed: bool = False
+    ngrok_token_configured: bool = False
+    share_active: bool = False
+    auto_route: bool
+    preferred_route: Literal["", "ap", "jp", "au"]
+    candidates: list[NgrokCandidateInfo]
+    scores: list[NgrokCandidateScore] = Field(default_factory=list)
+    scores_at: str | None = None
+    runtime: NgrokRouteRuntime | None = None
+
+
+class RemoteSettingsUpdateRequest(BaseModel):
+    auto_route: bool | None = None
+    preferred_route: str | None = None
+
+
+class RemoteProbeRequest(BaseModel):
+    switch: bool = False
+
+
 class ToolCallInfo(BaseModel):
     id: str = ""
     name: str

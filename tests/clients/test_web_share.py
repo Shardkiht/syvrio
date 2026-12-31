@@ -221,7 +221,7 @@ async def test_transient_exit_restarts_with_capped_exponential_backoff(monkeypat
     monkeypatch.setattr(
         share.subprocess,
         "Popen",
-        lambda command, stdin=None: spawned.append(_FakeAgent(None)) or spawned[-1],
+        lambda command, *args, **kwargs: spawned.append(_FakeAgent(None)) or spawned[-1],
     )
     server = _server()
     for expected in (1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 30.0):
@@ -235,7 +235,9 @@ async def test_transient_exit_restarts_with_capped_exponential_backoff(monkeypat
 
 async def test_stable_run_resets_the_backoff(monkeypatch):
     delays = _record_backoff(monkeypatch)
-    monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
+    monkeypatch.setattr(
+        share.subprocess, "Popen", lambda command, *args, **kwargs: _FakeAgent(None)
+    )
     server = _server()
     server.restarts = 5
     server.fatal_failures = 2
@@ -249,7 +251,9 @@ async def test_stable_run_resets_the_backoff(monkeypatch):
 async def test_immediate_failures_stop_after_the_fatal_limit(monkeypatch):
     _record_backoff(monkeypatch)
     monkeypatch.setattr(share, "_FATAL_GRACE", 0.0)
-    monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
+    monkeypatch.setattr(
+        share.subprocess, "Popen", lambda command, *args, **kwargs: _FakeAgent(None)
+    )
     server = _server()
     for _ in range(share._MAX_FATAL_FAILURES - 1):
         server.agent, server.started_at = _exited_after(0.0)
@@ -264,7 +268,9 @@ async def test_immediate_failures_stop_after_the_fatal_limit(monkeypatch):
 async def test_startup_outage_keeps_retrying_until_the_grace_expires(monkeypatch):
     # 启动初期恰好断网：快速退出连续发生，但宽限期未满之前只能退避重试，不能关停网关。
     delays = _record_backoff(monkeypatch)
-    monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
+    monkeypatch.setattr(
+        share.subprocess, "Popen", lambda command, *args, **kwargs: _FakeAgent(None)
+    )
     server = _server()
     for _ in range(share._MAX_FATAL_FAILURES + 3):
         server.agent, server.started_at = _exited_after(0.0)
@@ -282,7 +288,9 @@ async def test_startup_outage_keeps_retrying_until_the_grace_expires(monkeypatch
 
 async def test_repeated_fast_exits_after_a_stable_run_escalate_to_an_error(monkeypatch):
     _record_backoff(monkeypatch)
-    monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
+    monkeypatch.setattr(
+        share.subprocess, "Popen", lambda command, *args, **kwargs: _FakeAgent(None)
+    )
     server = _server()
     server.agent, server.started_at = _exited_after(share._STABLE_WINDOW + 1)
     assert await server.on_tick(0) is False
@@ -310,7 +318,9 @@ async def test_repeated_fast_exits_after_a_stable_run_escalate_to_an_error(monke
 
 async def test_backoff_exponent_stays_bounded_after_a_long_outage(monkeypatch):
     delays = _record_backoff(monkeypatch)
-    monkeypatch.setattr(share.subprocess, "Popen", lambda command, stdin=None: _FakeAgent(None))
+    monkeypatch.setattr(
+        share.subprocess, "Popen", lambda command, *args, **kwargs: _FakeAgent(None)
+    )
     server = _server()
     server.restarts = 100_000
     server.agent, server.started_at = _exited_after(share._FATAL_WINDOW + 1)
@@ -339,7 +349,7 @@ async def test_rapid_exits_after_stable_run_keep_backing_off_instead_of_stopping
     monkeypatch.setattr(
         share.subprocess,
         "Popen",
-        lambda command, stdin=None: spawned.append(_FakeAgent(None)) or spawned[-1],
+        lambda command, *args, **kwargs: spawned.append(_FakeAgent(None)) or spawned[-1],
     )
     server = _server()
     # 先跑满致命窗口确认配置有效，随后模拟断网期间连续快速退出。

@@ -607,3 +607,61 @@ export interface SessionMemoryChangesResponse {
   total: number;
   topics?: SessionTopicOption[];
 }
+
+export type NgrokRouteKey = '' | 'ap' | 'jp' | 'au';
+
+export interface NgrokCandidateInfo {
+  key: 'ap' | 'jp' | 'au';
+  url: string;
+}
+
+export interface NgrokCandidateScore {
+  key: 'ap' | 'jp' | 'au';
+  url: string;
+  reachable: boolean;
+  p50_ms: number | null;
+  p90_ms: number | null;
+  effective_ms: number | null;
+  failure_rate: number;
+  stall_rate: number;
+  penalized_until?: string | null;
+  error?: string;
+}
+
+export interface NgrokHealthSample {
+  ok: boolean;
+  probes: number;
+  failures: number;
+  p50_s: number;
+  p90_s: number;
+  checked_at: string;
+}
+
+export interface NgrokRouteRuntime {
+  state: 'idle' | 'probing' | 'pending_idle' | 'switching' | 'cooldown';
+  current_key: NgrokRouteKey;
+  current_url: string;
+  pending_target_key?: NgrokRouteKey;
+  pooling_supported: boolean;
+  active_streams: number;
+  in_flight: number;
+  last_health: NgrokHealthSample | null;
+  last_scores_at: string | null;
+  last_switch_at: string | null;
+  cooldown_remaining_s: number;
+  last_error: string;
+}
+
+export interface RemoteSettingsResponse {
+  configured: boolean;
+  domain: string;
+  ngrok_installed?: boolean;
+  ngrok_token_configured?: boolean;
+  share_active: boolean;
+  auto_route: boolean;
+  preferred_route: NgrokRouteKey;
+  candidates: NgrokCandidateInfo[];
+  scores: NgrokCandidateScore[];
+  scores_at: string | null;
+  runtime: NgrokRouteRuntime | null;
+}

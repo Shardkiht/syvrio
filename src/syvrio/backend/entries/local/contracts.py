@@ -28,7 +28,22 @@ from syvrio.backend.modules.memory import (
     RecallEntry,
 )
 from syvrio.backend.modules.sessions import SESSION_ID_RE
-from syvrio.backend.modules.system import ProgressCallback, UpdateProgress
+from syvrio.backend.modules.system import (
+    DEFAULT_NGROK_ROUTE,
+    DEFAULT_NGROK_ROUTE_KEY,
+    NGROK_ROUTE_CANDIDATES,
+    NGROK_ROUTE_URLS,
+    ProgressCallback,
+    UpdateProgress,
+    effective_ms,
+    normalize_route_key,
+    probe_candidates,
+    probe_public_health,
+    route_key_for_url,
+    route_url_for_key,
+    score_candidate,
+    update_web_share_route,
+)
 
 
 class UploadedImportDocument(BaseModel):
@@ -48,6 +63,10 @@ __all__ = [
     "SUPPORTED_SUFFIXES",
     "AttachmentPolicy",
     "SESSION_ID_RE",
+    "DEFAULT_NGROK_ROUTE",
+    "DEFAULT_NGROK_ROUTE_KEY",
+    "NGROK_ROUTE_CANDIDATES",
+    "NGROK_ROUTE_URLS",
     "ProgressCallback",
     "UpdateProgress",
     "UploadedImportDocument",
@@ -61,5 +80,13 @@ __all__ = [
     "RecallEntry",
     "SyvrioError",
     "WebShareConfig",
+    "effective_ms",
+    "normalize_route_key",
+    "probe_candidates",
+    "probe_public_health",
     "record_event",
+    "route_key_for_url",
+    "route_url_for_key",
+    "score_candidate",
+    "update_web_share_route",
 ]

@@ -72,7 +72,7 @@ uv run syvrio web
 
 - 默认访问 `http://127.0.0.1:8746/`（可通过 `SYVRIO_WEB_PORT` 修改端口；前后端开发联调使用 Vite `http://127.0.0.1:7987/`）。
 - Web、TUI、CLI 与 MCP 共用同一个常驻后端，用 `syvrio backend status|start|stop` 管理生命周期。
-- 远程临时公网访问可用 `syvrio web share --domain <域名> --github-id <数字ID>`（基于 ngrok v3 + GitHub 身份校验）；Tailscale、systemd 与自动更新见 [Web 客户端指南](docs/web.md)。
+- 远程临时公网访问可用 `syvrio web share --domain <域名> --github-id <数字ID>`（基于 ngrok v3 + GitHub 身份校验，并在 **Settings → Remote** 提供三区延迟测速与蓝绿热切线路优选）；Tailscale、systemd 与自动更新见 [Web 客户端指南](docs/web.md)。
 
 ### 方式二：Docker 一键部署
 
