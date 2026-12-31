@@ -107,8 +107,7 @@
 .maintenance-stats dt { font-size: var(--text-xs); color: var(--muted); }
 .maintenance-stats dd { margin: 0; font-size: var(--text-sm); color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .maintenance-controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
-.maintenance-card { display: grid; gap: var(--space-4); padding: var(--space-6) var(--space-0); border-block-end: var(--divider-width) solid var(--divider); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 220px; }
-.maintenance-card:has(.confirm-popover) { content-visibility: visible; }
+.maintenance-card { display: grid; gap: var(--space-4); padding: var(--space-6) var(--space-0); border-block-end: var(--divider-width) solid var(--divider); overflow-wrap: anywhere; }
 .maintenance-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .maintenance-card h3, .maintenance-card p { margin: 0; }
 .maintenance-card h3 { font-size: var(--text-lg); line-height: var(--leading-tight); font-weight: 600; }
@@ -117,3 +116,104 @@
 .maintenance-card .source-fact p { margin-block: var(--space-2); white-space: pre-wrap; }
 .maintenance-card .source-fact small { color: var(--muted); }
 .maintenance-card button + button { margin-inline-start: var(--space-2); }
+
+/* ── Suggestions：候选事实直选卡片 + 双段模式切换 + 日历日期 ─────────────── */
+.maintenance-card .maintenance-hint { margin: 0; color: var(--muted); font-size: var(--text-sm); }
+
+/* 冲突模式：紧凑双段切换。 */
+.maintenance-card .maintenance-modes {
+  display: inline-flex;
+  justify-self: start;
+  border: 1px solid var(--border);
+  border-radius: var(--btn-radius);
+  overflow: hidden;
+}
+
+.maintenance-card .maintenance-modes button[aria-pressed] {
+  min-height: var(--btn-height-sm);
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.maintenance-card .maintenance-modes button[aria-pressed] + button[aria-pressed] { margin-inline-start: 0; }
+.maintenance-card .maintenance-modes button[aria-pressed]:hover:enabled { background: var(--panel-3); }
+.maintenance-card .maintenance-modes button[aria-pressed='true'],
+.maintenance-card .maintenance-modes button[aria-pressed='true']:hover:enabled {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.maintenance-facts { display: grid; gap: var(--space-3); }
+
+/* 候选事实卡片：点击整卡即选中，选中态用边框、底色与勾选标识表达。 */
+.maintenance-card .maintenance-fact {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--card-border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sidebar-bg);
+  white-space: normal;
+  cursor: pointer;
+  transition: border-color var(--control-motion), background-color var(--control-motion);
+}
+
+.maintenance-card .maintenance-fact:hover { border-color: var(--border-strong); }
+.maintenance-card .maintenance-fact.is-selected { border-color: var(--accent); background: var(--accent-soft); }
+.maintenance-card .maintenance-fact:has(.maintenance-fact-select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.maintenance-card .maintenance-fact .maintenance-fact-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  justify-items: stretch;
+  align-items: start;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 400;
+  line-height: var(--leading-normal);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.maintenance-fact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.maintenance-card .maintenance-fact-head small { color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.maintenance-fact-check { flex: none; color: var(--accent); }
+.maintenance-fact-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.maintenance-card .maintenance-fact-context { display: block; color: var(--muted); }
+.maintenance-card .maintenance-fact details { cursor: default; }
+.maintenance-card .maintenance-fact details small { color: var(--muted); }
+
+.maintenance-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+}
+
+.maintenance-card .maintenance-date-field { display: grid; gap: var(--space-2); min-width: 0; }
+.maintenance-card .maintenance-date-field label { display: block; color: var(--muted); font-size: var(--text-sm); }

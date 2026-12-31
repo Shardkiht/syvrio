@@ -167,8 +167,9 @@ def register_memory_routes(
         q: str = "",
         after: int = Query(0, ge=0),
         limit: int = Query(30, ge=1, le=100),
+        topic: str = "",
     ):
-        return memory.browse_pending(q, after, limit)
+        return memory.browse_pending(q, after, limit, topic=topic)
 
     @app.post("/api/pending/{item_id}/resolve", tags=["web"])
     def resolve_pending(item_id: str, body: ResolveReviewRequest):
@@ -199,8 +200,9 @@ def register_memory_routes(
         q: str = "",
         after: str = "",
         limit: int = Query(30, ge=1, le=100),
+        topic: str = "",
     ):
-        return memory.browse_inferences(status, q, after, limit)
+        return memory.browse_inferences(status, q, after, limit, topic=topic)
 
     @app.post("/api/inferences/{item_id}/resolve", tags=["web"])
     def resolve_inference(item_id: str, body: ResolveReviewRequest):
@@ -355,6 +357,10 @@ def register_memory_routes(
         except ValueError as exc:
             raise APIError(ErrorCode.INVALID_MEMORY, str(exc), 422) from exc
         return {"id": entry.id, "revision": entry.revision, "topic": entry.topic}
+
+    @app.get("/api/topics", tags=["web"])
+    def list_topics():
+        return {"topics": memory.topic_directory()}
 
     @app.put("/api/topics", tags=["web"])
     def update_topic(body: UpdateTopicRequest):

@@ -107,7 +107,7 @@
   flex-wrap: wrap;
   gap: var(--space-3);
 }
-.result-updated { margin-inline-end: auto; color: var(--ok); font-size: var(--text-sm); }
+.result-updated { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-inline-end: auto; color: var(--ok); font-size: var(--text-sm); }
 .result-actions button { min-height: 34px; }
 .result-actions button.result-primary { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 .result-actions button:disabled { cursor: default; opacity: .65; }

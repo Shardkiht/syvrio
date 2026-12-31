@@ -139,19 +139,17 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
             </ConfirmPopover>
           </span>
           <div className="soul-actions-right">
-            {dirty && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setDraft(saved.text);
-                  setError('');
-                  setNotice('');
-                }}
-              >
-                {t('Revert')}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={busy || !dirty}
+              onClick={() => {
+                setDraft(saved.text);
+                setError('');
+                setNotice('');
+              }}
+            >
+              {t('Revert')}
+            </button>
             <span className="confirm-anchor">
               <button type="button" disabled={busy || !dirty} aria-expanded={confirm === 'save'}
                 onClick={() => setConfirm(current => (current === 'save' ? null : 'save'))}>

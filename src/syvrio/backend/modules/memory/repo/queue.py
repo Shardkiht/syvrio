@@ -68,8 +68,10 @@ class PendingQueue:
         with transaction(self.paths, write=False) as db:
             return db.execute("SELECT count(*) FROM candidates WHERE state='pending'").fetchone()[0]
 
-    def browse_page(self, query: str = "", after: int = 0, limit: int = 30) -> dict:
-        """按稳定 rowid 游标分页读取待审事实，支持按正文/主题/ID/问题字面筛选。"""
+    def browse_page(
+        self, query: str = "", after: int = 0, limit: int = 30, topic: str = ""
+    ) -> dict:
+        """按稳定 rowid 游标分页读取待审事实，支持字面筛选与主题精确过滤。"""
         with transaction(self.paths, write=False) as db:
             base_filters = ["state='pending'"]
             base_args: list = []
@@ -80,15 +82,25 @@ class PendingQueue:
                     "OR instr(lower(id),lower(?))>0 OR instr(lower(question),lower(?))>0)"
                 )
                 base_args.extend([needle, needle, needle, needle])
+            exact = topic.strip()
+            if exact:
+                base_filters.append("topic=?")
+                base_args.append(exact)
             where_base = " AND ".join(base_filters)
             total = int(
                 db.execute(
                     f"SELECT count(*) FROM candidates WHERE {where_base}", base_args
                 ).fetchone()[0]
             )
+            topics = [
+                row[0]
+                for row in db.execute(
+                    "SELECT DISTINCT topic FROM candidates WHERE state='pending' AND topic<>'' ORDER BY topic"
+                )
+            ]
             page_filters = [*base_filters, "rowid>?"]
             rows = db.execute(
-                "SELECT rowid,id,topic,text,question FROM candidates WHERE "
+                "SELECT rowid,id,topic,text,question,created_at FROM candidates WHERE "
                 + " AND ".join(page_filters)
                 + " ORDER BY rowid LIMIT ?",
                 (*base_args, after, limit + 1),
@@ -101,11 +113,13 @@ class PendingQueue:
                         "topic": row["topic"],
                         "text": row["text"],
                         "question": row["question"],
+                        "created_at": row["created_at"],
                     }
                     for row in page_rows
                 ],
                 "total": total,
                 "next": int(page_rows[-1]["rowid"]) if len(rows) > limit else None,
+                "topics": topics,
             }
 
     def get(self, item_id):

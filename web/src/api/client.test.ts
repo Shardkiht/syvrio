@@ -131,7 +131,7 @@ describe('memory client', () => {
     const { signal } = new AbortController();
     await api.searchMemories('a b', 'notes', signal);
     expect(fetch).toHaveBeenLastCalledWith(
-      '/api/memories/search?q=a+b&topic=notes',
+      '/api/memories/search?q=a+b&topic=notes&limit=20',
       expect.objectContaining({ signal }),
     );
   });

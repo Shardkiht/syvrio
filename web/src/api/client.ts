@@ -46,6 +46,7 @@ import type {
   SoulDocument,
   StreamEvent,
   SwitchSessionResponse,
+  TopicsResponse,
   UpdateCheck,
   UpdateStatus,
 } from '../types';
@@ -172,8 +173,11 @@ export const api = {
   reviewMaintenance: (id: number, decision: MaintenanceDecision) =>
     jsonRequest<{state: string}>(`/api/maintenance/${id}/review`, { method: 'POST', headers: jsonHeaders,
       body: JSON.stringify({ ...decision, confirmed: true }) }),
-  memories: (topic: string, q: string, after: string, signal: AbortSignal) =>
-    jsonRequest<MemoryPage>('/api/memories?' + new URLSearchParams({ topic, q, after }), { signal, cache: 'no-store' }),
+  memories: (topic: string, q: string, after: string, signal: AbortSignal, limit = 25) =>
+    jsonRequest<MemoryPage>(
+      '/api/memories?' + new URLSearchParams({ topic, q, after, limit: String(limit) }),
+      { signal, cache: 'no-store' },
+    ),
   sessionMemories: (sessionId: string, includeTopics = false, signal?: AbortSignal) => {
     const params = new URLSearchParams({ session_id: sessionId });
     if (includeTopics) params.set('include_topics', 'true');
@@ -206,9 +210,9 @@ export const api = {
       },
     ),
   /** 语义检索：q 不能为空白，topic 为空表示跨全部主题。 */
-  searchMemories: (q: string, topic: string, signal: AbortSignal) =>
+  searchMemories: (q: string, topic: string, signal: AbortSignal, limit = 20) =>
     jsonRequest<MemorySearchResponse>(
-      '/api/memories/search?' + new URLSearchParams({ q, topic }),
+      '/api/memories/search?' + new URLSearchParams({ q, topic, limit: String(limit) }),
       { signal, cache: 'no-store' },
     ),
   addMemory: (topic: string, text: string, requestId: string) =>
@@ -225,6 +229,8 @@ export const api = {
         confirmed: true,
       }),
     }),
+  topics: (signal?: AbortSignal) =>
+    jsonRequest<TopicsResponse>('/api/topics', { signal, cache: 'no-store' }),
   updateTopic: (topic: string, title: string, description: string, category: string) =>
     jsonRequest<{ topic: string; title: string; description?: string; entries: number; updated: string }>('/api/topics', {
       method: 'PUT',
@@ -255,9 +261,9 @@ export const api = {
   },
   inboxCounts: (signal?: AbortSignal) =>
     jsonRequest<InboxCounts>('/api/inbox/counts', { signal, cache: 'no-store' }),
-  pendingPage: (q: string, after: number, limit: number, signal?: AbortSignal) =>
+  pendingPage: (q: string, after: number, limit: number, signal?: AbortSignal, topic = '') =>
     jsonRequest<PendingPageResponse>(
-      '/api/pending?' + new URLSearchParams({ q, after: String(after), limit: String(limit) }),
+      '/api/pending?' + new URLSearchParams({ q, after: String(after), limit: String(limit), topic }),
       { signal, cache: 'no-store' },
     ),
   resolvePending: (id: string, action: 'approve' | 'reject' | 'edit', text?: string) =>
@@ -265,9 +271,11 @@ export const api = {
       `/api/pending/${encodeURIComponent(id)}/resolve`,
       { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ action, text, confirmed: true }) },
     ),
-  inferencesPage: (status: string, q: string, after: string, limit: number, signal?: AbortSignal) =>
+  inferencesPage: (
+    status: string, q: string, after: string, limit: number, signal?: AbortSignal, topic = '',
+  ) =>
     jsonRequest<InferencePageResponse>(
-      '/api/inferences?' + new URLSearchParams({ status, q, after, limit: String(limit) }),
+      '/api/inferences?' + new URLSearchParams({ status, q, after, limit: String(limit), topic }),
       { signal, cache: 'no-store' },
     ),
   resolveInference: (id: string, action: 'approve' | 'reject' | 'edit', text?: string) =>
