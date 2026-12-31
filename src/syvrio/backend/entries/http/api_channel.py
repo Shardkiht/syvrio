@@ -395,6 +395,7 @@ class APIChannel:
                 before_revision=before_revision,
                 session_id=session_id,
                 current=memory,
+                include_topic_moves=tool_name == "correct",
             )
             if prev is not None:
                 return prev

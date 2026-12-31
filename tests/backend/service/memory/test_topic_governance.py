@@ -293,3 +293,48 @@ def test_topic_moves_sync_versions_without_new_evidence_or_dream_work(service, o
 
     assert engine.status()["evidence_commit"] == cut
     assert entry.id in {row.id for row in service.store.active_entries_at(cut)}
+
+
+def test_session_memories_does_not_mark_topic_move_as_content_revision(service):
+    from syvrio.backend.modules.memory.service.turn_undo import TurnJournal
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
+
+    # 先写一条无关记忆让全局 memories.revision > 1，复现真实会话场景。
+    service.note("earlier memory", topic="general/notes")
+    sessions = SessionStore(service.paths)
+    session = sessions.create()
+    msg_id = sessions.append(session, {"type": "message", "role": "user", "content": "喜欢乌龙茶"})[
+        "id"
+    ]
+    with TurnJournal(service.paths, session.id, "t1").capture():
+        added = service.add(
+            MemoryDraft(text="喜欢乌龙茶", topic="general/drinks"),
+            session_id=session.id,
+            message_id=msg_id,
+        )
+    assert added.revision > 1
+    with TurnJournal(service.paths, session.id, "t2").capture():
+        moved = service.correct(
+            added.id,
+            MemoryCorrection(topic="general/tea"),
+            session_scoped=True,
+            session_id=session.id,
+            message_id=msg_id,
+        )
+
+    session_items = service.store.session_memory_changes(session.id)
+    assert len(session_items) == 1
+    assert session_items[0]["id"] == added.id
+    assert session_items[0]["topic"] == "general/tea"
+    assert session_items[0]["change_kind"] == "added"
+    assert session_items[0]["previous"] is None
+
+    # 工具卡片显式请求 include_topic_moves=True 时仍可回溯改前主题。
+    tool_prev = service.previous_revision_snapshot(
+        added.id,
+        before_revision=moved.revision,
+        session_id=session.id,
+        current=moved.as_recall().model_dump(exclude_none=True),
+        include_topic_moves=True,
+    )
+    assert tool_prev is not None and tool_prev["topic"] == "general/drinks"

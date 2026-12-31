@@ -239,12 +239,14 @@ class MemoryService:
         before_revision: int | None = None,
         session_id: str | None = None,
         current: dict | None = None,
+        include_topic_moves: bool = False,
     ) -> dict | None:
         return self.store.previous_revision_snapshot(
             entry_id,
             before_revision=before_revision,
             session_id=session_id,
             current=current,
+            include_topic_moves=include_topic_moves,
         )
 
     def superseded_snapshot(self, entry_id: str) -> dict | None:

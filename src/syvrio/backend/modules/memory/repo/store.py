@@ -952,9 +952,9 @@ class MemoryStore:
         return snapshot
 
     @staticmethod
-    def _same_snapshot(left: dict, right: dict) -> bool:
+    def _same_snapshot(left: dict, right: dict, *, include_topic: bool = True) -> bool:
         return (
-            left.get("topic") == right.get("topic")
+            (not include_topic or left.get("topic") == right.get("topic"))
             and left.get("status") == right.get("status")
             and left.get("text") == right.get("text")
             and (left.get("context") or None) == (right.get("context") or None)
@@ -967,6 +967,7 @@ class MemoryStore:
         before_revision: int | None = None,
         session_id: str | None = None,
         current: dict | None = None,
+        include_topic_moves: bool = False,
     ) -> dict | None:
         """追溯同一条记忆在原地修订前的快照（memory_versions 优先，其次 undo_effects）。"""
         with transaction(self.paths, write=False) as db:
@@ -987,7 +988,9 @@ class MemoryStore:
                         row["context"],
                         row["revision"],
                     )
-                    if current is None or not self._same_snapshot(cand, current):
+                    if current is None or not self._same_snapshot(
+                        cand, current, include_topic=include_topic_moves
+                    ):
                         return cand
             elif current is not None:
                 for row in db.execute(
@@ -1005,7 +1008,7 @@ class MemoryStore:
                         row["context"],
                         row["revision"],
                     )
-                    if not self._same_snapshot(cand, current):
+                    if not self._same_snapshot(cand, current, include_topic=include_topic_moves):
                         return cand
 
             params: tuple = (entry_id, session_id) if session_id else (entry_id,)
@@ -1044,10 +1047,26 @@ class MemoryStore:
                     before_data.get("context"),
                     before_data.get("revision"),
                 )
-                if current is None or not self._same_snapshot(cand, current):
+                if current is not None:
+                    if not self._same_snapshot(cand, current, include_topic=include_topic_moves):
+                        return cand
+                elif not include_topic_moves and isinstance(after_data, dict):
+                    after_snap = self._recall_snapshot(
+                        entry_id,
+                        after_data.get("topic"),
+                        after_data.get("status"),
+                        after_data.get("text"),
+                        after_data.get("context"),
+                        after_data.get("revision"),
+                    )
+                    if not self._same_snapshot(cand, after_snap, include_topic=False):
+                        return cand
+                else:
                     return cand
-            if current is not None and (
-                before_revision is None or before_revision == current.get("revision")
+            if (
+                include_topic_moves
+                and current is not None
+                and (before_revision is None or before_revision == current.get("revision"))
             ):
                 for row in db.execute(
                     """SELECT json_extract(details,'$.from') AS topic
