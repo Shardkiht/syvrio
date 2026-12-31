@@ -232,3 +232,27 @@ def test_transition_and_deprecate_return_previous_snapshot(service):
     assert deprecated["previous"]["id"] == new_id
     assert deprecated["previous"]["status"] == "active"
     assert deprecated["previous"]["text"] == "目前住在上海"
+
+
+def test_review_required_caps_pending_items_and_prioritizes_relevant(service, chat):
+    from syvrio.backend.modules.chat.service.evidence import MAX_REVIEW_PENDING
+    from syvrio.backend.modules.memory import MemoryDraft
+
+    _, tools = chat
+    for idx in range(MAX_REVIEW_PENDING + 15):
+        service.create_pending(
+            MemoryDraft(topic="misc", text=f"合成无关待审条目 {idx}"),
+            "需要确认吗？",
+            [],
+        )
+    relevant = service.create_pending(
+        MemoryDraft(topic="drinks", text="合成观测站偏好手冲咖啡"),
+        "是否长期保留？",
+        [],
+    )
+
+    review = call(tools, "memorize", topic="drinks", text="合成观测站每天喝手冲咖啡")
+    assert review["status"] == "review_required"
+    assert len(review["pending"]) == MAX_REVIEW_PENDING
+    assert review["pending_total"] == MAX_REVIEW_PENDING + 16
+    assert relevant.id in {item["id"] for item in review["pending"]}

@@ -302,8 +302,11 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     }
   }, [setOnline, update]);
 
+  const [usageRevision, setUsageRevision] = useState(0);
+  const onContextRefresh = useCallback(() => setUsageRevision(value => value + 1), []);
+
   useEffect(() => {
-    if (!health || compaction === 'running' || compaction === 'failed') return;
+    if (!health || compaction === 'failed') return;
     const controller = new AbortController();
     void api.contextUsage(chat.sessionId, controller.signal)
       .then((value) => {
@@ -313,7 +316,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       })
       .catch(() => { if (!controller.signal.aborted) setUsage({ sessionId: chat.sessionId, value: null }); });
     return () => controller.abort();
-  }, [chat.sessionId, chat.busy, historyRevision, health, compaction]);
+  }, [chat.sessionId, chat.busy, historyRevision, usageRevision, health, compaction]);
 
   useEffect(() => {
     if (compaction !== 'done' && compaction !== 'failed') return;
@@ -335,6 +338,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const { stream, detach, observe, trackDelivery } = useTurnStream({
     chat: chatRef, selectionHistory: navigationHistory, syncQueue: syncRef, update,
     refreshSessions, reloadHistory, invalidateHistoryRefresh, setCompaction, setOnline,
+    onContextRefresh,
     onMessageInserted: consumePendingInsert,
     onCancelledSettled,
   });
