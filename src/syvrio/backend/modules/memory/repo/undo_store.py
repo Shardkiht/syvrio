@@ -95,13 +95,20 @@ class UndoBatch:
         if before is None:
             if table == "memories":
                 evidence_versions.forget_new_memory(db, key)
+                if db.execute("DELETE FROM memories WHERE id=?", (key,)).rowcount:
+                    evidence_versions.bump_memory_revision(db)
+                return
             db.execute(f"DELETE FROM {table} WHERE {_KEYS[table]}=?", (key,))
             return
         if "revision" in before:
-            # 恢复也是一次变更，迟到的后台结果不能复用旧版本。
-            version = db.execute(
-                "SELECT version+1 FROM revisions WHERE domain=?", (table,)
-            ).fetchone()[0]
+            # 恢复也是一次内容变更，迟到的后台结果不能复用旧版本。
+            version = (
+                evidence_versions.bump_memory_revision(db)
+                if table == "memories"
+                else db.execute(
+                    "SELECT version+1 FROM revisions WHERE domain=?", (table,)
+                ).fetchone()[0]
+            )
             original = dict(before)
             before["revision"] = version
             db.execute(

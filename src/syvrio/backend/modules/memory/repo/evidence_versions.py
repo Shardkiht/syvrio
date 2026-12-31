@@ -64,6 +64,14 @@ def current(db: sqlite3.Connection) -> int:
     return db.execute("SELECT version FROM revisions WHERE domain='evidence'").fetchone()[0]
 
 
+def bump_memory_revision(db: sqlite3.Connection) -> int:
+    """由业务写入路径推进记忆域全局版本，替代数据库修订触发器。"""
+    row = db.execute(
+        "UPDATE revisions SET version=version+1 WHERE domain='memories' RETURNING version"
+    ).fetchone()
+    return row[0]
+
+
 # 读取和保护读视图共用可见性规则。先按记忆 ID 查切点对应的版本，避免扫描全部历史。
 _VISIBLE_FACTS = """
     FROM memories m CROSS JOIN cuts c

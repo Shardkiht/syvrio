@@ -170,7 +170,8 @@ def _create_schema(db: sqlite3.Connection) -> None:
     # 逐条执行，保证当前表、索引、触发器和应用标识在同一事务内发布。
     for statement in _schema_statements():
         db.execute(statement)
-    for domain in ("memories", "inferences", "candidates"):
+    # memories 的内容版本由记忆仓储按业务语义推进；其余域暂保留机械触发器。
+    for domain in ("inferences", "candidates"):
         for event in ("insert", "update", "delete"):
             db.execute(f"""CREATE TRIGGER rev_{domain}_{event} AFTER {event} ON {domain}
                 BEGIN UPDATE revisions SET version=version+1 WHERE domain='{domain}'; END""")

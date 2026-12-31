@@ -4186,13 +4186,15 @@ def test_session_memories_endpoint_aggregates_changes_and_pending(client, backen
     assert resp.status_code == 200
     data = resp.json()
     assert data["session_id"] == session.id
-    assert data["total"] == 4
+    assert data["total"] == 3
     assert [item["id"] for item in data["pending"]] == [pending.id]
     assert len(data["topics"]) >= 3
 
-    # 倒序排列：最新改动在最上面；跨会话替换折叠旧条目为 previous，不重复出现
+    # 仅改主题不产生记忆版本，也不作为会话记忆变更展示。
+    assert service.store.find(moved_topic.id).topic == "general/habits"
     ids = [item["id"] for item in data["memories"]]
-    assert ids == [moved_topic.id, replaced.id, added.id]
+    assert ids == [replaced.id, added.id]
+    assert moved_topic.id not in ids
     assert old_replace.id not in ids
     assert unrelated.id not in ids
 
@@ -4200,8 +4202,6 @@ def test_session_memories_endpoint_aggregates_changes_and_pending(client, backen
     assert by_id[added.id]["change_kind"] == "added"
     assert by_id[replaced.id]["change_kind"] == "updated"
     assert by_id[replaced.id]["previous"]["text"] == "早餐喝豆浆"
-    assert by_id[moved_topic.id]["change_kind"] == "updated"
-    assert by_id[moved_topic.id]["previous"]["topic"] == old_topic.topic
 
     # 用户在面板里手动编辑本会话记忆后，仍保留在该会话面板并展示最新正文与改前快照
     edit_resp = client.put(
