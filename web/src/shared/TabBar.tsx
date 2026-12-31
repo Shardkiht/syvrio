@@ -17,12 +17,16 @@ export function TabBar<K extends string>({ tabs, active, onChange, idPrefix, ari
   useLayoutEffect(() => {
     const measure = () => {
       const selected = tablist.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-      if (selected) setInk({ left: selected.offsetLeft, width: selected.offsetWidth });
+      if (selected) {
+        const next = { left: selected.offsetLeft, width: selected.offsetWidth };
+        setInk(current => (current.left === next.left && current.width === next.width ? current : next));
+      }
     };
     measure();
     if (typeof ResizeObserver === 'undefined' || !tablist.current) return;
     const observer = new ResizeObserver(measure);
     observer.observe(tablist.current);
+    tablist.current.querySelectorAll<HTMLElement>('[role="tab"]').forEach(tab => observer.observe(tab));
     return () => observer.disconnect();
   }, [active, tabs]);
 

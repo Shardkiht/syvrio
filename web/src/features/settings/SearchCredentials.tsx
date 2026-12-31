@@ -344,8 +344,8 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                       <div className="confirm-popover-actions">
                         <button type="button" autoFocus disabled={busy}
                           onClick={() => { closeEditor(); setFeedback(null); }}>{t('Cancel')}</button>
-                        <button type="submit" className="danger" disabled={busy}>
-                          {busy ? t(keyLabels.remove.pending) : t(keyLabels.remove.submit)}
+                        <button type="submit" className="danger" disabled={busy} aria-busy={busy || undefined}>
+                          {t(keyLabels.remove.submit)}
                         </button>
                       </div>
                     </ConfirmPopover>
@@ -392,8 +392,8 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                     onClick={() => { closeEditor(); setFeedback(null); }}>{t('Cancel')}</button>
                   {mode === 'update' ? (
                     <span className="confirm-anchor">
-                      <button type="submit" disabled={busy || !value.trim()} aria-expanded={confirmingUpdate}>
-                        {busy ? t(keyLabels[mode].pending) : t(keyLabels[mode].submit)}
+                      <button type="submit" disabled={busy || !value.trim()} aria-busy={busy || undefined} aria-expanded={confirmingUpdate}>
+                        {t(keyLabels[mode].submit)}
                       </button>
                       <ConfirmPopover
                         open={confirmingUpdate}
@@ -407,16 +407,16 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                         <p>{t('Update the saved API key for {provider}?', { provider: label })}</p>
                         <div className="confirm-popover-actions">
                           <button type="button" autoFocus disabled={busy} onClick={() => setConfirmKey(null)}>{t('Cancel')}</button>
-                          <button type="button" className="is-primary" disabled={busy}
+                          <button type="button" className="is-primary" disabled={busy} aria-busy={busy || undefined}
                             onClick={() => { void apply(provider, mode); }}>
-                            {busy ? t(keyLabels[mode].pending) : t('Confirm')}
+                            {t('Confirm')}
                           </button>
                         </div>
                       </ConfirmPopover>
                     </span>
                   ) : (
-                    <button type="submit" disabled={busy || !value.trim()}>
-                      {busy ? t(keyLabels[mode].pending) : t(keyLabels[mode].submit)}
+                    <button type="submit" disabled={busy || !value.trim()} aria-busy={busy || undefined}>
+                      {t(keyLabels[mode].submit)}
                     </button>
                   )}
                 </div>

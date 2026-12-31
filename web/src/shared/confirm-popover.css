@@ -8,9 +8,11 @@
 .confirm-popover {
   position: fixed;
   z-index: 200;
-  min-width: 240px;
-  max-width: min(320px, calc(100vw - 24px));
+  min-width: 260px;
+  max-width: min(340px, calc(100vw - 24px));
   width: max-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);

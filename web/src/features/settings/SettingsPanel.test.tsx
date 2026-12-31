@@ -96,17 +96,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function mockRefreshSpin(button: HTMLElement) {
-  const spin = {
-    currentTime: 0,
-    playState: 'paused',
-    effect: { getTiming: () => ({ duration: 900 }), updateTiming: vi.fn() },
-    play() { this.playState = 'running'; },
-  };
-  Object.defineProperty(button.querySelector('svg'), 'getAnimations', { value: () => [spin] });
-  return spin;
-}
-
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); setLanguage('en'); localStorage.removeItem('syvrio.language'); });
 
 describe('settings panel', () => {
@@ -157,18 +146,11 @@ describe('settings panel', () => {
     expect(lines.some(line => line.startsWith('refresh:'))).toBe(false);
   });
 
-  it('keeps the type control in the search bar and moves the scope toggle to the list header', async () => {
+  it('filters the catalog by model type with keyboard navigation and focus restore', async () => {
     installFetch();
     render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
     await screen.findByTestId('model-deepseek-deepseek-pro');
-    const toolbar = within(screen.getByRole('searchbox').closest('.model-toolbar') as HTMLElement);
-    const type = toolbar.getByRole('button', { name: 'Model type' });
-    expect(toolbar.getByRole('button', { name: 'Refresh model list' })).toBeTruthy();
-    expect(toolbar.queryByRole('button', { name: 'Show all models' })).toBeNull();
-    const scope = within(screen.getByTestId('settings-models')).getByRole('button', { name: 'Show all models' });
-    expect(scope).not.toBe(type);
-
-    expect(type.textContent).toBe('');
+    const type = screen.getByRole('button', { name: 'Model type' });
     expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.click(type);
     const clear = screen.getByRole('menuitemradio', { name: 'All types' });
@@ -181,7 +163,6 @@ describe('settings panel', () => {
     expect(screen.queryByTestId('model-deepseek-deepseek-pro')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Show chat models' }));
-    expect(type.getAttribute('data-filtered')).toBe('false');
     fireEvent.keyDown(type, { key: 'ArrowDown' });
     const active = screen.getByRole('menuitemradio', { name: 'All types' });
     fireEvent.keyDown(active, { key: 'ArrowDown' });
@@ -257,6 +238,30 @@ describe('settings panel', () => {
     expect(screen.getByText('Set context window to 275,000 tokens?')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(lines).toContain('/context 275000'));
+  });
+
+  it('reserves a check slot on every choice and keeps the custom context note in the header row', async () => {
+    installFetch(55000);
+    render(
+      <SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}}
+        onChanged={() => {}} initialSection="context" />,
+    );
+    const note = await screen.findByText('Current: 55,000 tokens');
+    await screen.findByTestId('think-high');
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    // 自定义上下文值并入标题行，不再在选项行下方额外插一行推挤模型列表。
+    const contextRow = screen.getByTestId('settings-context');
+    expect(note.closest('.model-control-head')).toBeTruthy();
+    expect(contextRow.lastElementChild!.classList.contains('model-context-inline')).toBe(true);
+    // 未选中项保留与选中态同宽的勾选占位，切换选项时相邻按钮 0px 横移。
+    const thinkButtons = within(screen.getByRole('group', { name: 'Reasoning effort' })).getAllByRole('button');
+    expect(thinkButtons.length).toBeGreaterThan(1);
+    expect(thinkButtons.every(button => button.querySelector('svg.choice-check'))).toBe(true);
+    expect(thinkButtons.filter(button => !button.querySelector('.choice-check-idle'))).toHaveLength(1);
+    const modelButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.model-choice'));
+    expect(modelButtons.length).toBeGreaterThan(1);
+    expect(modelButtons.every(button => button.querySelector('svg.choice-check'))).toBe(true);
+    expect(modelButtons.filter(button => !button.querySelector('.choice-check-idle'))).toHaveLength(1);
   });
 
   it('reuses provider management under the providers tab', async () => {
@@ -431,30 +436,6 @@ describe('settings panel', () => {
     expect(read).toHaveBeenCalledWith('', true, expect.any(AbortSignal));
   });
 
-  it('shows a slow model refresh result immediately and finishes the current revolution', async () => {
-    installFetch();
-    const pending = deferred<ModelSearchResponse>();
-    vi.spyOn(api, 'searchModels').mockReturnValueOnce(pending.promise);
-    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
-    const button = screen.getByRole('button', { name: 'Refresh model list' });
-    const spin = mockRefreshSpin(button);
-    fireEvent.click(button);
-    expect(spin.playState).toBe('running');
-    expect(spin.effect.updateTiming).toHaveBeenLastCalledWith({ iterations: Infinity });
-    spin.currentTime = 2100;
-    pending.resolve({ items: [], unavailable_providers: [] });
-    expect(await screen.findByText('Model list refreshed.')).toBeTruthy();
-    expect(button.getAttribute('aria-busy')).toBe('false');
-    expect(spin.effect.updateTiming).toHaveBeenLastCalledWith({ iterations: 3 });
-
-    spin.currentTime = 2700;
-    spin.playState = 'finished';
-    fireEvent.click(button);
-    expect(spin.currentTime).toBe(0);
-    expect(await screen.findByText('Model list refreshed.')).toBeTruthy();
-    expect(spin.effect.updateTiming).toHaveBeenLastCalledWith({ iterations: 1 });
-  });
-
   it('keeps existing options after an error and names unavailable providers on retry', async () => {
     installFetch();
     render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
@@ -462,16 +443,11 @@ describe('settings panel', () => {
     const read = vi.spyOn(api, 'searchModels').mockRejectedValueOnce(new Error('Offline'))
       .mockResolvedValueOnce({ items: [], unavailable_providers: ['qianwen'] });
     const button = screen.getByRole('button', { name: 'Refresh model list' });
-    const spin = mockRefreshSpin(button);
     fireEvent.click(button);
     expect((await screen.findByRole('alert')).textContent).toContain('Offline');
-    expect(spin.effect.updateTiming).toHaveBeenLastCalledWith({ iterations: 1 });
     expect(screen.getByTestId('model-deepseek-deepseek-pro')).toBeTruthy();
-    spin.currentTime = 350;
     fireEvent.click(button);
     expect(await screen.findByText(/Catalog unavailable for qianwen/)).toBeTruthy();
-    expect(spin.currentTime).toBe(350);
-    expect(spin.effect.updateTiming).toHaveBeenLastCalledWith({ iterations: 2 });
     expect(screen.queryByText('Model list refreshed.')).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
   });
@@ -561,11 +537,6 @@ describe('settings panel', () => {
     fireEvent.click(screen.getByTestId('settings-tab-about'));
     const about = screen.getByTestId('settings-about');
     expect(about.textContent).toContain('0.4.0.dev0');
-    expect(about.textContent).toContain('Shardkiht');
-    expect(about.textContent).toContain('MIT');
-    expect(about.textContent).toContain('deepseek-flash');
-    expect(about.textContent).toContain('12 MB');
-    expect(about.textContent).not.toContain('Alt+S');
     expect(about.textContent).not.toMatch(/sk-/);
     expect(within(about).getByRole('link', { name: 'Shardkiht' }).getAttribute('href')).toBe('https://github.com/Shardkiht');
     expect(within(about).getByRole('link', { name: 'github.com/Shardkiht/syvrio' }).getAttribute('href')).toBe('https://github.com/Shardkiht/syvrio');

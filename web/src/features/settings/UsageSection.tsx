@@ -161,6 +161,10 @@ export function UsageSection() {
         <div className="usage-title-group">
           <div className="settings-section-title">{t('Usage')}</div>
           <p className="settings-hint usage-hint">{t('LLM token usage recorded on this device.')}</p>
+          <p className="usage-switching-status" role="status" aria-hidden={!switching}
+            aria-busy={switching || undefined} data-testid={switching ? 'usage-loading' : undefined}>
+            {switching ? t('Loading usage…') : ''}
+          </p>
         </div>
         <div className="usage-controls">
           <div className="usage-ranges" role="group" aria-label={t('Usage range')}>
@@ -199,14 +203,8 @@ export function UsageSection() {
       )}
 
       {loading && <div className="empty" role="status">{t('Loading usage…')}</div>}
-      {switching && (
-        <div className="empty usage-switching" role="status" aria-busy="true" data-testid="usage-loading">
-          {t('Loading usage…')}
-        </div>
-      )}
-
-      {usage && !loading && !switching && (
-        <div className="usage-body" aria-busy={busy}>
+      {usage && !loading && (
+        <div className="usage-body" data-switching={switching || undefined} aria-busy={switching}>
           <div className="usage-summary" data-testid="usage-totals">
             <Stat label={t('Total tokens')} value={usage.total.total_tokens} primary />
             <Stat label={t('Input tokens')} value={usage.total.prompt_tokens} />

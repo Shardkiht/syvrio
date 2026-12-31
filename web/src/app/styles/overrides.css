@@ -1,20 +1,15 @@
 /* 通用控件反馈、移动端适配与跨功能的样式调整。 */
-/* 统一按下反馈：用轻量缩放替代 filter: brightness()，避免按钮与图标发灰闪烁。 */
+/* 统一按下反馈使用颜色变化，避免宽按钮缩放造成布局错觉与浮层锚点偏移。 */
 @media (prefers-reduced-motion: no-preference) {
   :where(body) :where(button, summary, a[href], select, input, textarea) {
     transition: background-color var(--control-motion), border-color var(--control-motion),
-      color var(--control-motion), box-shadow var(--control-motion), scale var(--scale-motion);
-  }
-  :where(body) :where(button:not(.icon-button):not([role="switch"]):not(.message-rail-tick):not(.session):enabled, summary):active {
-    scale: .95;
-    transition-duration: var(--press-duration);
+      color var(--control-motion), box-shadow var(--control-motion);
   }
   :where(body) :where(.session:enabled):active {
-    scale: .975;
-    transition-duration: var(--press-duration);
+    background-color: var(--panel-2);
   }
   :where(body) :where(.icon-button:enabled):active {
-    scale: .86;
+    scale: .92;
     transition-duration: var(--press-duration);
   }
   .archive-list,
@@ -454,7 +449,7 @@
 @media (max-height: 520px) and (orientation: landscape) {
   .overlay { --overlay-lift: 12px; }
   .fixed-panel-overlay { padding-block: var(--overlay-top) var(--overlay-bottom); }
-  .command-palette, .command-panel, .confirm-dialog { max-height: min(92dvh, 100%); }
+  .command-palette, .command-panel, .confirm-dialog, .settings-dialog { max-height: min(92dvh, 100%); }
 }
 
 /* 界面样式调整 */

@@ -83,13 +83,14 @@ function useRouteFlip(order: string[], active: boolean) {
  * 路由与优先级：一家供应商一行、一个开关。开着的行按优先级从高到低排列，其余的
  * 列在“Not enabled”之后。所有更改只改草稿，由父组件统一保存。
  */
-export function SearchRouting({ active = true, order, providers, locked, onToggle, onMove, onDrop, onReorder }: {
+export function SearchRouting({ active = true, order, providers, disabledBySwitch, busy, onToggle, onMove, onDrop, onReorder }: {
   /** 面板是否可见；隐藏态跳过位置采集，避免从 0 偏移触发误动画。 */
   active?: boolean;
   /** 已启用的供应商，按优先级排列。 */
   order: string[];
   providers: SearchProviderInfo[];
-  locked: boolean;
+  disabledBySwitch: boolean;
+  busy: boolean;
   onToggle: (id: string, enabled: boolean) => void;
   onMove: (id: string, offset: number) => void;
   /** 把 id 移到 target 所在的位置。 */
@@ -98,6 +99,8 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
   onReorder: (order: string[]) => void;
 }) {
   const t = useT();
+  // 总开关关闭时藏起行内操作并淡化整表；请求进行中只禁用交互，不抽掉控件也不闪暗整表。
+  const interactionLocked = disabledBySwitch || busy;
   const [dragging, setDragging] = useState<string | null>(null);
   const origin = useRef<string[] | null>(null);
   const flip = useRouteFlip(order, active);
@@ -165,7 +168,7 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
               <span
                 className="search-grip"
                 aria-hidden="true"
-                draggable={!locked}
+                draggable={!interactionLocked}
                 onDragStart={(event) => dragStart(event, id)}
                 onDragEnd={dragEnd}
               >
@@ -192,11 +195,11 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
         <span className="search-route-actions">
           <span className="search-steps">
             <button type="button" className="search-step" aria-label={t('Move {provider} up', { provider: label })}
-              disabled={locked || Boolean(dragging) || index === 0} onClick={() => onMove(id, -1)}>
+              disabled={interactionLocked || Boolean(dragging) || index === 0} onClick={() => onMove(id, -1)}>
               <ArrowUpIcon size={18} />
             </button>
             <button type="button" className="search-step" aria-label={t('Move {provider} down', { provider: label })}
-              disabled={locked || Boolean(dragging) || index === enabled.length - 1}
+              disabled={interactionLocked || Boolean(dragging) || index === enabled.length - 1}
               onClick={() => onMove(id, 1)}>
               <ArrowDownIcon size={18} />
             </button>
@@ -208,7 +211,7 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
             aria-checked={on}
             aria-label={on ? t('Disable {provider}', { provider: label }) : t('Enable {provider}', { provider: label })}
             // 未配置的本地服务不能手动打开；已经在路由里的即使当前不可用，也仍然可以关掉。
-            disabled={locked || Boolean(dragging) || (!on && !provider.configured)}
+            disabled={interactionLocked || Boolean(dragging) || (!on && !provider.configured)}
             onClick={() => toggle(provider, on)}
           />
         </span>
@@ -219,7 +222,8 @@ export function SearchRouting({ active = true, order, providers, locked, onToggl
   return (
     <div
       className="search-routes"
-      data-locked={locked || undefined}
+      data-switch-off={disabledBySwitch || undefined}
+      data-busy={busy || undefined}
       ref={flip.list}
       onDragOver={dragging ? (event) => event.preventDefault() : undefined}
       onDrop={dragging ? drop : undefined}

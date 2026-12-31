@@ -13,6 +13,9 @@
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-5); flex-wrap: wrap;
 }
 .search-switch-row { display: inline-flex; align-items: center; gap: var(--space-4); font-size: var(--text-md); font-weight: 600; }
+/* 关闭提示常驻占一行只切换可见性，避免拨动总开关时下方页签与列表整体上下跳动。 */
+.search-off-hint { visibility: hidden; }
+.search-off-hint[data-visible="true"] { visibility: visible; }
 
 /* 开关：小号用于路由行，大号用于总开关。按下时滑块会朝轨道内侧略微拉长。 */
 .search-switch {
@@ -42,13 +45,15 @@
 .search-reset-confirm .danger { color: var(--danger); border-color: var(--danger); }
 .search-unsaved .confirm-actions .search-save,
 .search-unsaved .confirm-actions .search-save:enabled:hover { border-color: var(--accent); color: var(--accent); }
+/* 预留“Save / Saving…”两者中较宽者的宽度，保存瞬间按钮与左侧 Discard 0px 位移。 */
+.search-unsaved .confirm-actions .search-save { min-inline-size: 5.25rem; }
 
 /* ---------- 云端凭据与额度 ---------- */
 
 .search-cards { display: flex; flex-direction: column; gap: var(--space-4); }
 .search-card {
   display: flex; flex-direction: column; gap: var(--space-4);
-  padding: var(--space-6) var(--space-7); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: var(--space-6) var(--space-7); border: var(--card-border-width) solid var(--border); border-radius: var(--radius);
   background: var(--panel);
 }
 .search-card-head {
@@ -139,10 +144,10 @@
 .search-route {
   display: flex; align-items: center; gap: var(--space-4); min-height: 54px;
   padding: var(--space-4) var(--space-6) var(--space-4) var(--space-4);
-  border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel);
+  border: var(--card-border-width) solid var(--border); border-radius: var(--radius); background: var(--panel);
   font-size: var(--text-md);
 }
-.search-routes:not([data-locked]) .search-route:not(.search-route-off):hover { border-color: var(--border-strong); }
+.search-routes:not([data-switch-off]) .search-route:not(.search-route-off):hover { border-color: var(--border-strong); }
 .search-route-off { background: transparent; border-style: dashed; color: var(--muted); }
 .search-route[data-dragging] { opacity: .55; border-style: solid; }
 /* 手柄与序号占固定的位置，未启用的行留空，名称因此始终对齐。 */
@@ -181,8 +186,8 @@
 
 .search-route-actions { display: inline-flex; align-items: center; gap: var(--space-3); flex: none; }
 .search-steps { display: inline-flex; gap: var(--space-1); }
-/* 未启用的行与总开关关闭时藏掉排序按钮和开关，但保留位置。 */
-.search-route-off .search-steps, .search-routes[data-locked] .search-route-actions { visibility: hidden; }
+/* 未启用的行与总开关关闭时藏掉排序按钮和开关，但保留位置；请求进行中（data-busy）只设为 disabled，控件保持可见。 */
+.search-route-off .search-steps, .search-routes[data-switch-off] .search-route-actions { visibility: hidden; }
 .search-step {
   display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--radius-sm);
@@ -190,8 +195,8 @@
 }
 .search-step:enabled:hover { background: var(--panel-2); color: var(--text); }
 .search-step:disabled { opacity: .35; cursor: default; }
-.search-routes[data-locked] .search-route { opacity: .6; }
-.search-routes[data-locked] .search-grip { cursor: default; }
+.search-routes[data-switch-off] .search-route { opacity: .6; }
+.search-routes[data-switch-off] .search-grip { cursor: default; }
 
 /* ---------- 贴底的未保存提示与报错 ---------- */
 
@@ -225,7 +230,7 @@
   }
   .search-route { transition: opacity var(--control-motion), border-color var(--control-motion), background-color var(--control-motion); }
   .search-routes { transition: opacity var(--view-motion); }
-  .search-reset-confirm, .search-pause, .search-off-hint, .search-dock-error,
+  .search-reset-confirm, .search-pause, .search-dock-error,
   .search-card > .provider-editor {
     animation: search-rise-in 180ms ease-out;
   }

@@ -186,8 +186,8 @@ export function ProvidersSection({ onChanged }: {
                         <div className="confirm-popover-actions">
                           <button type="button" autoFocus disabled={busy}
                             onClick={() => { closeEditor(); setFeedback(null); }}>{t('Cancel')}</button>
-                          <button type="submit" className="danger" disabled={busy}>
-                            {busy ? t(editorLabels.remove_key.pending) : t(editorLabels.remove_key.submit)}
+                          <button type="submit" className="danger" disabled={busy} aria-busy={busy || undefined}>
+                            {t(editorLabels.remove_key.submit)}
                           </button>
                         </div>
                       </ConfirmPopover>
@@ -251,22 +251,23 @@ export function ProvidersSection({ onChanged }: {
                           <p>{t('Reset {provider} Base URL to default ({url})?', { provider: provider.label, url: defaultEndpoint })}</p>
                           <div className="confirm-popover-actions">
                             <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>{t('Cancel')}</button>
-                            <button type="button" className="is-primary" disabled={busy}
+                            <button type="button" className="is-primary" disabled={busy} aria-busy={busy || undefined}
                               onClick={() => { void apply(provider, 'reset_endpoint'); }}>
-                              {busy ? t(editorLabels.reset_endpoint.pending) : t('Confirm')}
+                              {t('Confirm')}
                             </button>
                           </div>
                         </ConfirmPopover>
                       </span>
                     )}
                     {action === 'set_key' ? (
-                      <button type="submit" disabled={busy || !value.trim()}>
-                        {busy ? t(editorLabels.set_key.pending) : t(editorLabels.set_key.submit)}
+                      <button type="submit" disabled={busy || !value.trim()} aria-busy={busy || undefined}>
+                        {t(editorLabels.set_key.submit)}
                       </button>
                     ) : (
                       <span className="confirm-anchor">
-                        <button type="submit" disabled={busy || !value.trim()} aria-expanded={confirm === confirmAction}>
-                          {busy ? t(editorLabels[action].pending) : t(editorLabels[action].submit)}
+                        <button type="submit" disabled={busy || !value.trim()} aria-busy={busy || undefined}
+                          aria-expanded={confirm === confirmAction}>
+                          {t(editorLabels[action].submit)}
                         </button>
                         <ConfirmPopover
                           open={confirm !== null && confirm === confirmAction}
@@ -284,9 +285,9 @@ export function ProvidersSection({ onChanged }: {
                             : t('Save Base URL for {provider}?', { provider: provider.label })}</p>
                           <div className="confirm-popover-actions">
                             <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>{t('Cancel')}</button>
-                            <button type="button" className="is-primary" disabled={busy}
+                            <button type="button" className="is-primary" disabled={busy} aria-busy={busy || undefined}
                               onClick={() => { void apply(provider, action); }}>
-                              {busy ? t(editorLabels[action].pending) : t('Confirm')}
+                              {t('Confirm')}
                             </button>
                           </div>
                         </ConfirmPopover>
