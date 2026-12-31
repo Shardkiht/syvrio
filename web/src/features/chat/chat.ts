@@ -373,7 +373,7 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
             display,
             // 事件流携带调用结果，客户端可立即显示失败，无需等待重载历史。
             ok,
-            expanded: current.expanded || isMemoryWriteCommit(current.name, display, ok),
+            expanded: current.expanded,
           };
         }
         return segments;
@@ -450,7 +450,7 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
     return {
       kind: 'tool', id: nextId('tool'), name, done: true,
       display, ok,
-      expanded: isMemoryWriteCommit(name, display, ok),
+      expanded: false,
       detail: row?.tool_content_truncated && row.id && row.tool_content_length
         ? { sessionId: history.session_id, recordId: row.id, length: row.tool_content_length, archived }
         : undefined,

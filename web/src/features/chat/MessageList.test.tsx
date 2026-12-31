@@ -538,7 +538,7 @@ describe('streaming and tool pill states', () => {
     expect(screen.queryByTestId('reply-compacting')).toBeNull();
   });
 
-  it('keeps read/review tools grouped collapsed while displaying committed memory write pills expanded with diff', () => {
+  it('keeps read/review tools grouped collapsed and keeps committed memory write pills collapsed until clicked', () => {
     const review = JSON.stringify({ status: 'review_required', related: [{ id: 'm-1', text: '旧记忆' }] });
     const commit = JSON.stringify({
       previous: { id: 'm-1', status: 'active', topic: 'drinks', text: '早饭喝牛奶' },
@@ -581,13 +581,17 @@ describe('streaming and tool pill states', () => {
     expect(screen.getByTestId('tool-group').textContent).toContain('2 tool calls');
     expect(screen.queryByTestId('tool-group-body')).toBeNull();
 
-    // 已落盘的 correct 独立作为药丸且默认展开，直接展示改动前后内容
+    // 已落盘的 correct 独立作为药丸展示，进入会话时默认收起
     const pill = screen.getByTestId('tool-event');
     expect(pill.textContent).toContain('correct');
+    expect(screen.queryByTestId('tool-body')).toBeNull();
+
+    // 点击药丸可手动展开查看改动前后内容，再点可收起
+    fireEvent.click(within(pill).getByRole('button'));
+    rerender(<MessageList sessionId="s-diff" messages={state.messages} onToggle={onToggle} />);
     expect(screen.getByTestId('tool-body').textContent).toContain('早饭喝牛奶');
     expect(screen.getByTestId('tool-body').textContent).toContain('早饭喝黑咖啡');
 
-    // 点击药丸仍可手动收起
     fireEvent.click(within(pill).getByRole('button'));
     rerender(<MessageList sessionId="s-diff" messages={state.messages} onToggle={onToggle} />);
     expect(screen.queryByTestId('tool-body')).toBeNull();

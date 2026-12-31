@@ -348,7 +348,7 @@ describe('chat reducer', () => {
     const liveTools = segmentsOf(live).filter(segment => segment.kind === 'tool');
     expect(liveTools).toMatchObject([
       { name: 'correct', display: review, ok: true, expanded: false },
-      { name: 'correct', display: commit, ok: true, expanded: true },
+      { name: 'correct', display: commit, ok: true, expanded: false },
       { name: 'memorize', ok: false, expanded: false },
     ]);
 
@@ -377,7 +377,7 @@ describe('chat reducer', () => {
     const histTools = segmentsOf(hist).filter(segment => segment.kind === 'tool');
     expect(histTools).toMatchObject([
       { name: 'correct', expanded: false },
-      { name: 'correct', expanded: true },
+      { name: 'correct', expanded: false },
     ]);
   });
 });
