@@ -22,12 +22,19 @@ def upstream():
 
     @app.get("/api/html-error")
     async def html_error():
-        return Response("<html><body>bad gateway</body></html>", status_code=502, media_type="text/html")
+        return Response(
+            "<html><body>bad gateway</body></html>", status_code=502, media_type="text/html"
+        )
 
     @app.get("/api/json-error")
     async def json_error():
         return JSONResponse(
-            {"error": {"code": "session_generating", "message": "Session is generating or has queued tasks; try again later."}},
+            {
+                "error": {
+                    "code": "session_generating",
+                    "message": "Session is generating or has queued tasks; try again later.",
+                }
+            },
             status_code=409,
         )
 

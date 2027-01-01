@@ -479,7 +479,10 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
                 item.reconnect = isinstance(exc, (httpx.TransportError, json.JSONDecodeError))
                 if item not in self._unsent:
                     self._unsent.append(item)
-                self.notify("Message retained. Press Ctrl+R to retry, Ctrl+D to discard.", severity="warning")
+                self.notify(
+                    "Message retained. Press Ctrl+R to retry, Ctrl+D to discard.",
+                    severity="warning",
+                )
                 raise
             if item in self._unsent:
                 self._unsent.remove(item)
@@ -531,11 +534,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
 
     def _flush_queued_command(self) -> None:
         # 忙碌态被后端拒绝的指令留到本轮生成结束后再执行，不静默丢弃。
-        if (
-            self._queued_command
-            and not self._active_id
-            and len(self.screen_stack) == 1
-        ):
+        if self._queued_command and not self._active_id and len(self.screen_stack) == 1:
             command, self._queued_command = self._queued_command, None
             self._submit_command(command)
 

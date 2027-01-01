@@ -621,7 +621,12 @@ async def test_update_screen_recovers_after_restart_interrupt(layout_app, monkey
     defaults = {
         ("GET", "/api/health"): {"version": "test", "provider": "local", "model": "test"},
         ("GET", "/api/sessions"): {"items": []},
-        ("GET", "/api/chat/queue"): {"session_id": None, "revision": 0, "waiting": [], "active": None},
+        ("GET", "/api/chat/queue"): {
+            "session_id": None,
+            "revision": 0,
+            "waiting": [],
+            "active": None,
+        },
         ("POST", "/api/view/disconnect"): {},
     }
 
