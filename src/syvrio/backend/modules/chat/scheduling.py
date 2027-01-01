@@ -483,7 +483,9 @@ class ConversationScheduler:
             self._close_turn(turn, events)
             for extra in turn.merged_turns:
                 extra_events = TurnEvents(extra)
-                extra_events.finish("failed", message="Could not start a request.", code="request_failed")
+                extra_events.finish(
+                    "failed", message="Could not start a request.", code="request_failed"
+                )
                 self._close_turn(extra, extra_events)
             turn.merged_turns.clear()
             record_event("web.worker_failed", exc)
@@ -528,23 +530,26 @@ class ConversationScheduler:
         except Exception as exc:
             record_event("web.turn_failed", exc)
             result = TurnResult(
-                        status="failed",
-                        error="Request failed unexpectedly.",
-                        error_code="request_failed",
-                    )
+                status="failed",
+                error="Request failed unexpectedly.",
+                error_code="request_failed",
+            )
 
         with self._lock:
             try:
                 self._finish_result(turn, result, events)
             except Exception as exc:
                 record_event("web.turn_failed", exc)
-                events.finish("failed", message="Request failed unexpectedly.", code="request_failed")
+                events.finish(
+                    "failed", message="Request failed unexpectedly.", code="request_failed"
+                )
                 self._finish_merged_turns(
-                    turn, TurnResult(
+                    turn,
+                    TurnResult(
                         status="failed",
                         error="Request failed unexpectedly.",
                         error_code="request_failed",
-                    )
+                    ),
                 )
             finally:
                 self.conversation.end_turn(turn.turn_id)
@@ -770,9 +775,7 @@ class ConversationScheduler:
             if self._closed:
                 return False
             self._closed = True
-            remaining = [
-                (turn.session_id, turn.line) for turn in self.conversation.queue_items()
-            ]
+            remaining = [(turn.session_id, turn.line) for turn in self.conversation.queue_items()]
             while turn := self.conversation.take_next():
                 self._cancel_queued(turn)
             active = self.conversation.active_turn

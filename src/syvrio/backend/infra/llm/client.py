@@ -175,9 +175,7 @@ class LiteLLMChatModel:
             reasoning, metadata = _reasoning_fields(message)
             calls = _tool_calls(message)
             if calls and _field(choice, "finish_reason") in {"length", "content_filter"}:
-                raise ChatModelError(
-                    llm_error_message("llm_output_limit"), code="llm_output_limit"
-                )
+                raise ChatModelError(llm_error_message("llm_output_limit"), code="llm_output_limit")
             return AssistantTurn(
                 content=_field(message, "content") or "",
                 tool_calls=calls,

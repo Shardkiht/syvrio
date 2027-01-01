@@ -44,9 +44,7 @@ def test_distillation_skips_single_bad_draft_and_still_advances(service, monkeyp
         return original_add(draft, **kwargs)
 
     events: list[str] = []
-    monkeypatch.setattr(
-        distillation, "record_event", lambda event, error: events.append(event)
-    )
+    monkeypatch.setattr(distillation, "record_event", lambda event, error: events.append(event))
     monkeypatch.setattr(service, "add", selective_add)
     assert distillation.process(service, owner.sessions, path, lambda _: False, Event())
     assert [fact.text for fact in service.current_facts()] == ["好草稿"]

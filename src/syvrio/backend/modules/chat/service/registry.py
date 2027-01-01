@@ -181,8 +181,10 @@ class ToolRegistry:
         if shared_deadline:
             timeout = max(0.0, started + timeout - time.monotonic())
         try:
-            outcome = future.result(timeout=timeout) if cancel is None else self._wait_result(
-                future, timeout, cancel
+            outcome = (
+                future.result(timeout=timeout)
+                if cancel is None
+                else self._wait_result(future, timeout, cancel)
             )
             if shared_deadline and finished[0] > started + spec.timeout:
                 raise FutureTimeout

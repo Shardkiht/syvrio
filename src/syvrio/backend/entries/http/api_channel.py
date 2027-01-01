@@ -334,7 +334,7 @@ class APIChannel:
                     current=str(row["id"]) == current,
                 )
                 for row in rows
-            ]
+            ],
         )
 
     def history(

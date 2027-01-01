@@ -281,7 +281,12 @@ def test_llm_error_uses_classified_code_and_fixed_message(tmp_path, monkeypatch)
         conversation_module, "record_event", lambda *args, **kwargs: logged.append(args)
     )
     runtime.model = FakeModel(
-        [ChatModelError("The model did not respond in time. Check the connection and try again.", code="llm_timeout")]
+        [
+            ChatModelError(
+                "The model did not respond in time. Check the connection and try again.",
+                code="llm_timeout",
+            )
+        ]
     )
     runtime.ensure_session()
     token = conv.begin_turn()
