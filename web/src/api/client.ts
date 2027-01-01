@@ -108,9 +108,8 @@ async function consumeBody<T>(response: Response, read: (response: Response) => 
   const bound = boundReads.get(response);
   if (!bound) return read(response);
   const { controller, external, abortHandler, timeoutMs } = bound;
-  let bodyTimer: ReturnType<typeof setTimeout> | undefined;
   let bodyTimedOut = false;
-  bodyTimer = setTimeout(() => {
+  const bodyTimer = setTimeout(() => {
     bodyTimedOut = true;
     controller.abort();
   }, timeoutMs);
@@ -120,7 +119,7 @@ async function consumeBody<T>(response: Response, read: (response: Response) => 
     if (bodyTimedOut) throw new NetworkError(`Request timed out after ${timeoutMs} ms.`);
     throw error;
   } finally {
-    if (bodyTimer !== undefined) clearTimeout(bodyTimer);
+    clearTimeout(bodyTimer);
     boundReads.delete(response);
     if (external && abortHandler) external.removeEventListener('abort', abortHandler);
   }
