@@ -311,12 +311,22 @@ def test_undo_new_inference_removes_inference_sources(service):
             == 1
         )
 
+    before_restore = service.store.evidence_commit()
     assert journal.restore()
     assert service.inferences.all() == []
+    assert service.store.evidence_commit() > before_restore
+    # 撤回新建推断后，历史快照也不能再把它复活。
+    assert service.inferences.all(at=before_restore) == []
     with transaction(service.paths, write=False) as db:
         assert (
             db.execute(
                 "SELECT count(*) FROM inference_sources WHERE inference_id=?", (inference.id,)
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            db.execute(
+                "SELECT count(*) FROM inference_versions WHERE inference_id=?", (inference.id,)
             ).fetchone()[0]
             == 0
         )

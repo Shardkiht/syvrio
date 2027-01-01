@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from threading import Event
+
+from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.base.tokens import (
     estimate_messages_tokens,
@@ -9,13 +13,24 @@ from syvrio.backend.infra.base.tokens import (
 
 from ....infra.config import ChatConfig, LLMConfig
 from ....infra.llm.client import complete
+from ....infra.llm.stream import GenerationCancelled
 from ....infra.llm.structured import _extract_usage_tokens
 from ....infra.persistence.llm_usage import record_llm_usage
 from .prompts import SUMMARY_PROMPT
 
+SUMMARY_REQUEST_TIMEOUT = 30.0
+SUMMARY_REQUEST_RETRIES = 0
+
+
+def _check_cancel(cancel: Event | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+
 
 class Summarizer:
-    def summarize(self, previous: str, transcript: str, max_chars: int = 1200) -> str: ...
+    def summarize(
+        self, previous: str, transcript: str, max_chars: int = 1200, *, cancel: Event | None = None
+    ) -> str: ...
 
 
 def _excerpts(text: str, limit: int) -> str:
@@ -97,7 +112,9 @@ class LLMSummarizer:
         chat: ChatConfig | None = None,
         input_budget: int | None = None,
         paths: SyvrioPaths | None = None,
+        cancel: Event | None = None,
     ) -> str:
+        _check_cancel(cancel)
         if max_chars <= 0:
             return ""
         if self.config.requires_api_key() and not self.config.api_key():
@@ -117,8 +134,14 @@ class LLMSummarizer:
             transcript = f"此前摘要：{previous}\n\n{transcript}"
             previous = ""
         offset = 0
+        request_config = replace(
+            self.config,
+            timeout=min(float(self.config.timeout), SUMMARY_REQUEST_TIMEOUT),
+            num_retries=max(0, min(int(self.config.num_retries), SUMMARY_REQUEST_RETRIES)),
+        )
         # 在会话很长或窗口较小时限制前台等待时间。
         for _ in range(8):
+            _check_cancel(cancel)
             if offset == len(transcript):
                 return previous
             length = _chunk_length(previous, transcript, offset, max_chars, budget)
@@ -129,7 +152,9 @@ class LLMSummarizer:
                 max_chars, carry_budget, chat.context_window - estimate_messages_tokens(messages)
             )
             try:
-                response = complete(self.config, messages, max_tokens=output_tokens)
+                _check_cancel(cancel)
+                response = complete(request_config, messages, max_tokens=output_tokens)
+                _check_cancel(cancel)
                 if paths is not None:
                     prompt_tokens, completion_tokens = _extract_usage_tokens(response)
                     record_llm_usage(
@@ -141,6 +166,8 @@ class LLMSummarizer:
                         completion_tokens=completion_tokens,
                     )
                 content = (response.choices[0].message.content or "").strip()
+            except GenerationCancelled:
+                raise
             except Exception:
                 break
             if not content:
@@ -150,4 +177,5 @@ class LLMSummarizer:
             if offset == len(transcript):
                 return previous
             previous = truncate_to_tokens(previous, carry_budget)
+        _check_cancel(cancel)
         return fallback_summary(previous, transcript[offset:], max_chars)

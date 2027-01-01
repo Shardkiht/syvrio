@@ -109,6 +109,7 @@ export function DreamPanel({ panel, onPick, onClose }: {
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
+  const [retryDueAt, setRetryDueAt] = useState<number | null>(null);
   const status = describeRun(panel, t);
   const loading = panel.state === 'loading';
   const progress = dreamProgress(panel, t);
@@ -117,7 +118,10 @@ export function DreamPanel({ panel, onPick, onClose }: {
   onPickRef.current = onPick;
   submittingRef.current = submitting;
 
-  const waitingRetry = Boolean(panel.state === 'queued' && panel.retryAt && panel.retryAt * 1000 > Date.now());
+  const retryAtSeconds = panel.state === 'queued' ? panel.retryAt ?? null : null;
+  const waitingRetry = Boolean(
+    retryAtSeconds && retryAtSeconds * 1000 > Date.now() && retryDueAt !== retryAtSeconds,
+  );
   const queuedRetry = Boolean(panel.state === 'queued' && (panel.retryAt || panel.failures || panel.errorKind));
   const shouldPoll = (panel.state === 'running' || panel.state === 'queued') && !waitingRetry;
   const activeRun = panel.state === 'running' || (panel.state === 'queued' && !queuedRetry);
@@ -144,6 +148,21 @@ export function DreamPanel({ panel, onPick, onClose }: {
     }, POLL_MS);
     return () => window.clearInterval(timer);
   }, [shouldPoll]);
+
+  useEffect(() => {
+    if (panel.state !== 'queued') setRetryDueAt(null);
+  }, [panel.state]);
+
+  // 等待下次重试时停掉高频轮询，到点只唤回一次状态查询并恢复常规轮询。
+  useEffect(() => {
+    if (!waitingRetry || !retryAtSeconds) return;
+    const delay = Math.max(0, retryAtSeconds * 1000 - Date.now());
+    const timer = window.setTimeout(() => {
+      setRetryDueAt(retryAtSeconds);
+      if (submittingRef.current === null) void onPickRef.current('/dream status').catch(() => {});
+    }, Math.min(delay, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [waitingRetry, retryAtSeconds]);
 
   async function pick(id: 'run' | 'status') {
     if (submitting !== null) return;

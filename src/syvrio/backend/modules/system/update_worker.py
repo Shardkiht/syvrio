@@ -113,6 +113,10 @@ def run_worker(
         }.get(stage, f"Update failed during {stage}. See the update service journal.")
         _save(root, "failed", message)
         raise
+    except BaseException as exc:
+        record_event("update.failed", exc)
+        _save(root, "failed", "Update was interrupted before completion.")
+        raise
     _save(root, "completed", result)
 
 

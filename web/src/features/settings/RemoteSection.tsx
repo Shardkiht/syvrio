@@ -73,6 +73,7 @@ export function RemoteSection({ active }: { active: boolean }) {
   const [pending, setPending] = useState<'save' | 'probe' | 'switch' | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const requestRef = useRef(0);
+  const pollInFlight = useRef(false);
 
   useEffect(() => {
     if (!active) return;
@@ -107,12 +108,14 @@ export function RemoteSection({ active }: { active: boolean }) {
     if (!polling || busy) return;
     let cancelled = false;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden' || pollInFlight.current) return;
+      pollInFlight.current = true;
       void api.remoteSettings()
         .then((next) => { if (!cancelled) setData(next); })
         .catch(() => {
           // 轮询失败保留上一份状态，用户可手动测速或重试加载查看错误。
-        });
+        })
+        .finally(() => { pollInFlight.current = false; });
     }, POLL_INTERVAL_MS);
     return () => {
       cancelled = true;

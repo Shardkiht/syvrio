@@ -224,6 +224,8 @@ export function MaintenanceReview({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const moreInFlight = useRef(false);
+  const requestVersion = useRef(0);
+  const moreController = useRef<AbortController | null>(null);
   const onCountChangeRef = useRef(onCountChange);
   onCountChangeRef.current = onCountChange;
   const hidden = usePageHidden();
@@ -231,35 +233,51 @@ export function MaintenanceReview({
     // 后台标签页暂停审计进度轮询，回前台立即重新读取当前页。
     if (hidden) return;
     const ctl = new AbortController();
+    const versionId = ++requestVersion.current;
+    moreController.current?.abort();
+    moreController.current = null;
     moreInFlight.current = false;
     setLoadingMore(false);
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       try {
         const result = await api.maintenance(after, ctl.signal);
-        if (ctl.signal.aborted) return;
+        if (ctl.signal.aborted || versionId !== requestVersion.current) return;
         setPage(result);
         if (result.total != null) onCountChangeRef.current?.(result.total);
         setError('');
-        if (!embedded && result.job.state === 'queued') timer = setTimeout(() => void read(), 1500);
+        if (!embedded && result.job.state === 'queued') {
+          timer = setTimeout(() => void read(), 1500);
+        }
       } catch (e) {
-        if (!ctl.signal.aborted) setError(describeError(e));
+        if (!ctl.signal.aborted && versionId === requestVersion.current) {
+          setError(describeError(e));
+        }
       } finally {
-        if (!ctl.signal.aborted) setRefreshing(false);
+        if (!ctl.signal.aborted && versionId === requestVersion.current) setRefreshing(false);
       }
     }
     void read();
-    return () => { ctl.abort(); clearTimeout(timer); };
+    return () => {
+      ctl.abort();
+      moreController.current?.abort();
+      moreController.current = null;
+      clearTimeout(timer);
+    };
   }, [after, embedded, version, hidden]);
 
   const loadMore = useCallback(async () => {
     const nextCursor = page?.next;
     if (nextCursor == null || moreInFlight.current) return;
+    const versionId = requestVersion.current;
+    const ctl = new AbortController();
+    moreController.current?.abort();
+    moreController.current = ctl;
     moreInFlight.current = true;
     setLoadingMore(true);
     try {
-      const ctl = new AbortController();
       const result = await api.maintenance(nextCursor, ctl.signal);
+      if (ctl.signal.aborted || versionId !== requestVersion.current) return;
       setPage(prev => {
         if (!prev) return result;
         const seen = new Set(prev.items.map(item => item.id));
@@ -271,10 +289,13 @@ export function MaintenanceReview({
       if (result.total != null) onCountChangeRef.current?.(result.total);
       setError('');
     } catch (e) {
-      setError(describeError(e));
+      if (!ctl.signal.aborted && versionId === requestVersion.current) setError(describeError(e));
     } finally {
-      moreInFlight.current = false;
-      setLoadingMore(false);
+      if (moreController.current === ctl) {
+        moreController.current = null;
+        moreInFlight.current = false;
+        setLoadingMore(false);
+      }
     }
   }, [page?.next]);
   async function run() {

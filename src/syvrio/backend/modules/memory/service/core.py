@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import re
 from datetime import date
 from itertools import zip_longest
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 from syvrio.backend.infra.base.errors import ErrorMessage, SyvrioError
@@ -30,7 +32,7 @@ from syvrio.backend.modules.memory.models import (
 from syvrio.backend.modules.sessions import open_session_query
 
 from ....infra.config import Config, LLMConfig, RetrievalConfig, load_config, resolve_config_path
-from ....infra.llm import LiteLLMEmbedder
+from ....infra.llm import GenerationCancelled, LiteLLMEmbedder
 from ....infra.persistence.work import VaultWork
 from ....infra.security.secrets import contains_secret
 from ..protocols import Embedder, Retriever
@@ -374,9 +376,27 @@ class MemoryService:
                 raise ValueError(ErrorMessage.PENDING_REFERENCES_MUST_IDENTIFY_EXISTING_MEMORIES)
             return self.queue.add_unique(item)
 
+    @staticmethod
+    def _accepts_cancel(method) -> bool:
+        try:
+            parameters = inspect.signature(method).parameters.values()
+        except (TypeError, ValueError):
+            return False
+        return any(
+            parameter.name == "cancel" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters
+        )
+
     def prepare_import(
-        self, text: str, extractor=None, *, llm_config: LLMConfig | None = None
+        self,
+        text: str,
+        extractor=None,
+        *,
+        llm_config: LLMConfig | None = None,
+        cancel: Event | None = None,
     ) -> tuple[tuple, list[Candidate]]:
+        if cancel is not None and cancel.is_set():
+            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
         if not text.strip():
             raise ValueError(ErrorMessage.THE_IMPORT_CONTENT_IS_EMPTY)
         if extractor is None:
@@ -395,12 +415,21 @@ class MemoryService:
             extractor = ImportExtractor(llm_config or self.config.llm, topics=formatted_topics)
         # 提取过程可能调用远程供应商，接受草稿前再次核验证据。
         for _ in range(3):
+            if cancel is not None and cancel.is_set():
+                raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
             version = self.evidence_version(include_pending=True)
             evidence = {
                 "memories": [item.model_dump(exclude_none=True) for item in self.recall(text)],
                 "pending": [pending_view(item) for item in self.pending()],
             }
-            candidates = extractor.extract(text, json.dumps(evidence, ensure_ascii=False)).memories
+            context = json.dumps(evidence, ensure_ascii=False)
+            if cancel is not None and self._accepts_cancel(extractor.extract):
+                result = extractor.extract(text, context, cancel=cancel)
+            else:
+                result = extractor.extract(text, context)
+            if cancel is not None and cancel.is_set():
+                raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+            candidates = result.memories
             if self.evidence_version(include_pending=True) == version:
                 return version, candidates
         raise ValueError(ErrorMessage.MEMORY_CHANGED_DURING_DOCUMENT_REVIEW_RETRY_THE_IMPORT)

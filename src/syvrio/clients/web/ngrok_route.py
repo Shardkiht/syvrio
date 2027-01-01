@@ -40,6 +40,9 @@ DEGRADED_P50_SECONDS = 1.5
 DEGRADED_P90_SECONDS = 2.0
 REQUIRED_BAD_RUNS = 2
 FAILURE_RATE_GUARD = 0.9
+# 排空超时表示当前线路仍健康、只是暂不便切走：不拉黑目标线路，留待空闲后重试。
+DRAIN_TIMEOUT_DETAIL = "等待在途请求排空超时，已保持原线路继续服务。"
+DRAIN_TIMEOUT_REASON = "drain_timeout"
 
 _POLLING_PATHS = frozenset(
     {
@@ -371,7 +374,7 @@ class NgrokRouteController:
         self,
         share: WebShareConfig,
         activity: GatewayActivity,
-        switch_fn: Callable[[str], Awaitable[tuple[bool, str]]],
+        switch_fn: Callable[[str], Awaitable[tuple[bool, str] | tuple[bool, str, str]]],
         is_busy_fn: Callable[[], bool | Awaitable[bool]] | None = None,
     ) -> None:
         self.share = share
@@ -433,6 +436,16 @@ class NgrokRouteController:
             scores.append(copy)
         return scores
 
+    def _tunnel_healthy(self) -> bool:
+        owner = getattr(self.switch_fn, "__self__", None)
+        if owner is None or not hasattr(owner, "agent"):
+            return True
+        try:
+            agent = owner.agent
+            return agent is not None and agent.poll() is None
+        except Exception:
+            return True
+
     def snapshot(self, persisted: dict | None = None) -> dict:
         now_mono = time.monotonic()
         base = dict(persisted) if isinstance(persisted, dict) else {}
@@ -470,7 +483,7 @@ class NgrokRouteController:
                 "domain": domain,
                 "ngrok_installed": bool(base.get("ngrok_installed", True)),
                 "ngrok_token_configured": bool(base.get("ngrok_token_configured", True)),
-                "share_active": True,
+                "share_active": self._tunnel_healthy(),
                 "auto_route": self._auto_route,
                 "preferred_route": self._preferred_route,
                 "candidates": candidates,
@@ -545,12 +558,17 @@ class NgrokRouteController:
             self.last_error = ""
             ok = False
             error = ""
+            reason = ""
             try:
                 outcome = self.switch_fn(normalized)
                 if inspect.isawaitable(outcome):
                     outcome = await outcome
-                ok, error = outcome
+                if isinstance(outcome, tuple) and len(outcome) >= 3:
+                    ok, error, reason = outcome[0], outcome[1], str(outcome[2] or "")
+                else:
+                    ok, error = outcome
                 ok = bool(ok)
+                error = str(error or "")
             except Exception as exc:
                 ok = False
                 error = str(exc)
@@ -566,7 +584,12 @@ class NgrokRouteController:
                 self.penalties.pop(normalized, None)
                 self._sync_pooling()
                 return True
-            self.last_error = str(error or "ngrok 线路热切失败。")
+            self.last_error = error or "ngrok 线路热切失败。"
+            if reason == DRAIN_TIMEOUT_REASON or error == DRAIN_TIMEOUT_DETAIL:
+                # 在途请求尚未排空，不是目标线路故障：不加罚期，空闲后继续切过去。
+                self.pending_target_key = normalized
+                self.state = "pending_idle"
+                return False
             self.penalties[normalized] = time.monotonic() + self.PENALTY_SECONDS
             self.pending_target_key = ""
             self._settle_state()
@@ -768,9 +791,6 @@ class NgrokRouteController:
     async def run_loop(self, stop_event: asyncio.Event) -> None:
         next_check = time.monotonic() + self.CHECK_INTERVAL
         while not stop_event.is_set():
-            if not self._auto_route:
-                await self._wait_event_or_stop(stop_event, None)
-                continue
             if self.pending_target_key:
                 if self.state != "pending_idle":
                     self.state = "pending_idle"
@@ -783,6 +803,9 @@ class NgrokRouteController:
                     and self.activity.idle_seconds() >= self.IDLE_WINDOW_SECONDS
                 ):
                     await self._switch_to(self.pending_target_key)
+                continue
+            if not self._auto_route:
+                await self._wait_event_or_stop(stop_event, None)
                 continue
             now = time.monotonic()
             if now < next_check:

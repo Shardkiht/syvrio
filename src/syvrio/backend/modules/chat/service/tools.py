@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from threading import Event
 from typing import Callable
 
 from syvrio.backend.modules.chat.models import ToolOutcome as ToolOutcome
@@ -49,9 +50,11 @@ def build_tools(
             "import_file": "把用户提供的文件分块抽取成个人记忆。默认预览；仅用户明确要求导入长期记忆才设 apply=true。每次一块，按 next_chunk 接续，未处理完必须说明。每块会调用模型并可能重试。",
         }
 
-        def wrap_file(handler: Callable[[dict], dict]) -> Callable[[dict], ToolOutcome]:
-            def execute(arguments: dict) -> ToolOutcome:
-                payload = handler(arguments)
+        def wrap_file(
+            handler: Callable[..., dict],
+        ) -> Callable[..., ToolOutcome]:
+            def execute(arguments: dict, *, cancel: Event | None = None) -> ToolOutcome:
+                payload = handler(arguments, cancel=cancel)
                 return ToolOutcome(
                     True, json.dumps(payload, ensure_ascii=False), payload["display"], data=payload
                 )
@@ -89,6 +92,11 @@ def build_tools(
                     wrap_file(handler),
                     timeout=timeout,
                     mutating=name == "import_file",
+                    mutating_when=(
+                        (lambda arguments: bool(arguments.get("apply", False)))
+                        if name == "import_file"
+                        else None
+                    ),
                 )
             )
     register_memory_tools(

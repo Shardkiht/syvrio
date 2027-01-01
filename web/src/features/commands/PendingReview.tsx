@@ -61,7 +61,9 @@ function isReviewable(row: StreamRow, pending: boolean): boolean {
 
 function EvidenceDetails({ id }: { id: string }) {
   const t = useT();
-  const { value: result, error, retry } = usePanelRead(undefined, signal => api.pendingEvidence(id, signal));
+  const { value: result, error, retry } = usePanelRead(
+    undefined, signal => api.pendingEvidence(id, signal), true, id,
+  );
   if (error) return <div className="review-load-error"><span role="alert">{error}</span>
     <button type="button" onClick={retry}>{t('Retry')}</button></div>;
   if (!result) return <p className="pending-meta" role="status">{t('Loading evidence…')}</p>;
@@ -90,7 +92,9 @@ function SourceFact({ value }: { value: SourceVersion }) {
 
 function SourceComparison({ id }: { id: string }) {
   const t = useT();
-  const { value, error, retry } = usePanelRead(undefined, signal => api.inferenceSources(id, signal));
+  const { value, error, retry } = usePanelRead(
+    undefined, signal => api.inferenceSources(id, signal), true, id,
+  );
   if (error) return <div role="alert">{error} <button type="button" onClick={retry}>{t('Retry')}</button></div>;
   if (!value) return <p role="status">{t('Loading sources…')}</p>;
   if (!value.sources.length) return <p>{t('No sources recorded.')}</p>;

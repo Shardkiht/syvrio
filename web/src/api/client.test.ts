@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StreamEvent } from '../types';
-import { api, replayTurn, submitChat } from './client';
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  LONG_REQUEST_TIMEOUT_MS,
+  NetworkError,
+  api,
+  fetchChecked,
+  replayTurn,
+  submitChat,
+  submitChatBatch,
+} from './client';
 
 const encoder = new TextEncoder();
 
@@ -100,6 +109,132 @@ describe('chat client', () => {
       .rejects.toMatchObject({ code: 'busy', status: 409, message: 'A reply is still generating' });
     await expect(replayTurn(7, 0, () => {}))
       .rejects.toMatchObject({ code: 'busy', status: 409, message: 'A reply is still generating' });
+  });
+
+  it('cancels an idle stream and rejects after the idle timeout', async () => {
+    const cancel = vi.fn(async () => {});
+    let reads = 0;
+    vi.stubGlobal('fetch', async () => ({
+      ok: true,
+      status: 200,
+      body: {
+        getReader: () => ({
+          read: () => {
+            reads += 1;
+            if (reads === 1) return Promise.resolve({ done: false, value: encoder.encode(': keep-alive\n\n') });
+            return new Promise(() => {});
+          },
+          cancel,
+          releaseLock: () => {},
+        }),
+      },
+    }) as unknown as Response);
+    await expect(replayTurn(7, 0, () => {}, undefined, 20)).rejects.toThrow(/timed out/i);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the idle timer and cancels the reader when aborted', async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn(async () => {});
+      vi.stubGlobal('fetch', async () => ({
+        ok: true,
+        status: 200,
+        body: {
+          getReader: () => ({
+            read: () => new Promise(() => {}),
+            cancel,
+            releaseLock: () => {},
+          }),
+        },
+      }) as unknown as Response);
+      const controller = new AbortController();
+      const pending = replayTurn(7, 0, () => {}, controller.signal, 45_000);
+      const expectation = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(0);
+      controller.abort();
+      await expectation;
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('times out ordinary fetches and clears the timer on abort', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      })));
+      const timedOut = fetchChecked('/api/health');
+      const timeoutExpectation = expect(timedOut).rejects.toBeInstanceOf(NetworkError);
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      await timeoutExpectation;
+      expect(vi.getTimerCount()).toBe(0);
+
+      const controller = new AbortController();
+      const aborted = fetchChecked('/api/health', { signal: controller.signal });
+      const abortExpectation = expect(aborted).rejects.toBeInstanceOf(NetworkError);
+      controller.abort();
+      await abortExpectation;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets long-running requests outlive the default timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      })));
+      const pending = api.updateStatus(new AbortController().signal);
+      let settled = false;
+      const timeoutExpectation = expect(pending)
+        .rejects.toMatchObject({ message: `Request timed out after ${LONG_REQUEST_TIMEOUT_MS} ms.` });
+      void pending.catch(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(LONG_REQUEST_TIMEOUT_MS - DEFAULT_REQUEST_TIMEOUT_MS);
+      await timeoutExpectation;
+      expect(settled).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+
+      const upload = submitChat(
+        { message: 'hi', session_id: null },
+        [new File(['hello'], 'note.txt', { type: 'text/plain' })],
+      );
+      let uploadSettled = false;
+      const uploadExpectation = expect(upload)
+        .rejects.toMatchObject({ message: `Request timed out after ${LONG_REQUEST_TIMEOUT_MS} ms.` });
+      void upload.catch(() => { uploadSettled = true; });
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      expect(uploadSettled).toBe(false);
+      await vi.advanceTimersByTimeAsync(LONG_REQUEST_TIMEOUT_MS - DEFAULT_REQUEST_TIMEOUT_MS);
+      await uploadExpectation;
+
+      const batch = submitChatBatch(null, [{
+        message: 'hi',
+        submission_id: 'sub',
+        files: [new File(['hello'], 'batch.txt', { type: 'text/plain' })],
+      }]);
+      let batchSettled = false;
+      const batchExpectation = expect(batch)
+        .rejects.toMatchObject({ message: `Request timed out after ${LONG_REQUEST_TIMEOUT_MS} ms.` });
+      void batch.catch(() => { batchSettled = true; });
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      expect(batchSettled).toBe(false);
+      await vi.advanceTimersByTimeAsync(LONG_REQUEST_TIMEOUT_MS - DEFAULT_REQUEST_TIMEOUT_MS);
+      await batchExpectation;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('posts the turn id when cancelling', async () => {

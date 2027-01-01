@@ -31,6 +31,7 @@ from syvrio.backend.entries.local.contracts import (
 )
 
 from .ngrok_route import (
+    DRAIN_TIMEOUT_DETAIL,
     GatewayActivity,
     NgrokRouteController,
     build_ngrok_command,
@@ -236,6 +237,8 @@ class _SharedServer(uvicorn.Server):
         self.ever_stable = False
         self.pooling_supported = True
         self._switching = False
+        # 快切停掉旧进程后若新进程与回滚都失败，置位以便 on_tick 按退避重新拉起隧道。
+        self._needs_restart = False
         self._switch_lock = asyncio.Lock()
         self._drain_task: asyncio.Task | None = None
         self._signals: dict[int, dict[str, Any]] = {}
@@ -481,6 +484,7 @@ class _SharedServer(uvicorn.Server):
         self.restarts = self.fatal_failures = self.unstable_runs = 0
         self.ever_stable = True
         self.route_key = key
+        self._needs_restart = False
 
     def _prepare_route_command(
         self,
@@ -517,40 +521,70 @@ class _SharedServer(uvicorn.Server):
             proc, drain_task, signal = self._start_process(command)
         except OSError as exc:
             return False, f"ngrok 启动失败，请检查 PATH 和执行权限：{exc}", False
-        status, detail = await self._wait_for_started(proc, signal, 20.0)
-        if status == "pooling_unsupported":
-            await self._terminate_process(proc, drain_task, 2.0)
-            return False, detail, True
-        if status != "started":
-            await self._terminate_process(proc, drain_task, 2.0)
-            return False, detail, False
-        drained = await self.activity.wait_until_drained(
-            timeout=drain_timeout, quiet_seconds=1.2, stop_check=lambda: self.should_exit
-        )
-        if not drained:
-            await self._terminate_process(proc, drain_task, 2.0)
-            return False, "等待在途请求排空超时，已保持原线路继续服务。", False
-        if proc.poll() is not None:
-            await self._terminate_process(proc, drain_task, 2.0)
-            reason = str(signal.get("message") or "").strip()
-            return False, reason or "ngrok 新节点在排空期间提前退出，已保持原线路继续服务。", False
-        old_agent, old_drain = self.agent, self._drain_task
-        self._activate_agent(proc, command, drain_task, key)
-        await self._terminate_process(old_agent, old_drain, 5.0)
-        return True, "", False
+        activated = False
+        try:
+            status, detail = await self._wait_for_started(proc, signal, 20.0)
+            if status == "pooling_unsupported":
+                await self._terminate_process(proc, drain_task, 2.0)
+                return False, detail, True
+            if status != "started":
+                await self._terminate_process(proc, drain_task, 2.0)
+                return False, detail, False
+            drained = await self.activity.wait_until_drained(
+                timeout=drain_timeout, quiet_seconds=1.2, stop_check=lambda: self.should_exit
+            )
+            if not drained:
+                await self._terminate_process(proc, drain_task, 2.0)
+                return False, DRAIN_TIMEOUT_DETAIL, False
+            if proc.poll() is not None:
+                await self._terminate_process(proc, drain_task, 2.0)
+                reason = str(signal.get("message") or "").strip()
+                return (
+                    False,
+                    reason or "ngrok 新节点在排空期间提前退出，已保持原线路继续服务。",
+                    False,
+                )
+            old_agent, old_drain = self.agent, self._drain_task
+            self._activate_agent(proc, command, drain_task, key)
+            activated = True
+            await self._terminate_process(old_agent, old_drain, 5.0)
+            return True, "", False
+        except BaseException:
+            # 等待启动或排空被取消/异常打断时，清理尚未激活的新节点，保留旧线路继续服务。
+            if not activated:
+                try:
+                    await self._terminate_process(proc, drain_task, 2.0)
+                except Exception:
+                    pass
+            raise
 
     async def _rollback_route(
         self, old_key: str, ctx: tuple[int, str, Path, Path, Path | None]
-    ) -> None:
+    ) -> bool:
         try:
             rollback_command = self._prepare_route_command(old_key, ctx, pooling=False)
             proc, drain_task, signal = self._start_process(rollback_command)
         except (OSError, SyvrioError, ValueError):
-            return
-        self.agent, self.command, self._drain_task = proc, rollback_command, drain_task
-        self.started_at = time.monotonic()
-        self.route_key = old_key
-        await self._wait_for_started(proc, signal, 20.0)
+            return False
+        activated = False
+        try:
+            status, _detail = await self._wait_for_started(proc, signal, 20.0)
+            if status != "started":
+                await self._terminate_process(proc, drain_task, 2.0)
+                return False
+            self.agent, self.command, self._drain_task = proc, rollback_command, drain_task
+            activated = True
+            self.started_at = time.monotonic()
+            self.route_key = old_key
+            self._needs_restart = False
+            return True
+        except BaseException:
+            if not activated:
+                try:
+                    await self._terminate_process(proc, drain_task, 2.0)
+                except Exception:
+                    pass
+            raise
 
     async def _switch_fallback(
         self,
@@ -563,7 +597,7 @@ class _SharedServer(uvicorn.Server):
             timeout=drain_timeout, quiet_seconds=1.0, stop_check=lambda: self.should_exit
         )
         if not drained:
-            return False, "等待在途请求排空超时，已保持原线路继续服务。"
+            return False, DRAIN_TIMEOUT_DETAIL
         try:
             command = self._prepare_route_command(key, ctx, pooling=False)
         except (OSError, SyvrioError, ValueError) as exc:
@@ -573,18 +607,34 @@ class _SharedServer(uvicorn.Server):
         try:
             await self._terminate_process(old_agent, old_drain, 3.0)
             self.agent = self._drain_task = None
+            # 旧进程已停：在真正拉起可用新进程前都保留退避重启能力，避免 on_tick 永久空转。
+            self._needs_restart = True
             try:
                 proc, drain_task, signal = self._start_process(command)
             except OSError as exc:
-                await self._rollback_route(old_key, ctx)
+                if await self._rollback_route(old_key, ctx):
+                    self._needs_restart = False
                 return False, f"ngrok 启动失败，请检查 PATH 和执行权限：{exc}"
-            status, detail = await self._wait_for_started(proc, signal, 20.0)
-            if status == "started":
-                self._activate_agent(proc, command, drain_task, key)
-                return True, ""
-            await self._terminate_process(proc, drain_task, 2.0)
-            await self._rollback_route(old_key, ctx)
-            return False, detail or "ngrok 降级快切失败。"
+            cleaned = False
+            try:
+                status, detail = await self._wait_for_started(proc, signal, 20.0)
+                if status == "started":
+                    self._activate_agent(proc, command, drain_task, key)
+                    cleaned = True
+                    self._needs_restart = False
+                    return True, ""
+                await self._terminate_process(proc, drain_task, 2.0)
+                cleaned = True
+                if await self._rollback_route(old_key, ctx):
+                    self._needs_restart = False
+                return False, detail or "ngrok 降级快切失败。"
+            except BaseException:
+                if not cleaned:
+                    try:
+                        await self._terminate_process(proc, drain_task, 2.0)
+                    except Exception:
+                        pass
+                raise
         finally:
             self._switching = False
 
@@ -684,9 +734,13 @@ class _SharedServer(uvicorn.Server):
             # 受控快切期间旧 Agent 正在被替换，禁止崩溃检测触发指数退避或重复拉起。
             return False
         agent = self.agent
-        if agent is None or (code := agent.poll()) is None:
+        if agent is None:
+            if not self._needs_restart:
+                return False
+            code: int | None = None
+        elif (code := agent.poll()) is None:
             return False
-        sig = self._signals.get(id(agent))
+        sig = self._signals.get(id(agent)) if agent is not None else None
         if sig is not None and not sig["ended"].is_set():
             try:
                 await asyncio.wait_for(sig["ended"].wait(), timeout=0.15)
@@ -710,6 +764,7 @@ class _SharedServer(uvicorn.Server):
             except OSError as exc:
                 self.failure = f"ngrok 重启失败，请检查 PATH 和执行权限：{exc}"
                 return True
+            self._needs_restart = False
             return False
         lifetime = time.monotonic() - self.started_at
         if lifetime < _FATAL_WINDOW:
@@ -739,17 +794,24 @@ class _SharedServer(uvicorn.Server):
                 self.restarts = 0
         delay = min(_BACKOFF_BASE * 2 ** min(self.restarts, _BACKOFF_MAX_EXPONENT), _BACKOFF_CAP)
         self.restarts += 1
-        logging.getLogger("uvicorn.error").warning(
-            "ngrok 退出（%s），%.1f 秒后重启（第 %d 次）", code, delay, self.restarts
-        )
+        if agent is None:
+            logging.getLogger("uvicorn.error").warning(
+                "ngrok 进程缺失，%.1f 秒后重启（第 %d 次）", delay, self.restarts
+            )
+        else:
+            logging.getLogger("uvicorn.error").warning(
+                "ngrok 退出（%s），%.1f 秒后重启（第 %d 次）", code, delay, self.restarts
+            )
         if await self._wait_backoff(delay):
             return True
         await self._cancel_drain(self._drain_task)
         self._drain_task = None
-        self._signals.pop(id(agent), None)
+        if agent is not None:
+            self._signals.pop(id(agent), None)
         try:
             self._spawn()
         except OSError as exc:
             self.failure = f"ngrok 重启失败，请检查 PATH 和执行权限：{exc}"
             return True
+        self._needs_restart = False
         return False

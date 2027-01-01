@@ -871,3 +871,50 @@ def test_prepare_replays_historical_image_attachments_and_fails_when_missing(tmp
     # 估算接口仅看元数据不读原件，原件缺失也不应导致会话页崩溃。
     assert manager.estimate_saved_usage(session.id, "system", 0, active_message_id=None) >= 1024
     assert first["id"] is not None
+
+
+def test_compaction_checks_cancel_and_bounds_summary_request(tmp_path, monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+
+    store = SessionStore(tmp_path)
+    session = build_session(store, repeat=45)
+    monkeypatch.setattr(LLMConfig, "requires_api_key", lambda self: False)
+    captured = []
+    cancel = Event()
+
+    def complete(config, messages, **kwargs):
+        captured.append(config)
+        cancel.set()
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="摘要"))])
+
+    monkeypatch.setattr("syvrio.backend.modules.chat.service.summarizer.complete", complete)
+    manager = ContextManager(
+        ChatConfig(context_window=2500, reserve_output_tokens=300),
+        LLMSummarizer(LLMConfig(timeout=180.0, num_retries=6)),
+        store,
+    )
+    with pytest.raises(GenerationCancelled):
+        manager.prepare(session, "system", "", cancel=cancel)
+    assert captured and captured[0].timeout <= 30.0 and captured[0].num_retries == 0
+    assert store.load(session.id).summary_text() == ""
+
+
+def test_compaction_does_not_start_summary_when_already_cancelled(tmp_path):
+    from threading import Event
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+
+    store = SessionStore(tmp_path)
+    session = build_session(store, repeat=45)
+    summarizer = FakeSummarizer()
+    manager = ContextManager(
+        ChatConfig(context_window=2500, reserve_output_tokens=300), summarizer, store
+    )
+    cancel = Event()
+    cancel.set()
+    with pytest.raises(GenerationCancelled):
+        manager.prepare(session, "system", "", cancel=cancel)
+    assert not summarizer.calls

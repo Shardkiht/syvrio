@@ -783,3 +783,82 @@ def test_pin_orders_pinned_sessions_first_and_archive_clears_pin(tmp_path, monke
     assert listed[first.id]["pinned_at"] == ""
     with pytest.raises(KeyError):
         store.set_pinned("s-missing", True)
+
+
+def test_delete_session_removes_receipts_and_all_candidates(tmp_path):
+    store, session = make_store(tmp_path)
+    other = store.create()
+    with transaction(store.paths) as db:
+        for candidate_id, sid, state in (
+            ("c-pending", session.id, "pending"),
+            ("c-rejected", session.id, "rejected"),
+            ("c-other", other.id, "rejected"),
+        ):
+            db.execute(
+                """INSERT INTO candidates(id,topic,text,question,created_at,state,context,
+                   session_id,message_id,revision) VALUES(?,?,?,?,?,?,?,?,?,1)""",
+                (
+                    candidate_id,
+                    "general",
+                    "candidate text",
+                    "candidate question",
+                    "2026-01-01T00:00:00+00:00",
+                    state,
+                    None,
+                    sid,
+                    "m1",
+                ),
+            )
+            db.execute(
+                "INSERT INTO candidate_related(candidate_id,position,memory_id) VALUES(?,0,?)",
+                (candidate_id, f"mem-{candidate_id}"),
+            )
+        db.execute(
+            "INSERT INTO receipts(submission_id,request_digest,instance,session_id,turn_id) "
+            "VALUES(?,?,?,?,?)",
+            ("a" * 32, "digest", "instance", session.id, 7),
+        )
+        db.execute(
+            "INSERT INTO receipts(submission_id,request_digest,instance) VALUES(?,?,?)",
+            ("b" * 32, "pending-digest", "instance"),
+        )
+
+    assert store.delete(session.id) is True
+    with transaction(store.paths, write=False) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM receipts WHERE session_id=?", (session.id,)
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            db.execute(
+                "SELECT count(*) FROM candidates WHERE session_id=?", (session.id,)
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            db.execute(
+                "SELECT count(*) FROM candidate_related WHERE candidate_id IN ('c-pending','c-rejected')"
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            db.execute(
+                "SELECT count(*) FROM candidates WHERE session_id=?", (other.id,)
+            ).fetchone()[0]
+            == 1
+        )
+        assert (
+            db.execute(
+                "SELECT count(*) FROM candidate_related WHERE candidate_id='c-other'"
+            ).fetchone()[0]
+            == 1
+        )
+        # 无法归属会话的未完成预占回执保持原样。
+        assert (
+            db.execute(
+                "SELECT count(*) FROM receipts WHERE submission_id=?", ("b" * 32,)
+            ).fetchone()[0]
+            == 1
+        )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from multiprocessing import get_context
 from threading import Barrier, Event
 
@@ -1050,3 +1051,109 @@ def test_recall_passes_limit_when_unfiltered_and_full_depth_when_filtered(servic
     service.recall("咖啡", limit=3)
     service.recall("咖啡", limit=3, location="上海")
     assert seen_limits == [3, 10]
+
+
+def test_rebuild_embeds_outside_index_lock_and_keeps_old_index_recallable(tmp_path):
+    class BlockingEmbedder(FakeEmbedder):
+        def __init__(self, groups):
+            super().__init__(groups)
+            self.block = False
+            self.entered = Event()
+            self.release = Event()
+
+        def embed(self, texts):
+            if self.block:
+                self.entered.set()
+                assert self.release.wait(5)
+            return super().embed(texts)
+
+    store = seeded_store(tmp_path)
+    embedder = BlockingEmbedder(GROUPS)
+    retriever = persisted_vector(store, embedder)
+    retriever.sync()
+    store.append("career", "在找后端工作")
+    embedder.block = True
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sync = pool.submit(retriever.sync)
+        try:
+            assert embedder.entered.wait(5)
+            assert retriever._index_lock.acquire(timeout=1)
+            retriever._index_lock.release()
+            # 旧索引在重建期间仍可立即服务 recall，而无需等待远程 embedding。
+            recall = pool.submit(retriever.search, "后端工作")
+            recall.result(timeout=2)
+        finally:
+            embedder.release.set()
+        sync.result(timeout=5)
+    assert retriever.search("后端工作")[0].topic == "general/career"
+
+
+def test_dimension_switch_waits_for_rebuild_instead_of_reusing_incompatible_index(tmp_path):
+    class DimEmbedder(FakeEmbedder):
+        def __init__(self, groups, dim: int):
+            super().__init__(groups)
+            self.dim = dim
+            self.block = False
+            self.entered = Event()
+            self.release = Event()
+
+        def _vector(self, text: str) -> list[float]:
+            values = super()._vector(text)
+            values.extend([0.0] * (self.dim - len(values)))
+            return values
+
+        def embed(self, texts):
+            if self.block:
+                self.entered.set()
+                assert self.release.wait(5)
+            return super().embed(texts)
+
+    store = seeded_store(tmp_path)
+    embedder = DimEmbedder(GROUPS, 3)
+    retriever = persisted_vector(store, embedder)
+    retriever.sync()
+    assert retriever._index is not None and retriever._index.matrix is not None
+    assert retriever._index.matrix.shape[1] == 3
+
+    switched = DimEmbedder(GROUPS, 5)
+    switched.block = True
+    retriever.embedder = switched
+    snapshot = store.snapshot()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rebuild = pool.submit(retriever._index_for, snapshot, expected_dim=5, refresh=True)
+        try:
+            assert switched.entered.wait(5)
+            concurrent = pool.submit(retriever._index_for, snapshot, expected_dim=5)
+            with pytest.raises(FutureTimeout):
+                concurrent.result(timeout=0.2)
+        finally:
+            switched.release.set()
+        rebuilt = rebuild.result(timeout=5)
+        waited = concurrent.result(timeout=5)
+    assert rebuilt is not None and rebuilt.matrix is not None
+    assert rebuilt.matrix.shape[1] == 5
+    assert waited is not None and waited.matrix is not None
+    assert waited.matrix.shape[1] == 5
+
+
+@pytest.mark.parametrize("error", [TypeError, AttributeError, NameError])
+def test_embedding_programming_errors_degrade_propagate(tmp_path, error):
+    class BuggyEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            raise error("synthetic programming bug")
+
+    retriever = persisted_vector(seeded_store(tmp_path), BuggyEmbedder(GROUPS))
+    with pytest.raises(error):
+        retriever.search("房子")
+    assert retriever.degraded is False
+
+
+def test_query_embedding_programming_error_does_not_degrade(tmp_path):
+    class QueryBugEmbedder(FakeEmbedder):
+        def embed_query(self, text):
+            raise AttributeError("synthetic query bug")
+
+    retriever = persisted_vector(seeded_store(tmp_path), QueryBugEmbedder(GROUPS))
+    with pytest.raises(AttributeError):
+        retriever.search("房子")
+    assert retriever.degraded is False

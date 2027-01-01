@@ -99,7 +99,9 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   const t = useT();
   const [tab, setTab] = useState<DocumentTab>(initialView ?? 'topics');
   const [dirty, setDirty] = useState(false);
-  const { value: topics, error, retry } = usePanelRead(dirty ? undefined : initialTopics, readTopics, tab === 'topics');
+  const { value: topics, error, retry } = usePanelRead(
+    dirty ? undefined : initialTopics, readTopics, tab === 'topics', tab,
+  );
   const [query, setQuery] = useState('');
   const search = useDebounced(query, SEARCH_DEBOUNCE_MS);
   const [topicFilter, setTopicFilter] = useState('');
@@ -119,6 +121,8 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   } | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
+  const topicRequestVersions = useRef(new Map<string, number>());
+  const topicControllers = useRef(new Map<string, AbortController>());
   const inferenceKeys = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
   const pendingInitialTopic = useRef(initialTopic);
 
@@ -145,13 +149,24 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
     if (initialView) setTab(initialView);
   }, [initialView]);
 
+  useEffect(() => () => {
+    for (const controller of topicControllers.current.values()) controller.abort();
+    topicControllers.current.clear();
+  }, []);
+
   const loadTopic = useCallback(async (topic: string, after = '') => {
+    const version = (topicRequestVersions.current.get(topic) ?? 0) + 1;
+    topicRequestVersions.current.set(topic, version);
+    topicControllers.current.get(topic)?.abort();
+    const controller = new AbortController();
+    topicControllers.current.set(topic, controller);
     setGroups(prev => ({
       ...prev,
       [topic]: { ...(prev[topic] ?? EMPTY_TOPIC_STATE), loading: true, error: '' },
     }));
     try {
-      const page = await api.memories(topic, '', after, new AbortController().signal, TOPIC_PAGE_SIZE);
+      const page = await api.memories(topic, '', after, controller.signal, TOPIC_PAGE_SIZE);
+      if (controller.signal.aborted || topicRequestVersions.current.get(topic) !== version) return;
       setGroups(prev => {
         const current = prev[topic] ?? EMPTY_TOPIC_STATE;
         const entries = after
@@ -160,10 +175,15 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
         return { ...prev, [topic]: { entries, next: page.next, loading: false, error: '', loaded: true } };
       });
     } catch (reason) {
+      if (controller.signal.aborted || topicRequestVersions.current.get(topic) !== version) return;
       setGroups(prev => ({
         ...prev,
         [topic]: { ...(prev[topic] ?? EMPTY_TOPIC_STATE), loading: false, error: describeError(reason) },
       }));
+    } finally {
+      if (topicControllers.current.get(topic) === controller) {
+        topicControllers.current.delete(topic);
+      }
     }
   }, []);
 

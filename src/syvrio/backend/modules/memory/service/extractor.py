@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from threading import Event
 
 from pydantic import ValidationError
 
@@ -15,11 +16,15 @@ from syvrio.backend.modules.memory.models import (
 
 from ....infra.config import LLMConfig
 from ....infra.llm.client import ChatModelError, complete, request_api_key
+from ....infra.llm.stream import GenerationCancelled
 from ..prompts import IMPORT_PROMPT, SYSTEM_PROMPT
 
 
 class ExtractorError(SyvrioError, RuntimeError):
     pass
+
+
+_STOPPED_BY_USER = "Stopped by user"
 
 
 def _strip_fences(content: str) -> str:
@@ -89,10 +94,20 @@ def _extraction_key(config: LLMConfig) -> str:
         ) from exc
 
 
-def _extract_response(completer, config, messages, api_key):
+def _check_cancel(cancel: Event | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise GenerationCancelled(_STOPPED_BY_USER)
+
+
+def _extract_response(completer, config, messages, api_key, cancel: Event | None = None):
     options = {"api_key": api_key}
+    _check_cancel(cancel)
     try:
-        return completer(config, messages, response_format={"type": "json_object"}, **options)
+        response = completer(config, messages, response_format={"type": "json_object"}, **options)
+        _check_cancel(cancel)
+        return response
+    except GenerationCancelled:
+        raise
     except Exception as exc:
         # 仅对明确拒绝 JSON 输出格式的请求重试，鉴权、超时等故障直接上报。
         message = str(exc).lower()
@@ -116,21 +131,28 @@ def _extract_response(completer, config, messages, api_key):
             format_error and rejected
         ):
             raise ExtractorError(f"LLM 调用失败：{exc}") from exc
-    return completer(config, messages, **options)
+    _check_cancel(cancel)
+    response = completer(config, messages, **options)
+    _check_cancel(cancel)
+    return response
 
 
 class LLMExtractor:
     def __init__(self, config: LLMConfig):
         self.config = config
 
-    def extract(self, text: str, context: str = "") -> ExtractionResult:
+    def extract(
+        self, text: str, context: str = "", *, cancel: Event | None = None
+    ) -> ExtractionResult:
+        _check_cancel(cancel)
         api_key = _extraction_key(self.config)
         user_content = f"既有记忆：\n{context or '（暂无）'}\n\n对话内容：\n{text}"
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_content},
         ]
-        response = _extract_response(complete, self.config, messages, api_key)
+        response = _extract_response(complete, self.config, messages, api_key, cancel)
+        _check_cancel(cancel)
         content = response.choices[0].message.content or ""
         return _keep_quoted_emotions(parse_extraction(content), text)
 
@@ -141,7 +163,10 @@ class StaticExtractor:
     def __init__(self, result: ExtractionResult):
         self.result = result
 
-    def extract(self, text: str, context: str = "") -> ExtractionResult:
+    def extract(
+        self, text: str, context: str = "", *, cancel: Event | None = None
+    ) -> ExtractionResult:
+        _check_cancel(cancel)
         return self.result
 
 
@@ -182,7 +207,10 @@ class ImportExtractor:
         # vault 已有主题：新条目优先归入既有主题，避免增量导入产生碎片主题。
         self.topics = [topic for topic in (topics or []) if topic]
 
-    def extract(self, text: str, context: str = "") -> ExtractionResult:
+    def extract(
+        self, text: str, context: str = "", *, cancel: Event | None = None
+    ) -> ExtractionResult:
+        _check_cancel(cancel)
         api_key = _extraction_key(self.config)
         topic_hint = (
             "\n\nvault 已有主题（新条目优先归入这里的既有主题，对照标题与说明归类，确属新领域才新建）：\n"
@@ -195,6 +223,7 @@ class ImportExtractor:
         )
         feedback = ""
         for _ in range(self.max_attempts):
+            _check_cancel(cancel)
             content = (
                 user_content
                 if not feedback
@@ -204,7 +233,8 @@ class ImportExtractor:
                 {"role": "system", "content": IMPORT_PROMPT},
                 {"role": "user", "content": content},
             ]
-            response = _extract_response(self.completer, self.config, messages, api_key)
+            response = _extract_response(self.completer, self.config, messages, api_key, cancel)
+            _check_cancel(cancel)
             try:
                 result = parse_import(response.choices[0].message.content or "")
                 return _keep_quoted_emotions(result, text)

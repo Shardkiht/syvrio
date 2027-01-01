@@ -149,7 +149,7 @@ def create_api(
                 raise APIError(ErrorCode.FORBIDDEN, ErrorMessage.LOCAL_CREDENTIALS_REQUIRED, 403)
 
         @app.get("/api/resident", include_in_schema=False)
-        def resident_info(request: Request):
+        async def resident_info(request: Request):
             authenticate(request)
             return {"protocol": 1, "instance": instance_id}
 

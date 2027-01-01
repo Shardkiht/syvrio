@@ -251,6 +251,10 @@ class TurnRegistry:
             except ConversationError:
                 receipts.release(submission_id)
                 raise
+            except BaseException:
+                # 预占后发生存储/运行时异常时释放未投递回执，避免永久停在 DELIVERY_UNKNOWN。
+                receipts.release(submission_id)
+                raise
             return turn.receipt()
 
     def submit_batch_once(

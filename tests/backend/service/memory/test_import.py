@@ -261,3 +261,43 @@ def test_concurrent_pending_content_uses_one_id_and_preserves_source_order(tmp_p
     assert svc.pending() == [results[0]]
     svc.reject(results[0].id)
     assert svc.create_pending(draft, "which?", [one, two]).id != results[0].id
+
+
+def test_import_extractor_stops_when_cancel_set_during_request(tmp_path, monkeypatch):
+    from threading import Event
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+
+    monkeypatch.setattr(LLMConfig, "api_key", lambda self: "synthetic-key")
+    cancel = Event()
+    calls = []
+
+    def fake_complete(config, messages, **kwargs):
+        calls.append(1)
+        cancel.set()
+        return response('{"memories":[{"text":"不应写入","topic":"x"}]}')
+
+    with pytest.raises(GenerationCancelled):
+        ImportExtractor(LLMConfig(), completer=fake_complete).extract("内容", cancel=cancel)
+    assert len(calls) == 1
+
+
+def test_prepare_import_passes_cancel_and_stops_before_retry(tmp_path, monkeypatch):
+    from threading import Event
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+
+    monkeypatch.setattr(LLMConfig, "api_key", lambda self: "synthetic-key")
+    cancel = Event()
+    seen = []
+
+    class CancellingExtractor:
+        def extract(self, text, context="", *, cancel=None):
+            seen.append(cancel)
+            cancel.set()
+            return ExtractionResult(memories=[])
+
+    svc = service(tmp_path)
+    with pytest.raises(GenerationCancelled):
+        svc.prepare_import("内容", extractor=CancellingExtractor(), cancel=cancel)
+    assert seen == [cancel]

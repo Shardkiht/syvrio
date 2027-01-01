@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -16,13 +17,23 @@ from ...infra.persistence.errors import ConversationError
 from .protocols import ConversationOwner
 from .turns import ConversationTurn
 
+VIEW_IDLE_TTL_SECONDS = 1800.0
+_DEFAULT_VIEW_IDLE_TTL = VIEW_IDLE_TTL_SECONDS
+
 
 class ConversationDirectory[C: ConversationOwner]:
-    def __init__(self, owner: C, create: Callable[[], C]) -> None:
+    idle_ttl: float = _DEFAULT_VIEW_IDLE_TTL
+
+    def __init__(self, owner: C, create: Callable[[], C], *, idle_ttl: float | None = None) -> None:
         self.owner = owner
         self._create = create
         self._lock = RLock()
+        if idle_ttl is None:
+            configured = getattr(type(self), "idle_ttl", _DEFAULT_VIEW_IDLE_TTL)
+            idle_ttl = VIEW_IDLE_TTL_SECONDS if configured == _DEFAULT_VIEW_IDLE_TTL else configured
+        self.idle_ttl = float(idle_ttl)
         self._views: dict[str, C] = {}
+        self._view_last_seen: dict[str, float] = {}
         self._archived: dict[str, str] = {}
         self._channels = (owner,)
         self._submitting: Counter[C] = Counter()
@@ -76,12 +87,44 @@ class ConversationDirectory[C: ConversationOwner]:
         self._channels = (*self._channels, channel)
         return channel
 
+    def _touch_view(self, view: str, now: float | None = None) -> None:
+        self._view_last_seen[view] = time.monotonic() if now is None else now
+
+    def _prune_idle_views(self, *, keep: str | None = None) -> None:
+        if self.idle_ttl is None:
+            return
+        now = time.monotonic()
+        ttl = max(0.0, self.idle_ttl)
+        for view in list(self._views):
+            if view == keep:
+                continue
+            seen = self._view_last_seen.get(view)
+            if seen is None:
+                self._view_last_seen[view] = now
+                continue
+            if now - seen < ttl:
+                continue
+            channel = self._views.get(view)
+            if channel is None:
+                self._view_last_seen.pop(view, None)
+                continue
+            if self._submitting.get(channel, 0) > 0:
+                continue
+            if channel.conversation.scheduling.activity()[0]:
+                continue
+            self._archived.pop(view, None)
+            self._view_last_seen.pop(view, None)
+            self._views.pop(view, None)
+            self._retire(channel)
+
     def channel(self, view: str) -> C:
         with self._lock:
             self._require_open()
+            self._prune_idle_views(keep=view)
             if view not in self._views:
                 self._views[view] = self.owner if self._first_view else self._fresh()
                 self._first_view = False
+            self._touch_view(view)
             return self._views[view]
 
     @contextmanager
@@ -89,6 +132,7 @@ class ConversationDirectory[C: ConversationOwner]:
         # 回执落盘时保留通道；视图可以切走，但旧通道不能被复用。
         with self._lock:
             channel = self.channel(view)
+            self._touch_view(view)
             self._submitting[channel] += 1
         try:
             yield channel
@@ -179,6 +223,7 @@ class ConversationDirectory[C: ConversationOwner]:
             channel = self._navigation_channel(view, previous)
             result = action(channel)
             self._views[view] = channel
+            self._touch_view(view)
             self._archived.pop(view, None)
             self._retire(previous)
             return result
@@ -191,6 +236,7 @@ class ConversationDirectory[C: ConversationOwner]:
                 channel = self._navigation_channel(view, previous)
                 channel.conversation.browse(session_id)
             self._views[view] = channel
+            self._touch_view(view)
             self._archived.pop(view, None)
             self._retire(previous)
             return channel
@@ -198,6 +244,7 @@ class ConversationDirectory[C: ConversationOwner]:
     def rename(self, view: str, session_id: str, title: str) -> None:
         with self._lock:
             self._require_open()
+            self._touch_view(view)
             conversation = (self._bound(session_id) or self.channel(view)).conversation
             with conversation.scheduling.operation("rename", require_idle=False):
                 if not conversation.session_exists(session_id):
@@ -217,6 +264,7 @@ class ConversationDirectory[C: ConversationOwner]:
                 for key in [key for key, channel in self._views.items() if channel is bound]:
                     self._archived[key] = session_id
                     del self._views[key]
+                    self._view_last_seen.pop(key, None)
                 self._retire(bound)
 
     def set_pinned(self, session_id: str, pinned: bool) -> str:
@@ -241,6 +289,7 @@ class ConversationDirectory[C: ConversationOwner]:
                     for item in self._channels
                     if (sid := item.conversation.ask_in_flight) is not None
                 ]
+                self._touch_view(view)
                 if view in self._archived and queue["session_id"] is None:
                     queue["archived_session_id"] = self._archived[view]
                 return queue
@@ -248,6 +297,7 @@ class ConversationDirectory[C: ConversationOwner]:
     def disconnect(self, view: str) -> None:
         with self._lock:
             self._archived.pop(view, None)
+            self._view_last_seen.pop(view, None)
             channel = self._views.pop(view, None)
             if channel is not None:
                 self._retire(channel)

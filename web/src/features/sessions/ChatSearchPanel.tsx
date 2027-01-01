@@ -27,7 +27,9 @@ function ReadNotice({ message, retry }: { message: string; retry: () => void }) 
 
 function Matches({ query, onSelect }: { query: string; onSelect: (hit: ChatSearchHit) => void }) {
   const t = useT();
-  const { value, error, retry } = usePanelRead(undefined, signal => api.searchChats(query, signal));
+  const { value, error, retry } = usePanelRead(
+    undefined, signal => api.searchChats(query, signal), true, query,
+  );
   if (error || value?.results.length === 0) return <ReadNotice message={t('No results to display.')} retry={retry} />;
   if (!value) return <p className="chat-search-status" role="status">{t('Searching…')}</p>;
   const pattern = literalPattern(query);

@@ -1838,3 +1838,32 @@ def test_chat_correct_rejects_stale_revision_before_evidence_review(service):
 
     assert not result.ok and "memory changed" in result.content.lower()
     assert service.store.find(old.id) == current
+
+
+@pytest.mark.parametrize("cancel_during_recall", [False, True])
+def test_auto_recall_respects_cancellation(tmp_path, monkeypatch, cancel_during_recall):
+    from threading import Event
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+    from syvrio.backend.modules.chat.service import turn_runner
+
+    cancel = Event()
+    calls = []
+
+    def recall(*args, **kwargs):
+        calls.append(1)
+        if cancel_during_recall:
+            cancel.set()
+        return ""
+
+    monkeypatch.setattr(turn_runner, "auto_recall", recall)
+    runtime, _ = build_runtime(tmp_path, FakeChatModel([AssistantTurn(content="never")]))
+    runtime.config.auto_recall = 3
+
+    def progress(phase):
+        if not cancel_during_recall and phase == "Preparing context":
+            cancel.set()
+
+    with pytest.raises(GenerationCancelled):
+        runtime.ask("我喜欢什么", on_progress=progress, cancel=cancel)
+    assert calls == ([1] if cancel_during_recall else [])

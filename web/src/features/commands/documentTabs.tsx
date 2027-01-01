@@ -116,7 +116,7 @@ export function DocumentResult({ line, onRun }: { line: string; onRun: (line: st
     async () => resultPanelFor(await api.runCommand({ line, session_id: null, confirmed: false })),
     [line],
   );
-  const { value: panel, error, retry } = usePanelRead<ResultPanel>(undefined, read);
+  const { value: panel, error, retry } = usePanelRead<ResultPanel>(undefined, read, true, line);
   if (error !== null) {
     return (
       <div className="topics-error">
@@ -154,6 +154,8 @@ export function InferenceReview({
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const moreInFlight = useRef(false);
+  const requestVersion = useRef(0);
+  const moreController = useRef<AbortController | null>(null);
   const onCountChangeRef = useRef(onCountChange);
   useEffect(() => { onCountChangeRef.current = onCountChange; }, [onCountChange]);
   const onResolvedRef = useRef(onResolved);
@@ -174,6 +176,9 @@ export function InferenceReview({
 
   useEffect(() => {
     const controller = new AbortController();
+    const version = ++requestVersion.current;
+    moreController.current?.abort();
+    moreController.current = null;
     moreInFlight.current = false;
     setLoading(true);
     setLoadingMore(false);
@@ -183,7 +188,7 @@ export function InferenceReview({
     setNextCursor(null);
     api.inferencesPage(status, debouncedQuery, '', REVIEW_PAGE_SIZE, controller.signal, topic).then(
       (page) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || version !== requestVersion.current) return;
         setRows(page.items);
         setTotal(page.total);
         if (page.topics) setAvailableKinds(page.topics);
@@ -192,20 +197,31 @@ export function InferenceReview({
         setLoading(false);
       },
       (reason: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || version !== requestVersion.current) return;
         setLoadError(describeError(reason));
         setLoading(false);
       },
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      moreController.current?.abort();
+      moreController.current = null;
+    };
   }, [status, debouncedQuery, topic, attempt]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor || moreInFlight.current) return;
+    const version = requestVersion.current;
+    const controller = new AbortController();
+    moreController.current?.abort();
+    moreController.current = controller;
     moreInFlight.current = true;
     setLoadingMore(true);
     try {
-      const page = await api.inferencesPage(status, debouncedQuery, nextCursor, REVIEW_PAGE_SIZE, undefined, topic);
+      const page = await api.inferencesPage(
+        status, debouncedQuery, nextCursor, REVIEW_PAGE_SIZE, controller.signal, topic,
+      );
+      if (controller.signal.aborted || version !== requestVersion.current) return;
       setRows((prev) => {
         const seen = new Set(prev.map((item) => item.id));
         return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
@@ -213,10 +229,15 @@ export function InferenceReview({
       setTotal(page.total);
       setNextCursor(page.next);
     } catch (reason) {
-      setLoadError(describeError(reason));
+      if (!controller.signal.aborted && version === requestVersion.current) {
+        setLoadError(describeError(reason));
+      }
     } finally {
-      moreInFlight.current = false;
-      setLoadingMore(false);
+      if (moreController.current === controller) {
+        moreController.current = null;
+        moreInFlight.current = false;
+        setLoadingMore(false);
+      }
     }
   }, [debouncedQuery, nextCursor, status, topic]);
 

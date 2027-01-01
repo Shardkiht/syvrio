@@ -243,3 +243,31 @@ describe('remote section', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 });
+
+
+it('skips overlapping polling reads while a request is still in flight', async () => {
+  vi.useFakeTimers();
+  try {
+    const shared = remoteData({ share_active: true, runtime: runtimeData({ state: 'pending_idle' }) });
+    let resolvePending!: (value: RemoteSettingsResponse) => void;
+    const pending = new Promise<RemoteSettingsResponse>(resolve => { resolvePending = resolve; });
+    const read = vi.spyOn(api, 'remoteSettings')
+      .mockResolvedValueOnce(shared)
+      .mockReturnValueOnce(pending)
+      .mockResolvedValue(shared);
+    render(<RemoteSection active />);
+    await act(async () => { await Promise.resolve(); });
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await act(async () => { resolvePending(shared); await pending; });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});

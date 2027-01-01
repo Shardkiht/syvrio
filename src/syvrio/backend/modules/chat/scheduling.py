@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
@@ -18,18 +19,31 @@ from .models import CommandResult, ExtraTurnInput, MessageEdit, TurnResult
 from .protocols import CommandExecutor
 from .turns import ConversationTurn, TurnEvents, TurnRegistry
 
+WAIT_TIMEOUT_SECONDS = 30.0
+SHUTDOWN_TIMEOUT_SECONDS = 15.0
+
 if TYPE_CHECKING:
     from .conversation import ConversationUseCases
 
 
 class ConversationScheduler:
+    wait_timeout: float = WAIT_TIMEOUT_SECONDS
+    shutdown_timeout: float = SHUTDOWN_TIMEOUT_SECONDS
+
     def __init__(
         self,
         conversation: ConversationUseCases,
         lock: threading.RLock,
         registry: TurnRegistry | None = None,
         settings_lock: threading.RLock | None = None,
+        *,
+        wait_timeout: float | None = None,
+        shutdown_timeout: float | None = None,
     ) -> None:
+        self.wait_timeout = float(type(self).wait_timeout if wait_timeout is None else wait_timeout)
+        self.shutdown_timeout = float(
+            type(self).shutdown_timeout if shutdown_timeout is None else shutdown_timeout
+        )
         self.conversation = conversation
         self._lock = lock
         self.registry = registry if registry is not None else TurnRegistry()
@@ -364,6 +378,8 @@ class ConversationScheduler:
         message: str,
         session_id: str | None,
         attachments: AttachmentBatch | None,
+        *,
+        timeout: float | None = None,
     ) -> ConversationTurn:
         text = self._chat_text(message, has_attachments=bool(attachments and attachments.files))
         if not session_id:
@@ -407,9 +423,18 @@ class ConversationScheduler:
             self.conversation.pause_after_undo(True)
             if active:
                 self.conversation.request_cancel()
+        wait_limit = self.wait_timeout if timeout is None else float(timeout)
         try:
-            if active:
-                active.finished.wait()
+            if active and not active.finished.wait(wait_limit):
+                error = TimeoutError(
+                    f"Timed out after {wait_limit:.2f}s waiting for the active turn to stop before edit."
+                )
+                record_event("web.edit_admission_failed", error)
+                self.conversation.resume_after_undo()
+                raise ConversationError(
+                    ErrorCode.EDIT_NOT_SENT,
+                    ErrorMessage.EDIT_TIMED_OUT_WAITING_FOR_THE_CURRENT_REPLY_TO_STOP,
+                )
             turn = ConversationTurn(session_id, text, attachments, edit=edit)
             try:
                 with self._lock:
@@ -613,7 +638,31 @@ class ConversationScheduler:
             self._start_next()
             return self.queue_state()
 
-    def promote_queued(self, turn_id: int) -> str:
+    def _wait_for_insertion(self, request, timeout: float | None) -> None:
+        wait_limit = self.wait_timeout if timeout is None else float(timeout)
+        if request.finished.wait(wait_limit):
+            return
+        if self.conversation.withdraw_insertion(request):
+            error = TimeoutError(
+                f"Timed out after {wait_limit:.2f}s waiting for the reply to accept an inserted message."
+            )
+            record_event("web.turn_failed", error)
+            raise ConversationError(
+                ErrorCode.INSERTION_UNAVAILABLE,
+                ErrorMessage.TIMED_OUT_WAITING_FOR_THE_REPLY_TO_ACCEPT_THE_MESSAGE,
+            )
+        if request.finished.is_set():
+            return
+        error = TimeoutError(
+            f"Timed out after {wait_limit:.2f}s waiting for the reply to accept an inserted message."
+        )
+        record_event("web.turn_failed", error)
+        raise ConversationError(
+            ErrorCode.INSERTION_UNAVAILABLE,
+            ErrorMessage.TIMED_OUT_WAITING_FOR_THE_REPLY_TO_ACCEPT_THE_MESSAGE,
+        )
+
+    def promote_queued(self, turn_id: int, *, timeout: float | None = None) -> str:
         """运行中将排队消息安全边界插队；空闲/暂停时直接手动发送该条排队消息。"""
         with self._lock:
             self._require_open()
@@ -648,7 +697,7 @@ class ConversationScheduler:
                 ErrorMessage.CANNOT_INSERT_NOW_ENTER_QUEUES_THE_MESSAGE,
             )
         try:
-            request.finished.wait()
+            self._wait_for_insertion(request, timeout)
             if request.requeued:
                 return "queued"
             if not request.applied:
@@ -675,7 +724,9 @@ class ConversationScheduler:
         events.finish("cancelled")
         self._close_turn(turn, events)
 
-    def insert(self, turn_id: int, session_id: str | None, message: str) -> str:
+    def insert(
+        self, turn_id: int, session_id: str | None, message: str, *, timeout: float | None = None
+    ) -> str:
         with self._lock:
             self._require_open()
             if self.conversation.active_turn_id != turn_id:
@@ -689,7 +740,7 @@ class ConversationScheduler:
                 ErrorCode.INSERTION_UNAVAILABLE,
                 ErrorMessage.CANNOT_INSERT_NOW_ENTER_QUEUES_THE_MESSAGE,
             )
-        request.finished.wait()
+        self._wait_for_insertion(request, timeout)
         if request.requeued:
             return "queued"
         if not request.applied:
@@ -704,7 +755,12 @@ class ConversationScheduler:
                 self.conversation.active_turn_id == turn_id and self.conversation.request_cancel()
             )
 
-    def shutdown(self) -> bool:
+    def cancel_active(self) -> None:
+        with self._lock:
+            if self.conversation.active_turn is not None:
+                self.conversation.request_cancel()
+
+    def shutdown(self, *, timeout: float | None = None) -> bool:
         with self._lock:
             if self._closed:
                 return False
@@ -715,5 +771,11 @@ class ConversationScheduler:
             if active:
                 self.conversation.request_cancel()
         if active:
-            active.finished.wait()
+            wait_limit = self.shutdown_timeout if timeout is None else float(timeout)
+            if not active.finished.wait(wait_limit):
+                logging.getLogger(__name__).warning(
+                    "Timed out after %.1fs waiting for active turn %s to stop during shutdown",
+                    wait_limit,
+                    active.turn_id,
+                )
         return True
