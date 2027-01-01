@@ -688,3 +688,305 @@ async def test_gateway_without_controller_forwards_remote_settings_unchanged():
         assert response.json() == persisted
     assert [call["method"] for call in fake_client.calls] == ["GET"]
     assert gateway.state.activity.in_flight == 0
+
+
+class _FakeStreamUpstream:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.status_code = 200
+        self.headers = httpx.Headers({"content-type": "text/event-stream"})
+        self.closed = 0
+        self.fail = fail
+
+    async def aiter_raw(self):
+        yield b'data: {"seq":1}\n\n'
+        if self.fail:
+            raise RuntimeError("upstream stream failed")
+        yield b'data: {"seq":2}\n\n'
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+class _StreamAsyncClient:
+    def __init__(self, response: _FakeStreamUpstream) -> None:
+        self.response = response
+
+    def build_request(self, method, url, headers=None, content=None) -> dict:
+        return {"method": method, "url": str(url), "headers": headers or {}, "content": content}
+
+    async def send(self, request: dict, stream: bool = False) -> _FakeStreamUpstream:
+        return self.response
+
+
+async def test_gateway_stream_releases_upstream_and_activity_once():
+    gateway = gateway_module.create_gateway("http://backend.local", host="127.0.0.1")
+    upstream = _FakeStreamUpstream()
+    gateway.state.client = _StreamAsyncClient(upstream)
+    activity = gateway.state.activity
+    leaves: list[bool] = []
+    original_leave = activity.leave
+
+    def spy_leave(*, is_stream: bool = False) -> None:
+        leaves.append(is_stream)
+        original_leave(is_stream=is_stream)
+
+    activity.leave = spy_leave  # type: ignore[method-assign]
+    transport = httpx.ASGITransport(app=gateway)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        response = await client.get("/api/chat/turns/1")
+    assert response.status_code == 200
+    assert b'"seq":2' in response.content
+    assert upstream.closed == 1
+    assert leaves == [True]
+    assert activity.in_flight == 0 and activity.active_streams == 0
+
+
+async def test_gateway_stream_error_still_releases_upstream_and_activity():
+    gateway = gateway_module.create_gateway("http://backend.local", host="127.0.0.1")
+    upstream = _FakeStreamUpstream(fail=True)
+    gateway.state.client = _StreamAsyncClient(upstream)
+    activity = gateway.state.activity
+    leaves: list[bool] = []
+    original_leave = activity.leave
+
+    def spy_leave(*, is_stream: bool = False) -> None:
+        leaves.append(is_stream)
+        original_leave(is_stream=is_stream)
+
+    activity.leave = spy_leave  # type: ignore[method-assign]
+    transport = httpx.ASGITransport(app=gateway, raise_app_exceptions=True)
+    with pytest.raises(RuntimeError, match="upstream stream failed"):
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            await client.get("/api/chat/turns/1")
+    assert upstream.closed == 1
+    assert leaves == [True]
+    assert activity.in_flight == 0 and activity.active_streams == 0
+
+
+async def test_server_switch_drain_timeout_returns_controlled_reason(monkeypatch, tmp_path):
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    server, commands = _make_server(monkeypatch, tmp_path, share_config, activity=activity)
+    server._spawn()
+    old_agent = server.agent
+    new_agent = _FakeProcess(lines=['{"msg":"started tunnel"}\n'])
+
+    def fake_popen(command: list[str], *args, **kwargs):
+        commands.append(list(command))
+        return new_agent
+
+    monkeypatch.setattr(share.subprocess, "Popen", fake_popen)
+    activity.enter("GET", "api/chat/stream")
+    activity.mark_stream()
+    try:
+        ok, error = await server.switch_route("jp", drain_timeout=0.05)
+    finally:
+        activity.leave(is_stream=True)
+    assert ok is False
+    assert error == ngrok_route.DRAIN_TIMEOUT_DETAIL
+    assert server.agent is old_agent
+    assert old_agent.terminated is False
+    assert new_agent.terminated is True
+    await server._stop_agent()
+
+
+async def test_controller_drain_timeout_keeps_pending_without_penalty():
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        return False, ngrok_route.DRAIN_TIMEOUT_DETAIL
+
+    share_config = WebShareConfig("demo.example", "123", False, "ap")
+    activity = GatewayActivity()
+    controller = NgrokRouteController(share_config, activity, fake_switch)
+    controller.current_key = "ap"
+    controller.current_url = NGROK_ROUTE_URLS["ap"]
+    assert await controller._switch_to("jp") is False
+    assert controller.penalties == {}
+    assert controller.pending_target_key == "jp"
+    assert controller.state == "pending_idle"
+    assert controller.current_key == "ap"
+    assert controller.last_error == ngrok_route.DRAIN_TIMEOUT_DETAIL
+
+    async def tuple_switch(key: str) -> tuple[bool, str, str]:
+        return False, "busy", ngrok_route.DRAIN_TIMEOUT_REASON
+
+    controller.switch_fn = tuple_switch
+    assert await controller._switch_to("au") is False
+    assert controller.penalties == {}
+    assert controller.pending_target_key == "au"
+    assert controller.state == "pending_idle"
+
+
+async def test_controller_retries_pending_route_when_idle_without_auto_route(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        calls.append(key)
+        if len(calls) == 1:
+            return False, ngrok_route.DRAIN_TIMEOUT_DETAIL
+        return True, ""
+
+    share_config = WebShareConfig("demo.example", "123", False, "ap")
+    activity = GatewayActivity()
+    controller = NgrokRouteController(share_config, activity, fake_switch)
+    controller.current_key = "ap"
+    controller.current_url = NGROK_ROUTE_URLS["ap"]
+    assert await controller._switch_to("jp") is False
+    assert controller.pending_target_key == "jp"
+    assert controller.state == "pending_idle"
+    activity.last_interactive_at = time.monotonic() - 200.0
+    monkeypatch.setattr(ngrok_route, "PENDING_POLL_INTERVAL", 0.01)
+    stop = asyncio.Event()
+    loop_task = asyncio.create_task(controller.run_loop(stop))
+    try:
+        for _ in range(100):
+            if len(calls) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        assert calls == ["jp", "jp"]
+        assert controller.current_key == "jp"
+        assert controller.pending_target_key == ""
+    finally:
+        stop.set()
+        controller._wakeup.set()
+        await asyncio.gather(loop_task, return_exceptions=True)
+
+
+async def test_cancelled_pooled_switch_terminates_unactivated_agent(monkeypatch, tmp_path):
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    server, commands = _make_server(monkeypatch, tmp_path, share_config, activity=activity)
+    server._spawn()
+    old_agent = server.agent
+    new_agent = _FakeProcess(lines=['{"msg":"started tunnel"}\n'])
+
+    def fake_popen(command: list[str], *args, **kwargs):
+        commands.append(list(command))
+        return new_agent
+
+    monkeypatch.setattr(share.subprocess, "Popen", fake_popen)
+
+    async def slow_wait(proc, signal, timeout):
+        await asyncio.sleep(30)
+        return "started", ""
+
+    monkeypatch.setattr(server, "_wait_for_started", slow_wait)
+    task = asyncio.create_task(server.switch_route("jp"))
+    try:
+        for _ in range(100):
+            if len(commands) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert new_agent.terminated is True
+        assert old_agent.terminated is False
+        assert server.agent is old_agent
+        assert server.route_key == "ap"
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await server._stop_agent()
+
+
+async def test_cancelled_fallback_switch_cleans_new_agent_and_recovers(monkeypatch, tmp_path):
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    server, commands = _make_server(monkeypatch, tmp_path, share_config, activity=activity)
+    server._spawn()
+    server.pooling_supported = False
+    old_agent = server.agent
+    new_agent = _FakeProcess()
+    replacement = _FakeProcess()
+    scheduled = [new_agent, replacement]
+
+    def fake_popen(command: list[str], *args, **kwargs):
+        commands.append(list(command))
+        return scheduled.pop(0)
+
+    monkeypatch.setattr(share.subprocess, "Popen", fake_popen)
+
+    async def slow_wait(proc, signal, timeout):
+        await asyncio.sleep(30)
+        return "started", ""
+
+    monkeypatch.setattr(server, "_wait_for_started", slow_wait)
+    task = asyncio.create_task(server.switch_route("jp"))
+    try:
+        for _ in range(100):
+            if len(commands) >= 2 and server.agent is None:
+                break
+            await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert old_agent.terminated is True
+        assert new_agent.terminated is True
+        assert server.agent is None
+        assert server._switching is False
+        assert server._needs_restart is True
+        controller = NgrokRouteController(share_config, activity, server.switch_route)
+        assert controller.snapshot()["share_active"] is False
+        delays: list[float] = []
+
+        async def record_backoff(self, delay: float) -> bool:
+            delays.append(delay)
+            return False
+
+        monkeypatch.setattr(share._SharedServer, "_wait_backoff", record_backoff)
+        assert await server.on_tick(0) is False
+        assert delays == [share._BACKOFF_BASE]
+        assert server.agent is replacement
+        assert server._needs_restart is False
+        assert controller.snapshot()["share_active"] is True
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await server._stop_agent()
+
+
+async def test_failed_fallback_and_rollback_remains_recoverable(monkeypatch, tmp_path):
+    share_config = WebShareConfig("demo.example", "123", True, "ap")
+    activity = GatewayActivity()
+    server, commands = _make_server(monkeypatch, tmp_path, share_config, activity=activity)
+    server._spawn()
+    server.pooling_supported = False
+    old_agent = server.agent
+    new_agent = _FakeProcess(lines=['{"lvl":"error","msg":"failed"}\n'], returncode=1)
+    replacement = _FakeProcess()
+    attempts: list[str] = []
+
+    def fake_popen(command: list[str], *args, **kwargs):
+        commands.append(list(command))
+        attempts.append("spawn")
+        if len(attempts) == 1:
+            return new_agent
+        if len(attempts) == 2:
+            raise OSError("rollback unavailable")
+        return replacement
+
+    monkeypatch.setattr(share.subprocess, "Popen", fake_popen)
+    ok, error = await server.switch_route("jp")
+    assert ok is False
+    assert error
+    assert old_agent.terminated is True
+    assert server.agent is None
+    assert server._needs_restart is True
+    assert server._switching is False
+    assert server.route_key == "ap"
+    controller = NgrokRouteController(share_config, activity, server.switch_route)
+    assert controller.snapshot()["share_active"] is False
+
+    async def no_backoff(self, delay: float) -> bool:
+        return False
+
+    monkeypatch.setattr(share._SharedServer, "_wait_backoff", no_backoff)
+    try:
+        assert await server.on_tick(0) is False
+        assert server.agent is replacement
+        assert server._needs_restart is False
+        assert controller.snapshot()["share_active"] is True
+    finally:
+        await server._stop_agent()

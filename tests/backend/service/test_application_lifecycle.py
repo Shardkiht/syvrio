@@ -226,3 +226,44 @@ def test_run_turn_without_active_turn_does_not_fabricate_id(tmp_path):
     assert result.turn_id is None
     assert conv.ask_active is False
     assert conv.active_turn_id is None
+
+
+def test_resident_shutdown_bounds_warmup_join_and_releases_locks():
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from syvrio.backend.composition.assembly import ResidentChannel
+
+    owner = object.__new__(ResidentChannel)
+    owner._parent = None
+    owner.directory = SimpleNamespace(close=lambda: [])
+    owner.scheduling = SimpleNamespace(shutdown=lambda: True, command_lock=nullcontext())
+    owner._runtime = SimpleNamespace(close=lambda distill=False: None)
+    owner._started = True
+    owner._backup_scheduler = SimpleNamespace(stop=lambda: None)
+    stopped = []
+    owner._background = SimpleNamespace(stop=lambda *, timeout: stopped.append(timeout))
+
+    class Warmup:
+        timeout = None
+
+        def is_alive(self):
+            return True
+
+        def join(self, timeout=None):
+            self.timeout = timeout
+
+    warmup = Warmup()
+    owner._search_warmup = warmup
+    owner.warmup_join_timeout = 0.01
+    closed = []
+    owner._wal_connection = SimpleNamespace(close=lambda: closed.append(True))
+    released = []
+    owner._client_lock = SimpleNamespace(release=lambda: released.append(True))
+
+    owner.shutdown()
+
+    assert warmup.timeout == 0.01
+    assert closed == [True] and released == [True]
+    assert stopped == [owner.background_stop_timeout]
+    assert owner._started is False

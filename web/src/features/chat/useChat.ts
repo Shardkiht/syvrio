@@ -196,6 +196,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const [failedEdits, setFailedEdits] = useState(loadEdits);
   const failedEditsRef = useRef(failedEdits);
   const offlineRecoverySession = useRef<string | null>(null);
+  const startupSessionRef = useRef<string | null>(null);
+  const healthInFlight = useRef<Promise<void> | null>(null);
   const showFailedEdit = useCallback((edit: FailedEdit) => {
     failedEditsRef.current = { ...failedEditsRef.current, [edit.sessionId]: edit };
     setFailedEdits(failedEditsRef.current);
@@ -291,15 +293,23 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     setSessions(rows => rows.map(row => row.id === id ? { ...row, title, title_pending: false } : row));
   }, []);
 
-  const refreshHealth = useCallback(async () => {
-    try {
-      const next = await api.health();
-      setHealth(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-      setOnline(true);
-      update((prev) => (prev.error === 'Could not reach the backend.' ? { ...prev, error: null } : prev));
-    } catch {
-      // 探测失败时保留上次的标签，输入框仍可用。
-    }
+  const refreshHealth = useCallback(() => {
+    if (healthInFlight.current) return healthInFlight.current;
+    const task = (async () => {
+      try {
+        const next = await api.health();
+        setHealth(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+        setOnline(true);
+        update((prev) => (prev.error === 'Could not reach the backend.' ? { ...prev, error: null } : prev));
+      } catch {
+        // 探测失败时保留上次的标签，输入框仍可用。
+      }
+    })();
+    healthInFlight.current = task;
+    void task.finally(() => {
+      if (healthInFlight.current === task) healthInFlight.current = null;
+    });
+    return task;
   }, [setOnline, update]);
 
   const [usageRevision, setUsageRevision] = useState(0);
@@ -1168,33 +1178,41 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     }
   }, [chat.busy, updatePendingInserts]);
 
-  // 停止请求的在途状态：受理后按钮禁用，直到回合结束或请求失败。
+  // 停止请求的在途状态绑定到目标回合：受理后按钮禁用，回合结束、请求失败或活跃回合切换后恢复。
   const [stopping, setStopping] = useState(false);
-  const stoppingRef = useRef(false);
+  const stoppingTurn = useRef<{ sessionId: string | null; turnId: number } | null>(null);
   const stop = useCallback(async () => {
-    if (navigation.current || checkingSelection || stoppingRef.current) return;
+    if (navigation.current || checkingSelection || stoppingTurn.current) return;
     const version = navigationVersion.current;
     const turnId = stream.current?.turnId ?? chatRef.current.turnId;
     if (turnId == null) return;
-    stoppingRef.current = true;
+    const target = { sessionId: chatRef.current.sessionId, turnId };
+    stoppingTurn.current = target;
     setStopping(true);
     try {
       await api.cancelTurn(turnId);
     } catch {
-      // 请求失败时立即恢复停止按钮，用户可以直接重试。
-      stoppingRef.current = false;
-      setStopping(false);
+      // 请求失败时立即恢复停止按钮，用户可以直接重试；若已切换到新目标则不覆盖新状态。
+      if (stoppingTurn.current === target) {
+        stoppingTurn.current = null;
+        setStopping(false);
+      }
       if (version === navigationVersion.current) update((prev) => ({ ...prev, error: '停止请求失败，回复仍可能在生成' }));
     }
   }, [checkingSelection, navigation, stream, update]);
 
-  // 取消请求受理成功后保持 Stopping 态，直到该回合结束（busy 清除）。
+  // 取消请求受理成功后保持 Stopping 态，直到该回合结束或当前会话/回合切换到别的回合。
   useEffect(() => {
-    if (!chat.busy && stoppingRef.current) {
-      stoppingRef.current = false;
+    const target = stoppingTurn.current;
+    if (!target) return;
+    const activeTurnId = chat.turnId ?? stream.current?.turnId ?? null;
+    const switched = chat.sessionId !== target.sessionId
+      || (activeTurnId != null && activeTurnId !== target.turnId);
+    if (!chat.busy || switched) {
+      stoppingTurn.current = null;
       setStopping(false);
     }
-  }, [chat.busy]);
+  }, [chat.busy, chat.sessionId, chat.turnId, stream]);
 
   const newSession = useCallback(() => navigate(null), [navigate]);
   const selectSession = useCallback((sessionId: string) => {
@@ -1341,7 +1359,10 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
           offlineRecoverySession.current = saved;
           update(prev => ({ ...prev, sessionId: saved }));
         }
-        if (saved) await navigate(saved);
+        if (saved) {
+          startupSessionRef.current = saved;
+          if (await navigate(saved)) startupSessionRef.current = null;
+        }
         if (!alive) return;
         const [info, listing] = await Promise.all([api.health(), api.listSessions()]);
         if (!alive) return;
@@ -1376,9 +1397,14 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         if (alive) {
           setOnline(false);
           errorRetry.current = () => {
-            void refreshSessions();
-            void refreshHealth();
-            void loadCatalog();
+            void (async () => {
+              await refreshSessionsRef.current();
+              void refreshHealth();
+              void loadCatalog();
+              const target = startupSessionRef.current;
+              if (!alive || !onlineRef.current || !target || chatRef.current.sessionId !== null) return;
+              if (await navigate(target)) startupSessionRef.current = null;
+            })();
           };
           update((prev) => ({ ...prev, error: 'Could not reach the backend.' }));
         }

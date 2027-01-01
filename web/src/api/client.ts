@@ -77,18 +77,53 @@ export function newRequestId() {
 }
 const viewId = newRequestId();
 
-async function fetchChecked(path: string, init?: RequestInit): Promise<Response> {
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+export const LONG_REQUEST_TIMEOUT_MS = 120_000;
+
+export async function fetchChecked(
+  path: string,
+  init?: RequestInit,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  headers.set('X-Syvrio-View', viewId);
+  const external = init?.signal;
+  const controller = timeoutMs > 0 ? new AbortController() : null;
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abortHandler: (() => void) | undefined;
+  if (controller) {
+    if (external?.aborted) controller.abort();
+    else if (external) {
+      abortHandler = () => controller.abort();
+      external.addEventListener('abort', abortHandler, { once: true });
+    }
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
   try {
-    const headers = new Headers(init?.headers);
-    headers.set('X-Syvrio-View', viewId);
-    return await fetch(path, { ...init, headers });
+    return await fetch(path, {
+      ...init,
+      headers,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
   } catch (error) {
+    if (timedOut) throw new NetworkError(`Request timed out after ${timeoutMs} ms.`);
     throw new NetworkError(error instanceof Error ? error.message : 'Network unavailable');
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (external && abortHandler) external.removeEventListener('abort', abortHandler);
   }
 }
 
-async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetchChecked(path, init);
+async function jsonRequest<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const response = await fetchChecked(path, init, timeoutMs);
   if (!response.ok) throw await readError(response);
   return (await response.json()) as T;
 }
@@ -120,7 +155,7 @@ export function parseContentDispositionFilename(header: string | null, fallback:
 }
 
 async function downloadMarkdown(path: string, fallbackFilename: string): Promise<string> {
-  const response = await fetchChecked(path, { cache: 'no-store' });
+  const response = await fetchChecked(path, { cache: 'no-store' }, LONG_REQUEST_TIMEOUT_MS);
   if (!response.ok) throw await readError(response);
   const filename = parseContentDispositionFilename(
     response.headers?.get('Content-Disposition') ?? null,
@@ -319,10 +354,10 @@ export const api = {
   health: () => jsonRequest<HealthResponse>('/api/health'),
   checkUpdate: (signal?: AbortSignal) => jsonRequest<UpdateCheck>('/api/update', { cache: 'no-store', signal }),
   updateStatus: (signal: AbortSignal) =>
-    jsonRequest<UpdateStatus>('/api/update/status', { cache: 'no-store', signal }),
+    jsonRequest<UpdateStatus>('/api/update/status', { cache: 'no-store', signal }, LONG_REQUEST_TIMEOUT_MS),
   installUpdate: (version: string) => jsonRequest<UpdateStatus>('/api/update', {
     method: 'POST', headers: jsonHeaders, body: JSON.stringify({ version, confirmed: true }),
-  }),
+  }, LONG_REQUEST_TIMEOUT_MS),
 
   contextUsage: (sessionId: string | null, signal: AbortSignal) =>
     jsonRequest<ContextUsage>(
@@ -368,7 +403,7 @@ export const api = {
     if (knownVersion) params.set('known_version', knownVersion);
     return jsonRequest<SwitchSessionResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/switch?${params}`, {
       method: 'POST', headers: jsonHeaders,
-    });
+    }, LONG_REQUEST_TIMEOUT_MS);
   },
 
   deletionPreview: (sessionId: string) =>
@@ -393,7 +428,7 @@ export const api = {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({ turn_id: turnId, session_id: sessionId, message }),
-    });
+    }, LONG_REQUEST_TIMEOUT_MS);
     if (!response.ok) throw await readError(response);
     return response.status === 202 ? 'queued' : 'inserted';
   },
@@ -454,11 +489,11 @@ export const api = {
   updateRemoteSettings: (body: { auto_route?: boolean; preferred_route?: NgrokRouteKey }) =>
     jsonRequest<RemoteSettingsResponse>('/api/settings/remote', {
       method: 'PUT', headers: jsonHeaders, body: JSON.stringify(body),
-    }),
+    }, LONG_REQUEST_TIMEOUT_MS),
   probeRemoteRoutes: (switchRoute = false) =>
     jsonRequest<RemoteSettingsResponse>('/api/settings/remote/probe', {
       method: 'POST', headers: jsonHeaders, body: JSON.stringify({ switch: switchRoute }),
-    }),
+    }, LONG_REQUEST_TIMEOUT_MS),
 
   commands: () => jsonRequest<CommandCatalogResponse>('/api/commands'),
 
@@ -467,7 +502,7 @@ export const api = {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(body),
-    }),
+    }, LONG_REQUEST_TIMEOUT_MS),
 };
 
 export interface MergedTurnReceipt {
@@ -518,7 +553,7 @@ export async function submitChat(body: ChatRequest, files: readonly File[] = [],
   const response = await fetchChecked(path + '?' + query, {
     method: 'POST', headers: { ...(form ? {} : jsonHeaders), ...(editId ? { 'X-Syvrio-Edit': editId } : {}) },
     body: form ?? JSON.stringify(body),
-  });
+  }, form || replace || editId ? LONG_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS);
   if (!response.ok) throw await readError(response);
   try {
     return await response.json();
@@ -553,7 +588,10 @@ export async function submitChatBatch(
     headers = jsonHeaders;
     body = JSON.stringify(payload);
   }
-  const response = await fetchChecked('/api/chat/batch', { method: 'POST', headers, body });
+  const response = await fetchChecked(
+    '/api/chat/batch', { method: 'POST', headers, body },
+    hasFiles ? LONG_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS,
+  );
   if (!response.ok) throw await readError(response);
   try {
     return await response.json();
@@ -571,7 +609,9 @@ export async function updateQueuedTurn(id: number, message: string): Promise<Tur
   });
 }
 export async function promoteQueuedTurn(id: number): Promise<'inserted' | 'queued'> {
-  const response = await fetchChecked(`/api/chat/queue/${id}/insert`, { method: 'POST' });
+  const response = await fetchChecked(
+    `/api/chat/queue/${id}/insert`, { method: 'POST' }, LONG_REQUEST_TIMEOUT_MS,
+  );
   if (!response.ok) throw await readError(response);
   return response.status === 202 ? 'queued' : 'inserted';
 }
@@ -583,18 +623,44 @@ export async function removeQueuedTurn(id: number) {
   if (!response.ok) throw await readError(response);
 }
 
-export async function replayTurn(turn: number, after: number, onEvent: (event: StreamEvent) => void, signal?: AbortSignal) {
-  return consumeStream(await fetchChecked(`/api/chat/turns/${turn}?after=${after}`, { signal }), onEvent);
+/** 服务端每 15s 发送一次保活帧，超过该时长没有收到任何字节即判定连接失联。 */
+export const STREAM_IDLE_TIMEOUT_MS = 45_000;
+
+export async function replayTurn(
+  turn: number,
+  after: number,
+  onEvent: (event: StreamEvent) => void,
+  signal?: AbortSignal,
+  idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
+) {
+  // SSE 由 consumeStream 的空闲读超时负责，普通请求超时不得提前取消流。
+  const response = await fetchChecked(
+    `/api/chat/turns/${turn}?after=${after}`, { signal }, 0,
+  );
+  return consumeStream(response, onEvent, idleTimeoutMs, signal);
 }
 
 /** 按空行解析 SSE 帧，增量解码跨分块的 UTF-8 字符。 */
-async function consumeStream(response: Response, onEvent: (event: StreamEvent) => void) {
+async function consumeStream(
+  response: Response,
+  onEvent: (event: StreamEvent) => void,
+  idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
+  signal?: AbortSignal,
+) {
   if (!response.ok) throw await readError(response);
   if (!response.body) throw new Error('Streaming is unavailable in this browser.');
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let abortHandler: (() => void) | undefined;
+  const clearIdleTimer = () => {
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
+  };
   const consume = (frame: string) => {
     const data = frame
       .split('\n')
@@ -608,9 +674,41 @@ async function consumeStream(response: Response, onEvent: (event: StreamEvent) =
       // 忽略损坏的事件帧，终止事件仍正常关闭回合。
     }
   };
+  const readChunk = () => new Promise<Awaited<ReturnType<typeof reader.read>>>((resolve, reject) => {
+    let settled = false;
+    const settle = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearIdleTimer();
+      if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
+      abortHandler = undefined;
+      fn();
+    };
+    const cancelAndReject = (error: Error) => {
+      settle(() => {
+        void reader.cancel().catch(() => {}).finally(() => reject(error));
+      });
+    };
+    if (signal?.aborted) {
+      cancelAndReject(new DOMException('The stream was aborted.', 'AbortError'));
+      return;
+    }
+    abortHandler = () => {
+      cancelAndReject(new DOMException('The stream was aborted.', 'AbortError'));
+    };
+    signal?.addEventListener('abort', abortHandler, { once: true });
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined;
+      cancelAndReject(new Error('Stream timed out while waiting for data.'));
+    }, idleTimeoutMs);
+    reader.read().then(
+      (result) => settle(() => resolve(result)),
+      (error) => settle(() => reject(error)),
+    );
+  });
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readChunk();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let boundary = buffer.indexOf('\n\n');
@@ -623,6 +721,9 @@ async function consumeStream(response: Response, onEvent: (event: StreamEvent) =
     buffer += decoder.decode();
     if (buffer.trim()) consume(buffer);
   } finally {
+    clearIdleTimer();
+    if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
+    abortHandler = undefined;
     reader.releaseLock();
   }
 }

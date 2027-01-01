@@ -46,6 +46,16 @@ class TurnInsertion:
         with self._lock:
             return self._pending[0] if self._pending else None
 
+    def withdraw(self, request: InsertionRequest) -> bool:
+        with self._lock:
+            try:
+                self._pending.remove(request)
+            except ValueError:
+                return False
+        request.applied = False
+        request.finished.set()
+        return True
+
     def settle(self, *, applied: bool = False) -> None:
         with self._lock:
             items = list(self._pending)

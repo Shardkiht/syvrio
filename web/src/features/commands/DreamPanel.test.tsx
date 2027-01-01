@@ -109,3 +109,60 @@ it('shows phase progress and polls status automatically while running', async ()
     vi.useRealTimers();
   }
 });
+
+
+it('resumes status polling when a waiting retry reaches its retryAt', async () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const retryAt = Math.ceil((now + 5000) / 1000);
+    const pick = vi.fn().mockResolvedValue(undefined);
+    render(
+      <DreamPanel
+        panel={{ ...idle, state: 'queued', errorKind: 'TimeoutError', failures: 1, retryAt }}
+        onPick={pick}
+        onClose={vi.fn()}
+      />,
+    );
+    await act(async () => { vi.advanceTimersByTime(4000); });
+    expect(pick).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(2100); });
+    expect(pick).toHaveBeenCalledWith('/dream status');
+    pick.mockClear();
+    await act(async () => { vi.advanceTimersByTime(3100); });
+    expect(pick).toHaveBeenCalledWith('/dream status');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+
+it('still resumes polling after retryAt when a manual refresh is submitting', async () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const retryAt = Math.ceil((now + 5000) / 1000);
+    let accept!: () => void;
+    const pending = new Promise<void>(resolve => { accept = resolve; });
+    const pick = vi.fn(() => pending);
+    render(
+      <DreamPanel
+        panel={{ ...idle, state: 'queued', errorKind: 'TimeoutError', failures: 1, retryAt }}
+        onPick={pick}
+        onClose={vi.fn()}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Dream status' }));
+    });
+    expect(pick).toHaveBeenCalledTimes(1);
+    await act(async () => { vi.advanceTimersByTimeAsync(6000); });
+    expect(pick).toHaveBeenCalledTimes(1);
+    await act(async () => { accept(); await pending; });
+    await act(async () => { vi.advanceTimersByTimeAsync(3100); });
+    expect(pick.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(pick).toHaveBeenLastCalledWith('/dream status');
+  } finally {
+    vi.useRealTimers();
+  }
+});

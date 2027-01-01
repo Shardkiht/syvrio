@@ -48,6 +48,14 @@ def forget_new_memory(db: sqlite3.Connection, memory_id: str) -> None:
     db.execute("DELETE FROM memory_versions WHERE memory_id=?", (memory_id,))
 
 
+def forget_new_inference(db: sqlite3.Connection, inference_id: str) -> None:
+    """撤回本回合新建的推断时清理版本并推进证据提交号，避免历史快照复活。"""
+    group_changes(db)
+    db.execute("DELETE FROM inference_versions WHERE inference_id=?", (inference_id,))
+    if db.execute("DELETE FROM inferences WHERE id=?", (inference_id,)).rowcount:
+        db.execute("UPDATE revisions SET version=reserved WHERE domain='evidence'")
+
+
 def prune_unreferenced_drafts(db: sqlite3.Connection, memory_id: str) -> None:
     """同会话原地修订后清理未被推断引用、也不属于未完成后台固定读视图的草稿快照。"""
     latest = db.execute(

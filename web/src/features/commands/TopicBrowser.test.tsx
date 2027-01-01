@@ -422,4 +422,34 @@ describe('TopicBrowser', () => {
     // 弃用后按需刷新该主题数据与条数。
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   });
+
+  it('drops a stale load-more page when the topic reloads after a deprecation', async () => {
+    const stalePage = deferred<MemoryPage>();
+    const firstEntry = reading.entries[0];
+    const freshEntry = { ...reading.entries[1], id: 'mem-fresh', text: 'Fresh after deprecate' };
+    const staleEntry = { ...reading.entries[0], id: 'mem-stale', text: 'Stale load more page' };
+    const read = vi.spyOn(api, 'memories').mockReset()
+      .mockResolvedValueOnce({ entries: [firstEntry], next: 'cursor' })
+      .mockReturnValueOnce(stalePage.promise)
+      .mockResolvedValue({ entries: [freshEntry], next: null });
+    vi.spyOn(api, 'memoryDetail').mockReset().mockResolvedValue({
+      id: firstEntry.id, topic: 'library/reading', topic_title: 'Reading notes',
+      text: firstEntry.text, revision: 1, status: 'active',
+      timestamp: '2026-01-05T10:00:00+00:00', context: null, supersedes: null,
+      source: null, versions: [], chain: [],
+    });
+    vi.spyOn(api, 'deprecateMemory').mockReset()
+      .mockResolvedValue({ id: firstEntry.id, revision: 2, status: 'deprecated' });
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} initialTopic="library/reading"
+      readTopics={vi.fn().mockResolvedValue(topics)} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Load more/ }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Details' })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Deprecate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm deprecate' }));
+    expect(await screen.findByText('Fresh after deprecate')).toBeTruthy();
+    await act(async () => { stalePage.resolve({ entries: [staleEntry], next: null }); });
+    expect(screen.queryByText('Stale load more page')).toBeNull();
+    expect(screen.getByText('Fresh after deprecate')).toBeTruthy();
+  });
 });

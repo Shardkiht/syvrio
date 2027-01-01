@@ -47,7 +47,15 @@ def serve_resident(
             port = sock.getsockname()[1]
             app = app_factory(owner, resident_token=token)
             server = uvicorn.Server(uvicorn.Config(app, host=LOOPBACK, port=port, access_log=False))
-            app.state.stop_resident = lambda: setattr(server, "should_exit", True)
+
+            def stop_resident() -> None:
+                # 尽快触发取消，缩短退出时仍持有 Vault 租约、等待活跃回合停止的时间。
+                cancel_active = getattr(getattr(owner, "scheduling", None), "cancel_active", None)
+                if callable(cancel_active):
+                    cancel_active()
+                server.should_exit = True
+
+            app.state.stop_resident = stop_resident
             descriptor = publish(paths, port, token)
             try:
                 server.run(sockets=[sock])

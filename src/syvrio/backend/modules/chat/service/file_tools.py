@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from threading import Event
 from typing import Callable
 
 from syvrio.backend.infra.base.errors import ErrorMessage
@@ -9,6 +10,7 @@ from syvrio.backend.modules.memory import Candidate, MemoryService, split_chunks
 from syvrio.backend.modules.sessions import Session
 
 from ....infra.config import LLMConfig
+from ....infra.llm import GenerationCancelled
 from ....infra.persistence.document_cache import (
     cached_document_text,
     document_suffix,
@@ -68,8 +70,14 @@ def file_handlers(
     def outcome(payload: dict, label: str) -> dict:
         return {**payload, "display": label}
 
-    def read_file(arguments: dict) -> dict:
+    def check_cancel(cancel: Event | None) -> None:
+        if cancel is not None and cancel.is_set():
+            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+
+    def read_file(arguments: dict, *, cancel: Event | None = None) -> dict:
+        check_cancel(cancel)
         name, text = content(arguments)
+        check_cancel(cancel)
         offset = int(arguments.get("offset", 0))
         if not 0 <= offset <= len(text):
             raise ValueError(ErrorMessage.OFFSET_IS_OUTSIDE_THE_TEXT_RANGE)
@@ -85,8 +93,10 @@ def file_handlers(
         }
         return outcome(payload, f"已读取文件 {Path(name).name}，字符 {offset}–{end}")
 
-    def import_file(arguments: dict) -> dict:
+    def import_file(arguments: dict, *, cancel: Event | None = None) -> dict:
+        check_cancel(cancel)
         name, text = content(arguments)
+        check_cancel(cancel)
         chunks = split_chunks(text)
         index = int(arguments.get("chunk_index", 1))
         if not 1 <= index <= len(chunks):
@@ -97,7 +107,14 @@ def file_handlers(
         key = (name, index)
         version = service.evidence_version(include_pending=True)
         if key not in plans or plans[key][0] != version:
-            plans[key] = service.prepare_import(chunks[index - 1], llm_config=import_model)
+            check_cancel(cancel)
+            if cancel is None:
+                plans[key] = service.prepare_import(chunks[index - 1], llm_config=import_model)
+            else:
+                plans[key] = service.prepare_import(
+                    chunks[index - 1], llm_config=import_model, cancel=cancel
+                )
+            check_cancel(cancel)
         version, candidates = plans[key]
         drafts = [item.model_dump(exclude_none=True) for item in candidates]
         progress = {
@@ -112,7 +129,9 @@ def file_handlers(
                 if session is None or not session.last_user_message_id():
                     raise ValueError(ErrorMessage.FILE_ADMISSION_REQUIRES_THE_ORIGINAL_CHAT_MESSAGE)
                 source = {"session_id": session.id, "message_id": session.last_user_message_id()}
+            check_cancel(cancel)
             result = service.apply_import(candidates, version, dry_run=dry_run, **source)
+            check_cancel(cancel)
             return {
                 **progress,
                 "mode": "dry-run" if dry_run else "applied",

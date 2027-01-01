@@ -628,6 +628,55 @@ it('keeps the stop control in a stopping state until the turn settles', async ()
   expect(result.current.chat.busy).toBe(false);
 });
 
+it('coalesces concurrent health probes while one request is in flight', async () => {
+  const health = vi.spyOn(api, 'health')
+    .mockResolvedValue({
+      status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
+      active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
+    })
+    .mockReturnValueOnce(new Promise(() => {}));
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'runCommand').mockResolvedValue({
+    status: 'ok', command: '/model', intent: 'model', message: '', data: { model_changed: true },
+    session_id: null, refresh_history: false, refresh_sessions: false,
+  });
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => {});
+  const before = health.mock.calls.length;
+  await act(async () => {
+    await Promise.all([result.current.runCommand('/think high'), result.current.runCommand('/think high')]);
+  });
+  expect(health.mock.calls.length - before).toBe(1);
+  unmount();
+});
+
+it('restores the saved session after retrying an offline startup', async () => {
+  window.sessionStorage.setItem('syvrio.session', 'saved');
+  vi.spyOn(api, 'health').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+    status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
+    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
+  });
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  const list = vi.spyOn(api, 'listSessions')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ items: [] });
+  const sw = vi.spyOn(api, 'switchSession')
+    .mockRejectedValueOnce(new client.NetworkError('offline'))
+    .mockResolvedValue(switchResponse(sessionHistory('saved', 'Recovered saved session')));
+  vi.spyOn(client, 'queueState').mockRejectedValue(new client.NetworkError('offline'));
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => {});
+  expect(sw).toHaveBeenCalledWith('saved');
+  expect(result.current.chat.error).toBe('Could not reach the backend.');
+  await act(async () => { result.current.retryError(); });
+  await waitFor(() => expect(result.current.chat.sessionId).toBe('saved'));
+  expect(result.current.chat.messages[0]).toMatchObject({ content: 'Recovered saved session' });
+  expect(list.mock.calls.length).toBeGreaterThanOrEqual(2);
+  unmount();
+  window.sessionStorage.removeItem('syvrio.session');
+});
+
 it('offers a retry for a failed backend connection and clears the banner once it succeeds', async () => {
   vi.spyOn(api, 'health').mockRejectedValue(new Error('down'));
   const list = vi.spyOn(api, 'listSessions').mockRejectedValueOnce(new Error('down'))
@@ -769,4 +818,104 @@ it('releases busy and surfaces the stream error when history reload fails after 
 
   await waitFor(() => expect(result.current.chat.busy).toBe(false));
   expect(result.current.chat.error).toBe('Rate limit exceeded');
+});
+
+it('stops replaying after repeated eventless EOFs and releases busy once reconciled', async () => {
+  vi.useFakeTimers();
+  const empty = { session_id: 'a', active: null, waiting: [], paused: false, revision: 1 };
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'switchSession').mockResolvedValue(switchResponse(sessionHistory('a', 'Question')));
+  vi.spyOn(api, 'history').mockResolvedValue(sessionHistory('a', 'Question'));
+  vi.spyOn(client, 'queueState').mockResolvedValue(empty);
+  vi.spyOn(client, 'submitChat').mockResolvedValue({ session_id: 'a', turn_id: 71, text: 'Question' });
+  const replay = vi.spyOn(client, 'replayTurn').mockResolvedValue();
+  const { result, unmount } = renderHook(() => useChat());
+  try {
+    await act(async () => { await result.current.selectSession('a'); });
+    await act(async () => { await result.current.send('Question'); });
+    expect(result.current.chat.busy).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(replay).toHaveBeenCalledTimes(3);
+    expect(result.current.chat.busy).toBe(false);
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});
+
+it('resets the stall counter whenever a replay makes sequence progress', async () => {
+  vi.useFakeTimers();
+  const empty = { session_id: 'a', active: null, waiting: [], paused: false, revision: 1 };
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'switchSession').mockResolvedValue(switchResponse(sessionHistory('a', 'Question')));
+  vi.spyOn(api, 'history').mockResolvedValue(sessionHistory('a', 'Question'));
+  vi.spyOn(client, 'queueState').mockResolvedValue(empty);
+  vi.spyOn(client, 'submitChat').mockResolvedValue({ session_id: 'a', turn_id: 72, text: 'Question' });
+  const replay = vi.spyOn(client, 'replayTurn').mockImplementation(async (turnId, _after, emit) => {
+    if (replay.mock.calls.length === 1) {
+      emit({ type: 'start', seq: 1, turn_id: turnId, session_id: 'a' });
+    } else if (replay.mock.calls.length === 4) {
+      emit({ type: 'content_delta', seq: 2, turn_id: turnId, session_id: 'a', text: 'ok' });
+    } else if (replay.mock.calls.length === 7) {
+      emit({ type: 'done', seq: 3, turn_id: turnId, session_id: 'a', text: 'ok' });
+    }
+  });
+  const { result, unmount } = renderHook(() => useChat());
+  try {
+    await act(async () => { await result.current.selectSession('a'); });
+    await act(async () => { await result.current.send('Question'); });
+    for (let i = 0; i < 7; i += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    }
+    expect(replay).toHaveBeenCalledTimes(7);
+    expect(result.current.chat.busy).toBe(false);
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});
+
+it('clears stopping when another busy turn becomes active in a newly selected session', async () => {
+  const a = { turn_id: 11, session_id: 'a', text: 'Question A' };
+  const b = { turn_id: 22, session_id: 'b', text: 'Question B' };
+  const turns: Record<string, typeof a> = { a, b };
+  let selected = 'a';
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'switchSession').mockImplementation(async id => {
+    selected = id;
+    return switchResponse(sessionHistory(id, turns[id].text));
+  });
+  vi.spyOn(api, 'history').mockImplementation(async id => sessionHistory(id, turns[id].text));
+  vi.spyOn(client, 'queueState').mockImplementation(async () => ({
+    session_id: selected, active: turns[selected], waiting: [], paused: false, revision: 1,
+  }));
+  const gates: Array<() => void> = [];
+  vi.spyOn(client, 'replayTurn').mockImplementation(async (turnId, _after, emit) => {
+    const finished = deferred<void>();
+    gates.push(() => finished.resolve());
+    emit({ type: 'start', seq: 1, turn_id: turnId, session_id: turnId === 11 ? 'a' : 'b' });
+    await finished.promise;
+  });
+  const cancel = vi.spyOn(api, 'cancelTurn').mockResolvedValue({ cancelled: true, turn_id: 11, active_turn_id: 11 });
+  const { result, unmount } = renderHook(() => useChat());
+  try {
+    await act(async () => { await result.current.selectSession('a'); });
+    await waitFor(() => expect(result.current.chat.turnId).toBe(11));
+    await act(async () => { await result.current.stop(); });
+    expect(cancel).toHaveBeenCalledWith(11);
+    expect(result.current.stopping).toBe(true);
+    await act(async () => { await result.current.selectSession('b'); });
+    await waitFor(() => expect(result.current.chat.turnId).toBe(22));
+    expect(result.current.chat.busy).toBe(true);
+    expect(result.current.stopping).toBe(false);
+  } finally {
+    unmount();
+    gates.forEach(finish => finish());
+  }
 });

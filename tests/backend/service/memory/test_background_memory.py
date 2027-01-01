@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from threading import Event, Thread
 from unittest.mock import Mock
 
@@ -13,7 +14,12 @@ from syvrio.backend.modules.memory import BackgroundMemory, MemoryContext, Memor
 from syvrio.backend.modules.memory.background import context_fill as context_fill
 from syvrio.backend.modules.memory.background import distillation as distillation
 from syvrio.backend.modules.memory.repo.inference import source_version
-from syvrio.backend.modules.memory.repo.jobs import enqueue_context_fill, job_key, read_job
+from syvrio.backend.modules.memory.repo.jobs import (
+    enqueue_context_fill,
+    job_key,
+    read_job,
+    save_job,
+)
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.memory
@@ -188,7 +194,7 @@ def test_distillation_rolls_back_facts_if_cursor_write_fails(service, monkeypatc
     assert not owner.sessions.load(session.id).undistilled_messages()
 
 
-def test_distillation_discards_drafts_when_memories_change_during_generation(service, monkeypatch):
+def test_distillation_merges_drafts_when_memories_change_during_generation(service, monkeypatch):
     owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
     session = owner.sessions.create()
     message(owner.sessions, session, "source", "我种薄荷")
@@ -197,15 +203,65 @@ def test_distillation_discards_drafts_when_memories_change_during_generation(ser
 
     def extract(*_args, **_kwargs):
         service.note("我种番茄", topic="garden")
-        return distillation.Result(memories=[MemoryDraft(topic="garden", text="我种薄荷")])
+        return distillation.Result(
+            memories=[
+                MemoryDraft(topic="garden", text="我种薄荷"),
+                MemoryDraft(topic="garden", text="我种番茄"),
+            ]
+        )
 
     monkeypatch.setattr(distillation, "ask", extract)
-    assert not distillation.process(service, owner.sessions, path, lambda _: False, Event())
-    assert [fact.text for fact in service.current_facts()] == ["我种番茄"]
-    assert [row["id"] for row in owner.sessions.load(session.id).undistilled_messages()] == [
-        "source"
-    ]
-    assert read_job(path)["through"] == "source"
+    assert distillation.process(service, owner.sessions, path, lambda _: False, Event())
+    assert sorted(fact.text for fact in service.current_facts()) == ["我种番茄", "我种薄荷"]
+    assert not owner.sessions.load(session.id).undistilled_messages()
+    assert not read_job(path)
+
+
+def test_background_job_stops_after_failure_limit(service, monkeypatch):
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+    owner.max_job_failures = 2
+    session = owner.sessions.create()
+    message(owner.sessions, session, "source", "我种薄荷")
+    owner.request_distillation(session.id)
+    path = job_key(service.paths, "distillation", session.id)
+    calls = []
+
+    def fail(*_args, **_kwargs):
+        calls.append(1)
+        raise RuntimeError("synthetic background failure")
+
+    monkeypatch.setattr(distillation, "ask", fail)
+    stop = Event()
+    assert owner._run_job("distillation", path, stop) is False
+    first = read_job(path)
+    assert first["failures"] == 1 and first["retry_at"] > 0 and "state" not in first
+    with transaction(service.paths):
+        job = read_job(path)
+        job["retry_at"] = 0
+        save_job(path, job)
+    assert owner._run_job("distillation", path, stop) is False
+    terminal = read_job(path)
+    assert terminal["failures"] == 2 and terminal["state"] == "failed" and terminal["retry_at"] == 0
+    assert owner._run_job("distillation", path, stop) is False
+    assert len(calls) == 2
+
+
+def test_background_stop_has_bounded_join_timeout(service):
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+    release = Event()
+    thread = Thread(target=lambda: release.wait(5), name="synthetic-background")
+    thread.start()
+    owner._stop = Event()
+    owner._threads = [thread]
+    started = time.monotonic()
+    owner.stop(timeout=0.05)
+    elapsed = time.monotonic() - started
+    try:
+        assert elapsed < 1.0
+        assert thread.is_alive()
+    finally:
+        release.set()
+        thread.join(5)
 
 
 def test_distilling_revoked_user_message_cannot_publish(service, monkeypatch):

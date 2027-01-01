@@ -38,7 +38,7 @@ export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onC
       if (err instanceof ApiError && err.code === ErrorCode.MEMORY_UNAVAILABLE) return null;
       throw err;
     }
-  }, conflict && !!entry && !missing);
+  }, conflict && !!entry && !missing, entry?.id);
   const unavailable = missing || latest === null;
   const base = latest ?? entry;
   const trimmedTopic = name.trim();

@@ -83,6 +83,10 @@ def connect(paths) -> tuple[str, str]:
             if existing:
                 return existing
             if child.poll() is not None:
+                # 启动子进程提前退出时再复查一次，复用并发抢锁或短暂抖动中已就绪的后端。
+                existing = discover(paths)
+                if existing:
+                    return existing
                 break
             time.sleep(0.1)
         raise RuntimeError(

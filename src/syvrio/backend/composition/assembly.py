@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -36,6 +37,9 @@ __all__ = ["ResidentChannel", "ResidentParts", "bind_resident_root", "build_resi
 
 class ResidentChannel:
     """常驻通道：持有装配出的顶层对象，负责启停顺序与共享状态。"""
+
+    warmup_join_timeout: float = 5.0
+    background_stop_timeout: float = 10.0
 
     def __init__(
         self,
@@ -155,9 +159,14 @@ class ResidentChannel:
             finally:
                 if self._started:
                     self._backup_scheduler.stop()
-                    self._background.stop()
+                    self._background.stop(timeout=self.background_stop_timeout)
                     if self._search_warmup is not None and self._search_warmup.is_alive():
-                        self._search_warmup.join()
+                        self._search_warmup.join(self.warmup_join_timeout)
+                        if self._search_warmup.is_alive():
+                            logging.getLogger(__name__).warning(
+                                "Search warmup thread did not stop within %.1fs during shutdown",
+                                self.warmup_join_timeout,
+                            )
                     self._wal_connection.close()
                     self._wal_connection = None
                     self._client_lock.release()

@@ -142,3 +142,101 @@ def test_local_document_parse_is_cached_until_the_file_changes(service, tmp_path
     path.write_text("第二版合成笔记", encoding="utf-8")
     changed = file_handlers(service, [path])["read_file"]({"path": str(path)})
     assert changed["text"] == "第二版合成笔记"
+
+
+def test_tool_registry_passes_cancel_and_bounds_mutating_timeout():
+    import time
+    from threading import Event
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+    from syvrio.backend.modules.chat.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.chat.service.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.mutating_wait_timeout = 0.2
+    entered, release = Event(), Event()
+    seen = []
+
+    def handler(arguments, *, cancel=None):
+        seen.append(cancel)
+        entered.set()
+        release.wait(5)
+        return ToolOutcome(True, "ok", "ok")
+
+    registry.register(ToolSpec("slow", "", {}, handler, timeout=0.15, mutating=True))
+    cancel = Event()
+    started = time.monotonic()
+    try:
+        outcome = registry.execute("slow", {}, cancel=cancel)
+        elapsed = time.monotonic() - started
+        assert entered.is_set() and seen == [cancel]
+        assert not outcome.ok and elapsed < 1.5
+    finally:
+        release.set()
+    assert GenerationCancelled  # imported for paired cancellation tests below
+
+
+def test_preview_import_timeout_does_not_wait_for_mutating_fallback(service, tmp_path, monkeypatch):
+    import time
+    from threading import Event
+
+    path = tmp_path / "synthetic.txt"
+    path.write_text("合成预览内容", encoding="utf-8")
+    session = SessionStore(service.paths).create()
+    tools = build_tools(service, session, config=service.config, file_paths=[path])
+    tools._tools["import_file"].timeout = 0.25
+    tools.mutating_wait_timeout = 3.0
+    entered, release = Event(), Event()
+
+    def prepare(text, *, llm_config):
+        entered.set()
+        release.wait(5)
+        return service.evidence_version(include_pending=True), []
+
+    monkeypatch.setattr(service, "prepare_import", prepare)
+    started = time.monotonic()
+    try:
+        outcome = tools.execute("import_file", {"path": str(path)})
+        elapsed = time.monotonic() - started
+        assert entered.is_set()
+        assert not outcome.ok and elapsed < 1.5
+    finally:
+        release.set()
+
+
+def test_import_file_propagates_cancel_and_registry_short_circuits(service, tmp_path, monkeypatch):
+    from threading import Event
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+    from syvrio.backend.modules.chat.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.chat.service.registry import ToolRegistry
+
+    path = tmp_path / "synthetic.txt"
+    path.write_text("合成导入内容", encoding="utf-8")
+    cancel = Event()
+    seen = []
+
+    def prepare(text, *, llm_config, cancel=None):
+        seen.append(cancel)
+        return service.evidence_version(include_pending=True), [
+            Candidate(text="合成事实", topic="x")
+        ]
+
+    monkeypatch.setattr(service, "prepare_import", prepare)
+    handler = file_handlers(service, [path])["import_file"]
+    result = handler({"path": str(path)}, cancel=cancel)
+    assert seen == [cancel] and result["drafts"][0]["text"] == "合成事实"
+    cancel.set()
+    with pytest.raises(GenerationCancelled):
+        handler({"path": str(path)}, cancel=cancel)
+
+    registry = ToolRegistry()
+    calls = []
+
+    def blocked(arguments, *, cancel=None):
+        calls.append(1)
+        return ToolOutcome(True, "ok", "ok")
+
+    registry.register(ToolSpec("cancel_me", "", {}, blocked))
+    outcome = registry.execute("cancel_me", {}, cancel=cancel)
+    assert not outcome.ok and not calls

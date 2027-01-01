@@ -19,6 +19,8 @@ type Options = {
 };
 
 const terminal = new Set(['done', 'cancelled', 'failed']);
+// 连续无新事件推进的异常 EOF 重放达到上限后停止空转，改由历史与队列对账收敛状态。
+const MAX_STALL_REPLAYS = 3;
 
 export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloadHistory, invalidateHistoryRefresh,
   refreshSessions, setCompaction, setOnline, onContextRefresh, onMessageInserted, onCancelledSettled }: Options) {
@@ -48,6 +50,8 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
     let ended = false;
     let cancelled = false;
     let failedMessage: string | null = null;
+    let stalled = false;
+    let stallReplays = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending: StreamEvent[] = [];
     const flush = () => {
@@ -72,6 +76,7 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
       if (!current() || event.seq <= seq) return;
       setOnline(true);
       seq = event.seq;
+      stallReplays = 0;
       if (event.type === 'start' && event.turn_id != null) subscription.turnId = event.turn_id;
       if (event.type === 'compaction') {
         const phase = event.text;
@@ -142,9 +147,21 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         );
       });
       while (current() && !ended) {
+        const seqBefore = seq;
         try {
           await replayTurn(receipt.turn_id, seq, receive, controller.signal);
-          if (!ended && current()) throw new Error('Stream interrupted');
+          if (!ended && current()) {
+            if (seq === seqBefore) {
+              stallReplays += 1;
+              if (stallReplays >= MAX_STALL_REPLAYS) {
+                stalled = true;
+                break;
+              }
+            } else {
+              stallReplays = 0;
+            }
+            throw new Error('Stream interrupted');
+          }
         } catch (error) {
           if (!current() || error instanceof ApiError) break;
           if (document.visibilityState === 'hidden') {
@@ -236,6 +253,32 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
             setOnline(true);
           }
         }
+      } else if (stalled && current()) {
+        flush();
+        // 先解除本次失联流的占用，让队列对账在仍有活跃回合时可以重新挂载。
+        if (stream.current?.controller === controller) stream.current = null;
+        let reloaded: boolean;
+        try {
+          reloaded = (await reloadHistory(receipt.session_id, 'stream-ended')) !== false;
+        } catch {
+          reloaded = false;
+        }
+        let queueSynced = false;
+        if (current()) {
+          try {
+            await syncQueue.current();
+            queueSynced = true;
+          } catch {
+            queueSynced = false;
+          }
+        }
+        // 历史或队列已确认没有进行中回合时释放 busy，避免无限重放并永久卡在忙碌态。
+        if (current() && !stream.current && chat.current.busy && (reloaded || queueSynced)) {
+          update(prev => ({ ...prev, busy: false, turnId: null }));
+        }
+        if (queueSynced) syncedQueue = true;
+        void refreshSessions();
+        if (current()) setOnline(true);
       } else {
         flush();
         if (current()) {
@@ -244,10 +287,9 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
           if (current()) setOnline(true);
         }
       }
-      if (stream.current?.controller === controller) {
-        stream.current = null;
-        if (current() && !syncedQueue) void syncQueue.current().catch(() => undefined);
-      }
+      const ownedStream = stream.current?.controller === controller;
+      if (ownedStream) stream.current = null;
+      if (current() && !syncedQueue && (ownedStream || stalled)) void syncQueue.current().catch(() => undefined);
       resolveSettled();
     }
   }, [chat, selectionHistory, syncQueue, refreshSessions, reloadHistory, invalidateHistoryRefresh, setCompaction, setOnline, update, onContextRefresh, onMessageInserted, onCancelledSettled]);

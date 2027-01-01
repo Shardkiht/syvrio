@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -20,8 +21,15 @@ from .dream import Dream
 from .maintenance import Maintenance
 from .schedule import DreamSchedule
 
+MAX_JOB_FAILURES = 6
+_DEFAULT_MAX_JOB_FAILURES = MAX_JOB_FAILURES
+STOP_TIMEOUT_SECONDS = 10.0
+
 
 class BackgroundMemory:
+    MAX_JOB_FAILURES: int = _DEFAULT_MAX_JOB_FAILURES
+    stop_timeout: float = STOP_TIMEOUT_SECONDS
+
     def __init__(
         self,
         service,
@@ -39,6 +47,7 @@ class BackgroundMemory:
         self.schedule = DreamSchedule(service, self.dream)
         self.maintenance = Maintenance(service)
         self._lock = threading.Lock()
+        self.max_job_failures: int | None = None
         self._stop: threading.Event | None = None
         self._signals = {
             name: threading.Event()
@@ -69,14 +78,21 @@ class BackgroundMemory:
             for thread in self._threads:
                 thread.start()
 
-    def stop(self) -> None:
+    def stop(self, *, timeout: float | None = None) -> None:
         with self._lock:
             if self._stop is None:
                 return
             self._stop.set()
             self.wake()
+            limit = self.stop_timeout if timeout is None else float(timeout)
+            deadline = time.monotonic() + max(0.0, limit)
             for thread in self._threads:
-                thread.join()
+                remaining = max(0.0, deadline - time.monotonic())
+                thread.join(remaining)
+                if thread.is_alive():
+                    logging.getLogger(__name__).warning(
+                        "Background thread %s did not stop within %.1fs", thread.name, limit
+                    )
             self._threads.clear()
             self._stop = None
 
@@ -154,8 +170,11 @@ class BackgroundMemory:
         for path in list_jobs(self.service.paths, "distillation"):
             with transaction(self.service.paths):
                 job = read_job(path)
-                if job and job.get("retry_at", 0) > 0:
+                if job and (job.get("retry_at", 0) > 0 or job.get("state") == "failed"):
                     job["retry_at"] = 0
+                    if job.get("state") == "failed":
+                        job.pop("state", None)
+                        job["failures"] = 0
                     save_job(path, job)
                     changed = True
         if changed:
@@ -317,10 +336,21 @@ class BackgroundMemory:
         with self._work_slot() as admitted:
             return self._run_job(lane, path, stop) if admitted else False
 
+    def _job_failure_limit(self) -> int:
+        if self.max_job_failures is not None:
+            return int(self.max_job_failures)
+        configured = int(self.MAX_JOB_FAILURES)
+        if (
+            configured == _DEFAULT_MAX_JOB_FAILURES
+            and MAX_JOB_FAILURES != _DEFAULT_MAX_JOB_FAILURES
+        ):
+            return int(MAX_JOB_FAILURES)
+        return configured
+
     def _run_job(self, lane: str, path: JobKey, stop: threading.Event) -> bool:
         with transaction(self.service.paths):
             job = read_job(path)
-            if not job or job.get("retry_at", 0) > time.time():
+            if not job or job.get("retry_at", 0) > time.time() or job.get("state") == "failed":
                 return False
             if lane == "context":
                 entry = self.service.store.find(job["id"])
@@ -346,13 +376,29 @@ class BackgroundMemory:
                 return False
             with transaction(self.service.paths):
                 if read_job(path) == job:
-                    failures = job.get("failures", 0) + 1
-                    job.update(
-                        failures=failures,
-                        error=type(exc).__name__,
-                        retry_at=time.time() + min(3600, 5 * 2 ** min(10, failures - 1)),
-                    )
-                    save_job(path, job)
+                    failures = int(job.get("failures", 0) or 0) + 1
+                    limit = self._job_failure_limit()
+                    if failures >= limit:
+                        job.update(
+                            failures=failures,
+                            error=type(exc).__name__,
+                            retry_at=0,
+                            state="failed",
+                        )
+                        save_job(path, job)
+                        logging.getLogger(__name__).warning(
+                            "Background %s job %s stopped after %d failures",
+                            lane,
+                            job.get("id", "?"),
+                            failures,
+                        )
+                    else:
+                        job.update(
+                            failures=failures,
+                            error=type(exc).__name__,
+                            retry_at=time.time() + min(3600, 5 * 2 ** min(10, failures - 1)),
+                        )
+                        save_job(path, job)
             return False
         finally:
             with transaction(self.service.paths):

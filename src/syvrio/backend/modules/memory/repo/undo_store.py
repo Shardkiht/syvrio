@@ -134,7 +134,7 @@ class UndoBatch:
                 return
             if table == "inferences":
                 db.execute("DELETE FROM inference_sources WHERE inference_id=?", (key,))
-                db.execute("DELETE FROM inferences WHERE id=?", (key,))
+                evidence_versions.forget_new_inference(db, key)
                 return
             if table == "candidates":
                 db.execute("DELETE FROM candidate_related WHERE candidate_id=?", (key,))

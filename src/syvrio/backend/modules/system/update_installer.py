@@ -565,7 +565,7 @@ def update(
                         "health",
                         f"Syvrio {version} did not pass the Web health check within {STARTUP_SECONDS} s",
                     )
-            except (UpdateError, OSError, KeyboardInterrupt) as error:
+            except BaseException as error:
                 _report(on_progress, "rollback", f"Restoring Syvrio {installed}")
                 try:
                     # 切换失败时，可能仍选中旧可执行文件。再次更改链接前先检查实际目标。
@@ -598,6 +598,7 @@ def update(
                     subprocess.SubprocessError,
                     RuntimeError,
                     KeyboardInterrupt,
+                    SystemExit,
                 ) as rollback:
                     raise UpdateError(
                         "rollback",

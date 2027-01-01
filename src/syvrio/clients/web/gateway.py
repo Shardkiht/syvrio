@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -239,18 +239,32 @@ def create_gateway(
             ):
                 activity.mark_stream()
                 release_deferred = True
+                stream_released = False
 
-                async def finish_stream() -> None:
+                async def release_stream() -> None:
+                    # 幂等释放：正常结束、客户端断连与上游异常可能走到不同收尾路径。
+                    nonlocal stream_released
+                    if stream_released:
+                        return
+                    stream_released = True
                     try:
                         await response.aclose()
                     finally:
                         activity.leave(is_stream=True)
 
+                async def stream_body() -> AsyncIterator[bytes]:
+                    # 上游流异常时 Starlette 会跳过 BackgroundTask，必须在生成器 finally 中释放。
+                    try:
+                        async for chunk in response.aiter_raw():
+                            yield chunk
+                    finally:
+                        await release_stream()
+
                 return StreamingResponse(
-                    response.aiter_raw(),
+                    stream_body(),
                     status_code=response.status_code,
                     headers=headers,
-                    background=BackgroundTask(finish_stream),
+                    background=BackgroundTask(release_stream),
                 )
             return Response(
                 content=await response.aread(),

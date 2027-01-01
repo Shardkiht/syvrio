@@ -12,7 +12,7 @@ from syvrio.backend.composition.entry import create_api_channel as APIChannel
 from syvrio.backend.entries.http.routes import create_api
 from syvrio.backend.infra.persistence.errors import ConversationError
 from syvrio.backend.infra.persistence.locking import VaultLock
-from syvrio.backend.modules.chat.turns import ConversationTurn
+from syvrio.backend.modules.chat.turns import ConversationTurn, TurnRegistry
 from syvrio.backend.modules.memory.background import titles as titles
 from syvrio.backend.modules.memory.repo.jobs import job_key
 
@@ -213,3 +213,46 @@ def test_sqlite_receipt_waiting_for_writer_does_not_block_unrelated_view(service
         with pytest.raises(ConversationError) as rejected:
             waiting.result(5)
         assert rejected.value.code == "submission_conflict"
+
+
+def test_submit_once_releases_receipt_after_unexpected_error(service):
+    service.initialize_files()
+    APIChannel(service=service)
+
+    class MemoryReceipts:
+        def __init__(self):
+            self.rows: dict[str, tuple[str, str]] = {}
+
+        def reserve(self, key, digest, instance):
+            existing = self.rows.get(key)
+            if existing is not None:
+                return existing
+            self.rows[key] = (digest, instance)
+            return None
+
+        def release(self, key):
+            self.rows.pop(key, None)
+
+    receipts = MemoryReceipts()
+    submission_id = "ab" * 16
+    registry = TurnRegistry()
+
+    def fail_submit():
+        raise RuntimeError("disk glitch")
+
+    with pytest.raises(RuntimeError, match="disk glitch"):
+        registry.submit_once(receipts, submission_id, "hello", None, None, fail_submit)
+    assert submission_id not in receipts.rows
+
+    turn = ConversationTurn(None, "hello", submission_id=submission_id)
+    receipt = registry.submit_once(receipts, submission_id, "hello", None, None, lambda: turn)
+    assert receipt["turn_id"] == turn.turn_id
+
+
+def test_resident_health_route_is_async(service):
+    import inspect
+
+    owner = APIChannel(service=service)
+    api = create_api(owner, resident_token="local")
+    route = next(item for item in api.routes if getattr(item, "path", "") == "/api/resident")
+    assert inspect.iscoroutinefunction(route.endpoint)

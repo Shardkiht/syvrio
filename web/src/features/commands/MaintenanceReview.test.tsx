@@ -61,3 +61,28 @@ it('shows a stale review error and lets the user reload without applying a diffe
   expect(await screen.findByText('No maintenance suggestions on this page.')).toBeTruthy();
   expect(apply).toHaveBeenCalledTimes(1);
 });
+
+
+it('drops a stale Load more page after a refresh changes the cursor', async () => {
+  let resolveOld!: (value: MaintenancePage) => void;
+  const oldPage = new Promise<MaintenancePage>(resolve => { resolveOld = resolve; });
+  const first = { ...page.items[0], id: 42, reason: 'First page suggestion' };
+  const stale = { ...page.items[0], id: 43, reason: 'Stale second page suggestion' };
+  const fresh = { ...page.items[0], id: 44, reason: 'Fresh refreshed suggestion' };
+  const read = vi.spyOn(api, 'maintenance')
+    .mockResolvedValueOnce({ job: { state: 'completed', cursor: 8 }, next: 1, items: [first], total: 2 })
+    .mockReturnValueOnce(oldPage)
+    .mockResolvedValue({ job: { state: 'completed', cursor: 9 }, next: null, items: [fresh], total: 1 });
+  open();
+  expect(await screen.findByText('First page suggestion')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Load more/ }));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('Fresh refreshed suggestion')).toBeTruthy();
+  await act(async () => {
+    resolveOld({ job: { state: 'completed', cursor: 8 }, next: 2, items: [stale], total: 99 });
+    await oldPage;
+  });
+  expect(screen.queryByText('Stale second page suggestion')).toBeNull();
+  expect(screen.getByText('Fresh refreshed suggestion')).toBeTruthy();
+});

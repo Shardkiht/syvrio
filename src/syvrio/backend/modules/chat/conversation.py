@@ -308,6 +308,11 @@ class ConversationUseCases:
                 return None
             return self._insertion.offer(text)
 
+    def withdraw_insertion(self, request: InsertionRequest) -> bool:
+        with self._lock:
+            insertion = self._insertion
+            return insertion.withdraw(request) if insertion is not None else False
+
     def _requeue_cancelled_insertions(
         self, insertion: TurnInsertion, session_id: str | None
     ) -> None:

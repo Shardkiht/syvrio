@@ -167,10 +167,11 @@ def process(
             return True
         if stop.is_set() or busy(session_id):
             return False
-        if service.store.revision() != version:
-            return False
         if sessions.first_pending(session_id, latest_job["through"]) != source:
             return False
+        if service.store.revision() != version:
+            # 生成期间其他路径写入了新记忆：仍然保留 LLM 提案，重建最新去重集后再落盘。
+            known = {normalize_text(fact.text) for fact in service.store.snapshot().records}
         for draft in proposed:
             key = normalize_text(draft.text)
             if key not in known:

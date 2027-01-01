@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 
 import pytest
 
@@ -538,3 +539,99 @@ def test_session_switch_new_resume_and_rename(tmp_path):
     new_view = conv.switch(None)
     assert new_view.session is None and not conv.has_session
     assert first.id != second.id
+
+
+def test_directory_prunes_idle_views_but_keeps_accessed_and_active_views(tmp_path):
+    runtime, _ = build(tmp_path, [])
+    owner = ApplicationService(runtime, runtime.service)
+    created = []
+
+    def new_channel():
+        sibling = AgentRuntime(runtime.service, runtime.model, runtime.sessions)
+        sibling.start()
+        channel = ApplicationService(sibling, runtime.service)
+        created.append(channel)
+        return channel
+
+    directory = ConversationDirectory(owner, new_channel, idle_ttl=0.03)
+    assert directory.channel("a") is owner
+    second = directory.channel("b")
+    assert second is created[0]
+    time.sleep(0.05)
+    # Accessing b refreshes b and prunes the idle view a after lease release semantics.
+    assert directory.channel("b") is second
+    assert "a" not in directory._views and directory._views["b"] is second
+    assert owner in directory._channels
+    directory._submitting[second] = 1
+    time.sleep(0.05)
+    third = directory.channel("c")
+    assert "b" in directory._views and directory._views["b"] is second
+    directory._submitting.pop(second, None)
+    time.sleep(0.05)
+    assert directory.channel("c") is third
+    assert "b" not in directory._views and directory._views["c"] is third
+
+
+def test_scheduler_shutdown_wait_is_bounded(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    runtime.model = GatedModel([AssistantTurn(content="answer")])
+    scheduler = conv.scheduling
+    sid = runtime.ensure_session().id
+    turn = scheduler.submit("first", sid)
+    try:
+        assert runtime.model.entered.wait(5)
+        started = time.monotonic()
+        assert scheduler.shutdown(timeout=0.05) is True
+        assert time.monotonic() - started < 1.0
+        assert not turn.finished.is_set()
+    finally:
+        runtime.model.release.set()
+        turn.finished.wait(5)
+
+
+def test_edit_replace_wait_is_bounded_and_clears_editing(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    runtime.model = GatedModel([AssistantTurn(content="answer")])
+    scheduler = conv.scheduling
+    sid = runtime.ensure_session().id
+    turn = scheduler.submit("first", sid)
+    try:
+        assert runtime.model.entered.wait(5)
+        records = runtime.sessions.load(sid).records
+        message_id = next(row["id"] for row in reversed(records) if row.get("role") == "user")
+        started = time.monotonic()
+        with pytest.raises(ConversationError) as error:
+            scheduler.replace("owner-1", message_id, "edited", sid, None, timeout=0.05)
+        assert error.value.code == "edit_not_sent"
+        assert time.monotonic() - started < 1.0
+        assert scheduler._editing is False
+    finally:
+        runtime.model.release.set()
+        turn.finished.wait(5)
+        scheduler.shutdown(timeout=5)
+
+
+def test_insert_and_promote_waits_are_bounded_and_withdraw_pending(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    runtime.model = GatedModel([AssistantTurn(content="answer")])
+    scheduler = conv.scheduling
+    sid = runtime.ensure_session().id
+    turn = scheduler.submit("first", sid)
+    queued = scheduler.submit("second", sid)
+    try:
+        assert runtime.model.entered.wait(5)
+        started = time.monotonic()
+        with pytest.raises(ConversationError) as error:
+            scheduler.insert(turn.turn_id, sid, "mid-turn", timeout=0.05)
+        assert error.value.code == "insertion_unavailable"
+        assert time.monotonic() - started < 1.0
+        assert conv._insertion is not None and not conv._insertion._pending
+        with pytest.raises(ConversationError) as promoted:
+            scheduler.promote_queued(queued.turn_id, timeout=0.05)
+        assert promoted.value.code == "insertion_unavailable"
+        assert scheduler.conversation.find_queued(queued.turn_id) is not None
+        assert not conv._insertion._pending
+    finally:
+        runtime.model.release.set()
+        turn.finished.wait(5)
+        scheduler.shutdown(timeout=5)

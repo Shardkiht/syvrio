@@ -367,3 +367,56 @@ def test_restored_update_explains_the_failed_health_check(tmp_path, monkeypatch)
     assert status["state"] == "failed"
     assert "did not become healthy" in status["message"]
     assert "previous version is running again" in status["message"]
+
+
+def test_worker_marks_job_failed_when_interrupted(tmp_path, monkeypatch):
+    import json
+
+    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
+    monkeypatch.setattr(
+        update, "config_options", lambda cfg: ("stable", "demo.service", 8746, None, None)
+    )
+
+    def interrupted(*args, **kwargs):
+        raise SystemExit(130)
+
+    monkeypatch.setattr(update, "update", interrupted)
+    with pytest.raises(SystemExit):
+        update_worker.run_worker("1.0.0", tmp_path, paths)
+    status = json.loads((tmp_path / "job.json").read_text(encoding="utf-8"))
+    assert status["state"] == "failed"
+    assert "interrupted" in status["message"].lower()
+
+
+def test_update_interrupted_after_stop_restarts_previous_service(tmp_path, monkeypatch):
+    previous = tmp_path / "versions" / "previous" / "bin"
+    previous.mkdir(parents=True)
+    (previous / "python").touch()
+    (previous / "syvrio").touch()
+    link_current(tmp_path, previous / "syvrio", monkeypatch)
+    new_bin = tmp_path / "versions" / "new" / "bin"
+    new_bin.mkdir(parents=True)
+    new = new_bin / "syvrio"
+    new.touch()
+    monkeypatch.setattr(update, "check_release", lambda *args: ("1.0.0", {"filename": "x.whl"}))
+    monkeypatch.setattr(update, "_install", lambda *args, **kwargs: new)
+    monkeypatch.setattr(update, "_healthy", lambda *args, **kwargs: True)
+    commands = []
+
+    def run(*args, **kwargs):
+        if args[-1] == "--version":
+            return "Syvrio 0.9.0"
+        commands.append(args)
+        return ""
+
+    def interrupted_switch(link, target):
+        raise SystemExit("interrupted before switch")
+
+    monkeypatch.setattr(update, "_run", run)
+    monkeypatch.setattr(update, "_stop_service", lambda unit: commands.append(("stop", unit)))
+    monkeypatch.setattr(update, "_switch", interrupted_switch)
+    with pytest.raises(update.UpdateError) as error:
+        update.update(tmp_path, "stable", "syvrio.service", 8765)
+    assert error.value.stage == "restored"
+    assert ("stop", "syvrio.service") in commands
+    assert ("systemctl", "--user", "start", "syvrio.service") in commands

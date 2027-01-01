@@ -232,6 +232,7 @@ class ToolSpec:
     timeout: float = 60.0
     executor: str = "default"
     mutating: bool = False
+    mutating_when: Callable[[dict], bool] | None = None
 
 
 EventType = Literal[

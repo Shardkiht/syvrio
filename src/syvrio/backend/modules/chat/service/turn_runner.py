@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import time
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
@@ -50,6 +51,23 @@ if TYPE_CHECKING:
     from .runtime import AgentRuntime, TurnSettings
 
 
+def _accepts_cancel(func: Callable) -> bool:
+    try:
+        parameters = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.name == "cancel" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
+
+
+def _execute_tool(tools: ToolRegistry, call: ToolCall, cancel: Event | None) -> ToolOutcome:
+    if _accepts_cancel(tools.execute):
+        return tools.execute(call.name, call.arguments, cancel=cancel)
+    return tools.execute(call.name, call.arguments)
+
+
 def _tool_results(
     tools: ToolRegistry,
     calls: list[ToolCall],
@@ -71,7 +89,7 @@ def _tool_results(
             for call in group:
                 yield (
                     call,
-                    tools.execute(call.name, call.arguments) if ready(call) else cancelled_tool(),
+                    _execute_tool(tools, call, cancel) if ready(call) else cancelled_tool(),
                 )
             continue
         # 遇到非网络工具调用时，先完成之前的调用，并按模型给出的次序关联结果。
@@ -319,6 +337,8 @@ def run_turn(
     started = time.monotonic()
     latency.event("recall.started")
     recall_query_text = "\n\n".join(recall_parts) if recall_parts else text
+    if cancel is not None and cancel.is_set():
+        raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
     memory_context = auto_recall(
         runtime.service, session, recall_query_text, config, recall_queries, recall_events.append
     )

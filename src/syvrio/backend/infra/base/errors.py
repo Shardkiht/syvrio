@@ -109,6 +109,12 @@ class ErrorMessage:
     EDITED_TEXT_CANNOT_BE_BLANK = "Edited text cannot be blank."
     EDITED_TEXT_REQUIRES_ID = "Edited text requires /{} {} <id>."
     EDITING_A_MESSAGE_REQUIRES_ITS_SESSION = "Editing a message requires its session."
+    EDIT_TIMED_OUT_WAITING_FOR_THE_CURRENT_REPLY_TO_STOP = (
+        "Timed out waiting for the current reply to stop. Try editing again."
+    )
+    TIMED_OUT_WAITING_FOR_THE_REPLY_TO_ACCEPT_THE_MESSAGE = (
+        "Timed out waiting for the reply to accept the message. Try again."
+    )
     ENABLE_AT_LEAST_ONE_WEB_SEARCH_PROVIDER = "Enable at least one web search provider."
     ENABLED_MUST_BE_A_BOOLEAN = "enabled must be a boolean."
     EMBEDDING_CONTAINS_NO_DIMENSIONS_OR_HAS_NON_FINITE_VALUES = (
