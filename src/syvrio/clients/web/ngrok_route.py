@@ -30,12 +30,14 @@ from syvrio.backend.entries.local.contracts import (
 
 # 后台调度器周期与判定阈值。
 CHECK_INTERVAL = 900.0
+INITIAL_PROBE_DELAY = 20.0
 PENDING_POLL_INTERVAL = 10.0
 IDLE_WINDOW_SECONDS = 180.0
 SWITCH_COOLDOWN = 1800.0
 PENALTY_SECONDS = 7200.0
-SWITCH_IMPROVE_RATIO = 0.25
-SWITCH_IMPROVE_MIN_MS = 120.0
+# 自动优选要求候选线路同时领先一定比例和绝对毫秒数；手动切换只要求比当前线路快。
+SWITCH_IMPROVE_RATIO = 0.15
+SWITCH_IMPROVE_MIN_MS = 40.0
 DEGRADED_P50_SECONDS = 1.5
 DEGRADED_P90_SECONDS = 2.0
 REQUIRED_BAD_RUNS = 2
@@ -360,6 +362,7 @@ class NgrokRouteController:
     """后台线路健康探针与空闲窗口热切调度器。"""
 
     CHECK_INTERVAL = _ModuleConstant("CHECK_INTERVAL")
+    INITIAL_PROBE_DELAY = _ModuleConstant("INITIAL_PROBE_DELAY")
     PENDING_POLL_INTERVAL = _ModuleConstant("PENDING_POLL_INTERVAL")
     IDLE_WINDOW_SECONDS = _ModuleConstant("IDLE_WINDOW_SECONDS")
     SWITCH_COOLDOWN = _ModuleConstant("SWITCH_COOLDOWN")
@@ -476,6 +479,15 @@ class NgrokRouteController:
             "last_switch_at": self.last_switch_at,
             "cooldown_remaining_s": cooldown_remaining,
             "last_error": self.last_error,
+            # 手动「切到最优」此刻能切到的线路，由后端按同一条规则判定，前端只读结果。
+            "switch_candidate": self._choose_target(
+                self.last_scores, allow_cooldown_bypass=True, require_improvement=False
+            ),
+            "auto_rule": {
+                "check_interval_s": self.CHECK_INTERVAL,
+                "improve_ratio": self.SWITCH_IMPROVE_RATIO,
+                "improve_min_ms": self.SWITCH_IMPROVE_MIN_MS,
+            },
         }
         base.update(
             {
@@ -495,9 +507,12 @@ class NgrokRouteController:
         return base
 
     def _settle_state(self) -> None:
-        if time.monotonic() < self._cooldown_until:
+        if self.pending_target_key:
+            # 排队中的切换优先于冷却显示：后台循环等空闲就会切，界面据此轮询。
+            self.state = "pending_idle"
+        elif time.monotonic() < self._cooldown_until:
             self.state = "cooldown"
-        elif self.state != "pending_idle" or not self.pending_target_key:
+        else:
             self.state = "idle"
 
     def _schedule_switch(self, target_key: str) -> asyncio.Task:
@@ -595,7 +610,10 @@ class NgrokRouteController:
             self._settle_state()
             return False
 
-    def _improvement_sufficient(self, current: dict | None, candidate: dict) -> bool:
+    def _improvement_sufficient(
+        self, current: dict | None, candidate: dict, *, strict: bool = True
+    ) -> bool:
+        """strict 为自动优选的比例 + 绝对值门槛；手动切换只要比当前线路快。"""
         if not candidate.get("reachable"):
             return False
         candidate_eff = _score_effective_ms(candidate)
@@ -607,6 +625,8 @@ class NgrokRouteController:
         if current_eff is None:
             return True
         absolute = current_eff - candidate_eff
+        if not strict:
+            return absolute > 0
         relative = absolute / current_eff if current_eff > 0 else 0.0
         failure_drop = _safe_float(current.get("failure_rate"), 0.0) - _safe_float(
             candidate.get("failure_rate"), 0.0
@@ -615,7 +635,13 @@ class NgrokRouteController:
             absolute >= self.SWITCH_IMPROVE_MIN_MS or failure_drop >= 0.2
         )
 
-    def _choose_target(self, scores: list[dict], *, allow_cooldown_bypass: bool = False) -> str:
+    def _choose_target(
+        self,
+        scores: list[dict],
+        *,
+        allow_cooldown_bypass: bool = False,
+        require_improvement: bool = True,
+    ) -> str:
         now = time.monotonic()
         if (not allow_cooldown_bypass and now < self._cooldown_until) or _all_candidates_dead(
             scores
@@ -631,7 +657,7 @@ class NgrokRouteController:
             and item.get("reachable")
             and _safe_float(item.get("failure_rate"), 1.0) < FAILURE_RATE_GUARD
             and self.penalties.get(key, 0.0) <= now
-            and self._improvement_sufficient(current, item)
+            and self._improvement_sufficient(current, item, strict=require_improvement)
         ]
         if not options:
             return ""
@@ -681,7 +707,15 @@ class NgrokRouteController:
         except Exception as exc:
             self.last_error = str(exc)
             self._restore_or_settle(previous_state)
-            return self.snapshot()
+            result = self.snapshot()
+            if switch:
+                result["probe_outcome"] = {
+                    "outcome": "kept",
+                    "target_key": "",
+                    "reason": "probe_failed",
+                    "error": str(exc),
+                }
+            return result
         raw_scores = results[0] if results else []
         scores = [dict(item) for item in raw_scores if isinstance(item, dict)]
         self.last_scores = scores
@@ -690,13 +724,52 @@ class NgrokRouteController:
             self.last_health = dict(results[1])
         self._sync_pooling()
         switched = False
+        target = ""
         if switch:
-            target = self._choose_target(scores, allow_cooldown_bypass=True)
+            target = self._choose_target(
+                scores, allow_cooldown_bypass=True, require_improvement=False
+            )
             if target:
                 switched = await self._switch_to(target)
         if not switched:
             self._restore_or_settle(previous_state)
-        return self.snapshot()
+        result = self.snapshot()
+        if switch:
+            result["probe_outcome"] = self._probe_outcome(target, switched)
+        return result
+
+    def _probe_outcome(self, target: str, switched: bool) -> dict:
+        """手动切换的真实结果；错误只在本次尝试失败时携带，不带出历史报错。"""
+        if switched:
+            return {"outcome": "switched", "target_key": target, "reason": "", "error": ""}
+        if target and self.pending_target_key == target:
+            return {
+                "outcome": "queued",
+                "target_key": target,
+                "reason": "drain_timeout",
+                "error": "",
+            }
+        if target:
+            return {
+                "outcome": "failed",
+                "target_key": target,
+                "reason": "switch_failed",
+                "error": self.last_error,
+            }
+        now = time.monotonic()
+        usable = any(
+            item.get("key") != self.current_key
+            and item.get("reachable")
+            and _safe_float(item.get("failure_rate"), 1.0) < FAILURE_RATE_GUARD
+            and self.penalties.get(str(item.get("key") or ""), 0.0) <= now
+            for item in self.last_scores
+        )
+        return {
+            "outcome": "kept",
+            "target_key": "",
+            "reason": "already_best" if usable else "no_candidate",
+            "error": "",
+        }
 
     async def _wait_event_or_stop(self, stop_event: asyncio.Event, timeout: float | None) -> str:
         if stop_event.is_set():
@@ -738,6 +811,7 @@ class NgrokRouteController:
                     health = dict(raw)
             except Exception as exc:
                 self.last_error = str(exc)
+        healthy = False
         full_failure = False
         if health is not None:
             self.last_health = health
@@ -752,15 +826,16 @@ class NgrokRouteController:
             )
             full_failure = probes > 0 and failures >= probes
             if healthy:
+                # 公网正常时同样测速评估：候选线路明显更快才在空闲时优化过去。
                 self.bad_runs = 0
                 if self.state in {"probing", "pending_idle"}:
                     self.pending_target_key = ""
                     self._settle_state()
+        if not healthy:
+            self.bad_runs += 1
+            if not full_failure and self.bad_runs < self.REQUIRED_BAD_RUNS:
+                self._settle_state()
                 return
-        self.bad_runs += 1
-        if not full_failure and self.bad_runs < self.REQUIRED_BAD_RUNS:
-            self._settle_state()
-            return
         previous_state = self.state
         self.state = "probing"
         try:
@@ -788,7 +863,27 @@ class NgrokRouteController:
             return
         await self._switch_to(target)
 
+    async def _warmup_scores(self, stop_event: asyncio.Event) -> None:
+        """启动后先测一轮让界面有数据可用；只记录结果，不触发切换。"""
+        await self._wait_event_or_stop(stop_event, self.INITIAL_PROBE_DELAY)
+        if stop_event.is_set():
+            return
+        try:
+            raw_scores = await probe_candidates()
+        except Exception:
+            return
+        self.last_scores = [dict(item) for item in raw_scores if isinstance(item, dict)]
+        self.last_scores_at = _utc_now_iso()
+
     async def run_loop(self, stop_event: asyncio.Event) -> None:
+        warmup = asyncio.create_task(self._warmup_scores(stop_event))
+        try:
+            await self._run_checks(stop_event)
+        finally:
+            warmup.cancel()
+            await asyncio.gather(warmup, return_exceptions=True)
+
+    async def _run_checks(self, stop_event: asyncio.Event) -> None:
         next_check = time.monotonic() + self.CHECK_INTERVAL
         while not stop_event.is_set():
             if self.pending_target_key:

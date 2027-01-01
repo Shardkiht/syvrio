@@ -1147,8 +1147,10 @@ export const ZH: Record<string, string> = {
   'Singapore (ap)': '新加坡 (ap)',
   'Tokyo (jp)': '东京 (jp)',
   'Sydney (au)': '悉尼 (au)',
-  'Selecting a specific region switches seamlessly while sharing; with automatic selection on, routes only change when the current route keeps degrading.':
-    '选定具体区域会在分享模式下无缝热切；开启自动优选后，仅在当前线路持续降级时才会自动改道。',
+  'Selecting a specific region switches seamlessly while sharing. With automatic selection on, routes are re-checked periodically and switched while idle when another route is clearly faster.':
+    '选定具体区域会在分享模式下无缝热切。开启自动优选后会定期复测，其他线路明显更快时在空闲时自动切换。',
+  'Selecting a specific region switches seamlessly while sharing. With automatic selection on, routes are re-checked every {interval} min and switched while idle when another route is at least {ratio}% and {ms} ms faster.':
+    '选定具体区域会在分享模式下无缝热切。开启自动优选后，每 {interval} 分钟复测一次，其他线路快 {ratio}% 且 {ms} ms 以上时在空闲时自动切换。',
   'Node latency and health': '节点延迟与健康状况',
   'Test routes': '立即测速',
   'Switch to fastest': '切到最优',
@@ -1167,8 +1169,19 @@ export const ZH: Record<string, string> = {
   'Remote settings saved.': '远程访问设置已保存。',
   'Testing routes…': '正在测试线路…',
   'Route probe complete.': '线路测速完成。',
-  'Requesting route switch…': '正在请求切换线路…',
-  'Switch to fastest route requested.': '已请求切换到最优线路。',
+  'Requesting route switch…': '正在切换线路，如有请求在处理会等它结束…',
+  'Switch result unavailable; check the current route above.': '未拿到切换结果，请以上方当前线路为准。',
+  'Switched to {route}.': '已切换到{route}。',
+  ' Effective latency {before} → {after}.': '综合延迟 {before} → {after}。',
+  'Switch to {route} is queued; it happens after the interface has been idle for a few minutes.':
+    '切换到{route}已排队：界面空闲几分钟后自动切换。',
+  'Switch to {route} failed: {error} The current route is kept and {route} is not retried for 2 hours.':
+    '切换到{route}失败：{error}已保持当前线路，{route} 2 小时内不再尝试。',
+  'The current route is already the fastest.': '当前线路已是最优。',
+  'No other route is usable right now; the current route is kept.': '其他线路当前不可用，已保持当前线路。',
+  'Route probe failed: {error}': '线路测速失败：{error}',
+  'Current route is already the fastest or no other route is usable': '当前线路已是最优，或没有其他可用线路',
+  'Test routes first to see whether a faster route exists': '先测速才能判断有没有更快的线路',
 };
 
 /** 按当前语言翻译界面短语；未收录的短语保留英文原文。 */

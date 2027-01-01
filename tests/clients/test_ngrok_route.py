@@ -427,7 +427,7 @@ async def test_controller_respects_improvement_thresholds_and_soft_pending(monke
             "key": "jp",
             "url": NGROK_ROUTE_URLS["jp"],
             "reachable": True,
-            "effective_ms": 820.0,
+            "effective_ms": 930.0,
             "p90_ms": 900.0,
             "failure_rate": 0.0,
         },
@@ -435,7 +435,7 @@ async def test_controller_respects_improvement_thresholds_and_soft_pending(monke
             "key": "au",
             "url": NGROK_ROUTE_URLS["au"],
             "reachable": True,
-            "effective_ms": 810.0,
+            "effective_ms": 920.0,
             "p90_ms": 900.0,
             "failure_rate": 0.0,
         },
@@ -443,8 +443,9 @@ async def test_controller_respects_improvement_thresholds_and_soft_pending(monke
     share_config = WebShareConfig("demo.example", "123", True, "ap")
     activity = GatewayActivity()
     controller = NgrokRouteController(share_config, activity, fake_switch)
+    # 相对改善不足 15%：1000ms -> 930ms 只快 7%，即使绝对值超过 40ms 也不切。
     assert controller._choose_target(scores_insufficient) == ""
-    # 绝对改善不足 120ms：200ms -> 140ms 虽相对 30%，但只改善 60ms。
+    # 绝对改善不足 40ms：200ms -> 170ms 相对刚好 15%，但只快 30ms。
     assert (
         controller._choose_target(
             [
@@ -459,13 +460,37 @@ async def test_controller_respects_improvement_thresholds_and_soft_pending(monke
                     "key": "jp",
                     "url": NGROK_ROUTE_URLS["jp"],
                     "reachable": True,
-                    "effective_ms": 140.0,
+                    "effective_ms": 170.0,
                     "failure_rate": 0.0,
                 },
             ]
         )
         == ""
     )
+    # 比例与绝对值都达标：200ms -> 150ms 快 25%、50ms。
+    assert (
+        controller._choose_target(
+            [
+                {
+                    "key": "ap",
+                    "url": NGROK_ROUTE_URLS["ap"],
+                    "reachable": True,
+                    "effective_ms": 200.0,
+                    "failure_rate": 0.0,
+                },
+                {
+                    "key": "jp",
+                    "url": NGROK_ROUTE_URLS["jp"],
+                    "reachable": True,
+                    "effective_ms": 150.0,
+                    "failure_rate": 0.0,
+                },
+            ]
+        )
+        == "jp"
+    )
+    # 手动切换不受自动门槛限制：只要比当前线路快就切。
+    assert controller._choose_target(scores_insufficient, require_improvement=False) == "au"
 
     async def fake_probe_insufficient() -> list[dict]:
         return scores_insufficient
@@ -527,6 +552,97 @@ async def test_controller_respects_improvement_thresholds_and_soft_pending(monke
     finally:
         stop.set()
         await asyncio.gather(loop_task, return_exceptions=True)
+
+
+def _score(key: str, effective_ms: float) -> dict:
+    return {
+        "key": key,
+        "url": NGROK_ROUTE_URLS[key],
+        "reachable": True,
+        "effective_ms": effective_ms,
+        "p90_ms": effective_ms * 1.1,
+        "failure_rate": 0.0,
+    }
+
+
+async def _fake_healthy(domain: str, count: int = 3) -> dict:
+    return {"ok": True, "probes": 3, "failures": 0, "p50_s": 0.2, "p90_s": 0.3}
+
+
+async def test_manual_switch_switches_when_faster_and_reports_outcome(monkeypatch):
+    """手动切换只要求比当前线路快，并如实返回结果。"""
+    calls: list[str] = []
+    verdicts: list[tuple[bool, str]] = []
+    scores: list[dict] = []
+
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        calls.append(key)
+        return verdicts.pop(0) if verdicts else (True, "")
+
+    async def fake_probe() -> list[dict]:
+        return list(scores)
+
+    monkeypatch.setattr(ngrok_route, "probe_public_health", _fake_healthy)
+    monkeypatch.setattr(ngrok_route, "probe_candidates", fake_probe)
+    controller = NgrokRouteController(
+        WebShareConfig("demo.example", "123", False, "ap"), GatewayActivity(), fake_switch
+    )
+    # ap 210.9ms -> jp 118.6ms：快 44% 但只快 92ms，过不了自动门槛，手动应当切过去。
+    scores[:] = [_score("ap", 210.9), _score("jp", 118.6)]
+    result = await controller.probe_now(switch=True)
+    assert calls == ["jp"]
+    assert result["probe_outcome"]["outcome"] == "switched"
+    assert "probe_outcome" not in await controller.probe_now()
+
+    # 当前线路已是最优：不切，也不把历史报错当成本次原因。
+    controller.last_error = "历史报错"
+    result = await controller.probe_now(switch=True)
+    assert calls == ["jp"]
+    assert result["probe_outcome"] == {
+        "outcome": "kept",
+        "target_key": "",
+        "reason": "already_best",
+        "error": "",
+    }
+    assert result["runtime"]["switch_candidate"] == ""
+
+    # 冷却期内遇在途请求：排队等待空闲，状态不是冷却中。
+    scores[:] = [_score("jp", 118.6), _score("ap", 100.0)]
+    verdicts.append((False, ngrok_route.DRAIN_TIMEOUT_DETAIL))
+    result = await controller.probe_now(switch=True)
+    assert result["probe_outcome"]["outcome"] == "queued"
+    assert result["runtime"]["state"] == "pending_idle"
+
+
+async def test_periodic_check_optimizes_route_while_public_health_is_ok(monkeypatch):
+    """公网自检正常时也测速：候选达到自动门槛且空闲就切，否则不动。"""
+    calls: list[str] = []
+
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        calls.append(key)
+        return True, ""
+
+    current_scores: list[dict] = []
+
+    async def fake_probe() -> list[dict]:
+        return list(current_scores)
+
+    monkeypatch.setattr(ngrok_route, "probe_public_health", _fake_healthy)
+    monkeypatch.setattr(ngrok_route, "probe_candidates", fake_probe)
+    activity = GatewayActivity()
+    controller = NgrokRouteController(
+        WebShareConfig("demo.example", "123", True, "ap"), activity, fake_switch
+    )
+    activity.last_interactive_at = time.monotonic() - 200.0
+
+    current_scores[:] = [_score("ap", 200.0), _score("jp", 175.0)]
+    await controller._periodic_check()
+    assert calls == []
+
+    current_scores[:] = [_score("ap", 210.9), _score("jp", 118.6)]
+    await controller._periodic_check()
+    assert calls == ["jp"]
+    assert controller.current_key == "jp"
 
 
 class _FakeUpstreamResponse:
@@ -664,6 +780,11 @@ async def test_gateway_intercepts_remote_settings_get_put_and_probe(monkeypatch)
         assert payload["runtime"]["current_key"] == "jp"
         assert len(fake_client.calls) == call_count
         assert gateway.state.activity.in_flight == 0
+
+        # 手动切换结果随测速接口原样返回。
+        response = await client.post("/api/settings/remote/probe", json={"switch": True})
+        assert response.status_code == 200
+        assert response.json()["probe_outcome"]["reason"] == "already_best"
 
 
 async def test_gateway_without_controller_forwards_remote_settings_unchanged():
