@@ -390,6 +390,33 @@ async def test_inference_screen_action_failure_keeps_screen_usable(resident_back
         assert not app.query_one("#input", Input).disabled
 
 
+async def test_inference_screen_closes_after_transport_failure(resident_backend, monkeypatch):
+    from syvrio.clients.tui.screens.inferences import InferenceScreen
+
+    owner, client = resident_backend
+    app = ResidentChatApp(client)
+    source = owner._service.note("合成事实")
+    owner._service.propose_inference("可能喜欢安静活动", [source.id], kind="profile")
+
+    original = client.request
+
+    def request(method, path, **kwargs):
+        if path == "/api/commands":
+            raise OSError("connection lost")
+        return original(method, path, **kwargs)
+
+    monkeypatch.setattr(client, "request", request)
+    async with app.run_test(size=(120, 36)) as pilot:
+        screen = await _open_resident_inferences(app, pilot)
+        await pilot.press("c")
+        await _finish_inference_worker(app, pilot)
+        assert isinstance(app.screen, InferenceScreen)
+        assert not screen._busy
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(app.screen, InferenceScreen)
+
+
 async def test_inference_screen_list_and_detail_scroll(resident_backend):
     from textual.widgets import OptionList
 
@@ -2207,7 +2234,8 @@ async def test_resident_ctrl_enter_routes_slash_commands_during_a_turn(
             widget.value = "/undo extra"
             await pilot.press("ctrl+enter")
             await _wait_until(pilot, lambda: "Invalid command." in notices, 3)
-            assert widget.value == ""
+            # 无效命令的原文保留在输入框，便于修改后重发。
+            assert widget.value == "/undo extra"
             assert app._active_id and [item.splitlines()[-1] for item in model.calls] == [
                 "Synthetic turn"
             ]
@@ -2316,6 +2344,10 @@ async def test_attachment_picker_send_and_undo_through_resident(resident_backend
         message = owner._sessions.load(app.sid).user_texts()[-1]
         assert message == "Read both attachments"
         await pilot.click("#undo-turn")
+        from syvrio.clients.tui.widgets import PickScreen
+
+        await _wait_until(pilot, lambda: isinstance(app.screen, PickScreen), 8)
+        await pilot.press("down", "enter")
         await _wait_until(pilot, lambda: composer.value == message, 10)
         assert composer.has_focus
         assert owner._sessions.load(app.sid).user_texts() == []

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
 import { useT } from '../../shared/i18n';
 import './message-rail.css';
 
@@ -29,6 +29,17 @@ type Phase = 'idle' | 'open' | 'closing';
 type Item = { id: string; top: number; bottom: number; preview: string };
 type Rail = { step: number; items: Item[] };
 type Range = [number, number];
+
+/** 从消息数组取结构指纹：流式增量只改动助手正文，用户消息的身份与长度不变时不必重测刻度条。 */
+function revisionSignature(revision: unknown): string {
+  if (!Array.isArray(revision)) return typeof revision === 'string' ? revision : '';
+  return revision.map((entry) => {
+    const item = entry as { role?: string; id?: string; content?: string; text?: string } | null;
+    if (!item || typeof item !== 'object') return 'x';
+    if (item.role && item.role !== 'user') return `a:${item.id ?? ''}`;
+    return `u:${item.id ?? ''}:${String(item.content ?? item.text ?? '').length}`;
+  }).join('|');
+}
 
 /** 当前视口覆盖到的消息下标区间；刻度条与浮窗据此标出正在读的那几条。 */
 function visibleRange(list: HTMLElement, items: Item[]): Range {
@@ -137,8 +148,10 @@ export function MessageRail({ listRef, contentRef, revision, measureRef, onJump 
     setRange(visibleRange(list, next));
   }, [contentRef, listRef]);
 
+  const revisionKey = useMemo(() => revisionSignature(revision), [revision]);
   // 测量放在被动副作用里：刻度条排在列表之前，布局副作用运行时列表的 ref 可能还没挂上。
-  useEffect(() => { measure(); }, [measure, revision]);
+  // 只在消息结构指纹变化时重测；流式改助手正文不改变用户消息位置，跳过全量布局读取。
+  useEffect(() => { measure(); }, [measure, revisionKey]);
 
   useEffect(() => {
     measureRef.current = measure;

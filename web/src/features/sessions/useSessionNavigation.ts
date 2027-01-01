@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { api, ApiError, NetworkError, queueState } from '../../api/client';
+import { describeMessage } from '../../shared/errors';
+import { tNow } from '../../shared/i18n';
 import type { ChatState } from '../chat/chat';
 
 type Options = {
@@ -51,7 +53,7 @@ export function useSessionNavigation({ currentSession, onRequested, switchHistor
         let confirmed: ChatState | undefined;
         if (command) {
           const result = await api.runCommand({ line: command, session_id: currentSession(), confirmed: false });
-          if (result.status !== 'ok') throw new Error(result.message);
+          if (result.status !== 'ok') throw new Error(describeMessage(result.message, result.code, result.params));
         } else if (id === null) {
           await api.createSession();
         } else {
@@ -94,8 +96,8 @@ export function useSessionNavigation({ currentSession, onRequested, switchHistor
   const queueSubmission = useCallback((task: () => Promise<void>, onFailure = onDeliveryError) => {
     const preceding = navigation.current;
     const next = (submissions.current ?? Promise.resolve()).then(async () => {
-      if (preceding && !await preceding) throw new Error('会话未能切换，请在目标会话重新发送');
-      if (unconfirmed.current) throw new Error('等待重新连接以确认当前会话');
+      if (preceding && !await preceding) throw new Error(tNow('Session switch failed. Send the message again from the target session.'));
+      if (unconfirmed.current) throw new Error(tNow('Waiting for reconnection to confirm the current session.'));
       await task();
     }).catch(onFailure);
     submissions.current = next;

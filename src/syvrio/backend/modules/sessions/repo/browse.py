@@ -172,7 +172,7 @@ def list_sessions_page(
                         id DESC"""
         )
         for row in rows:
-            title = row["title"] or "未命名会话"
+            title = row["title"] or "Untitled session"
             if pattern is not None and not pattern.search(title):
                 continue
             last_active = row["last_message_at"] or row["updated_at"] or row["started_at"]
@@ -256,10 +256,10 @@ def search_chats_filtered(
         )
         title_target = session_id if session_id is not None else exclude_session
         titles = db.execute(
-            f"""SELECT started_at,id,1,0,coalesce(nullif(title,''),'未命名会话'),
-                      '', 'title', coalesce(nullif(title,''),'未命名会话'), started_at
+            f"""SELECT started_at,id,1,0,coalesce(nullif(title,''),'Untitled session'),
+                      '', 'title', coalesce(nullif(title,''),'Untitled session'), started_at
                FROM sessions WHERE archived=0 AND {title_scope}{title_date}
-                 AND matches_keyword(coalesce(nullif(title,''),'未命名会话'))
+                 AND matches_keyword(coalesce(nullif(title,''),'Untitled session'))
                ORDER BY started_at DESC,id DESC LIMIT ?""",
             (title_target, limit),
         )
@@ -268,7 +268,7 @@ def search_chats_filtered(
         msg_date = " AND in_message_range(e.at)" if has_date_filter else ""
         # 签名按展示顺序存放。全库只走一个游标，先筛候选再读正文，凑齐即可停。
         messages = db.execute(
-            f"""SELECT g.started_at,g.session_id,0,g.event_id,coalesce(nullif(s.title,''),'未命名会话'),
+            f"""SELECT g.started_at,g.session_id,0,g.event_id,coalesce(nullif(s.title,''),'Untitled session'),
                       e.message_id,coalesce(e.role,'assistant'),e.content,e.at
                FROM search_signatures g CROSS JOIN sessions s ON s.id=g.session_id
                CROSS JOIN session_events e ON e.seq=g.event_id
@@ -504,7 +504,7 @@ def read_session_slice(
     return {
         "notice": _READ_NOTICE,
         "session_id": session_id,
-        "title": session["title"] or "未命名会话",
+        "title": session["title"] or "Untitled session",
         "started_at": _format_ts(session["started_at"], zone),
         "last_message_at": _format_ts(last_active, zone),
         "total_messages": total_messages,

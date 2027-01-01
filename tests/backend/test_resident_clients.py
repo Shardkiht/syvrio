@@ -840,6 +840,14 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
                 assert ui.sid == sid
                 ui.query_one("#input", Input).value = "/undo"
                 await pilot.press("enter")
+                from syvrio.clients.tui.widgets import PickScreen
+
+                for _ in range(80):
+                    await pilot.pause(0.05)
+                    if isinstance(ui.screen, PickScreen):
+                        break
+                assert isinstance(ui.screen, PickScreen)
+                await pilot.press("down", "enter")
                 for _ in range(80):
                     await pilot.pause(0.05)
                     if ui.query_one("#input", Input).value == "second\n\nthird":

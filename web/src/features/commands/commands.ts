@@ -1,4 +1,5 @@
 /** 共享服务端命令目录的补全和命令面板逻辑，无外部副作用。 */
+import { describeMessage } from '../../shared/errors';
 import { tNow } from '../../shared/i18n';
 import { formatLocalTimestamp } from '../../shared/time';
 import type { CommandInfo, CommandResponse } from '../../types';
@@ -209,7 +210,8 @@ export function panelFor(result: CommandResponse): CommandPanel | null {
       canRun: typeof data.can_run === 'boolean' ? data.can_run : undefined,
       runHint: typeof data.run_hint === 'string' ? data.run_hint : undefined,
       errorKind: typeof data.error_type === 'string' ? data.error_type : undefined,
-      receipt: !Array.isArray(data.rows) && result.message ? result.message : undefined,
+      receipt: !Array.isArray(data.rows) && result.message
+        ? describeMessage(result.message, result.code, result.params) : undefined,
     };
   }
 
@@ -344,7 +346,7 @@ export function resultPanelFor(result: CommandResponse): ResultPanel {
   const success = result.status === 'ok' || result.status === 'client';
   const panel: ResultPanel = {
     title: success && Object.hasOwn(RESULT_TITLES, result.intent) ? RESULT_TITLES[result.intent] : commandHeading(result),
-    message: result.message,
+    message: describeMessage(result.message, result.code, result.params),
     feedback: success ? 'success' : result.status === 'error' ? 'error' : 'notice',
   };
   if (!success) {

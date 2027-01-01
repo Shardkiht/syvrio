@@ -110,6 +110,15 @@ describe('option panels', () => {
   });
 });
 
+it('maps receipt codes and params into the panel message', () => {
+  const panel = resultPanelFor(result({
+    status: 'ok', intent: 'model', message: 'Model switched: old',
+    code: 'model_switched',
+    params: { model: 'deepseek/x', context: '128K', reasoning: 'high' },
+  }));
+  expect(panel.message).toBe('Model switched: deepseek/x · context 128K · reasoning high · applies next turn.');
+});
+
 it('keeps the published profile intact and displays its generation time locally', () => {
   const stamp = '2026-11-11T01:05:03+00:00';
   const body = 'A profile paragraph.\n'.repeat(125) + 'End of profile.';

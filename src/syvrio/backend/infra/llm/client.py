@@ -24,6 +24,7 @@ from .stream import (
     _tool_calls,
     _usage,
     chat_history,
+    llm_error_message,
 )
 
 
@@ -32,9 +33,7 @@ def request_api_key(config: LLMConfig) -> str:
     if key:
         return key
     if config.requires_api_key():
-        raise ChatModelError(
-            "LLM API key is not configured. Save it in Settings or run syvrio setup."
-        )
+        raise ChatModelError(llm_error_message("llm_missing_key"), code="llm_missing_key")
     # 匿名本地模型显式传入占位值，避免 SDK 自动读取进程中的供应商密钥。
     return "local"
 
@@ -164,7 +163,7 @@ class LiteLLMChatModel:
             info = _catalog.model_metadata(self.config.litellm_model())
             if info.get("supports_vision") is False:
                 raise ChatModelError(
-                    "This model cannot read images. Select a vision-capable model."
+                    llm_error_message("llm_unsupported_input"), code="llm_unsupported_input"
                 )
         # 千问 Max 在普通追问时也需要之前助手消息中的思考内容。
         if not tools and not self.config.uses_qianwen_api:
@@ -176,7 +175,9 @@ class LiteLLMChatModel:
             reasoning, metadata = _reasoning_fields(message)
             calls = _tool_calls(message)
             if calls and _field(choice, "finish_reason") in {"length", "content_filter"}:
-                raise ChatModelError("Model stopped before its tool calls completed.")
+                raise ChatModelError(
+                    llm_error_message("llm_output_limit"), code="llm_output_limit"
+                )
             return AssistantTurn(
                 content=_field(message, "content") or "",
                 tool_calls=calls,

@@ -13,15 +13,20 @@ export function usePanelRead<T>(
   const [attempt, setAttempt] = useState(0);
   const reader = useRef(read);
   const generation = useRef(0);
+  const lastKey = useRef<unknown>(key);
   reader.current = read;
   useEffect(() => {
     if (!enabled || initial !== undefined) {
       setError(null);
       return;
     }
+    // 切换目标（key 变化）时丢弃旧结果；同一目标重试或后台刷新时保留上一份数据。
+    if (lastKey.current !== key) {
+      lastKey.current = key;
+      setLoaded(undefined);
+    }
     const controller = new AbortController();
     const current = ++generation.current;
-    setLoaded(undefined);
     setError(null);
     reader.current(controller.signal).then(
       value => {
@@ -39,7 +44,6 @@ export function usePanelRead<T>(
     };
   }, [initial, attempt, enabled, key]);
   function retry() {
-    setLoaded(undefined);
     setError(null);
     setAttempt(n => n + 1);
   }

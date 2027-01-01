@@ -125,11 +125,14 @@ def test_session_load_failure_returns_turn_result_and_releases_on_ack(tmp_path, 
     result = conv.run_turn("message", TurnCallbacks(), token, "missing-session")
 
     assert result.status == "failed"
-    assert "vault unavailable" in result.error
+    assert result.error == "The request failed unexpectedly. Check diagnostics and try again."
+    assert result.error_code == "request_failed"
+    assert "vault unavailable" not in result.error
     assert result.session_id == "missing-session"
     assert result.user_message_id is None
     assert result.exception is not None
     assert logged and logged[0][0] == "chat.failed"
+    assert isinstance(logged[0][1], OSError) and "vault unavailable" in str(logged[0][1])
     assert conv.ask_active is True  # 仍等 UI 终态确认
     assert conv.end_turn(result.turn_id) is True
     assert conv.ask_active is False
@@ -267,3 +270,23 @@ def test_resident_shutdown_bounds_warmup_join_and_releases_locks():
     assert closed == [True] and released == [True]
     assert stopped == [owner.background_stop_timeout]
     assert owner._started is False
+
+
+def test_llm_error_uses_classified_code_and_fixed_message(tmp_path, monkeypatch):
+    from syvrio.backend.infra.llm import ChatModelError
+
+    runtime, conv = build(tmp_path, [])
+    logged: list[tuple] = []
+    monkeypatch.setattr(
+        conversation_module, "record_event", lambda *args, **kwargs: logged.append(args)
+    )
+    runtime.model = FakeModel(
+        [ChatModelError("The model did not respond in time. Check the connection and try again.", code="llm_timeout")]
+    )
+    runtime.ensure_session()
+    token = conv.begin_turn()
+    result = conv.run_turn("message", TurnCallbacks(), token)
+    assert result.status == "failed"
+    assert result.error_code == "llm_timeout"
+    assert result.error == "The model did not respond in time. Check the connection and try again."
+    assert any(entry[0] == "chat.failed" for entry in logged)

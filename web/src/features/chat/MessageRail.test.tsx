@@ -4,16 +4,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { MessageRail } from './MessageRail';
 
 type Row = { id: string; text: string };
+type MeasureHolder = { current: (() => void) | null };
 
 const ROW_HEIGHT = 100;
 
 /** 用真实的列表结构包住导航：列表尺寸与每行的位置在 ref 回调里就位，早于首次测量。 */
-function Harness({ rows, scrollHeight, clientHeight, onJump = vi.fn() }: {
+function Harness({ rows, scrollHeight, clientHeight, onJump = vi.fn(), measureHolder }: {
   rows: Row[]; scrollHeight: number; clientHeight: number; onJump?: (id: string) => void;
+  measureHolder?: MeasureHolder;
 }) {
   const list = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
-  const measure = useRef<(() => void) | null>(null);
+  const internalMeasure = useRef<(() => void) | null>(null);
+  const measure = measureHolder ?? internalMeasure;
   return (
     <div className="thread">
       <MessageRail listRef={list} contentRef={content} revision={rows} measureRef={measure} onJump={onJump} />
@@ -61,11 +64,14 @@ async function hoverRail() {
 
 describe('message rail', () => {
   it('draws one tick per user message and stays hidden while the list fits', () => {
-    const { rerender } = render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} />);
+    const measureHolder: MeasureHolder = { current: null };
+    const { rerender } = render(<Harness rows={rows} scrollHeight={2400} clientHeight={400} measureHolder={measureHolder} />);
     expect(ticks()).toHaveLength(3);
     expect(ticks().some(tick => tick.hasAttribute('data-thin'))).toBe(false);
     expect(ticks()[0].getAttribute('aria-label')).toBe('Message 1 of 3: first question');
-    rerender(<Harness rows={[...rows]} scrollHeight={400} clientHeight={400} />);
+    rerender(<Harness rows={[...rows]} scrollHeight={400} clientHeight={400} measureHolder={measureHolder} />);
+    // 尺寸变化由外层 ResizeObserver 经 measureRef 触发重测，消息指纹不变时不再自动重测。
+    act(() => measureHolder.current?.());
     expect(screen.queryByRole('navigation', { name: 'Message navigation' })).toBeNull();
   });
 
@@ -179,5 +185,44 @@ describe('message rail', () => {
     } finally {
       HTMLElement.prototype.animate = originalAnimate;
     }
+  });
+
+  it('skips re-measure while a streaming assistant reply only grows its text', () => {
+    const measureHolder: MeasureHolder = { current: null };
+    const userRow = { id: 'u1', role: 'user', content: 'first question' };
+    const assistant = { id: 'a1', role: 'assistant', content: 'part' };
+    function DeltaHarness({ revision, measureHolder: holder }: { revision: unknown; measureHolder: MeasureHolder }) {
+      const list = useRef<HTMLDivElement | null>(null);
+      const content = useRef<HTMLDivElement | null>(null);
+      return (
+        <div className="thread">
+          <MessageRail listRef={list} contentRef={content} revision={revision} measureRef={holder} onJump={vi.fn()} />
+          <div className="messages" ref={node => {
+            list.current = node;
+            if (!node) return;
+            Object.defineProperty(node, 'scrollHeight', { configurable: true, value: 2400 });
+            Object.defineProperty(node, 'clientHeight', { configurable: true, value: 400 });
+          }}>
+            <div className="messages-content" ref={node => {
+              content.current = node;
+              const row = node?.querySelector<HTMLElement>('.turn.user');
+              if (row) row.getBoundingClientRect = () => ({
+                top: 0, bottom: 80, left: 0, right: 0, width: 0, height: 80, x: 0, y: 0, toJSON: () => ({}),
+              }) as DOMRect;
+            }}>
+              <div className="turn user" data-message-id="u1"><div className="bubble">first question</div></div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    const { rerender } = render(<DeltaHarness revision={[userRow, assistant]} measureHolder={measureHolder} />);
+    expect(ticks()).toHaveLength(1);
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect');
+    const before = rectSpy.mock.calls.length;
+    rerender(<DeltaHarness revision={[userRow, { ...assistant, content: 'part two part two' }]} measureHolder={measureHolder} />);
+    expect(rectSpy.mock.calls.length).toBe(before);
+    expect(ticks()).toHaveLength(1);
+    rectSpy.mockRestore();
   });
 });

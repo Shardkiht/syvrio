@@ -13,7 +13,14 @@
 
 .topics-view[hidden] { display: none; }
 /* Documents 页签内的 Profile 与 Inferences：内容在页签里滚动，不再另开弹窗。 */
-.documents-tab-view { padding: var(--space-4) var(--space-7); gap: var(--space-3); }
+.documents-tab-view { --result-inset: var(--space-8); padding: var(--space-4) var(--space-7); gap: var(--space-3); }
+/* 嵌入的资料结果区统一左右内边距，标题、元信息、正文与底部按钮共用同一左基准。 */
+.documents-tab-view .result-embedded .result-header,
+.documents-tab-view .result-embedded .result-scroll,
+.documents-tab-view .result-embedded .result-error,
+.documents-tab-view .result-embedded .result-actions { padding-inline: var(--result-inset); }
+.documents-tab-view .result-embedded .result-metadata { margin-inline: 0; padding-inline: var(--result-inset); }
+.documents-tab-view .result-embedded .result-actions { padding-block: var(--space-3) var(--space-4); }
 .documents-tab-view .result-embedded,
 .documents-tab-view .pending-embedded {
   display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--space-3);
@@ -24,6 +31,7 @@
 .documents-tab-view .pending-embedded .pending-detail { max-height: none; min-height: 0; }
 .documents-tab-view .pending-embedded .pending-footer { flex: none; }
 @media (max-width: 767px) {
+  .documents-tab-view { --result-inset: var(--space-7); }
   .documents-tab-view .pending-embedded .pending-body {
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
     row-gap: var(--space-3);

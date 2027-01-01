@@ -25,12 +25,13 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, fo
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [reloading, setReloading] = useState(false);
   useEffect(() => {
     let alive = true;
     api.listArchive().then(result => {
       if (alive) { setRows(result.items); setMore(result.items.length === 500); }
     })
-      .catch(e => { if (alive) setError(e.message); })
+      .catch(e => { if (alive) setError(describeError(e)); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
@@ -39,9 +40,23 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, fo
     let alive = true;
     setHistory(null);
     api.archivedHistory(selected.id).then(result => { if (alive) setHistory(loadHistory(initialChatState, result, true)); })
-      .catch(e => { if (alive) setError(e.message); });
+      .catch(e => { if (alive) setError(describeError(e)); });
     return () => { alive = false; };
   }, [selected]);
+  async function reloadList() {
+    if (reloading) return;
+    setReloading(true);
+    setError('');
+    try {
+      const result = await api.listArchive();
+      setRows(result.items);
+      setMore(result.items.length === 500);
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setReloading(false);
+    }
+  }
   async function loadMore() {
     setLoading(true);
     try {
@@ -108,6 +123,13 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, fo
         </footer>
       </> : <div className="archive-list">
         {loading && !rows.length ? <p>{t('Loading…')}</p> : !rows.length && !error && <p>{t('No archived conversations.')}</p>}
+        {!rows.length && error && (
+          <div className="archive-list-error">
+            <button type="button" disabled={reloading} onClick={() => void reloadList()}>
+              {reloading ? t('Loading…') : t('Retry')}
+            </button>
+          </div>
+        )}
         {rows.map(row => <button type="button" className="session" key={row.id}
           onClick={() => { setHistory(null); setSelected(row); setError(''); setExportNotice(''); }}>{row.title}</button>)}
         {more && <button type="button" disabled={loading} onClick={() => void loadMore()}>{t('Load more')}</button>}

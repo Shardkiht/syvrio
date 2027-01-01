@@ -6,6 +6,17 @@ import type { HealthResponse } from '../../types';
 import { Composer, type ComposerDraft } from './Composer';
 import { loadDrafts } from './drafts';
 
+it('appends a restored undo draft after existing input instead of dropping it', () => {
+  const onUndoDraftApplied = vi.fn();
+  const { rerender } = render(<Composer busy={false} onSend={vi.fn()} onStop={vi.fn()} />);
+  const input = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: 'Current draft' } });
+  rerender(<Composer busy={false} onSend={vi.fn()} onStop={vi.fn()}
+    undoDraft="Undone question" onUndoDraftApplied={onUndoDraftApplied} />);
+  expect(input.value).toBe('Current draft\n\nUndone question');
+  expect(onUndoDraftApplied).toHaveBeenCalledOnce();
+});
+
 it('restores draft text from storage after a simulated reload', () => {
   sessionStorage.clear();
   const drafts = new Map<string | null, ComposerDraft>();
@@ -355,5 +366,46 @@ describe('Composer model and thinking controls', () => {
     fireEvent.keyDown(screen.getByTestId('composer-model-menu'), { key: 'Escape' });
     expect(screen.queryByTestId('composer-model-menu')).toBeNull();
     expect(document.activeElement).toBe(modelBtn);
+  });
+});
+
+describe('Composer stop entry on narrow screens', () => {
+  function stubNarrow(matches: boolean) {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 767px)' ? matches : query === '(pointer: fine)',
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps a separate stop button beside the queue button while busy with a draft on narrow screens', () => {
+    stubNarrow(true);
+    const props = { onSend: vi.fn(), onStop: vi.fn() };
+    render(<Composer {...props} busy />);
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'Next question' } });
+    const queue = screen.getByRole('button', { name: 'Queue message' });
+    const stop = screen.getByRole('button', { name: 'Stop' });
+    expect(stop).not.toBe(queue);
+    fireEvent.click(stop);
+    expect(props.onStop).toHaveBeenCalledOnce();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('keeps the single primary queue button on wide screens while busy with a draft', () => {
+    stubNarrow(false);
+    const props = { onSend: vi.fn(), onStop: vi.fn() };
+    render(<Composer {...props} busy />);
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'Next question' } });
+    expect(screen.getByRole('button', { name: 'Queue message' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 });

@@ -108,6 +108,25 @@ export const Composer = memo(function Composer({
   const [commandHint, setCommandHint] = useState('');
   const [settingsError, setSettingsError] = useState('');
   const [dismissed, setDismissed] = useState(false);
+  // 窄屏（手机）布局判定与 App.tsx 一致：max-width 767px。
+  const [narrow, setNarrow] = useState(() =>
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 767px)').matches),
+  );
+  useEffect(() => {
+    const media = typeof window === 'undefined' ? null : window.matchMedia?.('(max-width: 767px)') as
+      | (MediaQueryList & { addListener?: (fn: () => void) => void; removeListener?: (fn: () => void) => void })
+      | undefined;
+    if (!media) return;
+    const onChange = () => setNarrow(media.matches);
+    const useModern = typeof media.addEventListener === 'function';
+    if (useModern) media.addEventListener('change', onChange);
+    else if (typeof media.addListener === 'function') media.addListener(onChange);
+    setNarrow(media.matches);
+    return () => {
+      if (useModern) media.removeEventListener('change', onChange);
+      else if (typeof media.removeListener === 'function') media.removeListener(onChange);
+    };
+  }, []);
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastFocusSignal = useRef(focusSignal);
   useLayoutEffect(() => {
@@ -153,10 +172,13 @@ export const Composer = memo(function Composer({
   }, [focusSignal]);
 
   useEffect(() => {
-    if (undoDraft === undefined || value.trim()) return;
-    setValue(undoDraft);
+    if (undoDraft === undefined) return;
+    setValue((current) => {
+      const existing = current.trimEnd();
+      return existing ? `${existing}\n\n${undoDraft}` : undoDraft;
+    });
     onUndoDraftApplied?.();
-  }, [undoDraft, value, onUndoDraftApplied]);
+  }, [undoDraft, onUndoDraftApplied]);
 
   const suggestions = suggestionsFor(value, catalog);
   const showSuggestions = !dismissed && suggestions.length > 0;
@@ -310,6 +332,8 @@ export const Composer = memo(function Composer({
   const commandDraft = isCommandLine(value);
   // 回复过程中输入框一旦有草稿，主按钮即变回纸飞机并默认排入队列；清空草稿后自动恢复为停止方块。
   const showStop = busy && !hasDraft;
+  // 窄屏（手机）下主按钮回到队列态时另留一个独立停止入口，避免进行中的回复没有停止按钮。
+  const showStopEntry = busy && hasDraft && narrow;
   const primaryDisabled = showStop
     ? (stopping || waitingToSend || checkingSelection)
     : (waitingToSend
@@ -420,6 +444,13 @@ export const Composer = memo(function Composer({
             </div>
             <div className="composer-actions">
               <ContextMeter reading={meterReading} usage={contextUsage} newChat={newChat} compaction={compaction} />
+              {showStopEntry && (
+                <button type="button" className="stop" onClick={onStop}
+                  disabled={stopping || waitingToSend || checkingSelection}
+                  aria-label={stopping ? t('Stopping') : t('Stop')}>
+                  <SendStopIcon busy />
+                </button>
+              )}
               <button type="button" className={showStop ? 'stop' : 'send'} onClick={showStop ? onStop : submit}
                 disabled={primaryDisabled}
                 aria-label={primaryLabel}>

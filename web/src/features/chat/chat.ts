@@ -1,4 +1,6 @@
 import type { HistoryItem, HistoryResponse, StreamEvent } from '../../types';
+import { tNow } from '../../shared/i18n';
+import { describeMessage } from '../../shared/errors';
 
 /** 有序片段保留思考、工具、结果、再次思考及回答的顺序。 */
 export type Segment =
@@ -444,13 +446,22 @@ export function addInfo(state: ChatState, content: string): ChatState {
 }
 
 export function loadHistory(state: ChatState, history: HistoryResponse, archived = false): ChatState {
-  const toolSegment = (name: string, row?: HistoryItem): Extract<Segment, { kind: 'tool' }> => {
+  const oldMessages = state.messages;
+  /** 重载历史时按消息 id + 片段 id 继承已有展开态，避免用户展开过的面板被全部收起。 */
+  const inheritedExpanded = (messageId: string, segmentId: string): boolean => {
+    const old = oldMessages.find(item => item.id === messageId);
+    if (!old || old.role !== 'assistant') return false;
+    const segment = old.segments.find(item => item.id === segmentId);
+    if (!segment || (segment.kind !== 'thinking' && segment.kind !== 'tool')) return false;
+    return segment.expanded;
+  };
+  const toolSegment = (key: string, name: string, messageId: string, row?: HistoryItem): Extract<Segment, { kind: 'tool' }> => {
     const display = row?.content ?? '';
     const ok = row ? Boolean(row.tool_ok) : null;
     return {
-      kind: 'tool', id: nextId('tool'), name, done: true,
+      kind: 'tool', id: key, name, done: true,
       display, ok,
-      expanded: false,
+      expanded: inheritedExpanded(messageId, key),
       detail: row?.tool_content_truncated && row.id && row.tool_content_length
         ? { sessionId: history.session_id, recordId: row.id, length: row.tool_content_length, archived }
         : undefined,
@@ -458,11 +469,11 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
   };
   const messages: ChatMessage[] = [];
   if (history.earlier_cursor != null) {
-    messages.push({ id: nextId('i'), role: 'info', content: '', earlierCursor: history.earlier_cursor });
+    messages.push({ id: `info:earlier:${history.session_id}`, role: 'info', content: '', earlierCursor: history.earlier_cursor });
   }
   if (history.summary) {
     messages.push({
-      id: nextId('i'),
+      id: `summary:${history.session_id}`,
       role: 'info',
       content: history.summary,
       folded: true,
@@ -495,6 +506,8 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
       const mergedIds: string[] = [];
       let lastAt = '';
       let interrupted = false;
+      const lastStep = steps[steps.length - 1].assistant;
+      const messageId = lastStep.id || item.id || nextId('a');
       steps.forEach((step, stepIndex) => {
         const { assistant, tools: results } = step;
         if (assistant.id) mergedIds.push(assistant.id);
@@ -502,14 +515,15 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
         interrupted = assistant.interrupted;
 
         if (assistant.reasoning?.text) {
+          const key = `think:${assistant.id || messageId}:${stepIndex}`;
           segments.push({
             kind: 'thinking',
-            id: nextId('t'),
+            id: key,
             phase: stepIndex,
             text: assistant.reasoning.text,
             done: true,
             collapsed: true,
-            expanded: false,
+            expanded: inheritedExpanded(messageId, key),
             seconds: assistant.reasoning.seconds,
           });
         }
@@ -521,29 +535,37 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
           if (match < 0) match = remaining.findIndex(row => !row.tool_call_id && row.tool_name === call.name);
           if (match < 0) match = remaining.findIndex(row => !row.tool_call_id);
           const result = match >= 0 ? remaining.splice(match, 1)[0] : undefined;
-          toolSegments.push(toolSegment(call.name, result));
+          const key = result?.id
+            ? `tool:${result.id}`
+            : call.id
+              ? `tool:${call.id}`
+              : `tool:${messageId}:${stepIndex}:${call.name}`;
+          toolSegments.push(toolSegment(key, call.name, messageId, result));
         }
-        for (const row of remaining) toolSegments.push(toolSegment(row.tool_name || 'tool', row));
+        remaining.forEach((row, leftoverIndex) => {
+          const key = row.id || `tool:${messageId}:${stepIndex}:${leftoverIndex}:${row.tool_name || 'tool'}`;
+          toolSegments.push(toolSegment(key, row.tool_name || 'tool', messageId, row));
+        });
 
         // 中间步若同时输出正文并调用工具，模型是先输出正文再执行工具，按实际时序排列；
         // 单步或最后一步保持工具在前、正文在后的既有展示顺序。
         const hasFollowUp = stepIndex < steps.length - 1;
+        const textKey = `text:${assistant.id || messageId}:${stepIndex}`;
         if (hasFollowUp) {
           if (assistant.content) {
-            segments.push({ kind: 'text', id: nextId('c'), content: assistant.content });
+            segments.push({ kind: 'text', id: textKey, content: assistant.content });
           }
           segments.push(...toolSegments);
         } else {
           segments.push(...toolSegments);
           if (assistant.content) {
-            segments.push({ kind: 'text', id: nextId('c'), content: assistant.content });
+            segments.push({ kind: 'text', id: textKey, content: assistant.content });
           }
         }
       });
 
-      const lastStep = steps[steps.length - 1].assistant;
       messages.push({
-        id: lastStep.id || item.id || nextId('a'),
+        id: messageId,
         ...(mergedIds.length > 1 ? { mergedIds } : {}),
         role: 'assistant',
         segments,
@@ -552,11 +574,13 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
         at: lastAt || lastStep.at || item.at,
       });
     } else if (item.role === 'error') {
-      messages.push({ id: item.id, role: 'info', content: `Reply failed: ${item.content}`, retryable: true, at: item.at });
+      const reason = describeMessage(item.content, item.code, item.params);
+      messages.push({ id: item.id, role: 'info', content: tNow('Reply failed: {error}', { error: reason }), retryable: true, at: item.at });
     } else if (item.role === 'tool') {
+      const messageId = item.id || nextId('a');
       messages.push({
-        id: item.id || nextId('a'), role: 'assistant',
-        segments: [toolSegment(item.tool_name || 'tool', item)],
+        id: messageId, role: 'assistant',
+        segments: [toolSegment(item.id || `tool:${messageId}`, item.tool_name || 'tool', messageId, item)],
         streaming: false, interrupted: false, at: item.at,
       });
     } else {

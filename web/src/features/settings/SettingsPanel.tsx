@@ -1,4 +1,4 @@
-import { describeError } from '../../shared/errors';
+import { describeError, describeMessage } from '../../shared/errors';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CommandDialog, moveOption } from '../commands/CommandUI';
 import { api } from '../../api/client';
@@ -290,7 +290,7 @@ export function SettingsPanel({
       if (nextThink) setThink(nextThink);
       if (nextContext) setContext(nextContext);
       const failure = [thinkResult, contextResult].find((item) => item.status === 'error');
-      if (failure) setError(failure.message);
+      if (failure) setError(describeMessage(failure.message, failure.code, failure.params));
     } catch (failure) {
       setError(describeError(failure));
     }
@@ -312,13 +312,13 @@ export function SettingsPanel({
     try {
       const result = await api.runCommand({ line, session_id: null, confirmed: false });
       if (result.status === 'ok') {
-        setNotice(result.message);
+        setNotice(describeMessage(result.message, result.code, result.params));
         after?.();
         onChanged();
       } else {
         setNotice('');
         onError?.();
-        setError(result.message);
+        setError(describeMessage(result.message, result.code, result.params));
       }
       return result;
     } catch (failure) {
@@ -706,11 +706,11 @@ export function SettingsPanel({
               </div>
             )}
 
-            {section === 'providers' && (
-              <ProvidersSection
-                onChanged={() => { catalog.invalidate(); onChanged(); }}
-              />
-            )}
+            {/* Providers 保持挂载：切页签不丢弃输了一半的 API Key 草稿。 */}
+            <ProvidersSection
+              active={section === 'providers'}
+              onChanged={() => { catalog.invalidate(); onChanged(); }}
+            />
 
             {/* 打开设置即后台预加载 Search 配置，切到 Search 分区时零等待且保留草稿。 */}
             <SearchSection active={section === 'search'} />
@@ -842,7 +842,7 @@ export function SettingsPanel({
             )}
 
             {notice && <div role="status" className="command-result-body">{t(notice)}</div>}
-            {error && <div className="provider-error" data-testid="settings-error">{t(error)}</div>}
+            {error && <div className="provider-error" data-testid="settings-error">{error}</div>}
           </div>
         </div>
     </CommandDialog>

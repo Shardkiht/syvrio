@@ -420,3 +420,19 @@ def test_update_interrupted_after_stop_restarts_previous_service(tmp_path, monke
     assert error.value.stage == "restored"
     assert ("stop", "syvrio.service") in commands
     assert ("systemctl", "--user", "start", "syvrio.service") in commands
+
+
+def test_status_does_not_mark_update_interrupted_when_systemd_probe_fails(tmp_path, monkeypatch):
+    import json
+
+    (tmp_path / "job.json").write_text(
+        json.dumps({"state": "running", "message": "Restarting service"}), encoding="utf-8"
+    )
+
+    def broken_state(_unit):
+        raise OSError("systemctl unavailable")
+
+    monkeypatch.setattr(update, "_service_state", broken_state)
+    status = jobs._status(tmp_path)
+    assert status["state"] == "running"
+    assert "interrupted" not in status["message"].lower()

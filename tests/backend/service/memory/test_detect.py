@@ -57,3 +57,13 @@ def test_literal_bigrams_support_retrieval_without_comparing_fact_truth():
     assert bigram_coverage("租房预算", "租房预算是 5000") == 1
     assert bigram_coverage("合成资料", "合成信息") == pytest.approx(1 / 3)
     assert bigram_coverage("english", "english") == 0
+
+
+def test_redacted_placeholder_is_not_treated_as_secret_and_redaction_is_idempotent():
+    from syvrio.backend.infra.security.secrets import REDACTED_PLACEHOLDER, redact_secrets
+
+    assert not contains_secret(f"我的密码是 {REDACTED_PLACEHOLDER}")
+    assert not contains_secret(REDACTED_PLACEHOLDER)
+    once = redact_secrets("我的密码是 demo-123456")
+    assert REDACTED_PLACEHOLDER in once and not contains_secret(once)
+    assert redact_secrets(once) == once

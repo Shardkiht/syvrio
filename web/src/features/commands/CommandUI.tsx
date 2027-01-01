@@ -15,6 +15,8 @@ export { CommandDialog };
 export function moveOption(event: KeyboardEvent, buttons: HTMLButtonElement[]): void {
   if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
   if (!buttons.length) return;
+  const target = event.target instanceof HTMLElement ? event.target : null;
+  if (target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return;
   event.preventDefault();
   const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
   const next = current < 0

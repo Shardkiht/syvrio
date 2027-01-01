@@ -111,6 +111,40 @@ describe('chat client', () => {
       .rejects.toMatchObject({ code: 'busy', status: 409, message: 'A reply is still generating' });
   });
 
+  it('reports a readable gateway error for non-JSON upstream error pages', async () => {
+    vi.stubGlobal('fetch', async () => ({
+      ok: false,
+      status: 502,
+      headers: new Headers(),
+      json: async () => { throw new Error('Unexpected token <'); },
+    }) as unknown as Response);
+    await expect(api.health()).rejects.toMatchObject({
+      code: 'upstream_error_page',
+      status: 502,
+      message: 'The gateway returned a non-JSON error response.',
+    });
+  });
+
+  it('times out while reading a hanging response body', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => ({
+        ok: true,
+        status: 200,
+        json: async () => new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        }),
+      }) as unknown as Response);
+      const pending = api.health();
+      const expectation = expect(pending).rejects.toBeInstanceOf(NetworkError);
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      await expectation;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('cancels an idle stream and rejects after the idle timeout', async () => {
     const cancel = vi.fn(async () => {});
     let reads = 0;
@@ -318,5 +352,21 @@ describe('memory client', () => {
     } finally {
       HTMLAnchorElement.prototype.click = origClick;
     }
+  });
+});
+
+describe('sessions client', () => {
+  it('requests the default first page of sessions without an offset', async () => {
+    const fetch = vi.fn(async () => jsonResponse({ items: [], has_more: true }));
+    vi.stubGlobal('fetch', fetch);
+    await api.listSessions();
+    expect(fetch).toHaveBeenLastCalledWith('/api/sessions?limit=100', expect.objectContaining({}));
+  });
+
+  it('passes offset and limit when paging sessions', async () => {
+    const fetch = vi.fn(async () => jsonResponse({ items: [], has_more: false }));
+    vi.stubGlobal('fetch', fetch);
+    await api.listSessions(100, 50);
+    expect(fetch).toHaveBeenLastCalledWith('/api/sessions?limit=50&offset=100', expect.objectContaining({}));
   });
 });

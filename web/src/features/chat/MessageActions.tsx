@@ -177,8 +177,22 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
   const { draft, mode } = edit;
   const composing = mode === 'compose';
   const text = draft.text.trim();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => setCopied(false), [draft]);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => setCopyStatus('idle'), [draft]);
+  useEffect(() => {
+    if (copyStatus === 'idle') return;
+    const timer = window.setTimeout(() => setCopyStatus('idle'), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
+
+  async function copyDraft() {
+    try {
+      await navigator.clipboard.writeText(draft.text);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+  }
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const field = inputRef.current;
@@ -244,9 +258,12 @@ export function RecoveredEdit({ edit, busy, onChange, onRetry, onDiscard }: {
     )}
     <div className="message-editor-buttons">
       <button type="button" disabled={busy} onClick={onDiscard}>{composing ? t('Cancel') : t('Discard edit')}</button>
-      {!composing && navigator.clipboard && <button type="button" onClick={() =>
-        void navigator.clipboard.writeText(draft.text).then(() => setCopied(true)).catch(() => setCopied(false))
-      }>{copied ? t('Copied') : t('Copy text')}</button>}
+      {!composing && navigator.clipboard && <button type="button"
+        aria-label={copyStatus === 'copied' ? t('Copied') : copyStatus === 'failed' ? t('Copy failed') : t('Copy text')}
+        onClick={() => void copyDraft()}>
+        {copyStatus === 'copied' ? t('Copied') : copyStatus === 'failed' ? t('Copy failed') : t('Copy text')}
+      </button>}
+      {copyStatus === 'failed' && <div className="sr-only" role="alert">{t('Copy failed')}</div>}
       {mode !== 'stale' && (
         <button
           type="button"

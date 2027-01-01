@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { isComposing } from '../../shared/shortcuts';
 
 export function CommandDialog({
@@ -15,12 +15,22 @@ export function CommandDialog({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
+  const pressedOnOverlay = useRef(false);
   useEffect(() => {
     const node = dialog.current;
     if (node && !node.contains(document.activeElement)) node.focus();
   }, []);
+  const markPress = (event: MouseEvent | PointerEvent) => {
+    pressedOnOverlay.current = event.target === event.currentTarget;
+  };
   return (
-    <div className={`overlay ${overlayClass}`} data-testid={testId} onClick={onClose}>
+    <div className={`overlay ${overlayClass}`} data-testid={testId}
+      onPointerDown={markPress}
+      onMouseDown={markPress}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && pressedOnOverlay.current) onClose();
+        pressedOnOverlay.current = false;
+      }}>
       <div className={className} style={style} role={role} aria-label={title} aria-modal="true"
         tabIndex={-1} ref={dialog} onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {

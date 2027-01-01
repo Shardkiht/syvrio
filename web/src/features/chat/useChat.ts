@@ -1,4 +1,5 @@
-import { describeError, ErrorCode } from '../../shared/errors';
+import { describeError, describeMessage, ErrorCode } from '../../shared/errors';
+import { tNow } from '../../shared/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, NetworkError, newRequestId, promoteQueuedTurn, removeQueuedTurn, resumeQueuedTurns, submitChat, updateQueuedTurn, type TurnReceipt } from '../../api/client';
 import { useDialogNavigation, type DeleteTarget } from '../commands/useDialogNavigation';
@@ -35,6 +36,8 @@ type PendingInsert = {
 
 const BUSY_QUEUE_INTERVAL = 1_000;
 const IDLE_QUEUE_INTERVAL = 10_000;
+const SESSIONS_PAGE_SIZE = 100;
+const SESSIONS_MAX_LOADED = 500;
 // 与 CSS --queue-motion-duration (440ms) 对齐并预留 80ms 缓冲，确保退回气泡完全折叠为 0px 后再卸载。
 const RETURN_CLEANUP_MS = 520;
 
@@ -42,6 +45,15 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const [chat, setChat] = useState<ChatState>(initialChatState);
   const chatRef = useRef<ChatState>(chat);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const sessionsRef = useRef<SessionInfo[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [sessionsHasMore, setSessionsHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const sessionsLimitRef = useRef(SESSIONS_PAGE_SIZE);
+  const sessionsRequestVersion = useRef(0);
+  const loadingMoreRef = useRef(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [usage, setUsage] = useState<{ sessionId: string | null; value: ContextUsage | null }>();
   const [compaction, setCompaction] = useState<CompactionPhase | null>(null);
@@ -255,42 +267,96 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
 
   // 顶部错误条的可重试动作：登记失败操作的恢复入口，Retry 点击后执行。
   const errorRetry = useRef<(() => void) | null>(null);
+  const [errorRetryable, setErrorRetryable] = useState(false);
   const refreshSessionsRef = useRef<() => Promise<void>>(async () => {});
+  const stopRef = useRef<() => void>(() => {});
+  const pinSessionRef = useRef<(session: SessionInfo) => void>(() => {});
+  const archiveSessionRef = useRef<(session: SessionInfo) => void>(() => {});
   const catalogStale = useRef(false);
-  const setRetry = useCallback((fn: (() => void) | null) => { errorRetry.current = fn; }, []);
+  const setRetry = useCallback((fn: (() => void) | null) => {
+    errorRetry.current = fn;
+    setErrorRetryable(fn !== null);
+  }, []);
+  const setErrorState = useCallback((message: string, retry: (() => void) | null = null) => {
+    errorRetry.current = retry;
+    setErrorRetryable(retry !== null);
+    update(prev => ({ ...prev, error: message }));
+  }, [update]);
+  const clearErrorState = useCallback(() => {
+    errorRetry.current = null;
+    setErrorRetryable(false);
+    update(prev => (prev.error ? { ...prev, error: null } : prev));
+  }, [update]);
 
   const refreshSessions = useCallback(async () => {
     const version = ++sessionsVersion.current;
+    const limit = Math.min(sessionsLimitRef.current, SESSIONS_MAX_LOADED);
     try {
-      const result = await api.listSessions();
-      if (version === sessionsVersion.current) {
-        setSessions(result.items);
-        setOnline(true);
-        update((prev) => (
-          prev.error === 'Could not refresh conversations.' || prev.error === 'Could not reach the backend.'
-            ? { ...prev, error: null } : prev
-        ));
+      const result = await api.listSessions(0, limit);
+      if (version !== sessionsVersion.current) return;
+      sessionsRef.current = result.items;
+      setSessions(result.items);
+      setSessionsHasMore(Boolean(result.has_more));
+      setSessionsError(null);
+      setSessionsLoading(false);
+      setOnline(true);
+      if (chatRef.current.error === 'Could not refresh conversations.' || chatRef.current.error === 'Could not reach the backend.') {
+        clearErrorState();
       }
-    } catch {
-      if (version === sessionsVersion.current) {
-        if (document.visibilityState === 'hidden') {
-          needsForegroundRefresh.current = true;
-          return;
-        }
-        setOnline(false);
-        errorRetry.current = () => void refreshSessionsRef.current();
-        update((prev) => ({ ...prev, error: 'Could not refresh conversations.' }));
+    } catch (error) {
+      if (version !== sessionsVersion.current) return;
+      if (document.visibilityState === 'hidden') {
+        needsForegroundRefresh.current = true;
+        return;
+      }
+      setOnline(false);
+      setSessionsError(describeError(error));
+      setErrorState('Could not refresh conversations.', () => void refreshSessionsRef.current());
+    }
+  }, [clearErrorState, describeError, setErrorState, setOnline, update]);
+  refreshSessionsRef.current = refreshSessions;
+
+  const loadMoreSessions = useCallback(async () => {
+    if (loadingMoreRef.current) return;
+    if (!sessionsHasMore) return;
+    const version = ++sessionsRequestVersion.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const offset = sessionsRef.current.length;
+      const result = await api.listSessions(offset, SESSIONS_PAGE_SIZE);
+      if (version !== sessionsRequestVersion.current) return;
+      setSessions(rows => {
+        const known = new Set(rows.map(row => row.id));
+        const fresh = result.items.filter(item => !known.has(item.id));
+        const next = [...rows, ...fresh];
+        sessionsRef.current = next;
+        return next;
+      });
+      sessionsLimitRef.current = Math.min(offset + SESSIONS_PAGE_SIZE, SESSIONS_MAX_LOADED);
+      setSessionsHasMore(Boolean(result.has_more));
+    } catch (error) {
+      if (version !== sessionsRequestVersion.current) return;
+      setLoadMoreError(describeError(error));
+    } finally {
+      if (version === sessionsRequestVersion.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
       }
     }
-  }, [setOnline, update]);
-  refreshSessionsRef.current = refreshSessions;
+  }, [describeError, sessionsHasMore]);
 
   const { replyingSessionIds, readQueue } = useSessionActivity(sessions, refreshSessions);
 
   const renameSession = useCallback(async (id: string, title: string) => {
     await api.renameSession(id, title);
     ++sessionsVersion.current;
-    setSessions(rows => rows.map(row => row.id === id ? { ...row, title, title_pending: false } : row));
+    setSessions(rows => {
+      const next = rows.map(row => row.id === id ? { ...row, title, title_pending: false } : row);
+      sessionsRef.current = next;
+      return next;
+    });
   }, []);
 
   const refreshHealth = useCallback(() => {
@@ -300,7 +366,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         const next = await api.health();
         setHealth(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
         setOnline(true);
-        update((prev) => (prev.error === 'Could not reach the backend.' ? { ...prev, error: null } : prev));
+        if (chatRef.current.error === 'Could not reach the backend.') clearErrorState();
       } catch {
         // 探测失败时保留上次的标签，输入框仍可用。
       }
@@ -310,7 +376,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       if (healthInFlight.current === task) healthInFlight.current = null;
     });
     return task;
-  }, [setOnline, update]);
+  }, [clearErrorState, setOnline, update]);
 
   const [usageRevision, setUsageRevision] = useState(0);
   const onContextRefresh = useCallback(() => setUsageRevision(value => value + 1), []);
@@ -362,8 +428,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const currentSession = useCallback(() => chatRef.current.sessionId, []);
   const deliveryFailed = useCallback((error: unknown) => {
     if (error instanceof NetworkError) setOnline(false);
-    update(prev => ({ ...prev, error: describeError(error) }));
-  }, [setOnline, update]);
+    setErrorState(describeError(error), null);
+  }, [setOnline, setErrorState, update]);
   const onSelected = useCallback((sessionId: string | null, latest: boolean, confirmed?: ChatState) => {
     // 后端提交当前视图的新绑定后才解除原关联。
     ++navigationVersion.current;
@@ -393,8 +459,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     if (selected.sessionId && !selected.messages.length && !stream.current && !navigationHistory.current) {
       loadSelectionHistory(selected.sessionId);
     }
-    update(prev => ({ ...prev, error: describeError(error) }));
-  }, [finishPreview, loadSelectionHistory, stream, update]);
+    setErrorState(describeError(error), null);
+  }, [finishPreview, loadSelectionHistory, setErrorState, stream, update]);
   const onNavigationSettled = useCallback(() => {
     void refreshSessions();
     void syncRef.current().catch(() => undefined);
@@ -415,7 +481,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       const result = await api.runCommand({ line: '/' + kind, session_id: null, confirmed: false });
       const next = panelFor(result);
       if (result.status !== 'ok' || !next || !('rows' in next) || next.kind !== kind) {
-        throw new Error(result.message || 'Unable to load the list.');
+        throw new Error(describeMessage(result.message, result.code, result.params) || 'Unable to load the list.');
       }
       if (sequence !== commandSequence.current) return;
       saveReview(kind, { rows: next.rows, count: next.count });
@@ -438,7 +504,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       const result = await api.runCommand({ line: '/topics', session_id: null, confirmed: false });
       const next = panelFor(result);
       if (result.status !== 'ok' || !next || !('topics' in next) || next.kind !== 'topics' || !next.topics) {
-        throw new Error(result.message || 'Unable to load the list.');
+        throw new Error(describeMessage(result.message, result.code, result.params) || 'Unable to load the list.');
       }
       if (sequence !== commandSequence.current) return;
       saveTopics(next.topics);
@@ -511,7 +577,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       setPanel(bare === '/dream status'
         ? { kind: 'dream', state: 'loading' }
         : { title: readTitle, message: 'Loading…' });
-    } else if (!readTitle && !review && !messageAction && !inDreamPanel && (confirmed || !parent)) {
+    } else if (!readTitle && !review && !messageAction && !inDreamPanel
+      && !(bare === '/undo' && !confirmed) && (confirmed || !parent)) {
       setPanel({ title: requestLine.split(/\s+/, 1)[0], message: 'Submitting…' });
     }
     const target = navigation.current;
@@ -532,6 +599,16 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const isCompact = bare === '/compact';
     const isUndo = bare === '/undo';
     if (isUndo && editing.current) return;
+    if (isUndo && !confirmed && !messageAction) {
+      open({
+        kind: 'confirm',
+        line: requestLine,
+        message: tNow('Undo the last turn and restore your message to the input?'),
+        parent,
+        triggerLabel,
+      });
+      return;
+    }
     const finishEdit = isUndo ? beginEdit() : undefined;
     if (isCompact) setCompaction('running');
     if (review) {
@@ -558,14 +635,14 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       }
       if (review) {
         if (result.status !== 'ok' || !commandPanel || !('rows' in commandPanel) || commandPanel.kind !== review.kind) {
-          throw new Error(result.message || 'Unable to update the candidate.');
+          throw new Error(describeMessage(result.message, result.code, result.params) || 'Unable to update the candidate.');
         }
         if (canPresent()) setPanel(commandPanel);
         return result;
       }
       if (result.status === 'confirm_required' && !(commandPanel && 'rows' in commandPanel && commandPanel.edit)) {
         if (!canPresent()) return;
-        open({ kind: 'confirm', line: requestLine, message: result.message, parent, triggerLabel });
+        open({ kind: 'confirm', line: requestLine, message: describeMessage(result.message, result.code, result.params), parent, triggerLabel });
         return;
       }
 
@@ -681,7 +758,10 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     if (navigation.current) return;
     const version = navigationVersion.current;
     const response = await readQueue().catch(error => {
-      if (!receipt) throw error;
+      if (!receipt) {
+        setOnline(false);
+        throw error;
+      }
       if (version === navigationVersion.current && !navigation.current) void observe(receipt);
       return null;
     });
@@ -764,7 +844,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     } catch (error) {
       if (pendingId) removePendingInsert(pendingId);
       if (version === navigationVersion.current) {
-        update(prev => ({ ...prev, error: describeError(error) }));
+        setErrorState(describeError(error), null);
         void syncQueue().catch(() => undefined);
       }
       throw error;
@@ -772,10 +852,16 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   }, [addPendingInsert, changeQueue, finishRequeuedTurn, removePendingInsert, settlePendingInsert, stream, syncQueue, update]);
 
   const resumeQueued = useCallback(async () => {
-    await resumeQueuedTurns();
+    try {
+      await resumeQueuedTurns();
+    } catch (error) {
+      // 错误条留一条可见记录，同时把拒绝抛回 QueuedStrip 在排队条内就地展示原因。
+      setErrorState(describeError(error), null);
+      throw error;
+    }
     setSendRevision(value => value + 1);
     await syncQueue().catch(() => undefined);
-  }, [syncQueue]);
+  }, [setErrorState, syncQueue]);
 
   const draftHydration = useRef<Record<string, {
     token: number;
@@ -891,7 +977,8 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     sessionId: string, messageId: string, replacement?: EditedDraft, options?: { retry?: boolean },
   ) => {
     if (!replacement) {
-      const result = await runCommand('/undo', false, undefined, { sessionId, messageId });
+      // 消息操作条已通过 ConfirmPopover 确认，这里直接携带确认标记提交撤销。
+      const result = await runCommand('/undo', true, undefined, { sessionId, messageId });
       return result?.status === 'ok' && typeof result.data?.restored === 'string';
     }
     if (editing.current || navigation.current || chatRef.current.sessionId !== sessionId
@@ -1024,6 +1111,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     if (!latest?.savedId) return false;
     if (targetMessageId && targetMessageId !== latest.savedId) return false;
     errorRetry.current = null;
+    setErrorRetryable(false);
     update(prev => (prev.error ? { ...prev, error: null } : prev));
     return actOnLastMessage(current.sessionId, latest.savedId, {
       text: latest.content,
@@ -1147,7 +1235,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const version = navigationVersion.current;
     const turnId = stream.current?.turnId ?? chatRef.current.turnId;
     if (!chatRef.current.busy || turnId == null || editing.current) {
-      update((prev) => ({ ...prev, error: 'Cannot insert now. Enter queues the message while a reply is running.' }));
+      setErrorState('Cannot insert now. Enter queues the message while a reply is running.', null);
       return false;
     }
     const sessionId = chatRef.current.sessionId;
@@ -1164,11 +1252,11 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     } catch (error) {
       removePendingInsert(pendingId);
       if (version === navigationVersion.current) {
-        update((prev) => ({ ...prev, error: describeError(error) }));
+        setErrorState(describeError(error), null);
       }
       return false;
     }
-  }, [addPendingInsert, checkingSelection, editing, finishRequeuedTurn, navigation, removePendingInsert, settlePendingInsert, stream, update]);
+  }, [addPendingInsert, checkingSelection, editing, finishRequeuedTurn, navigation, removePendingInsert, setErrorState, settlePendingInsert, stream, update]);
 
   // 回合结束后只清理请求已结束且不在回落动画中的占位；
   // 仍在等待取消退回队列（inFlight=true）或正在平滑回落（returning=true）的占位交由回落计时器统一卸载。
@@ -1197,9 +1285,12 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         stoppingTurn.current = null;
         setStopping(false);
       }
-      if (version === navigationVersion.current) update((prev) => ({ ...prev, error: '停止请求失败，回复仍可能在生成' }));
+      if (version === navigationVersion.current) {
+        setErrorState(tNow('Stopping failed; the reply may still be generating.'), () => stopRef.current());
+      }
     }
-  }, [checkingSelection, navigation, stream, update]);
+  }, [checkingSelection, navigation, setErrorState, stream, update]);
+  stopRef.current = stop;
 
   // 取消请求受理成功后保持 Stopping 态，直到该回合结束或当前会话/回合切换到别的回合。
   useEffect(() => {
@@ -1228,18 +1319,23 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const entry = pinQueue.current.get(session.id) ?? { version: 0, tail: Promise.resolve() };
     const version = entry.version + 1;
     const nextPinned = !session.pinned_at;
+    const previousPinnedAt = session.pinned_at ?? '';
     // 与后端 UTC ISO 8601（+00:00）格式及 SQLite 字典序保持一致，避免乐观排序抖动。
     const optimisticPinnedAt = nextPinned ? new Date().toISOString().replace(/Z$/, '+00:00') : '';
     ++sessionsVersion.current;
-    setSessions((rows) => rows
-      .map(row => (row.id === session.id ? { ...row, pinned_at: optimisticPinnedAt } : row))
-      .sort((a, b) => {
-        const pinDiff = compareText(b.pinned_at || '', a.pinned_at || '');
-        if (pinDiff !== 0) return pinDiff;
-        const timeDiff = compareText(b.last_message_at || b.updated_at || '', a.last_message_at || a.updated_at || '');
-        if (timeDiff !== 0) return timeDiff;
-        return compareText(a.id, b.id);
-      }));
+    setSessions((rows) => {
+      const next = rows
+        .map(row => (row.id === session.id ? { ...row, pinned_at: optimisticPinnedAt } : row))
+        .sort((a, b) => {
+          const pinDiff = compareText(b.pinned_at || '', a.pinned_at || '');
+          if (pinDiff !== 0) return pinDiff;
+          const timeDiff = compareText(b.last_message_at || b.updated_at || '', a.last_message_at || a.updated_at || '');
+          if (timeDiff !== 0) return timeDiff;
+          return compareText(a.id, b.id);
+        });
+      sessionsRef.current = next;
+      return next;
+    });
     const run = entry.tail.then(async () => {
       // 同一会话连续点击时按顺序执行，并跳过已被更新意图覆盖的中间请求。
       if (pinQueue.current.get(session.id)?.version !== version) return;
@@ -1251,8 +1347,13 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         }
       } catch (error) {
         if (pinQueue.current.get(session.id)?.version === version) {
-          void refreshSessions();
-          update(prev => ({ ...prev, error: describeError(error) }));
+          // 按版本号回滚乐观置顶值；期间已有更新的置顶意图时不覆盖旧状态。
+          setSessions(rows => {
+            const next = rows.map(row => (row.id === session.id ? { ...row, pinned_at: previousPinnedAt } : row));
+            sessionsRef.current = next;
+            return next;
+          });
+          setErrorState(describeError(error), () => pinSessionRef.current(session));
         }
       }
     });
@@ -1263,15 +1364,22 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     });
     pinQueue.current.set(session.id, { version, tail: settled });
     await settled;
-  }, [refreshSessions, update]);
+  }, [refreshSessions, setErrorState, update]);
+  pinSessionRef.current = pinSession;
 
   const archiveSession = useCallback(async (session: SessionInfo) => {
     const wasCurrent = chatRef.current.sessionId === session.id;
     const previousChat = wasCurrent ? chatRef.current : null;
     const previousQueue = wasCurrent ? queueRef.current : null;
     const previousPaused = wasCurrent ? queuePaused : false;
+    const previousRows = sessionsRef.current;
+    const previousIndex = previousRows.findIndex(row => row.id === session.id);
     ++sessionsVersion.current;
-    setSessions(rows => rows.filter(row => row.id !== session.id));
+    setSessions(rows => {
+      const next = rows.filter(row => row.id !== session.id);
+      sessionsRef.current = next;
+      return next;
+    });
     forget(session.id);
     if (wasCurrent) {
       update(() => addInfo(initialChatState, 'This conversation was moved to Archive.'));
@@ -1282,16 +1390,27 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       await api.archiveSession(session.id);
       void refreshSessions();
     } catch (error) {
-      void refreshSessions();
+      // 失败时把会话行按快照位置恢复；期间已有其他刷新写入时不覆盖已存在的条目。
+      setSessions(rows => {
+        if (rows.some(row => row.id === session.id)) {
+          sessionsRef.current = rows;
+          return rows;
+        }
+        const next = [...rows];
+        next.splice(Math.min(Math.max(previousIndex, 0), next.length), 0, session);
+        sessionsRef.current = next;
+        return next;
+      });
       if (wasCurrent && previousChat && chatRef.current.sessionId === null) {
-        update(() => ({ ...previousChat, error: describeError(error) }));
+        update(() => previousChat);
         if (previousQueue) changeQueue(previousQueue);
         setQueuePaused(previousPaused);
-      } else {
-        update(prev => ({ ...prev, error: describeError(error) }));
       }
+      setErrorState(describeError(error), () => archiveSessionRef.current(session));
+      void refreshSessions();
     }
-  }, [changeQueue, forget, queuePaused, refreshSessions, update]);
+  }, [changeQueue, forget, queuePaused, refreshSessions, setErrorState, update]);
+  archiveSessionRef.current = archiveSession;
 
   const requestDeleteSession = useCallback((session: SessionInfo, notice = '', previous?: DeleteTarget) => {
     const target: DeleteTarget = { ...session, preview: null, notice };
@@ -1359,21 +1478,28 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
           offlineRecoverySession.current = saved;
           update(prev => ({ ...prev, sessionId: saved }));
         }
+        // 健康探针与会话列表先于会话切换并行发起，避免等待历史加载完成后才探测后端。
+        const healthPromise = api.health();
+        const listingPromise = api.listSessions(0, SESSIONS_PAGE_SIZE);
         if (saved) {
           startupSessionRef.current = saved;
           if (await navigate(saved)) startupSessionRef.current = null;
         }
         if (!alive) return;
-        const [info, listing] = await Promise.all([api.health(), api.listSessions()]);
+        const [info, listing] = await Promise.all([healthPromise, listingPromise]);
         if (!alive) return;
         setHealth(info);
         if (version === navigationVersion.current && sessionListVersion === sessionsVersion.current) {
+          sessionsRef.current = listing.items;
           setSessions(listing.items);
+          setSessionsHasMore(Boolean(listing.has_more));
+          setSessionsError(null);
+          setSessionsLoading(false);
         }
         void loadCatalog();
         setOnline(true);
         if (!info.static_ready) {
-          update((prev) => ({ ...prev, error: 'Web 静态资源未构建，请运行 scripts/build_web.py' }));
+          setErrorState(tNow('Web static assets are not built. Run scripts/build_web.py.'), null);
         }
         let historyId = listing.items.find((item) => item.current)?.id;
         if (info.active_turn_id != null && version === navigationVersion.current) {
@@ -1393,10 +1519,12 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
             update(() => remember(history));
           }
         }
-      } catch {
+      } catch (error) {
         if (alive) {
           setOnline(false);
-          errorRetry.current = () => {
+          setSessionsError(describeError(error));
+          setSessionsLoading(false);
+          setErrorState('Could not reach the backend.', () => {
             void (async () => {
               await refreshSessionsRef.current();
               void refreshHealth();
@@ -1405,8 +1533,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
               if (!alive || !onlineRef.current || !target || chatRef.current.sessionId !== null) return;
               if (await navigate(target)) startupSessionRef.current = null;
             })();
-          };
-          update((prev) => ({ ...prev, error: 'Could not reach the backend.' }));
+          });
         }
       }
     })();
@@ -1430,7 +1557,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         }
       }
       if (!alive) return;
-      update((prev) => (prev.error === 'Could not reach the backend.' ? { ...prev, error: null } : prev));
+      if (chatRef.current.error === 'Could not reach the backend.') clearErrorState();
       void refreshSessions();
       if (catalogStale.current) void loadCatalog();
     };
@@ -1564,9 +1691,16 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     contextUsage: usage?.sessionId === chat.sessionId ? usage.value : undefined,
     compaction,
     sessions,
+    sessionsLoading,
+    sessionsError,
+    sessionsHasMore,
+    loadingMore,
+    loadMoreError,
+    loadMoreSessions,
     replyingSessionIds,
     health,
     online,
+    errorRetryable,
     sidebarOpen,
     setSidebarOpen,
     toggleSidebar,
@@ -1611,14 +1745,16 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     toggle: preview ? togglePreview : toggleChat,
     dismissError: () => {
       errorRetry.current = null;
+      setErrorRetryable(false);
       update((prev) => ({ ...prev, error: null }));
     },
     retryError: () => {
       const fn = errorRetry.current;
+      if (!fn) return;
       errorRetry.current = null;
+      setErrorRetryable(false);
       update((prev) => ({ ...prev, error: null }));
-      if (fn) fn();
-      else void retryLastTurn();
+      fn();
     },
   };
 }

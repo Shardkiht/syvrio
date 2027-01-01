@@ -17,10 +17,10 @@ function ResultTitle({ text, pattern }: { text: string; pattern: RegExp | null }
   </strong>;
 }
 
-function ReadNotice({ message, retry }: { message: string; retry: () => void }) {
+function ReadNotice({ message, retry, alert = false }: { message: string; retry: () => void; alert?: boolean }) {
   const t = useT();
   return <div className="chat-search-notice">
-    <span role="status">{message}</span>
+    <span role={alert ? 'alert' : 'status'}>{message}</span>
     <button type="button" className="chat-search-action" onClick={retry}>{t('Retry')}</button>
   </div>;
 }
@@ -30,7 +30,8 @@ function Matches({ query, onSelect }: { query: string; onSelect: (hit: ChatSearc
   const { value, error, retry } = usePanelRead(
     undefined, signal => api.searchChats(query, signal), true, query,
   );
-  if (error || value?.results.length === 0) return <ReadNotice message={t('No results to display.')} retry={retry} />;
+  if (error) return <ReadNotice message={error} retry={retry} alert />;
+  if (value && value.results.length === 0) return <ReadNotice message={t('No results to display.')} retry={retry} />;
   if (!value) return <p className="chat-search-status" role="status">{t('Searching…')}</p>;
   const pattern = literalPattern(query);
   return <>

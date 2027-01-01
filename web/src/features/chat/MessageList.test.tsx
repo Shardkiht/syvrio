@@ -257,6 +257,40 @@ describe('message list scrolling', () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 3400, behavior: 'instant' });
   });
 
+  it('pauses follow when the user expands a panel instead of being pinned back to bottom', () => {
+    let state: ChatMessage[] = [{
+      id: 'a1', role: 'assistant', streaming: false, interrupted: false,
+      segments: [
+        { kind: 'tool', id: 'tool-1', name: 'fetch_web', done: true, display: 'result', ok: true, expanded: false },
+        { kind: 'text', id: 'c1', content: 'latest answer' },
+      ],
+    }];
+    const toggle = (id: string) => {
+      state = state.map(message => message.role === 'assistant'
+        ? { ...message, segments: message.segments.map(segment => {
+            if (segment.id !== id) return segment;
+            if (segment.kind === 'thinking' || segment.kind === 'tool') {
+              return { ...segment, expanded: !segment.expanded };
+            }
+            return segment;
+          }) }
+        : message);
+    };
+    const view = () => <MessageList messages={state} sessionId="s" onToggle={toggle} />;
+    const { rerender } = render(view());
+    const { list, scrollTo } = measureList();
+    list.scrollTop = 2000;
+    fireEvent.scroll(list);
+
+    fireEvent.click(within(screen.getByTestId('tool-event')).getByRole('button'));
+    rerender(view());
+    scrollTo.mockClear();
+
+    Object.defineProperty(list, 'scrollHeight', { value: 3000 });
+    rerender(<MessageList messages={[...state]} sessionId="s" onToggle={() => {}} />);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
   it('stays at the end on layout changes and yields smooth follow to wheel input', () => {
     const observe = vi.fn();
     const disconnect = vi.fn();
@@ -595,5 +629,35 @@ describe('streaming and tool pill states', () => {
     fireEvent.click(within(pill).getByRole('button'));
     rerender(<MessageList sessionId="s-diff" messages={state.messages} onToggle={onToggle} />);
     expect(screen.queryByTestId('tool-body')).toBeNull();
+  });
+});
+
+describe('tool group status', () => {
+  function groupMessages(tools: Array<{ id: string; ok: boolean | null; display: string }>): ChatMessage[] {
+    return [{
+      id: 'a1', role: 'assistant', streaming: false, interrupted: false,
+      segments: tools.map(tool => ({
+        kind: 'tool' as const, id: tool.id, name: 'fetch_web', done: true,
+        display: tool.display, ok: tool.ok, expanded: false,
+      })),
+    }];
+  }
+
+  it('shows Done when every tool call succeeded', () => {
+    render(<MessageList messages={groupMessages([
+      { id: 't1', ok: true, display: 'one' },
+      { id: 't2', ok: true, display: 'two' },
+    ])} sessionId="s" onToggle={() => {}} />);
+    expect(screen.getByTestId('tool-group').textContent).toContain('Done');
+    expect(screen.queryByText('Failed')).toBeNull();
+  });
+
+  it('shows Failed on a group with a failed call instead of Done', () => {
+    render(<MessageList messages={groupMessages([
+      { id: 't1', ok: true, display: 'one' },
+      { id: 't2', ok: false, display: 'boom' },
+    ])} sessionId="s" onToggle={() => {}} />);
+    expect(screen.getByTestId('tool-group').textContent).toContain('Failed');
+    expect(screen.queryByText('Done')).toBeNull();
   });
 });

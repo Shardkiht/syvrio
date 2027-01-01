@@ -43,7 +43,10 @@ WEB_CAPABILITIES: dict[str, WebCapability] = {
     "sessions": WebCapability(CLIENT, "open_sessions", shortcut="Ctrl+B / Alt+B"),
     "compact": WebCapability(SERVER, "compact"),
     "undo": WebCapability(
-        SERVER, "undo", note="Stops generation and restores the last turn for editing."
+        SERVER,
+        "undo",
+        confirm=True,
+        note="Stops generation and restores the last turn for editing.",
     ),
     "summary": WebCapability(SERVER, "summary"),
     "status": WebCapability(SERVER, "status"),

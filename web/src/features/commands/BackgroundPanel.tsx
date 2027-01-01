@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { describeError } from '../../shared/errors';
-import { useLanguage, useT } from '../../shared/i18n';
+import { describeError, describeMessage } from '../../shared/errors';
+import { tNow, useLanguage, useT } from '../../shared/i18n';
 import { CalendarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from '../../shared/Icons';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { PanelCloseButton, PanelRefreshButton } from '../../shared/PanelButtons';
@@ -718,7 +718,8 @@ export function BackgroundPanel({
 }) {
   const t = useT();
   const [status, setStatus] = useState<BackgroundStatus | null>(null);
-  const [error, setError] = useState('');
+  const [opError, setOpError] = useState('');
+  const [pollError, setPollError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const mounted = useRef(true);
   const [busy, setBusy] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
@@ -738,9 +739,9 @@ export function BackgroundPanel({
       const next = await api.backgroundStatus(signal);
       if (signal?.aborted) return;
       setStatus(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-      setError('');
+      setPollError('');
     } catch (cause) {
-      if (!signal?.aborted) setError(describeError(cause));
+      if (!signal?.aborted) setPollError(describeError(cause));
     }
   }, []);
 
@@ -788,13 +789,13 @@ export function BackgroundPanel({
   ) {
     if (savingTask !== null) return;
     setSavingTask(task);
-    setError('');
+    setOpError('');
     try {
       const next = await api.updateBackgroundSchedule(task, patch);
       setStatus(next);
       onChanged?.();
     } catch (cause) {
-      setError(describeError(cause));
+      setOpError(describeError(cause));
     } finally {
       setSavingTask(null);
     }
@@ -803,14 +804,18 @@ export function BackgroundPanel({
   async function runDream() {
     if (busy) return;
     setBusy('dream');
-    setError('');
+    setOpError('');
     try {
-      await api.runCommand({ line: '/dream run', session_id: null, confirmed: true });
-      setConfirmDream(false);
-      await load();
-      onChanged?.();
+      const result = await api.runCommand({ line: '/dream run', session_id: null, confirmed: true });
+      if (result.status !== 'ok') {
+        setOpError(describeMessage(result.message, result.code, result.params) || tNow('Unknown error'));
+      } else {
+        setConfirmDream(false);
+        await load();
+        onChanged?.();
+      }
     } catch (cause) {
-      setError(describeError(cause));
+      setOpError(describeError(cause));
     } finally {
       setBusy(null);
     }
@@ -819,13 +824,13 @@ export function BackgroundPanel({
   async function runMaintenance() {
     if (busy) return;
     setBusy('maintenance');
-    setError('');
+    setOpError('');
     try {
       await api.runMaintenance();
       await load();
       onChanged?.();
     } catch (cause) {
-      setError(describeError(cause));
+      setOpError(describeError(cause));
     } finally {
       setBusy(null);
     }
@@ -834,13 +839,13 @@ export function BackgroundPanel({
   async function retryDistillation() {
     if (busy) return;
     setBusy('distillation');
-    setError('');
+    setOpError('');
     try {
       await api.retryDistillation();
       await load();
       onChanged?.();
     } catch (cause) {
-      setError(describeError(cause));
+      setOpError(describeError(cause));
     } finally {
       setBusy(null);
     }
@@ -901,8 +906,8 @@ export function BackgroundPanel({
         </div>
       </header>
 
-      {error && <p className="bg-error" role="alert">{error}</p>}
-      {!status && !error && <p className="bg-loading" role="status">{t('Loading background tasks…')}</p>}
+      {(opError || pollError) && <p className="bg-error" role="alert">{opError || pollError}</p>}
+      {!status && !opError && !pollError && <p className="bg-loading" role="status">{t('Loading background tasks…')}</p>}
 
       {status && dream && maint && dist && (
         <div className="bg-cards">
@@ -914,30 +919,32 @@ export function BackgroundPanel({
                 <span className={`bg-badge is-${badgeTone(dream.state)}`}>{t(dream.state)}</span>
               </div>
               <div className="bg-card-actions">
-                <span className="confirm-anchor">
-                  <button type="button" className={!dreamActive && (dream.state === 'failed' || dreamQueuedRetry) ? 'is-primary' : undefined}
-                    disabled={dreamActive || !dream.can_run || busy !== null}
-                    aria-expanded={!dreamActive && confirmDream}
-                    onClick={() => setConfirmDream(open => !open)}>
-                    {dreamActionLabel}
-                  </button>
-                  <ConfirmPopover
-                    open={!dreamActive && confirmDream}
-                    onDismiss={() => setConfirmDream(false)}
-                    busy={busy === 'dream'}
-                    placement="bottom"
-                    align="end"
-                    ariaLabel={t('Confirm {action}', { action: dreamActionLabel })}
-                  >
-                    <p>{t('Start or resume Dream in the background?')}</p>
-                    <div className="confirm-popover-actions">
-                      <button type="button" disabled={busy !== null} onClick={() => setConfirmDream(false)}>{t('Cancel')}</button>
-                      <button type="button" className="is-primary" autoFocus disabled={busy !== null} onClick={() => void runDream()}>
-                        {busy === 'dream' ? t('Starting…') : t('Confirm')}
-                      </button>
-                    </div>
-                  </ConfirmPopover>
-                </span>
+                {!dreamActive && (
+                  <span className="confirm-anchor">
+                    <button type="button" className={dream.state === 'failed' || dreamQueuedRetry ? 'is-primary' : undefined}
+                      disabled={!dream.can_run || busy !== null}
+                      aria-expanded={confirmDream}
+                      onClick={() => setConfirmDream(open => !open)}>
+                      {dreamActionLabel}
+                    </button>
+                    <ConfirmPopover
+                      open={confirmDream}
+                      onDismiss={() => setConfirmDream(false)}
+                      busy={busy === 'dream'}
+                      placement="bottom"
+                      align="end"
+                      ariaLabel={t('Confirm {action}', { action: dreamActionLabel })}
+                    >
+                      <p>{t('Start or resume Dream in the background?')}</p>
+                      <div className="confirm-popover-actions">
+                        <button type="button" disabled={busy !== null} onClick={() => setConfirmDream(false)}>{t('Cancel')}</button>
+                        <button type="button" className="is-primary" autoFocus disabled={busy !== null} onClick={() => void runDream()}>
+                          {busy === 'dream' ? t('Starting…') : t('Confirm')}
+                        </button>
+                      </div>
+                    </ConfirmPopover>
+                  </span>
+                )}
                 <button
                   type="button"
                   role="switch"
@@ -998,7 +1005,7 @@ export function BackgroundPanel({
                 busy={savingTask === 'dream'}
                 onChange={nextAt => void updateSchedule('dream', { next_at: nextAt })}
               />
-              <span className="bg-saving" role="status">{savingTask === 'dream' ? t('Saving…') : ''}</span>
+              {savingTask === 'dream' && <span className="bg-saving" role="status">{t('Saving…')}</span>}
             </div>
             {dreamHasStats && (
               <dl className="bg-stats">
@@ -1078,7 +1085,7 @@ export function BackgroundPanel({
                 busy={savingTask === 'maintenance'}
                 onChange={nextAt => void updateSchedule('maintenance', { next_at: nextAt })}
               />
-              <span className="bg-saving" role="status">{savingTask === 'maintenance' ? t('Saving…') : ''}</span>
+              {savingTask === 'maintenance' && <span className="bg-saving" role="status">{t('Saving…')}</span>}
             </div>
             <dl className="bg-stats">
               <div><dt>{t('Audit')}</dt><dd>{maint.through != null ? `${maint.cursor} / ${maint.through}` : maint.cursor}</dd></div>
@@ -1106,7 +1113,7 @@ export function BackgroundPanel({
                     {busy === 'distillation' ? t('Retrying…') : t('Retry now')}
                   </button>
                 )}
-                <span className="bg-saving" role="status">{savingTask === 'distillation' ? t('Saving…') : ''}</span>
+                {savingTask === 'distillation' && <span className="bg-saving" role="status">{t('Saving…')}</span>}
                 <button
                   type="button"
                   role="switch"

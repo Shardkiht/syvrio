@@ -139,7 +139,33 @@ describe('TopicBrowser', () => {
     expect(screen.getByRole<HTMLInputElement>('searchbox').disabled).toBe(false);
   });
 
-  it('adds a memory from the top bar after reviewing the topic and text', async () => {
+  it('guards dirty edits on tab switch and only closes the overlay when press and release both land on it', async () => {
+    vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
+    const onClose = vi.fn();
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} initialTopic="library/reading"
+      readTopics={vi.fn().mockResolvedValue(topics)} onClose={onClose} />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.change(screen.getByLabelText('Memory text'), { target: { value: 'Unsaved edit' } });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Profile' }));
+    const guard = screen.getByRole('alertdialog', { name: 'Confirm discard changes' });
+    expect(document.activeElement).toBe(within(guard).getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Memory text').value).toBe('Unsaved edit');
+
+    // 在面板内按下、拖到遮罩上松开不应关闭窗口。
+    const overlay = screen.getByRole('dialog').parentElement as HTMLElement;
+    fireEvent.mouseDown(screen.getByRole('dialog'));
+    fireEvent.click(overlay);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(overlay);
+    fireEvent.click(overlay);
+    expect(screen.getByRole('alertdialog', { name: 'Confirm discard changes' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Confirm discard changes' }))
+      .getByRole('button', { name: 'Discard changes' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('adds a memory from the top bar in a single save without extra confirmation', async () => {
     vi.spyOn(api, 'memories').mockReset().mockResolvedValue({ entries: [], next: null });
     const add = vi.spyOn(api, 'addMemory').mockResolvedValue({ id: 'synthetic' });
     render(<TopicBrowser onRun={vi.fn()} initialTopics={[]} readTopics={vi.fn().mockResolvedValue([])} onClose={vi.fn()} />);
@@ -147,8 +173,7 @@ describe('TopicBrowser', () => {
     fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'notes' } });
     fireEvent.change(screen.getByLabelText('Memory text'), { target: { value: 'Synthetic memory' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(add).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
+    expect(screen.queryByRole('group', { name: 'Confirm save' })).toBeNull();
     expect(await screen.findByText('Memory saved.')).toBeTruthy();
     expect(add).toHaveBeenCalledWith('notes', 'Synthetic memory', expect.stringMatching(/^[a-f0-9]{32}$/));
   });
@@ -451,5 +476,27 @@ describe('TopicBrowser', () => {
     await act(async () => { stalePage.resolve({ entries: [staleEntry], next: null }); });
     expect(screen.queryByText('Stale load more page')).toBeNull();
     expect(screen.getByText('Fresh after deprecate')).toBeTruthy();
+  });
+
+  it('keeps loaded entries when a load-more page fails and retries the same cursor', async () => {
+    const first = reading.entries[0];
+    const more = reading.entries[1];
+    const read = vi.spyOn(api, 'memories').mockReset()
+      .mockResolvedValueOnce({ entries: [first], next: 'cursor' })
+      .mockRejectedValueOnce(new Error('Pagination failed.'))
+      .mockResolvedValueOnce({ entries: [more], next: null });
+    render(<TopicBrowser onRun={vi.fn()} initialTopics={topics} readTopics={vi.fn()} onClose={vi.fn()} />);
+    const toggle = screen.getByRole('button', { name: 'Reading notes 2 entries' });
+    fireEvent.click(toggle);
+    await screen.findAllByRole('listitem');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more (1 remaining)' }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    // 已加载条目不被替换，错误就地提示；重试沿用同一游标而非第一页。
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('alert').textContent).toContain('Pagination failed.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(read).toHaveBeenNthCalledWith(3, 'library/reading', '', 'cursor', expect.any(AbortSignal), 25);
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

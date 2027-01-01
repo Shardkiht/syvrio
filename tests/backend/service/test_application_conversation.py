@@ -635,3 +635,52 @@ def test_insert_and_promote_waits_are_bounded_and_withdraw_pending(tmp_path):
         runtime.model.release.set()
         turn.finished.wait(5)
         scheduler.shutdown(timeout=5)
+
+
+def test_queued_message_survives_restart_as_paused_queue(tmp_path):
+    runtime, conv = build(tmp_path, [])
+    session = runtime.ensure_session()
+    conv.begin_turn(session.id)
+    assert conv.submit_during_ask("persisted follow-up").kind == "queued"
+
+    restarted = ConversationUseCases(runtime, runtime.sessions)
+    assert restarted.restore_queue() == 1
+    snapshot = restarted.queue_snapshot()
+    assert [item.line for item in snapshot.items] == ["persisted follow-up"]
+    assert snapshot.paused is True
+    assert restarted.restore_queue() == 0  # 重复恢复不会复制同一条排队消息
+
+    restarted.preserve_queue([("missing-session", "drop"), (session.id, "kept")])
+    third = ConversationUseCases(runtime, runtime.sessions)
+    assert third.restore_queue() == 1
+    assert [item.line for item in third.queue_snapshot().items] == ["kept"]
+
+
+def test_submit_during_running_operation_queues_instead_of_busy(tmp_path):
+    runtime, conv = build(tmp_path, [AssistantTurn(content="after operation")])
+    session = runtime.ensure_session()
+    entered, release = threading.Event(), threading.Event()
+
+    def hold_operation():
+        with conv.scheduling.operation("status"):
+            entered.set()
+            release.wait(5)
+
+    worker = threading.Thread(target=hold_operation, daemon=True)
+    worker.start()
+    assert entered.wait(5)
+    try:
+        turn = conv.scheduling.submit("queued while operation runs", session.id)
+        assert conv.queue_snapshot().count == 1
+        assert conv.queue_snapshot().items[0].line == turn.line == "queued while operation runs"
+        assert not conv.ask_active
+    finally:
+        release.set()
+        worker.join(5)
+    deadline = time.monotonic() + 5
+    while conv.queue_snapshot().count and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert conv.queue_snapshot().count == 0
+    active = conv.active_turn
+    if active is not None:
+        conv.end_turn(active.turn_id)

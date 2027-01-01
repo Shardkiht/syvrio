@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { describeError } from '../../shared/errors';
@@ -17,7 +17,7 @@ function estimateTokens(text: string): number {
 
 type ConfirmAction = 'save' | 'reset' | null;
 
-function SoulForm({ initial }: { initial: SoulDocument }) {
+function SoulForm({ initial, onDirtyChange }: { initial: SoulDocument; onDirtyChange?: (dirty: boolean) => void }) {
   const t = useT();
   const [saved, setSaved] = useState<SoulDocument>(initial);
   const [draft, setDraft] = useState(initial.text);
@@ -56,6 +56,9 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
   const tokens = dirty ? estimateTokens(draft) : saved.tokens;
   const truncated = dirty ? tokens > saved.max_tokens : saved.truncated;
   const empty = !draft.trim();
+
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => () => { onDirtyChange?.(false); }, [onDirtyChange]);
 
   async function commit(action: Exclude<ConfirmAction, null>) {
     setBusy(true);
@@ -184,7 +187,7 @@ function SoulForm({ initial }: { initial: SoulDocument }) {
   );
 }
 
-export function SoulEditor() {
+export function SoulEditor({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void } = {}) {
   const t = useT();
   const { value, error, retry } = usePanelRead(undefined, api.soul);
   if (error !== null) {
@@ -204,5 +207,5 @@ export function SoulEditor() {
       </div>
     );
   }
-  return <SoulForm initial={value} />;
+  return <SoulForm initial={value} onDirtyChange={onDirtyChange} />;
 }

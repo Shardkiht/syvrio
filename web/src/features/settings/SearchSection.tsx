@@ -83,6 +83,7 @@ export function SearchSection({ active }: { active: boolean }) {
   const [draft, setDraft] = useState<SearchDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [retrying, setRetrying] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmSave, setConfirmSave] = useState(false);
   const [keyPrompt, setKeyPrompt] = useState<SearchKeyPrompt | null>(null);
@@ -238,6 +239,16 @@ export function SearchSection({ active }: { active: boolean }) {
     }
   }
 
+  async function retryLoad() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await reload();
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   function endPrompt() {
     setKeyPrompt(null);
     setTab('routing');
@@ -275,7 +286,14 @@ export function SearchSection({ active }: { active: boolean }) {
       <div className="search-body">
         <div className="settings-section-title">{t('Web search')}</div>
         {!loaded && <div className="empty" role="status">{t('Loading search settings…')}</div>}
-        {loadError && <p className="provider-error" role="alert">{loadError}</p>}
+        {loadError && (
+          <p className="provider-error" role="alert">
+            {loadError}
+            <button type="button" onClick={() => void retryLoad()} disabled={retrying}>
+              {retrying ? t('Retrying…') : t('Retry')}
+            </button>
+          </p>
+        )}
         {draft && (
           <>
             <div className="search-topbar">

@@ -194,6 +194,45 @@ describe('BackgroundPanel schedule controls', () => {
     expect(maintInterval.textContent).toContain('Every 2 months');
   });
 
+  it('surfaces the dream run failure receipt instead of swallowing it', async () => {
+    vi.spyOn(api, 'backgroundStatus').mockResolvedValue(baseStatus);
+    vi.spyOn(api, 'runCommand').mockResolvedValue({
+      status: 'error', command: 'dream', intent: 'dream',
+      message: 'Dream refused: budget disabled.', data: null, session_id: null,
+      refresh_sessions: false, refresh_history: false,
+    });
+    render(<BackgroundPanel onClose={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Dream' }));
+    const confirm = screen.getByRole('alertdialog', { name: 'Confirm Run Dream' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Dream refused: budget disabled.');
+  });
+
+  it('keeps the operation error when a later status read fails', async () => {
+    vi.spyOn(api, 'runCommand').mockResolvedValue({
+      status: 'error', command: 'dream', intent: 'dream',
+      message: 'Dream refused: budget disabled.', data: null, session_id: null,
+      refresh_sessions: false, refresh_history: false,
+    });
+    const statusSpy = vi.spyOn(api, 'backgroundStatus')
+      .mockResolvedValueOnce(baseStatus)
+      .mockRejectedValueOnce(new Error('Backend unavailable.'));
+    render(<BackgroundPanel onClose={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Dream' }));
+    const confirm = screen.getByRole('alertdialog', { name: 'Confirm Run Dream' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Dream refused: budget disabled.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh background tasks' }));
+    await waitFor(() => expect(statusSpy).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('alert').textContent).toContain('Dream refused: budget disabled.');
+  });
+
   it('omits the redundant Schedule stat and hides an empty Dream stats bar', async () => {
     vi.spyOn(api, 'backgroundStatus').mockResolvedValue(baseStatus);
     render(<BackgroundPanel onClose={vi.fn()} />);

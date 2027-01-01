@@ -184,6 +184,13 @@ class APIChannel:
         except Exception:
             # 沉淀状态读取失败时降级为空闲，避免影响前端顶栏。
             distillation_state = "idle"
+        try:
+            backup = self.backup.status()
+            backup_state = str(backup.get("last_status") or "idle")
+            backup_error = str(backup.get("last_error") or "")
+        except Exception:
+            # 备份状态读取失败时降级为空闲，避免阻断健康检查。
+            backup_state, backup_error = "idle", ""
         return HealthResponse(
             version=__version__,
             provider=llm.provider,
@@ -197,6 +204,8 @@ class APIChannel:
             dream_state=dream_state,
             maintenance_state=maintenance_state,
             distillation_state=distillation_state,
+            backup_state=backup_state,
+            backup_error=backup_error,
         )
 
     def context_usage(self, session_id: str | None) -> ContextUsageResponse:
@@ -273,6 +282,8 @@ class APIChannel:
             session_id=current,
             refresh_sessions=result.refresh_sessions,
             refresh_history=result.refresh_history,
+            code=result.code,
+            params=result.params,
         )
 
     def edit_draft(self, session_id: str, message_id: str) -> MessageDraft:
@@ -297,15 +308,19 @@ class APIChannel:
     def list_sessions(
         self, limit: int = 100, *, archived: bool = False, offset: int = 0
     ) -> SessionListResponse:
+        page_size = max(1, min(limit, 500))
         with self._service.work.read():
-            rows = self._sessions.list(
-                max(1, min(limit, 500)), with_tokens=False, archived=archived, offset=offset
+            raw_rows = self._sessions.list(
+                page_size + 1, with_tokens=False, archived=archived, offset=offset
             )
+            has_more = len(raw_rows) > page_size
+            rows = raw_rows[:page_size]
             pending = (
                 set() if archived else self._background.pending_titles([row["id"] for row in rows])
             )
         current = self._conversation.current_id
         return SessionListResponse(
+            has_more=has_more,
             items=[
                 SessionInfo(
                     id=str(row["id"]),
@@ -553,6 +568,7 @@ class APIChannel:
                     HistoryItem(
                         role="error",
                         content=str(record.get("content") or "Request failed."),
+                        code=str(record.get("code") or "request_failed"),
                         **base,
                     )
                 )
@@ -692,6 +708,8 @@ class APIChannel:
             ok=result.ok,
             message=result.message,
             refresh_health=result.ok and result.config_changed,
+            code=result.code,
+            params=result.params,
         )
 
     def search_settings_operation(self, function: Callable[..., _T], *args) -> _T:

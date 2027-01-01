@@ -19,6 +19,7 @@ from ....infra.persistence.database import transaction
 from . import context_fill, distillation, titles
 from .dream import Dream
 from .maintenance import Maintenance
+from .model import failure_message
 from .schedule import DreamSchedule
 
 MAX_JOB_FAILURES = 6
@@ -131,6 +132,7 @@ class BackgroundMemory:
         max_failures = 0
         next_retry_at: float | None = None
         last_error: str | None = None
+        last_message: str | None = None
         for path in paths:
             job = read_job(path)
             if not job:
@@ -142,6 +144,8 @@ class BackgroundMemory:
                 max_failures = max(max_failures, failures)
                 if job.get("error"):
                     last_error = str(job["error"])
+                if job.get("message"):
+                    last_message = str(job["message"])
                 retry_at = float(job.get("retry_at", 0) or 0)
                 if retry_at > now and (next_retry_at is None or retry_at < next_retry_at):
                     next_retry_at = retry_at
@@ -163,6 +167,7 @@ class BackgroundMemory:
             "max_failures": max_failures,
             "next_retry_at": next_retry_at,
             "error": last_error,
+            "message": last_message,
         }
 
     def retry_failed_distillation(self) -> dict:
@@ -208,10 +213,10 @@ class BackgroundMemory:
         state = status["state"]
         budget = self.service.config.chat.default_budget
         pause_reason = None
-        if state == "paused":
-            if not budget:
-                pause_reason = "budget_disabled"
-            elif status.get("error") == "DreamOutputTruncated":
+        if not budget:
+            pause_reason = "budget_disabled"
+        elif state == "paused":
+            if status.get("error") == "DreamOutputTruncated":
                 pause_reason = "output_limit"
             else:
                 pause_reason = "budget_exhausted"
@@ -378,10 +383,16 @@ class BackgroundMemory:
                 if read_job(path) == job:
                     failures = int(job.get("failures", 0) or 0) + 1
                     limit = self._job_failure_limit()
+                    stage = {
+                        "title": "Chat title generation",
+                        "context": "Context fill",
+                        "distillation": "Memory distillation",
+                    }.get(lane, "Background task")
                     if failures >= limit:
                         job.update(
                             failures=failures,
                             error=type(exc).__name__,
+                            message=failure_message(exc, stage),
                             retry_at=0,
                             state="failed",
                         )
@@ -396,6 +407,7 @@ class BackgroundMemory:
                         job.update(
                             failures=failures,
                             error=type(exc).__name__,
+                            message=failure_message(exc, stage),
                             retry_at=time.time() + min(3600, 5 * 2 ** min(10, failures - 1)),
                         )
                         save_job(path, job)

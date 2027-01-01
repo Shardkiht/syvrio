@@ -381,3 +381,94 @@ describe('chat reducer', () => {
     ]);
   });
 });
+
+describe('history reload', () => {
+  const reloadFixture: HistoryResponse = {
+    session_id: 's-reload',
+    title: 'Reload',
+    has_earlier: true,
+    summary: null,
+    current: true,
+    earlier_cursor: 42,
+    items: [
+      { id: 'u1', role: 'user', content: 'question', at: '', reasoning: null,
+        tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+      { id: 'a1', role: 'assistant', content: 'answer', at: '',
+        reasoning: { text: 'old thought', seconds: 2 }, tool_calls: [{ id: 'c1', name: 'recall' }],
+        tool_name: null, tool_ok: null, interrupted: false },
+      { id: 't1', role: 'tool', content: 'hit', at: '', reasoning: null,
+        tool_calls: [], tool_call_id: 'c1', tool_name: 'recall', tool_ok: true, interrupted: false },
+    ],
+  };
+
+  it('keeps stable message and segment ids across reloads', () => {
+    const first = loadHistory(initialChatState, reloadFixture);
+    const second = loadHistory(initialChatState, reloadFixture);
+    expect(second.messages.map(message => message.id)).toEqual(first.messages.map(message => message.id));
+    const firstAssistant = first.messages.find(message => message.role === 'assistant');
+    const secondAssistant = second.messages.find(message => message.role === 'assistant');
+    if (!firstAssistant || firstAssistant.role !== 'assistant') throw new Error('expected assistant turn');
+    if (!secondAssistant || secondAssistant.role !== 'assistant') throw new Error('expected assistant turn');
+    expect(secondAssistant.segments.map(segment => segment.id))
+      .toEqual(firstAssistant.segments.map(segment => segment.id));
+  });
+
+  it('inherits thinking and tool expanded state on reload', () => {
+    let state = loadHistory(initialChatState, reloadFixture);
+    let assistant = state.messages.find(message => message.role === 'assistant');
+    if (!assistant || assistant.role !== 'assistant') throw new Error('expected assistant turn');
+    const thinking = assistant.segments.find(segment => segment.kind === 'thinking');
+    const tool = assistant.segments.find(segment => segment.kind === 'tool');
+    if (!thinking || !tool) throw new Error('expected thinking and tool segments');
+
+    state = toggleSegment(state, thinking.id);
+    const afterThinkingReload = loadHistory(state, reloadFixture);
+    assistant = afterThinkingReload.messages.find(message => message.role === 'assistant');
+    if (!assistant || assistant.role !== 'assistant') throw new Error('expected assistant turn');
+    expect(assistant.segments.find(segment => segment.kind === 'thinking'))
+      .toMatchObject({ expanded: true });
+
+    state = toggleSegment(afterThinkingReload, tool.id);
+    const afterToolReload = loadHistory(state, reloadFixture);
+    assistant = afterToolReload.messages.find(message => message.role === 'assistant');
+    if (!assistant || assistant.role !== 'assistant') throw new Error('expected assistant turn');
+    expect(assistant.segments.find(segment => segment.kind === 'tool'))
+      .toMatchObject({ expanded: true });
+    // 思考展开态在第二次重载后仍然保留。
+    expect(assistant.segments.find(segment => segment.kind === 'thinking'))
+      .toMatchObject({ expanded: true });
+  });
+
+  it('keeps a stable earlier-history anchor row so loaded pages survive a reload', () => {
+    const first = loadHistory(initialChatState, reloadFixture);
+    const second = loadHistory(initialChatState, reloadFixture);
+    expect(first.messages[0].id).toBe(second.messages[0].id);
+    expect(second.messages[0]).toMatchObject({ role: 'info', earlierCursor: 42 });
+  });
+
+  it('maps persisted history errors through the localized error catalog', () => {
+    const response: HistoryResponse = {
+      session_id: 's-err',
+      title: 'Err',
+      has_earlier: false,
+      summary: null,
+      current: true,
+      items: [
+        { id: 'e1', role: 'error', content: 'Backend unavailable.', code: 'backend_unavailable',
+          at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+        { id: 'e2', role: 'error', content: 'litellm.RateLimitError: slow down',
+          at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+        { id: 'e3', role: 'error', content: 'Some other failure.',
+          at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+      ],
+    };
+    const state = loadHistory(initialChatState, response);
+    const info = state.messages.filter((item) => item.role === 'info');
+    expect(info.map((item) => item.content)).toEqual([
+      'Reply failed: Could not reach the backend.',
+      'Reply failed: The provider rate-limited the last request.',
+      'Reply failed: Some other failure.',
+    ]);
+    expect(info.every((item) => item.retryable === true)).toBe(true);
+  });
+});

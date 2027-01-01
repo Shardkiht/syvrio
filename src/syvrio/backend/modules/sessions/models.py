@@ -107,7 +107,7 @@ class Session:
         return ""
 
     def title(self, width: int | None = None) -> str:
-        return (self.saved_title() or "未命名会话")[:width]
+        return (self.saved_title() or "Untitled session")[:width]
 
     def title_exchange(self) -> tuple[dict, dict] | None:
         """首次完整问答，不计入已撤回、中断或仅有工具输出的回合。"""

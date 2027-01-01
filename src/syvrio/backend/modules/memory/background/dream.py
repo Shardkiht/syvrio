@@ -16,6 +16,7 @@ from syvrio.backend.infra.base.tokens import estimate_tokens
 from syvrio.backend.modules.memory.models import ProfileSummaryResponse, ReflectionResponse
 
 from ....infra.llm.catalog import effective_context_window
+from ....infra.observability.diagnostics import record_event
 from ..prompts import DREAM_INFER_PROMPT as INFER
 from ..prompts import DREAM_PROFILE_PROMPT as PROFILE
 from ..repo.jobs import job_key, read_job, save_job
@@ -24,6 +25,7 @@ from .model import (
     DreamOutputTruncated,
     ask,
     encode_payload,
+    failure_message,
     verification_scope,
 )
 
@@ -170,6 +172,7 @@ class Dream:
                 failures=0,
             )
             job.pop("error", None)
+            job.pop("message", None)
             save_job(self.path, job)
             return job["id"]
 
@@ -243,6 +246,7 @@ class Dream:
         if job.get("model") != model:
             job.update(model=model, failures=0, retry_at=0)
             job.pop("error", None)
+            job.pop("message", None)
         job["window"] = window
         phase = job["phase"]
         profile_total = len(facts) + len(confirmed)
@@ -359,12 +363,16 @@ class Dream:
             else:
                 if proposals:
                     for proposal in proposals:
-                        _, created = self.service.propose_inference_with_status(
-                            proposal.text,
-                            proposal.source_ids,
-                            proposal.kind,
-                            evidence_commit=commit,
-                        )
+                        try:
+                            _, created = self.service.propose_inference_with_status(
+                                proposal.text,
+                                proposal.source_ids,
+                                proposal.kind,
+                                evidence_commit=commit,
+                            )
+                        except Exception as exc:  # noqa: BLE001 - 单条提案失败不能中断整轮 Dream
+                            record_event("reflection.proposal_skipped", exc)
+                            continue
                         if created:
                             job["proposed"] += 1
                 if finished:
@@ -373,6 +381,7 @@ class Dream:
                 job["state"] = "paused"
             job.update(updated_at=utc_timestamp(), failures=0, retry_at=0)
             job.pop("error", None)
+            job.pop("message", None)
             save_job(self.path, job)
 
     def failed(self, error: Exception, expected: str, generation: int) -> None:
@@ -387,6 +396,7 @@ class Dream:
                 job.update(
                     failures=count,
                     error=type(error).__name__,
+                    message=failure_message(error, "Dream"),
                     updated_at=utc_timestamp(),
                     retry_at=time.time() + min(3600, 30 * 2 ** min(7, count - 1)),
                 )

@@ -95,6 +95,8 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
         ("ctrl+o", "attach_files", "Attach files"),
         Binding("ctrl+enter", "insert_message", "Insert message", priority=True, show=False),
         Binding("ctrl+r", "retry_delivery", "Retry delivery", priority=True, show=False),
+        Binding("ctrl+d", "discard_delivery", "Discard unsent message", show=False),
+        Binding("ctrl+c", "interrupt", "Stop generation", show=False),
     ]
 
     def __init__(self, client: ResidentClient, resume: str | None = None):
@@ -122,6 +124,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
         self._submitting = asyncio.Lock()
         self._unsent: list[UnsentMessage] = []
         self._offline = False
+        self._queued_command: str | None = None
         self._review_locks = {name: asyncio.Lock() for name in ("pending", "inferences")}
 
     async def on_mount(self, event: Mount):
@@ -130,7 +133,13 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
         self.query_one("#chat", TranscriptView).can_focus = False
         self.query_one("#input", Input).focus()
         if self.sid:
-            await self._request("POST", f"/api/sessions/{self.sid}/switch")
+            try:
+                await self._request("POST", f"/api/sessions/{self.sid}/switch")
+            except Exception as exc:
+                # 恢复的会话不存在或已失效：退回空白视图，而不是把 traceback 抛到入口。
+                self.notify(f"Could not open the requested session: {exc}", severity="warning")
+                self.sid = None
+                self._submission_view = SubmissionView(None)
         await self._poll(force=True)
         self.set_interval(1, self._poll)
 
@@ -199,7 +208,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
                 lines.extend(
                     f"Waiting for first delivery: {item.text}"
                     if item.waiting_for_session
-                    else f"Delivery unconfirmed (Ctrl+R to retry): {item.text}"
+                    else f"Delivery unconfirmed (Ctrl+R retry · Ctrl+D discard): {item.text}"
                     for item in failed
                 )
                 queue.update("\n".join(lines))
@@ -214,6 +223,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
                     if archived:
                         self.add_card("This conversation was moved to Archive.", "Archive")
                 self._ask_active = bool(active) or self._active_id is not None
+                self._flush_queued_command()
                 self.query_one("#status", Static).update(
                     "Queued" if waiting else "Generating" if active else ""
                 )
@@ -421,6 +431,12 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
         if item:
             self._run_request(self._send(item, self._version, retry=True))
 
+    def action_discard_delivery(self) -> None:
+        item = next((row for row in self._unsent if self._owns_delivery(row)), None)
+        if item:
+            self._unsent.remove(item)
+            self.notify("Message discarded.")
+
     async def _send(self, item: UnsentMessage, version: int, *, retry: bool = False) -> None:
         async with self._submitting:
             if version != self._version:
@@ -463,7 +479,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
                 item.reconnect = isinstance(exc, (httpx.TransportError, json.JSONDecodeError))
                 if item not in self._unsent:
                     self._unsent.append(item)
-                self.notify("Message retained. Press Ctrl+R to retry delivery.", severity="warning")
+                self.notify("Message retained. Press Ctrl+R to retry, Ctrl+D to discard.", severity="warning")
                 raise
             if item in self._unsent:
                 self._unsent.remove(item)
@@ -473,9 +489,10 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
 
     async def action_insert_message(self):
         widget = self.query_one("#input", BarInput)
-        text = widget.value.strip()
-        if text.startswith("/") and (len(self.screen_stack) != 1 or not widget.has_focus):
+        if len(self.screen_stack) != 1:
+            # 弹窗打开时 Ctrl+Enter 只服务当前弹窗，不发送主输入框的残留草稿。
             return
+        text = widget.value.strip()
         if not self._active_id or text.startswith("/"):
             await widget.action_submit()
             return
@@ -504,6 +521,23 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
             self._run_request(
                 self._request("POST", "/api/chat/cancel", json={"turn_id": self._active_id})
             )
+
+    def action_interrupt(self) -> None:
+        # 生成中 Ctrl+C 优先请求停止生成；空闲时保留默认的退出提示。
+        if self._active_id:
+            self._stop_generation()
+        else:
+            self.action_help_quit()
+
+    def _flush_queued_command(self) -> None:
+        # 忙碌态被后端拒绝的指令留到本轮生成结束后再执行，不静默丢弃。
+        if (
+            self._queued_command
+            and not self._active_id
+            and len(self.screen_stack) == 1
+        ):
+            command, self._queued_command = self._queued_command, None
+            self._submit_command(command)
 
     def _new_session(self):
         self._submit_command("/new")

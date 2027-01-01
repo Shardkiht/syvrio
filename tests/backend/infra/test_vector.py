@@ -1157,3 +1157,40 @@ def test_query_embedding_programming_error_does_not_degrade(tmp_path):
     with pytest.raises(AttributeError):
         retriever.search("房子")
     assert retriever.degraded is False
+
+
+def test_vector_cancel_raises_without_degrading(tmp_path):
+    from threading import Event
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+
+    store = seeded_store(tmp_path)
+    retriever = persisted_vector(store, FakeEmbedder(GROUPS))
+    cancel = Event()
+    cancel.set()
+    with pytest.raises(GenerationCancelled):
+        retriever.search("房子", 3, cancel=cancel)
+    assert retriever.degraded is False
+
+
+def test_vector_degraded_emits_once_event_and_reports_fallback_mode(service, monkeypatch):
+    from syvrio.backend.modules.memory.retrieval import vector as vector_module
+    from syvrio.backend.modules.memory.retrieval.hybrid import HybridRetriever
+    from syvrio.backend.modules.memory.retrieval.keyword import KeywordRetriever
+
+    events: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        vector_module,
+        "record_once",
+        lambda event, error: events.append((event, type(error).__name__ if error else "")),
+    )
+    service.note("住房预算有限", topic="housing")
+    service.retriever = HybridRetriever(
+        KeywordRetriever(service.store),
+        persisted_vector(service.store, FakeEmbedder(GROUPS, fail=True)),
+    )
+    service.retrieval_mode = "hybrid"
+    assert [entry.text for entry in service.recall("住房预算")] == ["住房预算有限"]
+    assert service.retriever.degraded is True
+    assert service.active_retrieval_mode() == "hybrid-fallback-keyword"
+    assert any(name == "retrieval.vector_degraded" for name, _ in events)

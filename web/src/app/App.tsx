@@ -16,6 +16,7 @@ import { Sidebar } from '../features/sessions/Sidebar';
 import { SessionTitle, sessionPreviewTitle, useSessionTitleEdits } from '../features/sessions/SessionTitle';
 import { saveTopics } from '../features/commands/topicsCache';
 import { api } from '../api/client';
+import { installPreloadErrorListener } from '../shared/preloadError';
 import type { SessionInfo, SessionMemoryChangesResponse } from '../types';
 import { panelFor, readPanelTitle } from '../features/commands/commands';
 import { useChat } from '../features/chat/useChat';
@@ -138,6 +139,8 @@ export default function App() {
     window.addEventListener('pagehide', flush);
     return () => window.removeEventListener('pagehide', flush);
   }, []);
+  const [preloadStale, setPreloadStale] = useState(false);
+  useEffect(() => installPreloadErrorListener(() => setPreloadStale(true)), []);
   const openFiles = useCallback(() => picker.current?.click(), []);
   const {
     chat: boundChat, preview, loadingHistory, sendAfterSelection, composerDraftId,
@@ -147,8 +150,15 @@ export default function App() {
     contextUsage,
     compaction,
     sessions,
+    sessionsLoading,
+    sessionsError,
+    sessionsHasMore,
+    loadingMore,
+    loadMoreError,
+    loadMoreSessions,
     replyingSessionIds,
     health,
+    online,
     sidebarOpen,
     setSidebarOpen,
     toggleSidebar,
@@ -190,6 +200,7 @@ export default function App() {
     toggle,
     dismissError,
     retryError,
+    errorRetryable,
   } = useChat(openFiles, assignDraft);
 
   const chat = preview ?? boundChat;
@@ -439,6 +450,7 @@ export default function App() {
   const dreamState = health?.dream_state ?? 'idle';
   const maintenanceState = health?.maintenance_state ?? 'idle';
   const distillationState = health?.distillation_state ?? 'idle';
+  const backupState = health?.backup_state ?? 'idle';
   const prevJobs = useRef({ dream: dreamState, maintenance: maintenanceState });
   const [completedJob, setCompletedJob] = useState<'dream' | 'maintenance' | null>(null);
   const openInbox = useCallback((tab: 'facts' | 'inferences' | 'suggestions' = 'facts') => {
@@ -465,6 +477,9 @@ export default function App() {
   }, [dreamState, maintenanceState, refreshHealth]);
 
   const jobPill = (() => {
+    if (backupState === 'failed') {
+      return { label: t('Backup attention'), tone: 'attention' as const, target: 'backup' as const };
+    }
     if (dreamState === 'failed' || dreamState === 'paused') {
       return { label: dreamState === 'paused' ? t('Dream paused') : t('Dream attention'), tone: 'attention' as const, target: 'dream' as const };
     }
@@ -556,6 +571,13 @@ export default function App() {
             backgroundTone={jobPill?.tone}
             pendingCount={pendingCount}
             onClose={closeSidebar}
+            sessionsLoading={sessionsLoading}
+            sessionsError={sessionsError}
+            onRetrySessions={refreshSessions}
+            sessionsHasMore={sessionsHasMore}
+            loadingMore={loadingMore}
+            loadMoreError={loadMoreError}
+            onLoadMore={loadMoreSessions}
           />
         </ErrorBoundary>
         <main className={`main${home ? ' is-empty' : ''}`}>
@@ -611,7 +633,7 @@ export default function App() {
                 data-testid="bg-job-pill"
                 aria-haspopup="dialog"
                 aria-label={jobPill ? jobPill.label : t('Background tasks')}
-                title={jobPill ? jobPill.label : t('Background tasks')}
+                title={jobPill ? (jobPill.target === 'backup' ? t(health?.backup_error || jobPill.label) : jobPill.label) : t('Background tasks')}
                 onClick={() => {
                   if (jobPill?.tone === 'done') setCompletedJob(null);
                   openDialog({ kind: 'background' });
@@ -679,8 +701,29 @@ export default function App() {
             <div className="error-banner" role="alert" data-testid="error-banner">
               <span>{t(chat.error)}</span>
               <span className="error-banner-actions">
-                <button type="button" onClick={retryError}>{t('Retry')}</button>
+                {errorRetryable && <button type="button" onClick={retryError}>{t('Retry')}</button>}
                 <button type="button" onClick={dismissError}>{t('Dismiss')}</button>
+              </span>
+            </div>
+          )}
+          {!online && (
+            <div className="connection-banner" role="status" data-testid="connection-banner"
+              style={{
+                marginBlockStart: 'var(--topbar-height)',
+                padding: 'var(--space-3) 18px',
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                fontSize: 'var(--text-base)',
+              }}>
+              {t('Connection interrupted. Reconnecting…')}
+            </div>
+          )}
+          {preloadStale && (
+            <div className="error-banner" role="alert" data-testid="preload-stale-banner">
+              <span>{t('The interface may have been updated since this page was opened. Reload to load the latest version.')}</span>
+              <span className="error-banner-actions">
+                <button type="button" onClick={() => window.location.reload()}>{t('Reload page')}</button>
+                <button type="button" onClick={() => setPreloadStale(false)}>{t('Dismiss')}</button>
               </span>
             </div>
           )}

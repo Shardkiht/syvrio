@@ -13,6 +13,12 @@ from ....infra.persistence.errors import SessionDeletionChanged
 from .source_links import CANDIDATE_SOURCES
 from .undo_store import image, track
 
+# 已归档会话的待审候选不在收件箱出现；归档期间来源核验同样不可用。
+_ACTIVE_SOURCE = (
+    "NOT EXISTS (SELECT 1 FROM sessions AS src "
+    "WHERE src.id = candidates.session_id AND src.archived = 1)"
+)
+
 
 class PendingQueue:
     def __init__(self, vault: Path | SyvrioPaths):
@@ -60,20 +66,22 @@ class PendingQueue:
     def all(self):
         with transaction(self.paths, write=False) as db:
             rows = db.execute(
-                "SELECT * FROM candidates WHERE state='pending' ORDER BY rowid"
+                f"SELECT * FROM candidates WHERE state='pending' AND {_ACTIVE_SOURCE} ORDER BY rowid"
             ).fetchall()
             return self._items(db, rows)
 
     def count(self) -> int:
         with transaction(self.paths, write=False) as db:
-            return db.execute("SELECT count(*) FROM candidates WHERE state='pending'").fetchone()[0]
+            return db.execute(
+                f"SELECT count(*) FROM candidates WHERE state='pending' AND {_ACTIVE_SOURCE}"
+            ).fetchone()[0]
 
     def browse_page(
         self, query: str = "", after: int = 0, limit: int = 30, topic: str = ""
     ) -> dict:
         """按稳定 rowid 游标分页读取待审事实，支持字面筛选与主题精确过滤。"""
         with transaction(self.paths, write=False) as db:
-            base_filters = ["state='pending'"]
+            base_filters = ["state='pending'", _ACTIVE_SOURCE]
             base_args: list = []
             needle = query.strip()
             if needle:
@@ -95,7 +103,8 @@ class PendingQueue:
             topics = [
                 row[0]
                 for row in db.execute(
-                    "SELECT DISTINCT topic FROM candidates WHERE state='pending' AND topic<>'' ORDER BY topic"
+                    f"SELECT DISTINCT topic FROM candidates WHERE state='pending' AND {_ACTIVE_SOURCE} "
+                    "AND topic<>'' ORDER BY topic"
                 )
             ]
             page_filters = [*base_filters, "rowid>?"]

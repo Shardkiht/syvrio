@@ -549,6 +549,7 @@ describe('settings panel', () => {
     ]);
     fireEvent.click(screen.getByTestId('settings-tab-about'));
     expect(screen.getByTestId('settings-remote').hidden).toBe(true);
+    expect(screen.getByTestId('providers-section').style.display).toBe('none');
     fireEvent.click(screen.getByTestId('settings-tab-remote'));
     expect(await screen.findByTestId('remote-scores')).toBeTruthy();
   });

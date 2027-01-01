@@ -10,7 +10,11 @@ const InsideLink = createContext(false);
 
 const chatReferences: Components = {
   a({ href, title, children }) {
-    return <InsideLink.Provider value={true}><a href={href} title={title}>{children}</a></InsideLink.Provider>;
+    const external = typeof href === 'string' && /^https?:\/\//i.test(href);
+    return (
+      <InsideLink.Provider value={true}><a href={href} title={title}
+        {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a></InsideLink.Provider>
+    );
   },
   img: function MarkdownImage({ src, alt, title }) {
     const t = useT();

@@ -395,7 +395,11 @@ async def test_undo_preserves_edited_draft_until_the_field_is_empty(
 
         async def delay_response(method, path, **kwargs):
             result = await original(method, path, **kwargs)
-            if path == "/api/commands" and kwargs["json"]["line"] == "/undo":
+            if (
+                path == "/api/commands"
+                and kwargs["json"]["line"] == "/undo"
+                and kwargs["json"].get("confirmed")
+            ):
                 assert result["data"]["restored"] == "Original message"
                 received.set()
                 await release.wait()
@@ -404,6 +408,10 @@ async def test_undo_preserves_edited_draft_until_the_field_is_empty(
         monkeypatch.setattr(app, "_request", delay_response)
         field = app.query_one("#input", Input)
         await pilot.click("#undo-turn")
+        from syvrio.clients.tui.widgets import PickScreen
+
+        await wait_for_ui(pilot, lambda: isinstance(app.screen, PickScreen))
+        await pilot.press("down", "enter")
         try:
             await asyncio.wait_for(received.wait(), 15)
             if other:
@@ -476,3 +484,162 @@ async def test_completing_stream_preserves_selected_reply(resident_backend):
         # 释放选区后，下次轮询会用持久化历史重建控件。
         await app._poll(force=True)
         await wait_for_ui(pilot, final_reply_visible)
+
+
+async def test_resume_unknown_session_falls_back_to_blank_view():
+    from syvrio.backend.entries.http.models import HealthResponse
+    from syvrio.backend.entries.local.client import ResidentRequestError
+
+    class ResumeClient:
+        def request(self, method, path, **kwargs):
+            if path.endswith("/switch"):
+                raise ResidentRequestError("session not found")
+            routes = {
+                ("GET", "/api/health"): HealthResponse(
+                    version="test", provider="local", model="test"
+                ).model_dump(mode="json"),
+                ("GET", "/api/sessions"): {"items": []},
+                ("GET", "/api/chat/queue"): {
+                    "session_id": None,
+                    "revision": 0,
+                    "waiting": [],
+                    "active": None,
+                },
+                ("POST", "/api/view/disconnect"): {},
+            }
+            return routes[(method, path)]
+
+    app = ResidentChatApp(ResumeClient(), resume="missing-session")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert app.sid is None
+        assert app.query_one("#input", Input).has_focus
+
+
+async def test_ctrl_enter_in_modal_keeps_main_draft(layout_app):
+    from syvrio.clients.tui.widgets import PickScreen
+
+    app = layout_app
+    submitted: list[str] = []
+
+    async def fake_send(item, version, retry=False):
+        submitted.append(item.text)
+
+    async with app.run_test() as pilot:
+        app._send = fake_send  # type: ignore[method-assign]
+        widget = app.query_one("#input", Input)
+        widget.value = "Draft while a picker is open"
+        app.push_screen(PickScreen("Choose", [("one", "One")], lambda _: None))
+        await pilot.pause()
+        assert len(app.screen_stack) == 2
+        await pilot.press("ctrl+enter")
+        await pilot.pause()
+        assert widget.value == "Draft while a picker is open"
+        assert submitted == []
+
+
+async def test_ctrl_c_stops_active_generation_and_keeps_quit_hint_idle(layout_app, monkeypatch):
+    app = layout_app
+    notices: list[str] = []
+    stopped: list[bool] = []
+    monkeypatch.setattr(app, "notify", lambda message, **kwargs: notices.append(message))
+    monkeypatch.setattr(app, "_stop_generation", lambda: stopped.append(True))
+    async with app.run_test():
+        app._active_id = 123
+        app.action_interrupt()
+        assert stopped == [True]
+        app._active_id = None
+        app.action_interrupt()
+        assert stopped == [True]
+        assert notices
+
+
+async def test_discard_delivery_removes_retained_message(layout_app):
+    from syvrio.clients.tui.resident import UnsentMessage
+
+    app = layout_app
+    async with app.run_test():
+        app._unsent.append(UnsentMessage("id", app._submission_view, "retained", ()))
+        app.action_discard_delivery()
+        assert app._unsent == []
+
+
+async def test_busy_new_session_is_queued_until_idle(layout_app, monkeypatch):
+    from syvrio.backend.entries.http.models import HealthResponse
+
+    app = layout_app
+    routes = {
+        ("GET", "/api/health"): HealthResponse(
+            version="test", provider="local", model="test"
+        ).model_dump(mode="json"),
+        ("GET", "/api/sessions"): {"items": []},
+        ("GET", "/api/chat/queue"): {
+            "session_id": None,
+            "revision": 0,
+            "waiting": [],
+            "active": None,
+        },
+        ("POST", "/api/view/disconnect"): {},
+    }
+
+    def request(method, path, **kwargs):
+        if path == "/api/commands":
+            return {"status": "busy", "message": "busy", "data": None}
+        return routes[(method, path)]
+
+    monkeypatch.setattr(app.client, "request", request)
+    async with app.run_test():
+        app._active_id = 1
+        await app._command("/new")
+        assert app._queued_command == "/new"
+        app._active_id = None
+        app._flush_queued_command()
+        assert app._queued_command is None
+
+
+async def test_update_screen_recovers_after_restart_interrupt(layout_app, monkeypatch):
+    from syvrio.clients.tui.screens import update as update_module
+    from syvrio.clients.tui.screens.update import UpdateScreen
+
+    app = layout_app
+    original_sleep = asyncio.sleep
+    monkeypatch.setattr(update_module.asyncio, "sleep", lambda _: original_sleep(0))
+    check_result = {
+        "latest": "1.0.0",
+        "current": "0.9.0",
+        "available": True,
+        "managed": True,
+        "message": "",
+        "state": "running",
+        "progress": None,
+    }
+    watch_results = [
+        OSError("connection refused"),
+        OSError("connection refused"),
+        {"state": "completed", "message": "Update finished.", "progress": None},
+    ]
+    defaults = {
+        ("GET", "/api/health"): {"version": "test", "provider": "local", "model": "test"},
+        ("GET", "/api/sessions"): {"items": []},
+        ("GET", "/api/chat/queue"): {"session_id": None, "revision": 0, "waiting": [], "active": None},
+        ("POST", "/api/view/disconnect"): {},
+    }
+
+    async def fake_request(method, path, **kwargs):
+        if path == "/api/update":
+            return check_result
+        if path == "/api/update/status":
+            event = watch_results.pop(0)
+            if isinstance(event, Exception):
+                raise event
+            return event
+        return defaults[(method, path)]
+
+    monkeypatch.setattr(app, "_request", fake_request)
+    async with app.run_test() as pilot:
+        screen = UpdateScreen()
+        app.push_screen(screen)
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        status = str(screen.query_one("#update-status", Static).content)
+        assert "Update finished." in status

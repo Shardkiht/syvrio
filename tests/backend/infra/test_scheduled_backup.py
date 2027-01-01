@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import sqlite3
 import time
@@ -244,11 +245,17 @@ def test_scheduled_failure_applies_retry_backoff(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         "syvrio.backend.modules.system.backup.create_snapshot_zip",
-        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("disk full")),
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            OSError(errno.ENOSPC, "No space left on device", "/home/user/vault/backups")
+        ),
     )
 
     failed = backup.run("scheduled", now=now)
-    assert failed.status == "failed" and "disk full" in (failed.error or "")
+    # 对外只给脱敏固定文案：原文里的本机路径不得进结果与 health。
+    assert failed.status == "failed"
+    assert failed.error == "Backup failed: the disk is full. Free some space and retry."
+    assert "No space left" not in (failed.error or "")
+    assert "/home/user/vault" not in (failed.error or "")
     # 失败后 30 分钟内退避，避免定时线程空转刷屏。
     assert backup.due(now + timedelta(minutes=10)) is False
     assert backup.due(now + timedelta(minutes=31)) is True
@@ -290,3 +297,42 @@ def test_sibling_vaults_isolate_backup_status_and_pruning(tmp_path):
     # 跨 Vault 快照还原仍完全允许。
     restored = assemble(list_snapshots(svc_b.paths)[0], tmp_path / "restored-from-b", restore=True)
     assert (restored / "syvrio.sqlite3").is_file()
+
+
+def test_scheduler_exception_hook_records_backup_failure(tmp_path):
+    config = Config(vault=tmp_path / "vault", backup=BackupConfig(interval_days=7, time="04:00"))
+    service = MemoryService(config)
+    open_vault(service.paths, service.initialize_files)
+    backup = BackupService(config, service.paths)
+    backup.record_failure(RuntimeError("scheduler crashed at /home/user/vault/secret.db"))
+    status = backup.status()
+    assert status["last_status"] == "failed"
+    # 对外只给脱敏固定文案：原文里的本机路径与凭据片段不得进 health。
+    assert status["last_error"] == (
+        "Backup failed unexpectedly. Check the backup folder and diagnostics, then retry."
+    )
+    assert "scheduler crashed" not in status["last_error"]
+    assert "/home/user/vault" not in status["last_error"]
+
+
+def test_backup_failure_text_maps_known_causes_without_leaking_raw_error():
+    from syvrio.backend.modules.system.backup import failure_text
+
+    disk_full = OSError(errno.ENOSPC, "No space left on device", "/home/user/vault/backups")
+    assert failure_text(disk_full) == (
+        "Backup failed: the disk is full. Free some space and retry."
+    )
+    denied = OSError(errno.EACCES, "Permission denied", "/home/user/vault/backups")
+    assert failure_text(denied) == (
+        "Backup failed: the backup folder is not writable. Check its permissions."
+    )
+    read_only = OSError(errno.EROFS, "Read-only file system", "/home/user/vault/backups")
+    assert failure_text(read_only) == "Backup failed: the backup folder is read-only."
+    assert failure_text(TimeoutError("write timed out after 30s")) == (
+        "Backup failed: writing the snapshot timed out. Retry."
+    )
+    assert failure_text(RuntimeError("database is locked")) == (
+        "Backup failed: the database was busy. Retry in a moment."
+    )
+    for error in (disk_full, denied, read_only):
+        assert "/home/user/vault" not in failure_text(error)

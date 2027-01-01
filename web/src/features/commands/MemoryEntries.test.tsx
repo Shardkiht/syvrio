@@ -159,3 +159,18 @@ it('labels the topic on each row only when the caller asks for it', () => {
   const item = screen.getByRole('listitem');
   expect(within(item).getByText('Notes')).toBeTruthy();
 });
+
+it('asks before discarding an unsaved memory edit', () => {
+  const { props } = openDraft();
+  fireEvent.click(button('Cancel'));
+  expect(props.onCancelEdit).not.toHaveBeenCalled();
+  const dialog = screen.getByRole('alertdialog', { name: 'Confirm discard changes' });
+  expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Back' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Memory text' }), { key: 'Escape' });
+  const again = screen.getByRole('alertdialog', { name: 'Confirm discard changes' });
+  fireEvent.click(within(again).getByRole('button', { name: 'Discard changes' }));
+  expect(props.onCancelEdit).toHaveBeenCalledOnce();
+});

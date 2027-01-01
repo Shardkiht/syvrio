@@ -272,7 +272,7 @@ class SessionQuery:
             ).fetchone()
             if row is None:
                 raise KeyError(session_id)
-            return row[0] or "未命名会话"
+            return row[0] or "Untitled session"
 
     def history_version(self, session_id: str) -> int:
         with transaction(self.paths, write=False) as db:
@@ -371,7 +371,7 @@ class SessionQuery:
                         record["content"] = record["content"][:tool_preview]
             return HistoryWindow(
                 session_id,
-                session[0] or "未命名会话",
+                session[0] or "Untitled session",
                 summary[0] if summary else None,
                 records,
                 rows[-1]["seq"] if has_earlier else None,
@@ -568,7 +568,7 @@ class SessionQuery:
                 (archived, max(0, limit), max(0, offset)),
             ):
                 item = dict(row)
-                item["title"] = item["title"] or "未命名会话"
+                item["title"] = item["title"] or "Untitled session"
                 if not with_tokens:
                     item["tokens"] = 0
                 rows.append(item)
@@ -732,7 +732,7 @@ class SessionQuery:
                     ).fetchone()
                 )
             return {
-                "title": session["title"] or "未命名会话",
+                "title": session["title"] or "Untitled session",
                 "archived": bool(session["archived"]),
                 "messages": [
                     {key: row[key] for key in ("message_id", "role", "content", "at")}
@@ -764,7 +764,7 @@ class SessionQuery:
         if row["local_date"] is not None:
             result["original_local_date"] = row["local_date"]
         if include_archived:
-            result.update(title=row["title"] or "未命名会话", archived=bool(row["archived"]))
+            result.update(title=row["title"] or "Untitled session", archived=bool(row["archived"]))
         return result
 
     def user_message(self, session_id: str, message_id: str, *, active_only: bool = False) -> dict:
