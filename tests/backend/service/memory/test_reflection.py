@@ -368,7 +368,7 @@ def test_model_switch_while_preparing_request_takes_effect_on_next_batch(service
         if not switched and llm.model == "original":
             switched = True
             service.config.llm = replace(service.config.llm, model="replacement")
-        return 2000 if llm.model == "original" else 6000
+        return 2400 if llm.model == "original" else 6000
 
     def complete(llm, messages, **kwargs):
         assert "max_tokens" not in kwargs
