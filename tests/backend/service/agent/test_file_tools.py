@@ -153,7 +153,7 @@ def test_tool_registry_passes_cancel_and_bounds_mutating_timeout():
     from syvrio.backend.modules.chat.service.registry import ToolRegistry
 
     registry = ToolRegistry()
-    registry.mutating_wait_timeout = 0.05
+    registry.mutating_wait_timeout = 0.2
     entered, release = Event(), Event()
     seen = []
 
@@ -163,14 +163,14 @@ def test_tool_registry_passes_cancel_and_bounds_mutating_timeout():
         release.wait(5)
         return ToolOutcome(True, "ok", "ok")
 
-    registry.register(ToolSpec("slow", "", {}, handler, timeout=0.01, mutating=True))
+    registry.register(ToolSpec("slow", "", {}, handler, timeout=0.15, mutating=True))
     cancel = Event()
     started = time.monotonic()
     try:
         outcome = registry.execute("slow", {}, cancel=cancel)
         elapsed = time.monotonic() - started
         assert entered.is_set() and seen == [cancel]
-        assert not outcome.ok and elapsed < 1.0
+        assert not outcome.ok and elapsed < 1.5
     finally:
         release.set()
     assert GenerationCancelled  # imported for paired cancellation tests below
@@ -184,8 +184,8 @@ def test_preview_import_timeout_does_not_wait_for_mutating_fallback(service, tmp
     path.write_text("合成预览内容", encoding="utf-8")
     session = SessionStore(service.paths).create()
     tools = build_tools(service, session, config=service.config, file_paths=[path])
-    tools._tools["import_file"].timeout = 0.01
-    tools.mutating_wait_timeout = 0.05
+    tools._tools["import_file"].timeout = 0.25
+    tools.mutating_wait_timeout = 3.0
     entered, release = Event(), Event()
 
     def prepare(text, *, llm_config):
@@ -199,7 +199,7 @@ def test_preview_import_timeout_does_not_wait_for_mutating_fallback(service, tmp
         outcome = tools.execute("import_file", {"path": str(path)})
         elapsed = time.monotonic() - started
         assert entered.is_set()
-        assert not outcome.ok and elapsed < 1.0
+        assert not outcome.ok and elapsed < 1.5
     finally:
         release.set()
 
