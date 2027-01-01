@@ -333,7 +333,7 @@ ngrok 校验 GitHub 账号的数字 ID，邮箱可以隐藏。手机和电脑使
 
 ### 线路加速与蓝绿热切（Settings → Remote）
 
-完成本地 `syvrio web share` 配置后，可在 Web 的 **Settings → Remote** 查看本机 ngrok 环境状态（CLI、令牌、分享配置、隧道运行态），测试 `ap`（新加坡）/ `jp`（东京）/ `au`（悉尼）接入点的 TCP+TLS 握手延迟，并开启自动优选或手动指定区域（持久化在主库 `settings` 表的 `web_share.auto_route` 与 `web_share.preferred_route`；只通过临时 `--config` 叠加生效，不修改用户的 `~/.config/ngrok/ngrok.yml`）。分享运行中切换区域时默认采用 ngrok Endpoint Pooling 蓝绿热切：先拉起新节点隧道并等待网关在途流排空，再优雅下线旧节点；若旧版 CLI 或受限账号不支持池化则自动降级为 0 退避受控快切。
+完成本地 `syvrio web share` 配置后，可在 Web 的 **Settings → Remote** 查看本机 ngrok 环境状态（CLI、令牌、分享配置、隧道运行态），测试 `ap`（新加坡）/ `jp`（东京）/ `au`（悉尼）接入点的 TCP+TLS 握手延迟，并开启自动优选或手动指定区域（持久化在主库 `settings` 表的 `web_share.auto_route` 与 `web_share.preferred_route`；只通过临时 `--config` 叠加生效，不修改用户的 `~/.config/ngrok/ngrok.yml`）。分享运行中切换区域时默认采用 ngrok Endpoint Pooling 蓝绿热切：先拉起新节点隧道并等待网关在途流排空，再优雅下线旧节点；若旧版 CLI 或受限账号不支持池化则自动降级为 0 退避受控快切。自动优选每 15 分钟复测一次，其他接入点综合延迟快 15% 且 40 ms 以上时在空闲时热切（公网访问持续劣化时同样评估）；「切到最优」只要有更快的可达接入点就会切换，并在按钮旁如实反馈已切换、已排队或未切换的原因。
 
 ## Tailscale Serve（仅 tailnet，不启用 Funnel）
 

@@ -35,6 +35,10 @@ function trimZeros(text: string): string {
   return text.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
 }
 
+function formatRuleNumber(value: number): string {
+  return trimZeros(String(Math.round(value * 100) / 100));
+}
+
 function formatMs(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—';
   const rounded = Math.round(value * 10) / 10;
@@ -58,8 +62,9 @@ function formatTime(value: string | null | undefined): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 }
 
+// 仅用于「综合最优」标签的展示；能否切换以后端的 switch_candidate 为准。
 function scoreRank(score: NgrokCandidateScore): number | null {
-  if (!score.reachable || score.effective_ms == null || !Number.isFinite(score.effective_ms)) return null;
+  if (!score.reachable || score.penalized_until || score.effective_ms == null || !Number.isFinite(score.effective_ms)) return null;
   return score.effective_ms;
 }
 
@@ -127,7 +132,7 @@ export function RemoteSection({ active }: { active: boolean }) {
     kind: 'save' | 'probe' | 'switch',
     work: () => Promise<RemoteSettingsResponse>,
     pendingMessage: string,
-    successMessage: string,
+    done: string | ((result: RemoteSettingsResponse) => ActionFeedback),
   ) {
     if (pending !== null) return;
     setPending(kind);
@@ -135,11 +140,44 @@ export function RemoteSection({ active }: { active: boolean }) {
     try {
       const result = await work();
       setData(result);
-      setFeedback({ kind: 'success', message: successMessage });
+      setFeedback(typeof done === 'function' ? done(result) : { kind: 'success', message: done });
     } catch (failure) {
       setFeedback({ kind: 'error', message: describeError(failure) });
     } finally {
       setPending(null);
+    }
+  }
+
+  function switchFeedback(result: RemoteSettingsResponse, previousKey: NgrokRouteKey): ActionFeedback {
+    const outcome = result.probe_outcome;
+    if (!outcome) {
+      return { kind: 'warning', message: t('Switch result unavailable; check the current route above.') };
+    }
+    const route = t(ROUTE_LABELS[outcome.target_key]);
+    switch (outcome.outcome) {
+      case 'switched': {
+        const latency = new Map<NgrokRouteKey, number | null | undefined>(
+          result.scores.map((score) => [score.key, score.effective_ms]),
+        );
+        const before = latency.get(previousKey);
+        const after = latency.get(outcome.target_key);
+        return {
+          kind: 'success',
+          message: t('Switched to {route}.', { route })
+            + (before != null && after != null ? t(' Effective latency {before} → {after}.', { before: formatMs(before), after: formatMs(after) }) : ''),
+        };
+      }
+      case 'queued':
+        return { kind: 'warning', message: t('Switch to {route} is queued; it happens after the interface has been idle for a few minutes.', { route }) };
+      case 'failed':
+        return {
+          kind: 'error',
+          message: t('Switch to {route} failed: {error} The current route is kept and {route} is not retried for 2 hours.', { route, error: outcome.error }),
+        };
+      default:
+        if (outcome.reason === 'already_best') return { kind: 'warning', message: t('The current route is already the fastest.') };
+        if (outcome.reason === 'no_candidate') return { kind: 'warning', message: t('No other route is usable right now; the current route is kept.') };
+        return { kind: 'error', message: t('Route probe failed: {error}', { error: outcome.error }) };
     }
   }
 
@@ -162,11 +200,12 @@ export function RemoteSection({ active }: { active: boolean }) {
   }
 
   function switchToFastest() {
+    const previousKey = currentKey;
     void runAction(
       'switch',
       () => api.probeRemoteRoutes(true),
       t('Requesting route switch…'),
-      t('Switch to fastest route requested.'),
+      (result) => switchFeedback(result, previousKey),
     );
   }
 
@@ -185,7 +224,9 @@ export function RemoteSection({ active }: { active: boolean }) {
   }
   const hasScores = Boolean(data && data.scores.length > 0);
   const switching = runtimeState === 'switching';
-  const hasBetter = Boolean(fastest && fastest.key !== currentKey);
+  // 能否切换、切到哪条，直接读后端判定，前端不再另算一套。
+  const switchCandidate: NgrokRouteKey = runtime?.switch_candidate ?? '';
+  const hasBetter = switchCandidate !== '';
   const lastHealth = runtime?.last_health ?? null;
   const hasSummary = Boolean(
     data?.scores_at || lastHealth || runtime?.last_switch_at || (runtime?.cooldown_remaining_s ?? 0) > 0,
@@ -371,11 +412,18 @@ export function RemoteSection({ active }: { active: boolean }) {
               })}
             </div>
             <p className="settings-hint">
-              {t(
-                data.configured
-                  ? 'Selecting a specific region switches seamlessly while sharing; with automatic selection on, routes only change when the current route keeps degrading.'
-                  : 'Configure ngrok sharing locally via syvrio web share --domain <domain> --github-id <id> before enabling route acceleration.',
-              )}
+              {!data.configured
+                ? t('Configure ngrok sharing locally via syvrio web share --domain <domain> --github-id <id> before enabling route acceleration.')
+                : runtime?.auto_rule
+                  ? t(
+                      'Selecting a specific region switches seamlessly while sharing. With automatic selection on, routes are re-checked every {interval} min and switched while idle when another route is at least {ratio}% and {ms} ms faster.',
+                      {
+                        interval: formatRuleNumber(runtime.auto_rule.check_interval_s / 60),
+                        ratio: formatRuleNumber(runtime.auto_rule.improve_ratio * 100),
+                        ms: formatRuleNumber(runtime.auto_rule.improve_min_ms),
+                      },
+                    )
+                  : t('Selecting a specific region switches seamlessly while sharing. With automatic selection on, routes are re-checked periodically and switched while idle when another route is clearly faster.')}
             </p>
           </section>
 
@@ -399,10 +447,11 @@ export function RemoteSection({ active }: { active: boolean }) {
                     className="remote-action remote-action-accent"
                     disabled={busy || switching || !hasBetter}
                     aria-busy={pending === 'switch' || undefined}
+                    title={!hasBetter ? t(hasScores ? 'Current route is already the fastest or no other route is usable' : 'Test routes first to see whether a faster route exists') : undefined}
                     data-testid="remote-switch-fastest"
                     onClick={() => { if (!busy && !switching && hasBetter) switchToFastest(); }}
                   >
-                    {t('Switch to fastest')}
+                    {t('Switch to fastest')}{switchCandidate ? ` · ${t(ROUTE_LABELS[switchCandidate])}` : ''}
                   </button>
                 )}
               </div>

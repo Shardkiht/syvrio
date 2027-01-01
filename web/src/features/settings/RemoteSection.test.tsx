@@ -40,6 +40,8 @@ function runtimeData(patch: Partial<NgrokRouteRuntime> = {}): NgrokRouteRuntime 
     last_switch_at: '2026-01-01T00:05:00+00:00',
     cooldown_remaining_s: 12,
     last_error: '',
+    switch_candidate: 'jp',
+    auto_rule: { check_interval_s: 900, improve_ratio: 0.15, improve_min_ms: 40 },
     ...patch,
   };
 }
@@ -165,7 +167,8 @@ describe('remote section', () => {
     vi.spyOn(api, 'remoteSettings').mockResolvedValue(shared);
     const probe = vi.spyOn(api, 'probeRemoteRoutes').mockResolvedValue(remoteData({
       ...shared,
-      runtime: runtimeData({ state: 'switching' }),
+      runtime: runtimeData({ state: 'cooldown', current_key: 'jp', pending_target_key: '', switch_candidate: '' }),
+      probe_outcome: { outcome: 'switched', target_key: 'jp', reason: '', error: '' },
     }));
 
     render(<RemoteSection active />);
@@ -178,14 +181,17 @@ describe('remote section', () => {
     expect(within(screen.getByTestId('remote-score-ap')).getByText('Current')).toBeTruthy();
     expect(screen.getByTestId('remote-summary').textContent).toContain('Cooldown remaining');
     expect(screen.getByTestId('remote-summary').textContent).toContain('Healthy');
+    // 自动门槛的说明文字取自后端字段，和实际判定保持一致。
+    expect(screen.getByText(/re-checked every 15 min .* at least 15% and 40 ms faster/)).toBeTruthy();
 
     const fastest = screen.getByTestId('remote-switch-fastest') as HTMLButtonElement;
     expect(fastest.disabled).toBe(false);
+    expect(fastest.textContent).toBe('Switch to fastest · Tokyo (jp)');
     fireEvent.click(fastest);
     await waitFor(() => expect(probe).toHaveBeenCalledWith(true));
-    await waitFor(() => expect(screen.getByTestId('remote-state').textContent).toBe('Switching'));
+    await waitFor(() => expect(screen.getByTestId('remote-state').textContent).toBe('Cooldown'));
     expect((screen.getByTestId('remote-switch-fastest') as HTMLButtonElement).disabled).toBe(true);
-    expect(await screen.findByText('Switch to fastest route requested.')).toBeTruthy();
+    expect(await screen.findByText('Switched to Tokyo (jp). Effective latency 42.4 ms → 28 ms.')).toBeTruthy();
   });
 
   it('disables fastest switching when the current route is already best and reports fallback mode', async () => {
@@ -193,14 +199,32 @@ describe('remote section', () => {
       share_active: true,
       preferred_route: 'jp',
       scores: PROBED_SCORES,
-      runtime: runtimeData({ state: 'idle', current_key: 'jp', pooling_supported: false, last_error: 'Tunnel restart failed.' }),
+      runtime: runtimeData({ state: 'idle', current_key: 'jp', pending_target_key: '', switch_candidate: '', pooling_supported: false, last_error: 'Tunnel restart failed.' }),
     }));
 
     render(<RemoteSection active />);
     const status = await screen.findByTestId('remote-status');
     expect(within(status).getByText('Fast fallback')).toBeTruthy();
     expect(within(status).getByText('Tunnel restart failed.')).toBeTruthy();
-    expect((screen.getByTestId('remote-switch-fastest') as HTMLButtonElement).disabled).toBe(true);
+    const fastest = screen.getByTestId('remote-switch-fastest') as HTMLButtonElement;
+    expect(fastest.disabled).toBe(true);
+    expect(fastest.title).toBe('Current route is already the fastest or no other route is usable');
+  });
+
+  it('reports kept and failed switch outcomes instead of always claiming success', async () => {
+    const shared = remoteData({ share_active: true, scores: PROBED_SCORES, runtime: runtimeData({ state: 'idle', pending_target_key: '' }) });
+    vi.spyOn(api, 'remoteSettings').mockResolvedValue(shared);
+    vi.spyOn(api, 'probeRemoteRoutes')
+      .mockResolvedValueOnce({ ...shared, probe_outcome: { outcome: 'kept', target_key: '', reason: 'already_best', error: '' } })
+      .mockResolvedValueOnce({ ...shared, probe_outcome: { outcome: 'failed', target_key: 'jp', reason: 'switch_failed', error: 'ngrok 启动失败' } });
+
+    render(<RemoteSection active />);
+    fireEvent.click(await screen.findByTestId('remote-switch-fastest'));
+    expect(await screen.findByText('The current route is already the fastest.')).toBeTruthy();
+    await waitFor(() => expect((screen.getByTestId('remote-switch-fastest') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('remote-switch-fastest'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Switch to Tokyo (jp) failed: ngrok 启动失败');
   });
 
   it('shows load failure with retry and recovers on the next read', async () => {

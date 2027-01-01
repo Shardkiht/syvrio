@@ -637,6 +637,12 @@ export interface NgrokHealthSample {
   checked_at: string;
 }
 
+export interface NgrokAutoRule {
+  check_interval_s: number;
+  improve_ratio: number;
+  improve_min_ms: number;
+}
+
 export interface NgrokRouteRuntime {
   state: 'idle' | 'probing' | 'pending_idle' | 'switching' | 'cooldown';
   current_key: NgrokRouteKey;
@@ -650,6 +656,16 @@ export interface NgrokRouteRuntime {
   last_switch_at: string | null;
   cooldown_remaining_s: number;
   last_error: string;
+  /** 此刻「切到最优」能切到的线路，由后端按切换规则判定；空表示不能切。 */
+  switch_candidate?: NgrokRouteKey;
+  auto_rule?: NgrokAutoRule | null;
+}
+
+export interface RemoteProbeOutcome {
+  outcome: 'switched' | 'queued' | 'kept' | 'failed';
+  target_key: NgrokRouteKey;
+  reason: 'drain_timeout' | 'switch_failed' | 'already_best' | 'no_candidate' | 'probe_failed' | '';
+  error: string;
 }
 
 export interface RemoteSettingsResponse {
@@ -664,4 +680,5 @@ export interface RemoteSettingsResponse {
   scores: NgrokCandidateScore[];
   scores_at: string | null;
   runtime: NgrokRouteRuntime | null;
+  probe_outcome?: RemoteProbeOutcome;
 }
