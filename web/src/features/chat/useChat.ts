@@ -313,7 +313,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       setSessionsError(describeError(error));
       setErrorState('Could not refresh conversations.', () => void refreshSessionsRef.current());
     }
-  }, [clearErrorState, describeError, setErrorState, setOnline, update]);
+  }, [clearErrorState, setErrorState, setOnline]);
   refreshSessionsRef.current = refreshSessions;
 
   const loadMoreSessions = useCallback(async () => {
@@ -345,7 +345,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         setLoadingMore(false);
       }
     }
-  }, [describeError, sessionsHasMore]);
+  }, [sessionsHasMore]);
 
   const { replyingSessionIds, readQueue } = useSessionActivity(sessions, refreshSessions);
 
@@ -376,7 +376,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       if (healthInFlight.current === task) healthInFlight.current = null;
     });
     return task;
-  }, [clearErrorState, setOnline, update]);
+  }, [clearErrorState, setOnline]);
 
   const [usageRevision, setUsageRevision] = useState(0);
   const onContextRefresh = useCallback(() => setUsageRevision(value => value + 1), []);
@@ -429,7 +429,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   const deliveryFailed = useCallback((error: unknown) => {
     if (error instanceof NetworkError) setOnline(false);
     setErrorState(describeError(error), null);
-  }, [setOnline, setErrorState, update]);
+  }, [setOnline, setErrorState]);
   const onSelected = useCallback((sessionId: string | null, latest: boolean, confirmed?: ChatState) => {
     // 后端提交当前视图的新绑定后才解除原关联。
     ++navigationVersion.current;
@@ -460,7 +460,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       loadSelectionHistory(selected.sessionId);
     }
     setErrorState(describeError(error), null);
-  }, [finishPreview, loadSelectionHistory, setErrorState, stream, update]);
+  }, [finishPreview, loadSelectionHistory, setErrorState, stream]);
   const onNavigationSettled = useCallback(() => {
     void refreshSessions();
     void syncRef.current().catch(() => undefined);
@@ -849,7 +849,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       }
       throw error;
     }
-  }, [addPendingInsert, changeQueue, finishRequeuedTurn, removePendingInsert, settlePendingInsert, stream, syncQueue, update]);
+  }, [addPendingInsert, changeQueue, finishRequeuedTurn, removePendingInsert, setErrorState, settlePendingInsert, stream, syncQueue]);
 
   const resumeQueued = useCallback(async () => {
     try {
@@ -1256,7 +1256,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       }
       return false;
     }
-  }, [addPendingInsert, checkingSelection, editing, finishRequeuedTurn, navigation, removePendingInsert, setErrorState, settlePendingInsert, stream, update]);
+  }, [addPendingInsert, checkingSelection, editing, finishRequeuedTurn, navigation, removePendingInsert, setErrorState, settlePendingInsert, stream]);
 
   // 回合结束后只清理请求已结束且不在回落动画中的占位；
   // 仍在等待取消退回队列（inFlight=true）或正在平滑回落（returning=true）的占位交由回落计时器统一卸载。
@@ -1289,7 +1289,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         setErrorState(tNow('Stopping failed; the reply may still be generating.'), () => stopRef.current());
       }
     }
-  }, [checkingSelection, navigation, setErrorState, stream, update]);
+  }, [checkingSelection, navigation, setErrorState, stream]);
   stopRef.current = stop;
 
   // 取消请求受理成功后保持 Stopping 态，直到该回合结束或当前会话/回合切换到别的回合。
@@ -1364,7 +1364,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     });
     pinQueue.current.set(session.id, { version, tail: settled });
     await settled;
-  }, [refreshSessions, setErrorState, update]);
+  }, [refreshSessions, setErrorState]);
   pinSessionRef.current = pinSession;
 
   const archiveSession = useCallback(async (session: SessionInfo) => {
@@ -1592,7 +1592,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       document.removeEventListener('visibilitychange', onForeground);
       detach();
     };
-  }, [detach, loadCatalog, loadSelectionHistory, navigate, observe, readQueue, refreshHealth, refreshSessions, remember, setOnline, update]);
+  }, [clearErrorState, detach, loadCatalog, loadSelectionHistory, navigate, observe, readQueue, refreshHealth, refreshSessions, remember, setErrorState, setOnline, update]);
 
   const toggleSidebar = useCallback(() => setSidebarOpen((open) => !open), []);
   const openDialog = useCallback((next: Parameters<typeof open>[0], trigger?: HTMLElement) => {
