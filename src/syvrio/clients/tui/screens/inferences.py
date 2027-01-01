@@ -423,9 +423,8 @@ class InferenceScreen(ModalScreen):
         self._show_detail(self._current())
 
     def action_close(self) -> None:
-        if self._busy:
-            return
-        if self._editing:
+        # 提交在途时也允许关闭；迟到的回执不会重新打开或覆盖本界面。
+        if self._editing and not self._busy:
             self._show_detail(self._current())
             return
         self.dismiss()

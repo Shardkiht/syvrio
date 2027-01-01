@@ -26,8 +26,20 @@ PARALLEL_TOOLS = frozenset({"search", "fetch_web"})
 MUTATING_WAIT_TIMEOUT = 5.0
 
 
+class _ToolCancelled(Exception):
+    """停止或撤销打断了仍在等待的工具调用。"""
+
+
 def cancelled_tool() -> ToolOutcome:
     return ToolOutcome(False, "Cancelled by user before execution", "Tool cancelled")
+
+
+def _interrupted_tool(name: str) -> ToolOutcome:
+    return ToolOutcome(
+        False,
+        json.dumps({"error": "Cancelled by user"}, ensure_ascii=False),
+        f"{name} cancelled",
+    )
 
 
 class ToolRegistry:
@@ -137,6 +149,21 @@ class ToolRegistry:
             return "error", box["error"]  # type: ignore[return-value]
         return "ok", box.get("value")  # type: ignore[return-value]
 
+    def _wait_result(self, future, timeout: float, cancel: Event) -> ToolOutcome:
+        """等待工具结果，期间响应停止/撤销信号。"""
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            if cancel.is_set():
+                raise _ToolCancelled
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise FutureTimeout
+            try:
+                return future.result(timeout=min(0.05, remaining))
+            except FutureTimeout:
+                if cancel.wait(min(0.01, max(0.0, deadline - time.monotonic()))):
+                    raise _ToolCancelled from None
+
     def _finish(
         self,
         spec,
@@ -154,9 +181,29 @@ class ToolRegistry:
         if shared_deadline:
             timeout = max(0.0, started + timeout - time.monotonic())
         try:
-            outcome = future.result(timeout=timeout)
+            outcome = future.result(timeout=timeout) if cancel is None else self._wait_result(
+                future, timeout, cancel
+            )
             if shared_deadline and finished[0] > started + spec.timeout:
                 raise FutureTimeout
+        except _ToolCancelled:
+            if mutating and not future.cancel():
+                # 写入工具不强行打断，给安全完成留出有界宽限期。
+                status, value = self._wait_mutating(future, None)
+                if status == "ok":
+                    outcome = value
+                elif status == "error":
+                    exc = value
+                    outcome = ToolOutcome(
+                        ok=False,
+                        content=json.dumps({"error": str(exc)}, ensure_ascii=False),
+                        display=f"{name} failed: {exc}",
+                    )
+                else:
+                    outcome = _interrupted_tool(name)
+            else:
+                future.cancel()
+                outcome = _interrupted_tool(name)
         except FutureTimeout:
             cancelled = future.cancel()
             if mutating and not cancelled and not (cancel is not None and cancel.is_set()):

@@ -232,4 +232,134 @@ describe('sidebar', () => {
     resolveExport('first.md');
     await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('export-second-chat').disabled).toBe(false));
   });
+
+  it('shows the loading state while the sessions list is loading', () => {
+    render(
+      <Sidebar
+        sessions={[]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId={null}
+        open
+        sessionsLoading
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toBe('Loading…');
+    expect(screen.queryByText('No conversations yet')).toBeNull();
+  });
+
+  it('shows the sessions error inline with a retry action', () => {
+    const onRetrySessions = vi.fn();
+    render(
+      <Sidebar
+        sessions={[]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId={null}
+        open
+        sessionsError='Could not reach the backend.'
+        onRetrySessions={onRetrySessions}
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText('Could not reach the backend.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetrySessions).toHaveBeenCalledOnce();
+  });
+
+  it('renders load-more button, loading state and inline error', () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = render(
+      <Sidebar
+        sessions={[session('now', 0)]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId="now"
+        open
+        sessionsHasMore
+        onLoadMore={onLoadMore}
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(onLoadMore).toHaveBeenCalledOnce();
+
+    rerender(
+      <Sidebar
+        sessions={[session('now', 0)]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId="now"
+        open
+        sessionsHasMore
+        loadingMore
+        onLoadMore={onLoadMore}
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toBe('Loading more…');
+
+    rerender(
+      <Sidebar
+        sessions={[session('now', 0)]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId="now"
+        open
+        sessionsHasMore
+        loadMoreError='Couldn’t load more.'
+        onLoadMore={onLoadMore}
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText('Couldn’t load more.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the exporting status inline while markdown export is pending', async () => {
+    let resolveExport!: (value: string) => void;
+    const exportSpy = vi.spyOn(api, 'exportSessionMarkdown')
+      .mockImplementation(() => new Promise(resolve => { resolveExport = resolve; }));
+    render(
+      <Sidebar
+        sessions={[session('first-chat', 0)]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId="first-chat"
+        open
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('session-more-first-chat'));
+    fireEvent.click(screen.getByTestId('export-first-chat'));
+    expect((await screen.findByRole('status')).textContent).toBe('Exporting…');
+    resolveExport('first.md');
+    await waitFor(() => expect(exportSpy).toHaveBeenCalledOnce());
+  });
 });

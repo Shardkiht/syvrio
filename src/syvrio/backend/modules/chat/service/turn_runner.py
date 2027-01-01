@@ -29,7 +29,8 @@ from syvrio.backend.modules.chat.models import (
 from syvrio.backend.modules.memory import TurnJournal
 from syvrio.backend.modules.sessions import Session, SessionGateway
 
-from ....infra.llm.stream import chat_history
+from ....infra.llm.stream import chat_history, classify_llm_error
+from ....infra.observability.diagnostics import record_event
 from ....infra.observability.latency import TurnLatency, elapsed_ms
 from ....infra.persistence.attachments import AttachmentBatch
 from ....infra.persistence.llm_usage import record_llm_usage
@@ -187,7 +188,9 @@ def chat_with_retry(
             exc.partial_reasoning = "".join(thoughts)
             raise
         except Exception as exc:
-            error = ChatModelError(f"LLM call failed: {exc}")
+            code, message = classify_llm_error(exc)
+            record_event("chat.llm_failed", exc)
+            error = ChatModelError(message, code=code)
             error.partial_content = "".join(parts)
             error.partial_reasoning = "".join(thoughts)
             raise error from exc
@@ -201,7 +204,14 @@ def chat_with_retry(
             last_error = exc
             if attempt < 2:
                 time.sleep(0.5 * (attempt + 1))
-    raise ChatModelError(ErrorMessage.LLM_CALL_FAILED.format(last_error))
+    if last_error is not None:
+        record_event("chat.llm_failed", last_error)
+    code, message = classify_llm_error(last_error) if last_error is not None else ("llm_failed", "")
+    if not message:
+        from ....infra.llm.stream import llm_error_message
+
+        message = llm_error_message(code)
+    raise ChatModelError(message, code=code)
 
 
 def run_turn(
@@ -340,7 +350,13 @@ def run_turn(
     if cancel is not None and cancel.is_set():
         raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
     memory_context = auto_recall(
-        runtime.service, session, recall_query_text, config, recall_queries, recall_events.append
+        runtime.service,
+        session,
+        recall_query_text,
+        config,
+        recall_queries,
+        recall_events.append,
+        cancel=cancel,
     )
     latency.event("recall.finished", elapsed_ms=elapsed_ms(started))
     if cancel is not None and cancel.is_set():
@@ -424,6 +440,7 @@ def run_turn(
             tool_tokens=tool_tokens,
             active_plan=active_plan,
             additional_inputs=additional_inputs,
+            cancel=cancel,
         )
         if prepared is not active_plan or attachments or has_extra_attachments:
             runtime.last_plan = prepared
@@ -499,7 +516,7 @@ def run_turn(
                         runtime.sessions,
                         session,
                         AssistantTurn(
-                            content=partial + "\n\n*(generation interrupted)*",
+                            content=partial,
                             reasoning_content=reasoning,
                         ),
                         on_thinking,

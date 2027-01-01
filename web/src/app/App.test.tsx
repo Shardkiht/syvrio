@@ -209,6 +209,7 @@ function installFetch(overrides: Record<string, (init?: RequestInit) => Response
       return json(receipt, 202);
     }
     if (key === '/api/chat/queue') {
+      if (overrides[key]) return overrides[key]!();
       return json({ active: active?.receipt ?? null, waiting: waiting.map(j => j.receipt), paused, revision, session_id: session });
     }
     if (method === 'POST' && /^\/api\/chat\/queue\/\d+\/insert$/.test(key)) {
@@ -351,6 +352,8 @@ describe('Web client interactions', () => {
     const full = '星'.repeat(79) + '🌙';
     fireEvent.change(input, { target: { value: full } });
     fireEvent.keyDown(input, { key: 'Enter' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Rename session' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(input.readOnly).toBe(false));
     expect(titles).toEqual([full]);
     fireEvent.change(input, { target: { value: '   ' } });
@@ -376,11 +379,15 @@ describe('Web client interactions', () => {
       fireEvent.click(await screen.findByTestId('session-s-1'));
       const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Conversation title' });
       fireEvent.change(input, { target: { value: 'Retry this title' } });
-      fireEvent.blur(input);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      let dialog = await screen.findByRole('alertdialog', { name: 'Rename session' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
       expect(await screen.findByText('Offline', { selector: '[role="alert"]' })).toBeTruthy();
       expect(input.value).toBe('Retry this title');
       input.focus();
       fireEvent.keyDown(input, { key: 'Enter' });
+      dialog = await screen.findByRole('alertdialog', { name: 'Rename session' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
       fireEvent.click(screen.getByTestId('session-s-2'));
       await act(async () => done());
       expect(screen.getByTestId('session-s-1').textContent).toBe('Retry this title');
@@ -905,6 +912,7 @@ describe('Web client interactions', () => {
 
   it('restores the undone draft and pauses queued messages until the next explicit send', async () => {
     const sent: string[] = [];
+    let undoConfirmed: boolean | undefined;
     const first = deferredStream(
       frame({ seq: 1, type: 'start', turn_id: 72, session_id: 's-1' })
       + frame({ seq: 2, type: 'message_saved', session_id: 's-1', message_id: 'm-original' }),
@@ -914,7 +922,8 @@ describe('Web client interactions', () => {
         sent.push(JSON.parse(String(init?.body)).message);
         return sent.length === 1 ? first.response : sse(frame({ seq: 1, type: 'done', text: 'Reply' }));
       },
-      'POST /api/commands': () => {
+      'POST /api/commands': init => {
+        undoConfirmed = JSON.parse(String(init?.body)).confirmed;
         first.finish(frame({ seq: 3, type: 'cancelled', session_id: 's-1' }));
         return json(commandResult({ command: 'undo', intent: 'undo', session_id: 's-1', data: { restored: 'original question' }, refresh_history: true }));
       },
@@ -933,6 +942,7 @@ describe('Web client interactions', () => {
     expect(document.activeElement).toBe(within(undoConfirm).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(within(undoConfirm).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(input.value).toBe('original question'));
+    expect(undoConfirmed).toBe(true);
     expect(screen.getByRole('region', { name: 'Send queue' }).textContent).toContain('paused');
     fireEvent.change(input, { target: { value: 'edited question' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -1549,7 +1559,12 @@ describe('Slash commands and shortcuts', () => {
     const paletteInput = screen.getByTestId('palette-input');
     fireEvent.change(paletteInput, { target: { value: 'und' } });
     fireEvent.keyDown(paletteInput, { key: 'Enter' });
+    const confirm = await screen.findByRole('alertdialog', { name: 'Confirm' });
+    expect(spy.lines).toEqual([]);
+    expect(within(confirm).getByText('Undo the last turn and restore your message to the input?')).toBeTruthy();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(spy.lines).toEqual(['/undo']));
+    expect(spy.confirmed).toEqual([true]);
 
     send('long answer');
     await waitFor(() => expect(stream.isWaiting()).toBe(true));
@@ -1774,6 +1789,28 @@ describe('Background task alert pill', () => {
     expect(pill.getAttribute('aria-label')).toBe(label);
   });
 
+  it('surfaces a failed backup as an attention badge without flagging idle backups', async () => {
+    installFetch({
+      '/api/health': () => json({ ...HEALTH, backup_state: 'failed', backup_error: 'Snapshot write timed out.' }),
+    });
+    render(<App />);
+    await ready();
+    const pill = screen.getByTestId('bg-job-pill');
+    await waitFor(() => expect(pill.className).toContain('is-attention'));
+    expect(pill.getAttribute('aria-label')).toBe('Backup attention');
+    expect(pill.getAttribute('title')).toBe('Snapshot write timed out.');
+  });
+
+  it('does not raise a backup alert when the backup is idle or completed', async () => {
+    installFetch({
+      '/api/health': () => json({ ...HEALTH, backup_state: 'completed' }),
+    });
+    render(<App />);
+    await ready();
+    const pill = screen.getByTestId('bg-job-pill');
+    expect(pill.className).not.toContain('is-attention');
+  });
+
   it('shows the session memory pill next to the chat title and opens the right-side drawer', async () => {
     const payload = {
       session_id: 's-1',
@@ -1828,6 +1865,29 @@ describe('Background task alert pill', () => {
     const drawer = await screen.findByTestId('session-memory-drawer');
     expect(drawer.textContent).toContain('早饭喝黑咖啡');
     expect(drawer.textContent).toContain('下午喝岩茶');
+  });
+
+  it('shows a reload banner after a preload failure', async () => {
+    installFetch({});
+    render(<App />);
+    await ready();
+    window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    const banner = await screen.findByTestId('preload-stale-banner');
+    expect(banner.textContent).toContain('The interface may have been updated');
+    expect(within(banner).getByRole('button', { name: 'Reload page' })).toBeTruthy();
+    fireEvent.click(within(banner).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByTestId('preload-stale-banner')).toBeNull());
+  });
+
+  it('shows a non-blocking reconnect banner while the connection is down', async () => {
+    installFetch({
+      '/api/health': () => json({ error: { code: 'network', message: 'offline' } }, 500),
+      '/api/sessions': () => json({ error: { code: 'network', message: 'offline' } }, 500),
+      '/api/chat/queue': () => json({ error: { code: 'network', message: 'offline' } }, 500),
+    });
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId('connection-banner')).toBeTruthy());
+    expect(screen.getByTestId('connection-banner').getAttribute('role')).toBe('status');
   });
 });
 

@@ -50,6 +50,7 @@ def test_archived_deletion_commits_or_restores_pending(tmp_path, failed, monkeyp
             before_delete=lambda: queue.remove_for_session(session.id, revision),
         )
 
+    assert original == [] or [item.id for item in original] == ["other"]
     if failed:
         with transaction(sessions.paths) as db:
             db.execute(
@@ -58,13 +59,13 @@ def test_archived_deletion_commits_or_restores_pending(tmp_path, failed, monkeyp
         with pytest.raises(sqlite3.IntegrityError):
             delete()
         assert sessions.exists(session.id, archived=True)
+        assert queue.get("p-1") is not None
         assert queue.all() == original
     else:
         assert delete()
         assert not sessions.exists(session.id, archived=True)
-    assert [item.id for item in PendingQueue(tmp_path).all()] == (
-        ["p-1", "other"] if failed else ["other"]
-    )
+        assert queue.get("p-1") is None
+    assert [item.id for item in PendingQueue(tmp_path).all()] == ["other"]
 
 
 def test_resolve_removes_and_logs(tmp_path):
@@ -145,7 +146,7 @@ with transaction(s.paths) as db:
 """
     assert subprocess.run([sys.executable, "-c", code, str(tmp_path)]).returncode == 42
     assert sessions.load(session.id, archived=True).user_texts() == ["synthetic"]
-    assert queue.all() == [row]
+    assert queue.get(row.id) is not None
 
 
 def test_duplicate_only_reads_matching_candidates(tmp_path):
@@ -253,3 +254,29 @@ def test_candidate_related_cascades_on_approve_and_session_removal(service):
             db.execute("SELECT count(*) FROM candidates WHERE id=?", (pending.id,)).fetchone()[0]
             == 0
         )
+
+
+def test_archived_session_candidates_hidden_from_queue_until_unarchived(tmp_path):
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
+
+    sessions = SessionStore(tmp_path)
+    session = sessions.create()
+    queue = PendingQueue(tmp_path)
+    archived = make_item("p-archived").model_copy(
+        update={"session_id": session.id, "message_id": "m-1", "topic": "archived-topic"}
+    )
+    queue.add(archived)
+    queue.add(make_item("other"))
+    sessions.set_archived(session.id, True)
+
+    assert [item.id for item in queue.all()] == ["other"]
+    assert queue.count() == 1
+    page = queue.browse_page()
+    assert [item["id"] for item in page["items"]] == ["other"]
+    assert page["topics"] == ["preferences"]
+    assert queue.get("p-archived") is not None
+
+    sessions.set_archived(session.id, False)
+    assert {item.id for item in queue.all()} == {"p-archived", "other"}
+    assert queue.count() == 2
+    assert {item["id"] for item in queue.browse_page()["items"]} == {"p-archived", "other"}

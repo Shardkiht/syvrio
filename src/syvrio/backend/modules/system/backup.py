@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from datetime import datetime, time, timedelta
 from threading import Lock
 
@@ -19,6 +20,27 @@ from .repo.backup import (
 )
 
 RETRY_BACKOFF = timedelta(minutes=30)
+
+
+def failure_text(error: BaseException) -> str:
+    """把备份失败归约为脱敏的固定文案；原文只进诊断事件。
+
+    异常原文常带本机绝对路径、文件名甚至凭据片段，不能直接进 health 与界面。
+    """
+    if isinstance(error, OSError) and error.errno is not None:
+        if error.errno == errno.ENOSPC:
+            return "Backup failed: the disk is full. Free some space and retry."
+        if error.errno in {errno.EACCES, errno.EPERM}:
+            return "Backup failed: the backup folder is not writable. Check its permissions."
+        if error.errno == errno.EROFS:
+            return "Backup failed: the backup folder is read-only."
+    name = type(error).__name__.lower()
+    text = str(error).lower()
+    if "timeout" in name or "timed out" in text:
+        return "Backup failed: writing the snapshot timed out. Retry."
+    if "locked" in text or "busy" in text:
+        return "Backup failed: the database was busy. Retry in a moment."
+    return "Backup failed unexpectedly. Check the backup folder and diagnostics, then retry."
 
 
 def _parse_hhmm(value: str) -> time:
@@ -142,7 +164,7 @@ class BackupService:
                         "last_run_at": created_at,
                         "last_trigger": trigger,
                         "last_status": "failed",
-                        "last_error": str(exc)[:500],
+                        "last_error": failure_text(exc),
                     }
                 )
                 if trigger == "scheduled":
@@ -152,7 +174,7 @@ class BackupService:
                     status="failed",
                     trigger=trigger,
                     created_at=created_at,
-                    error=str(exc),
+                    error=failure_text(exc),
                 )
 
             state = read_backup_state(self.paths)
@@ -181,6 +203,22 @@ class BackupService:
         finally:
             self._running = False
             self._lock.release()
+
+    def record_failure(self, error: BaseException) -> None:
+        """调度器层失败同样落盘失败状态，供 health 与顶栏提示。"""
+        with self._lock:
+            state = read_backup_state(self.paths)
+            now = utc_now()
+            state.update(
+                {
+                    "last_run_at": serialize_timestamp(now),
+                    "last_trigger": "scheduled",
+                    "last_status": "failed",
+                    "last_error": failure_text(error),
+                    "retry_after": serialize_timestamp(now + RETRY_BACKOFF),
+                }
+            )
+            write_backup_state(self.paths, state)
 
     def status(self, *, now: datetime | None = None) -> dict:
         """返回可安全展示给 Web/CLI 的状态快照，不包含本机绝对路径。"""
@@ -225,6 +263,7 @@ class BackupScheduler:
             work=work,
             error_event="backup.scheduler_failed",
             interval=interval,
+            on_error=backup.record_failure,
         )
 
     def start(self) -> None:

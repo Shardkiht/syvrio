@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { QueuedStrip } from './QueuedStrip';
 
@@ -33,11 +33,21 @@ describe('QueuedStrip', () => {
     fireEvent.keyDown(editor, { key: 'Enter' });
     await waitFor(() => expect(onEdit).toHaveBeenCalledWith(11, 'Updated queued text'));
 
-    // 一键立即插队与删除。
+    // 一键立即插队；删除先原地确认，默认焦点在取消按钮。
     fireEvent.click(screen.getByLabelText('Insert queued message 1 now'));
     await waitFor(() => expect(onInsert).toHaveBeenCalledWith(11));
 
     fireEvent.click(screen.getByLabelText('Remove queued message 2'));
+    expect(onRemove).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('alertdialog', { name: 'Confirm remove queued message' });
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onRemove).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText('Remove queued message 2'));
+    const confirm = screen.getByRole('alertdialog', { name: 'Confirm remove queued message' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(onRemove).toHaveBeenCalledWith(12));
   });
 
@@ -86,5 +96,35 @@ describe('QueuedStrip', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
     await waitFor(() => expect(onResume).toHaveBeenCalledOnce());
+  });
+
+  it('surfaces a resume failure inline and clears it once the next send succeeds', async () => {
+    const onResume = vi.fn().mockRejectedValueOnce(new Error('Queue is no longer paused.'));
+    render(
+      <QueuedStrip items={[{ turnId: 41, text: 'Paused one' }]} paused busy={false} onResume={onResume} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Queue is no longer paused.');
+    await waitFor(() => expect(onResume).toHaveBeenCalledOnce());
+
+    onResume.mockResolvedValueOnce(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('does not save an edit while the IME composition is in progress', async () => {
+    const onEdit = vi.fn().mockResolvedValue(undefined);
+    render(<QueuedStrip items={[{ turnId: 51, text: 'Original' }]} busy onEdit={onEdit} />);
+
+    fireEvent.click(screen.getByLabelText('Edit queued message 1'));
+    const editor = screen.getByLabelText('Edit queued message 1') as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: 'ni' } });
+    fireEvent.keyDown(editor, { key: 'Enter', keyCode: 229, isComposing: true });
+    expect(onEdit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(editor, { key: 'Enter', keyCode: 13 });
+    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(51, 'ni'));
   });
 });

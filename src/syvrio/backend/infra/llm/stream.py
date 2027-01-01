@@ -13,13 +13,109 @@ from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall, Usage
 from ..config import LLMConfig
 from ..observability.latency import mark_model
 
+LLM_ERROR_MESSAGES = {
+    "llm_missing_key": "The model provider needs an API key. Add it in Settings -> Providers.",
+    "llm_auth": "The model provider rejected the API key. Check the key in Settings -> Providers.",
+    "llm_rate_limit": "The model provider rate-limited the request. Wait a moment and try again.",
+    "llm_timeout": "The model did not respond in time. Check the connection and try again.",
+    "llm_connection": "Could not reach the model provider. Check the network and provider URL.",
+    "llm_context_length": (
+        "The conversation is too long for this model. Compact the session or lower the context window."
+    ),
+    "llm_bad_request": (
+        "The model provider rejected the request. Check the model name and provider settings."
+    ),
+    "llm_unsupported_input": (
+        "This model cannot handle the attached input. Select a different model."
+    ),
+    "llm_output_limit": (
+        "The model stopped because it reached its output limit. Retry or lower the context window."
+    ),
+    "llm_failed": "The model request failed. Check the provider settings and try again.",
+}
+
+
+def llm_error_message(code: str) -> str:
+    return LLM_ERROR_MESSAGES.get(code, LLM_ERROR_MESSAGES["llm_failed"])
+
+
+def http_status_code(exc: BaseException) -> int | None:
+    """读取异常自带的 HTTP 状态码；供应商原文里的裸数字不可信，不从文本推断。"""
+    for attr in ("status_code", "http_status"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.isdigit():
+            return int(value)
+    response = getattr(exc, "response", None)
+    value = getattr(response, "status_code", None)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def classify_llm_error(exc: BaseException) -> tuple[str, str]:
+    """按异常类别映射成固定错误码与固定文案；供应商原文只写诊断事件。
+
+    只依据异常类型名、异常自带的 HTTP 状态码与明确的语义短语判断。
+    不在异常文本里匹配裸数字：token 数、端口、请求 ID 里常出现 400/401/404/429，
+    会把普通失败误判成限流、鉴权或参数错误。
+    """
+    name = type(exc).__name__.lower()
+    text = str(exc).lower()
+    status = http_status_code(exc)
+    if (
+        "contextwindow" in name
+        or "context_length" in text
+        or "context length" in text
+        or "too many tokens" in text
+        or "maximum context" in text
+    ):
+        code = "llm_context_length"
+    elif (
+        "ratelimit" in name
+        or "rate limit" in text
+        or "rate_limit" in text
+        or "too many requests" in text
+        or status == 429
+    ):
+        code = "llm_rate_limit"
+    elif "timeout" in name or "timed out" in text:
+        code = "llm_timeout"
+    elif (
+        "auth" in name
+        or "permission" in name
+        or "api key" in text
+        or "unauthorized" in text
+        or status in {401, 403}
+    ):
+        code = "llm_auth"
+    elif "connection" in name or "connection" in text or "network" in text or "unreachable" in text:
+        code = "llm_connection"
+    elif (
+        "badrequest" in name
+        or "notfound" in name
+        or "invalid model" in text
+        or "does not exist" in text
+        or status in {400, 404, 422}
+    ):
+        code = "llm_bad_request"
+    else:
+        code = "llm_failed"
+    return code, llm_error_message(code)
+
 
 class ChatModelError(SyvrioError, RuntimeError):
-    pass
+    def __init__(self, message: str, *, code: str = "llm_failed"):
+        super().__init__(message)
+        self.code = code
 
 
 class GenerationCancelled(ChatModelError):
     """用户主动停止了本次生成，不应重试。"""
+
+    def __init__(self, message: str, *, code: str = "llm_cancelled"):
+        super().__init__(message, code=code)
 
 
 def _field(value, name: str, default=None):

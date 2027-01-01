@@ -125,10 +125,12 @@ function ToolGroup({
   // 组的展开状态取自首个成员，切换时同步设置全部成员，避免重新载入后只有部分展开。
   const expanded = segments[0].expanded;
   const running = segments.some((segment) => !segment.done);
+  const failed = segments.some((segment) => segment.ok === false);
+  const meta = running ? t('Running') : failed ? t('Failed') : t('Done');
   return (
     <Collapsible
       label={t('{count} tool calls', { count: segments.length })}
-      meta={running ? t('Running') : t('Done')}
+      meta={meta}
       running={running}
       expanded={expanded}
       onToggle={() => segments.forEach((segment) => onToggle(segment.id))}
@@ -695,6 +697,8 @@ export function MessageList({
   isStreamingRef.current = messages.some(message => message.role === 'assistant' && Boolean(message.streaming));
   // 定位到某条消息后停在这里：内容继续增长也不把读者拉回底部，直到本人滚动或点回底部。
   const locateHold = useRef(false);
+  // 用户主动展开/收起面板后视为打断：后续内容增高不自动追底，直到本人滚动或点回底部。
+  const interrupted = useRef(false);
   const revealAbort = useRef<AbortController | null>(null);
   const pendingLocate = useRef<{ messageId: string; query?: string } | null>(null);
   const handledLocateNonce = useRef<number | null>(null);
@@ -963,9 +967,11 @@ export function MessageList({
       stopFollowMotion();
       following.current = true;
       locateHold.current = false;
+      interrupted.current = false;
       setShowJump(false);
     } else {
       if (returnFrame.current !== null) return;
+      if (interrupted.current) return;
       // 视口因排队条/软键盘缩放而收缩且原本已在贴底跟随时，不要因单帧高度变化误判用户脱离底部。
       if (!(instant && following.current)) updateFollow(element);
     }
@@ -1044,6 +1050,7 @@ export function MessageList({
 
     following.current = false;
     locateHold.current = false;
+    interrupted.current = false;
     setShowJump(false);
     setAnnouncement('Scrolling to latest message');
     const start = performance.now();
@@ -1067,6 +1074,23 @@ export function MessageList({
     returnFrame.current = requestAnimationFrame(advance);
   }, [followLatest, stopFollowMotion]);
 
+  // 用户主动展开/收起折叠面板视作滚动打断：离开贴底跟随，后续内容增高也不把视图拉回底部。
+  const handleToggle = useCallback((segmentId: string) => {
+    onToggle(segmentId);
+    stopFollowMotion();
+    following.current = false;
+    locateHold.current = false;
+    interrupted.current = true;
+    if (returnFrame.current !== null) {
+      cancelAnimationFrame(returnFrame.current);
+      returnFrame.current = null;
+    }
+    const list = ref.current;
+    if (list) {
+      setShowJump(list.clientHeight > 0 && list.scrollHeight - list.scrollTop - list.clientHeight > list.clientHeight / 2);
+    }
+  }, [onToggle, stopFollowMotion]);
+
   const lastSend = useRef(sendRevision);
   useLayoutEffect(() => {
     if (lastSend.current === sendRevision) return;
@@ -1080,6 +1104,7 @@ export function MessageList({
     const interrupt = () => {
       // 本人一旦动手（滚轮、按下、按键），定位后的停驻就让位给常规跟随判定。
       locateHold.current = false;
+      interrupted.current = false;
       stopFollowMotion();
       if (returnFrame.current === null) return;
       cancelAnimationFrame(returnFrame.current);
@@ -1302,7 +1327,7 @@ export function MessageList({
             }
             if (message.role === 'assistant') {
               const retryId = message === latestReplyTarget ? latestRetryMessageId : null;
-              return <AssistantRow key={message.id} message={message} onToggle={onToggle}
+              return <AssistantRow key={message.id} message={message} onToggle={handleToggle}
                 compacting={Boolean(message.streaming && compaction === 'running')}
                 retrySessionId={retryId ? sessionId : null} retryMessageId={retryId} undoing={undoing} onRetry={onRetry} />;
             }

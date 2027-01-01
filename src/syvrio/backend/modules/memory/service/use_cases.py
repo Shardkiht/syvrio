@@ -344,7 +344,7 @@ class MemoryUseCases:
                     "source": meta.get("source"),
                 }
             )
-        return {"hits": hits, "mode": self.service.retrieval_mode}
+        return {"hits": hits, "mode": self.service.active_retrieval_mode()}
 
     def inference_sources(self, item_id: str) -> list[dict]:
         with self.service.work.read():

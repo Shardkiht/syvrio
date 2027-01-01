@@ -648,6 +648,13 @@ class MemoryService:
             return None
         return entry.as_recall(context)
 
+    def active_retrieval_mode(self) -> str:
+        """降级到关键词兜底期间如实报告实际检索模式。"""
+        mode = self.retrieval_mode
+        if mode in {"hybrid", "vector"} and getattr(self.retriever, "degraded", False):
+            return f"{mode}-fallback-keyword"
+        return mode
+
     def recall(
         self,
         query: str,
@@ -657,6 +664,7 @@ class MemoryService:
         location: str | None = None,
         emotion: str | None = None,
         original_query: str = "",
+        cancel=None,
     ) -> list[RecallEntry]:
         if not isinstance(query, str) or not query.strip():
             raise ValueError(ErrorMessage.PROVIDE_A_NONEMPTY_RECALL_QUERY)
@@ -672,9 +680,16 @@ class MemoryService:
         entries = snapshot.by_id
         has_filter = bool(period or location or emotion)
         depth = max(len(entries), limit) if has_filter else limit
-        hits = self.retriever.search(query, depth, snapshot=snapshot)
+        cancel_kwargs = (
+            {"cancel": cancel}
+            if cancel is not None and self._accepts_cancel(self.retriever.search)
+            else {}
+        )
+        hits = self.retriever.search(query, depth, snapshot=snapshot, **cancel_kwargs)
         if original_query and original_query != query:
-            original = self.retriever.search(original_query, depth, snapshot=snapshot)
+            original = self.retriever.search(
+                original_query, depth, snapshot=snapshot, **cancel_kwargs
+            )
             combined = {hit.id: hit for hit in original if hit.matched_field}
             for pair in zip_longest(hits, original):
                 for hit in pair:
@@ -831,7 +846,7 @@ class MemoryService:
         return {
             "vault": str(self.config.vault),
             **self.store.counts(),
-            "retrieval": self.retrieval_mode,
+            "retrieval": self.active_retrieval_mode(),
         }
 
 

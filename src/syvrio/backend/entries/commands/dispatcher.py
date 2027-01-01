@@ -22,6 +22,7 @@ from syvrio.backend.modules.contracts import (
     MIN_CONTEXT_WINDOW,
     ConversationError,
     ErrorCode,
+    SyvrioError,
     record_event,
 )
 from syvrio.backend.modules.memory import TurnUndoError
@@ -31,6 +32,21 @@ REVIEW_ACTIONS = {
     "inferences": frozenset({"confirm", "reject", "correct", "edit"}),
 }
 MODEL_REFRESH = frozenset({"refresh", "--refresh", "-r"})
+
+
+def _command_failure_message(exc: Exception) -> str:
+    """优先透出可读的业务错误文案；内部类型名只作兜底。"""
+    if isinstance(exc, KeyError):
+        raw = exc.args[0] if exc.args else ""
+        detail = raw if isinstance(raw, str) else ""
+    elif isinstance(exc, (SyvrioError, ValueError)):
+        detail = str(exc)
+    else:
+        detail = ""
+    detail = detail.strip().splitlines()[0] if detail.strip() else ""
+    if detail and len(detail) <= 240 and (" " in detail or "." in detail):
+        return f"Command failed: {detail}"
+    return f"Command failed ({type(exc).__name__})."
 
 
 def is_command_form(name: str, argument: str) -> bool:
@@ -197,7 +213,7 @@ class CommandDispatcher:
             return CommandResult("unsupported", name, capability.intent, message=capability.note)
         if (
             busy
-            and name != "undo"
+            and name not in {"undo", "new"}
             and self.is_mutating(name, argument)
             and not self.changes_turn_settings(name, argument)
         ):
@@ -206,7 +222,7 @@ class CommandDispatcher:
                 name,
                 capability.intent,
                 message="A reply is being generated. Stop it first, "
-                "or use a read-only command such as /help or /status.",
+                "or use /new, /help, or /status.",
             )
         try:
             edit = self._pending_edit(name, argument)
@@ -236,6 +252,13 @@ class CommandDispatcher:
                         "Use your saved memories to update your profile and propose "
                         "hypotheses for your review?",
                     )
+                if name == "undo":
+                    return CommandResult(
+                        "confirm_required",
+                        name,
+                        capability.intent,
+                        "Undo the last turn and restore your message to the input?",
+                    )
                 description = (
                     " ".join(argument.split(maxsplit=2)[:2])
                     if name in {"pending", "inferences"}
@@ -258,7 +281,11 @@ class CommandDispatcher:
         except Exception as exc:  # noqa: BLE001 - 避免向浏览器泄露异常调用栈
             record_event("command.failed", exc)
             return CommandResult(
-                "error", name, capability.intent, message=f"Command failed ({type(exc).__name__})."
+                "error",
+                name,
+                capability.intent,
+                message=_command_failure_message(exc),
+                code="command_failed",
             )
 
     def _dispatch(
@@ -567,7 +594,13 @@ class CommandDispatcher:
             result = settings.apply_model(provider, model)
             status = "ok" if result.ok else "error"
             return CommandResult(
-                status, "model", "model", result.message, data={"model_changed": result.ok}
+                status,
+                "model",
+                "model",
+                result.message,
+                data={"model_changed": result.ok},
+                code=result.code,
+                params=result.params,
             )
 
         try:
@@ -657,6 +690,8 @@ class CommandDispatcher:
             "think",
             result.message,
             data={"model_changed": result.ok},
+            code=result.code,
+            params=result.params,
         )
 
     def _context(self, argument: str) -> CommandResult:
@@ -686,4 +721,6 @@ class CommandDispatcher:
             "context",
             result.message,
             data={"model_changed": result.ok},
+            code=result.code,
+            params=result.params,
         )

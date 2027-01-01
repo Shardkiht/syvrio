@@ -73,10 +73,9 @@ it('dismisses on an outside click without taking focus or leaving a pending sear
   expect(screen.queryByRole('searchbox')).toBeNull();
 });
 
-it.each(['empty', 'unavailable'])('retries a search with no displayed results (%s)', async kind => {
+it('retries an empty result after a successful search', async () => {
   const search = vi.spyOn(api, 'searchChats');
-  if (kind === 'empty') search.mockResolvedValueOnce({ results: [] });
-  else search.mockRejectedValueOnce(new Error('Session not found.'));
+  search.mockResolvedValueOnce({ results: [] });
   let finish!: () => void;
   search.mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve({ results: [{ title: '[a]', session_id: 's', role: 'title', message_id: '', excerpt: '[a]' }] });
@@ -87,12 +86,30 @@ it.each(['empty', 'unavailable'])('retries a search with no displayed results (%
   fireEvent.submit(input.closest('form')!);
   expect(await screen.findByText('No results to display.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(screen.getByText('Searching…')).toBeTruthy();
   await act(async () => { finish(); });
   const result = screen.getByRole('button', { name: /\[a\]/ });
   expect(result.querySelector('mark')?.textContent).toBe('[a]');
   fireEvent.click(result);
   expect(onOpen).toHaveBeenCalledWith('s');
+});
+
+it('shows the failure reason in an alert and retries a failed search', async () => {
+  const search = vi.spyOn(api, 'searchChats');
+  search.mockRejectedValueOnce(new Error('Session not found.'));
+  let finish!: () => void;
+  search.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ results: [{ title: '[a]', session_id: 's', role: 'title', message_id: '', excerpt: '[a]' }] });
+  }));
+  const onOpen = vi.fn();
+  const input = openSearch(onOpen);
+  fireEvent.change(input, { target: { value: '[a]' } });
+  fireEvent.submit(input.closest('form')!);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('Session not found.');
+  expect(screen.queryByText('No results to display.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await act(async () => { finish(); });
+  expect(screen.getByRole('button', { name: /\[a\]/ })).toBeTruthy();
 });
 
 it('passes the matched message id so the conversation can locate that message', async () => {

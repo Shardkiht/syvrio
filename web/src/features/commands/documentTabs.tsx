@@ -152,6 +152,7 @@ export function InferenceReview({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [moreError, setMoreError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const moreInFlight = useRef(false);
   const requestVersion = useRef(0);
@@ -161,6 +162,7 @@ export function InferenceReview({
   const onResolvedRef = useRef(onResolved);
   useEffect(() => { onResolvedRef.current = onResolved; }, [onResolved]);
 
+  const t = useT();
   const status = scope === 'inbox' ? 'hypothesis' : DOCUMENT_STATUSES[filterIndex] ?? 'confirmed';
   const keepsEdited = scope === 'documents' && status === 'confirmed';
 
@@ -183,6 +185,7 @@ export function InferenceReview({
     setLoading(true);
     setLoadingMore(false);
     setLoadError('');
+    setMoreError('');
     setRows([]);
     setTotal(0);
     setNextCursor(null);
@@ -230,7 +233,7 @@ export function InferenceReview({
       setNextCursor(page.next);
     } catch (reason) {
       if (!controller.signal.aborted && version === requestVersion.current) {
-        setLoadError(describeError(reason));
+        setMoreError(describeError(reason));
       }
     } finally {
       if (moreController.current === controller) {
@@ -240,6 +243,11 @@ export function InferenceReview({
       }
     }
   }, [debouncedQuery, nextCursor, status, topic]);
+
+  const retryMore = useCallback(() => {
+    setMoreError('');
+    void loadMore();
+  }, [loadMore]);
 
   const resolve = useCallback(async (action: PendingAction, id: string, text?: string) => {
     const result = await api.resolveInference(id, action, text);
@@ -272,28 +280,36 @@ export function InferenceReview({
   };
 
   return (
-    <PendingReview
-      panel={panel}
-      onRetry={() => setAttempt((value) => value + 1)}
-      onResolve={resolve}
-      onRemove={removeRow}
-      keepsEdited={keepsEdited}
-      onClose={() => {}}
-      embedded
-      inferenceScope={scope}
-      serverPaginated
-      hasMore={nextCursor !== null}
-      loadingMore={loadingMore}
-      onLoadMore={() => { void loadMore(); }}
-      query={query}
-      onQueryChange={setQuery}
-      filterIndex={filterIndex}
-      onFilterChange={handleFilterChange}
-      topicOptions={topicOptions}
-      topic={topic}
-      onTopicChange={setTopic}
-      keyHandler={keyHandler}
-    />
+    <>
+      <PendingReview
+        panel={panel}
+        onRetry={() => setAttempt((value) => value + 1)}
+        onResolve={resolve}
+        onRemove={removeRow}
+        keepsEdited={keepsEdited}
+        onClose={() => {}}
+        embedded
+        inferenceScope={scope}
+        serverPaginated
+        hasMore={nextCursor !== null}
+        loadingMore={loadingMore}
+        onLoadMore={() => { void loadMore(); }}
+        query={query}
+        onQueryChange={setQuery}
+        filterIndex={filterIndex}
+        onFilterChange={handleFilterChange}
+        topicOptions={topicOptions}
+        topic={topic}
+        onTopicChange={setTopic}
+        keyHandler={keyHandler}
+      />
+      {moreError && (
+        <div className="topics-inline-notice" role="alert">
+          {t('Couldn’t load more.')} {moreError}{' '}
+          <button type="button" onClick={retryMore}>{t('Retry')}</button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -321,8 +337,13 @@ export function InboxPanel({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [moreError, setMoreError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [factsEditing, setFactsEditing] = useState(false);
+  const [tabHint, setTabHint] = useState('');
   const moreInFlight = useRef(false);
+  const requestVersion = useRef(0);
+  const moreController = useRef<AbortController | null>(null);
   const childKeyHandler = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
 
   useEffect(() => { setTab(initialTab); }, [initialTab]);
@@ -368,16 +389,20 @@ export function InboxPanel({
   useEffect(() => {
     if (tab !== 'facts') return;
     const controller = new AbortController();
+    const version = ++requestVersion.current;
+    moreController.current?.abort();
+    moreController.current = null;
     moreInFlight.current = false;
     setLoading(true);
     setLoadingMore(false);
     setLoadError('');
+    setMoreError('');
     setRows([]);
     setTotal(0);
     setNextCursor(null);
     api.pendingPage(debouncedQuery, 0, REVIEW_PAGE_SIZE, controller.signal, topic).then(
       (page) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || version !== requestVersion.current) return;
         setRows(page.items);
         setTotal(page.total);
         if (page.topics) setPendingTopics(page.topics);
@@ -386,20 +411,30 @@ export function InboxPanel({
         setLoading(false);
       },
       (reason: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || version !== requestVersion.current) return;
         setLoadError(describeError(reason));
         setLoading(false);
       },
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      moreController.current?.abort();
+      moreController.current = null;
+    };
   }, [tab, debouncedQuery, topic, attempt, updateCount]);
 
   const loadMoreFacts = useCallback(async () => {
     if (nextCursor === null || moreInFlight.current) return;
+    const version = requestVersion.current;
+    const controller = new AbortController();
+    moreController.current?.abort();
+    moreController.current = controller;
     moreInFlight.current = true;
     setLoadingMore(true);
+    setMoreError('');
     try {
-      const page = await api.pendingPage(debouncedQuery, nextCursor, REVIEW_PAGE_SIZE, undefined, topic);
+      const page = await api.pendingPage(debouncedQuery, nextCursor, REVIEW_PAGE_SIZE, controller.signal, topic);
+      if (controller.signal.aborted || version !== requestVersion.current) return;
       setRows((prev) => {
         const seen = new Set(prev.map((item) => item.id));
         return [...prev, ...page.items.filter((item) => !seen.has(item.id))];
@@ -407,12 +442,22 @@ export function InboxPanel({
       setTotal(page.total);
       setNextCursor(page.next);
     } catch (reason) {
-      setLoadError(describeError(reason));
+      if (!controller.signal.aborted && version === requestVersion.current) {
+        setMoreError(describeError(reason));
+      }
     } finally {
-      moreInFlight.current = false;
-      setLoadingMore(false);
+      if (moreController.current === controller) {
+        moreController.current = null;
+        moreInFlight.current = false;
+        setLoadingMore(false);
+      }
     }
   }, [debouncedQuery, nextCursor, topic]);
+
+  const retryMoreFacts = useCallback(() => {
+    setMoreError('');
+    void loadMoreFacts();
+  }, [loadMoreFacts]);
 
   const resolveFact = useCallback(async (action: PendingAction, id: string, text?: string) => {
     const result = await api.resolvePending(id, action, text);
@@ -469,10 +514,19 @@ export function InboxPanel({
       <TabBar
         tabs={inboxTabs}
         active={tab}
-        onChange={setTab}
+        onChange={(next) => {
+          if (next === tab) return;
+          if (factsEditing) {
+            setTabHint(t('Finish or cancel the current edit before switching tabs.'));
+            return;
+          }
+          setTabHint('');
+          setTab(next);
+        }}
         idPrefix="inbox"
         ariaLabel={t('Inbox sections')}
       />
+      {tabHint && <p className="pending-meta" role="status">{tabHint}</p>}
       {tab === 'inferences' ? (
         <InferenceReview
           scope="inbox"
@@ -487,24 +541,33 @@ export function InboxPanel({
           onCountChange={updateSuggestionsCount}
         />
       ) : (
-        <PendingReview
-          panel={factsPanel}
-          embedded
-          serverPaginated
-          hasMore={nextCursor !== null}
-          loadingMore={loadingMore}
-          onLoadMore={() => { void loadMoreFacts(); }}
-          query={query}
-          onQueryChange={setQuery}
-          topicOptions={topicOptions}
-          topic={topic}
-          onTopicChange={setTopic}
-          onRetry={() => setAttempt((value) => value + 1)}
-          onResolve={resolveFact}
-          onRemove={removeFact}
-          onClose={onClose}
-          keyHandler={childKeyHandler}
-        />
+        <>
+          <PendingReview
+            panel={factsPanel}
+            embedded
+            serverPaginated
+            hasMore={nextCursor !== null}
+            loadingMore={loadingMore}
+            onLoadMore={() => { void loadMoreFacts(); }}
+            query={query}
+            onQueryChange={setQuery}
+            topicOptions={topicOptions}
+            topic={topic}
+            onTopicChange={setTopic}
+            onRetry={() => setAttempt((value) => value + 1)}
+            onResolve={resolveFact}
+            onRemove={removeFact}
+            onClose={onClose}
+            keyHandler={childKeyHandler}
+            onEditingChange={setFactsEditing}
+          />
+          {moreError && (
+            <div className="topics-inline-notice" role="alert">
+              {t('Couldn’t load more.')} {moreError}{' '}
+              <button type="button" onClick={retryMoreFacts}>{t('Retry')}</button>
+            </div>
+          )}
+        </>
       )}
     </CommandDialog>
   );

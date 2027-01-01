@@ -295,6 +295,7 @@ class TurnEvent(BaseModel):
     steps: int | None = None
     estimated_tokens: int | None = None
     message: str | None = None
+    code: str | None = None
     ok: bool | None = None
 
 
@@ -345,6 +346,8 @@ class CommandResult:
     session_id: str | None = None
     refresh_sessions: bool = False
     refresh_history: bool = False
+    code: str = ""
+    params: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def invalid(cls, name: str) -> CommandResult:
@@ -384,6 +387,7 @@ class TurnResult:
     reply: AgentReply | None = None
     content: str = ""
     error: str | None = None
+    error_code: str = ""
     exception: Exception | None = None
     undo: UndoOutcome | None = None
 

@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as client from '../../api/client';
 import { api } from '../../api/client';
-import type { HistoryResponse, StreamEvent } from '../../types';
+import type { HistoryResponse, SessionInfo, StreamEvent } from '../../types';
 import { useChat } from './useChat';
 import { sessionHistory, switchResponse } from '../../test/sessionHistory';
 
@@ -728,7 +728,7 @@ it('restores the stop control when the cancel request fails', async () => {
   await waitFor(() => expect(result.current.chat.busy).toBe(true));
   await act(async () => { await result.current.stop(); });
   expect(result.current.stopping).toBe(false);
-  expect(result.current.chat.error).toBe('停止请求失败，回复仍可能在生成');
+  expect(result.current.chat.error).toBe('Stopping failed; the reply may still be generating.');
   await act(async () => { release(); });
   await waitFor(() => expect(result.current.chat.busy).toBe(false));
 });
@@ -918,4 +918,107 @@ it('clears stopping when another busy turn becomes active in a newly selected se
     unmount();
     gates.forEach(finish => finish());
   }
+});
+
+const HEALTH_OK = {
+  status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
+  active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
+};
+
+function sessionRow(id: string, overrides: Partial<SessionInfo> = {}): SessionInfo {
+  return { id, title: id, messages: 1, started_at: '', updated_at: '', current: false, ...overrides };
+}
+
+it('surfaces the sessions list failure and clears it when refresh succeeds', async () => {
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('probe unavailable'));
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  const list = vi.spyOn(api, 'listSessions')
+    .mockRejectedValueOnce(new client.NetworkError('offline'))
+    .mockResolvedValue({ items: [] });
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => {});
+  expect(result.current.sessionsLoading).toBe(false);
+  expect(result.current.sessionsError).toBeTruthy();
+  await act(async () => { await result.current.refreshSessions(); });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(result.current.sessionsError).toBeNull();
+  unmount();
+});
+
+it('appends the next sessions page and tracks has_more', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions')
+    .mockResolvedValueOnce({ items: [sessionRow('s1')], has_more: true })
+    .mockResolvedValueOnce({ items: [sessionRow('s2')], has_more: false });
+  const { result, unmount } = renderHook(() => useChat());
+  await waitFor(() => expect(result.current.sessions.map(row => row.id)).toEqual(['s1']));
+  expect(result.current.sessionsHasMore).toBe(true);
+  await act(async () => { await result.current.loadMoreSessions(); });
+  expect(result.current.sessions.map(row => row.id)).toEqual(['s1', 's2']);
+  expect(result.current.sessionsHasMore).toBe(false);
+  expect(api.listSessions).toHaveBeenNthCalledWith(2, 1, 100);
+  unmount();
+});
+
+it('keeps the load-more error inline and retries the same page', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions')
+    .mockResolvedValueOnce({ items: [sessionRow('s1')], has_more: true })
+    .mockRejectedValueOnce(new client.NetworkError('offline'))
+    .mockResolvedValue({ items: [sessionRow('s2')], has_more: false });
+  const { result, unmount } = renderHook(() => useChat());
+  await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+  await act(async () => { await result.current.loadMoreSessions(); });
+  expect(result.current.loadMoreError).toBeTruthy();
+  await act(async () => { await result.current.loadMoreSessions(); });
+  expect(result.current.loadMoreError).toBeNull();
+  expect(result.current.sessions.map(row => row.id)).toEqual(['s1', 's2']);
+  unmount();
+});
+
+it('records the resume failure and rethrows so the queued strip can show it', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(client, 'queueState').mockResolvedValue({
+    session_id: null, active: null, waiting: [], paused: false, revision: 1,
+  });
+  vi.spyOn(client, 'resumeQueuedTurns').mockRejectedValue(new Error('offline'));
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => {});
+  await act(async () => {
+    await expect(result.current.resumeQueued()).rejects.toThrow('offline');
+  });
+  expect(result.current.chat.error).toBeTruthy();
+  unmount();
+});
+
+it('rolls back the optimistic pin when the pin request fails', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  const row = sessionRow('pinned');
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [row] });
+  vi.spyOn(api, 'pinSession').mockRejectedValue(new Error('offline'));
+  const { result, unmount } = renderHook(() => useChat());
+  await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+  await act(async () => { await result.current.pinSession(row); });
+  expect(result.current.sessions[0].pinned_at ?? '').toBe('');
+  expect(result.current.chat.error).toBeTruthy();
+  unmount();
+});
+
+it('restores the removed row when the archive request fails', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  const row = sessionRow('archive-me');
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [row] });
+  vi.spyOn(api, 'archiveSession').mockRejectedValue(new Error('offline'));
+  const { result, unmount } = renderHook(() => useChat());
+  await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+  await act(async () => { await result.current.archiveSession(row); });
+  expect(result.current.sessions.map(item => item.id)).toEqual(['archive-me']);
+  expect(result.current.chat.error).toBeTruthy();
+  unmount();
 });

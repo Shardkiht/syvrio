@@ -115,7 +115,7 @@ def test_every_command_has_a_capability_marker(client):
     assert by_name["setup"]["intent"] == "open_settings"
     assert by_name["exit"]["support"] == CLIENT
     assert by_name["quit"]["support"] == CLIENT
-    assert by_name["undo"]["confirm"] is False
+    assert by_name["undo"]["confirm"] is True
     # 子命令随目录条目下发，使浏览器可以共用同一份列表。
     assert by_name["model"]["subcommands"][0]["name"] == "refresh"
 
@@ -557,8 +557,12 @@ def test_import_never_reads_a_browser_supplied_path(client, tmp_path):
     assert setup["intent"] == "open_settings"
 
 
-def test_undo_runs_without_a_confirmation_request(client):
-    result = run(client, "/undo").json()
+def test_undo_requires_confirmation_before_restoring(client):
+    unconfirmed = run(client, "/undo").json()
+    assert unconfirmed["status"] == "confirm_required"
+    assert unconfirmed["message"] == "Undo the last turn and restore your message to the input?"
+    assert unconfirmed["data"] is None
+    result = run(client, "/undo", confirmed=True).json()
     assert result["status"] == "ok"
     assert result["intent"] == "undo"
     assert result["data"]["restored"] is None
@@ -731,7 +735,7 @@ def test_busy_allows_read_only_commands_and_blocks_mutating_ones(backend):
     assert "Generating: yes" in result.message
     assert commands.execute("/help", busy=True).status == "ok"
     assert commands.execute("/model", busy=True).status == "ok"
-    assert commands.execute("/new", busy=True).status == "busy"
+    assert commands.execute("/new", busy=True).status == "ok"
     assert commands.execute("/model custom/fake", busy=True).status == "ok"
     assert commands.execute("/context 54321", busy=True).status == "ok"
     assert commands.execute("/compact", busy=True).status == "busy"
@@ -872,3 +876,31 @@ def test_backup_command_reports_status_and_creates_snapshot_after_confirmation(c
     after = run(client, "/backup status").json()
     assert after["data"]["status"]["backup_count"] == 1
     assert after["data"]["status"]["latest_file"] == filename
+
+
+def test_command_unexpected_failure_prefers_readable_message_and_hides_raw(
+    client, backend, monkeypatch
+):
+    def readable(self, name, argument, busy, expected_message_id=None):
+        raise KeyError("Pending item p-1 was not found.")
+
+    monkeypatch.setattr(CommandDispatcher, "_dispatch", readable)
+    body = run(client, "/help").json()
+    assert body["status"] == "error" and body["code"] == "command_failed"
+    assert body["message"] == "Command failed: Pending item p-1 was not found."
+
+    def raw(self, *args, **kwargs):
+        raise RuntimeError("RAW-SECRET provider payload")
+
+    monkeypatch.setattr(CommandDispatcher, "_dispatch", raw)
+    body = run(client, "/help").json()
+    assert body["status"] == "error" and body["code"] == "command_failed"
+    assert body["message"] == "Command failed (RuntimeError)."
+    assert "RAW-SECRET" not in body["message"]
+
+
+def test_context_command_receipt_exposes_error_code_and_params(client):
+    body = run(client, "/context 1").json()
+    assert body["status"] == "error"
+    assert body["code"] == "context_too_small"
+    assert body["params"]["min"]

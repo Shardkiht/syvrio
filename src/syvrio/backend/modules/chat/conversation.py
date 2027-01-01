@@ -21,6 +21,7 @@ from ...infra.llm import ChatModelError, GenerationCancelled
 from ...infra.observability.diagnostics import record_event
 from ...infra.persistence.attachments import AttachmentBatch
 from ...infra.persistence.errors import ConversationError, SessionProtectedError
+from ...infra.persistence.settings import delete_setting, read_setting, write_setting
 from ...infra.security.secrets import redact_secrets
 from .models import (
     ContextLimits,
@@ -37,6 +38,7 @@ from .scheduling import ConversationScheduler
 from .turns import ConversationTurn, TurnRegistry
 
 QueuedLine = ConversationTurn
+QUEUE_SETTING_KEY = "chat.queue"
 
 
 SAFE_COMMANDS = frozenset(
@@ -182,15 +184,95 @@ class ConversationUseCases:
     def enqueue(self, session_id: str, line: str) -> QueuedItem:
         return self.enqueue_turn(QueuedLine(session_id, line))
 
+    def _queue_paths(self):
+        service = getattr(self.runtime, "service", None)
+        return getattr(service, "paths", None)
+
+    def _persist_queue_payload(self, items: list[tuple[str, str]]) -> None:
+        paths = self._queue_paths()
+        if paths is None:
+            return
+        try:
+            if items:
+                write_setting(
+                    paths,
+                    QUEUE_SETTING_KEY,
+                    [{"session_id": sid, "line": line} for sid, line in items],
+                )
+            else:
+                delete_setting(paths, QUEUE_SETTING_KEY)
+        except Exception as exc:  # noqa: BLE001 - 持久化失败不阻断当前会话队列
+            record_event("queue.persist_failed", exc)
+
+    def _persist_queue(self) -> None:
+        self._persist_queue_payload(
+            [
+                (turn.session_id, turn.line)
+                for turn in self._queue
+                if isinstance(turn.session_id, str) and turn.line
+            ]
+        )
+
+    def queue_items(self) -> list[ConversationTurn]:
+        with self._lock:
+            return list(self._queue)
+
+    def preserve_queue(self, items: list[tuple[str | None, str]]) -> None:
+        """正常停机时把未处理的排队消息留在磁盘，下次启动恢复为暂停队列。"""
+        self._persist_queue_payload(
+            [(sid, line) for sid, line in items if isinstance(sid, str) and line]
+        )
+
+    def restore_queue(self) -> int:
+        """启动时恢复持久化的排队文本为暂停队列，等待用户继续或移除。"""
+        paths = self._queue_paths()
+        if paths is None:
+            return 0
+        try:
+            raw = read_setting(paths, QUEUE_SETTING_KEY)
+        except Exception as exc:  # noqa: BLE001 - 损坏的队列设置不影响启动
+            record_event("queue.persist_failed", exc)
+            return 0
+        if not isinstance(raw, list):
+            return 0
+        restored: list[ConversationTurn] = []
+        for row in raw:
+            if not isinstance(row, dict):
+                continue
+            session_id = row.get("session_id")
+            line = row.get("line")
+            if not isinstance(session_id, str) or not isinstance(line, str) or not line.strip():
+                continue
+            try:
+                if not self.sessions.exists(session_id):
+                    continue
+            except Exception:  # noqa: BLE001 - 无法核验时保留排队文本
+                pass
+            restored.append(ConversationTurn(session_id, line))
+        with self._lock:
+            known = {(turn.session_id, turn.line) for turn in self._queue}
+            added = 0
+            for turn in restored:
+                if (turn.session_id, turn.line) not in known:
+                    self._queue.append(turn)
+                    added += 1
+            if added:
+                self._paused = True
+        if not restored:
+            self._persist_queue_payload([])
+        return added
+
     def enqueue_turn(self, turn: ConversationTurn) -> QueuedItem:
         with self._lock:
             self._queue.append(turn)
+            self._persist_queue()
             return QueuedItem(turn.session_id, turn.line, len(self._queue) - 1)
 
     def _pop_queued(self, index: int) -> QueuedLine:
         item = self._queue.pop(index)
         if not self._queue:
             self._paused = False
+        self._persist_queue()
         return item
 
     def find_queued(self, turn_id: int) -> ConversationTurn:
@@ -213,6 +295,7 @@ class ConversationUseCases:
             for turn in self._queue:
                 if turn.turn_id == turn_id:
                     turn.line = cleaned
+                    self._persist_queue()
                     return turn.receipt()
         raise ConversationError(
             ErrorCode.INACTIVE_TURN, ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_QUEUED
@@ -367,6 +450,7 @@ class ConversationUseCases:
             self._queue = kept
             if not kept:
                 self._paused = False
+            self._persist_queue()
         message = "Stopping generation and undoing this turn…"
         if total:
             message += f" Discarded {total} queued /undo."
@@ -431,6 +515,7 @@ class ConversationUseCases:
 
         session = None
         status = "ok"
+        error_code = ""
         reply = None
         content = ""
         error = None
@@ -475,12 +560,14 @@ class ConversationUseCases:
             status = "cancelled"
         except ChatModelError as exc:
             status = "failed"
-            error = redact_secrets(str(exc))[:2000]
+            error = redact_secrets(str(exc))[:2000] or "The model request failed."
+            error_code = getattr(exc, "code", "") or "llm_failed"
             exception = exc
             record_event("chat.failed", exc)
         except Exception as exc:
             status = "failed"
-            error = redact_secrets(f"Request failed: {exc}")[:2000]
+            error = "The request failed unexpectedly. Check diagnostics and try again."
+            error_code = "request_failed"
             exception = exc
             record_event("chat.failed", exc)
         finally:
@@ -500,6 +587,7 @@ class ConversationUseCases:
                         "id": f"failure-{mid}",
                         "message_id": mid,
                         "content": error or "Request failed.",
+                        "code": error_code or "request_failed",
                     },
                 )
             except OSError as exc:
@@ -517,6 +605,7 @@ class ConversationUseCases:
             reply=reply,
             content=content,
             error=error,
+            error_code=error_code,
             exception=exception,
             undo=undo,
         )

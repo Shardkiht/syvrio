@@ -10,6 +10,7 @@ from syvrio.backend.modules.memory.models import JobKey, MemoryDraft, Result, Re
 from syvrio.backend.modules.memory.repo.jobs import job_key, read_job, save_job
 from syvrio.backend.modules.sessions import SessionGateway
 
+from ....infra.observability.diagnostics import record_event
 from ....infra.persistence.database import transaction
 from ..prompts import DISTILL_PROMPT as PROMPT
 from ..prompts import DISTILL_REVIEW_PROMPT as REVIEW_PROMPT
@@ -178,7 +179,11 @@ def process(
                 verified = draft.model_copy(
                     update={"context": grounded_context(draft.context, text)}
                 )
-                service.add(verified, session_id=session_id, message_id=source["id"])
+                try:
+                    service.add(verified, session_id=session_id, message_id=source["id"])
+                except Exception as exc:  # noqa: BLE001 - 单条草稿失败不能回滚整条消息
+                    record_event("distillation.draft_skipped", exc)
+                    continue
                 known.add(key)
         sessions.advance_distilled(session_id, source["id"])
         if not sessions.has_pending_through(session_id, latest_job["through"]):

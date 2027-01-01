@@ -14,6 +14,7 @@ from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.config import Config
 from syvrio.backend.infra.llm.catalog import effective_context_window
 from syvrio.backend.infra.llm.client import complete
+from syvrio.backend.infra.llm.stream import classify_llm_error
 from syvrio.backend.infra.llm.structured import (
     FAST_REASONING_LEVELS,
     MESSAGE_OVERHEAD,
@@ -55,8 +56,50 @@ _VERIFICATION_PATHS: ContextVar[SyvrioPaths | None] = ContextVar(
     "syvrio_background_verification_paths", default=None
 )
 
+
+def failure_message(error: BaseException, stage: str) -> str:
+    """把后台任务失败归约为脱敏的「阶段 + 解法」文案，原文只进诊断事件。"""
+    if (
+        isinstance(error, (BackgroundOutputTruncated, DreamOutputTruncated))
+        or "truncated" in type(error).__name__.lower()
+    ):
+        return (
+            f"{stage} stopped because the model reached its output limit. "
+            "Retry to continue, or reduce the batch size in settings."
+        )
+    code, _ = classify_llm_error(error)
+    if code == "llm_timeout":
+        return f"{stage} timed out waiting for the model. Check the provider connection and retry."
+    if code == "llm_rate_limit":
+        return f"{stage} was rate limited by the model provider. Wait a moment and retry."
+    if code == "llm_auth":
+        return (
+            f"{stage} could not authenticate with the model provider. "
+            "Check the API key in Settings -> Providers and retry."
+        )
+    if code == "llm_context_length":
+        return (
+            f"{stage} exceeded the model's context limit. "
+            "Lower the context window or reduce the batch size in settings."
+        )
+    if code == "llm_connection":
+        return f"{stage} could not reach the model provider. Check the network and retry."
+    if code == "llm_bad_request":
+        return (
+            f"{stage} was rejected by the model provider. "
+            "Check the model name and provider settings."
+        )
+    if isinstance(error, ValueError) or "validation" in type(error).__name__.lower():
+        return (
+            f"{stage} received an unusable model response. "
+            "Retry; if it keeps failing, switch to another model."
+        )
+    return f"{stage} failed unexpectedly. Check the provider settings and diagnostics, then retry."
+
+
 __all__ = [
     "BackgroundOutputTruncated",
+    "failure_message",
     "DreamOutputTruncated",
     "FAST_REASONING_LEVELS",
     "MAX_BACKGROUND_SEARCH_ROUNDS",

@@ -130,6 +130,8 @@ class ConversationScheduler:
                         self._operation = None
         finally:
             self.command_lock.release()
+            if require_idle:
+                self._start_next()
 
     def execute_command(
         self,
@@ -224,6 +226,7 @@ class ConversationScheduler:
             with self._lock:
                 self._operation = None
             self.command_lock.release()
+            self._start_next()
 
     @staticmethod
     def _chat_text(message: str, *, has_attachments: bool = False) -> str:
@@ -257,17 +260,14 @@ class ConversationScheduler:
                     raise ConversationError(
                         ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND
                     )
-            if self._operation or (self.conversation.active_turn and session_id is None):
-                raise ConversationError(
-                    ErrorCode.BUSY,
-                    ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
-                )
             self.check_session(session_id, exact=True)
             if session_id is None:
                 session_id = self.conversation.runtime.ensure_session().id
             turn = ConversationTurn(session_id, text, attachments, submission_id=submission_id)
-            if self.conversation.active_turn or (
-                self.conversation.has_queued and not self.conversation.queue_paused_after_undo
+            if (
+                self.conversation.active_turn
+                or self._operation
+                or (self.conversation.has_queued and not self.conversation.queue_paused_after_undo)
             ):
                 self.conversation.enqueue_turn(turn)
             else:
@@ -316,11 +316,6 @@ class ConversationScheduler:
                     raise ConversationError(
                         ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND
                     )
-            if self._operation or (self.conversation.active_turn and session_id is None):
-                raise ConversationError(
-                    ErrorCode.BUSY,
-                    ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
-                )
             self.check_session(session_id, exact=True)
             if session_id is None:
                 session_id = self.conversation.runtime.ensure_session().id
@@ -328,8 +323,10 @@ class ConversationScheduler:
                 ConversationTurn(session_id, text, attachments, submission_id=submission_id)
                 for submission_id, text, attachments in validated
             ]
-            if self.conversation.active_turn or (
-                self.conversation.has_queued and not self.conversation.queue_paused_after_undo
+            if (
+                self.conversation.active_turn
+                or self._operation
+                or (self.conversation.has_queued and not self.conversation.queue_paused_after_undo)
             ):
                 for turn in turns:
                     self.conversation.enqueue_turn(turn)
@@ -482,11 +479,11 @@ class ConversationScheduler:
             worker.start()
         except Exception as exc:
             self.conversation.end_turn(turn.turn_id)
-            events.finish("failed", message="Could not start a request.")
+            events.finish("failed", message="Could not start a request.", code="request_failed")
             self._close_turn(turn, events)
             for extra in turn.merged_turns:
                 extra_events = TurnEvents(extra)
-                extra_events.finish("failed", message="Could not start a request.")
+                extra_events.finish("failed", message="Could not start a request.", code="request_failed")
                 self._close_turn(extra, extra_events)
             turn.merged_turns.clear()
             record_event("web.worker_failed", exc)
@@ -530,16 +527,24 @@ class ConversationScheduler:
             )
         except Exception as exc:
             record_event("web.turn_failed", exc)
-            result = TurnResult(status="failed", error="Request failed unexpectedly.")
+            result = TurnResult(
+                        status="failed",
+                        error="Request failed unexpectedly.",
+                        error_code="request_failed",
+                    )
 
         with self._lock:
             try:
                 self._finish_result(turn, result, events)
             except Exception as exc:
                 record_event("web.turn_failed", exc)
-                events.finish("failed", message="Request failed unexpectedly.")
+                events.finish("failed", message="Request failed unexpectedly.", code="request_failed")
                 self._finish_merged_turns(
-                    turn, TurnResult(status="failed", error="Request failed unexpectedly.")
+                    turn, TurnResult(
+                        status="failed",
+                        error="Request failed unexpectedly.",
+                        error_code="request_failed",
+                    )
                 )
             finally:
                 self.conversation.end_turn(turn.turn_id)
@@ -765,11 +770,15 @@ class ConversationScheduler:
             if self._closed:
                 return False
             self._closed = True
+            remaining = [
+                (turn.session_id, turn.line) for turn in self.conversation.queue_items()
+            ]
             while turn := self.conversation.take_next():
                 self._cancel_queued(turn)
             active = self.conversation.active_turn
             if active:
                 self.conversation.request_cancel()
+        self.conversation.preserve_queue(remaining)
         if active:
             wait_limit = self.shutdown_timeout if timeout is None else float(timeout)
             if not active.finished.wait(wait_limit):

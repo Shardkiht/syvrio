@@ -1785,10 +1785,11 @@ def test_cancel_preserves_partial_and_tool_pairs(tmp_path, monkeypatch, stop_at)
         runtime.ask("hello", on_delta=delta, on_progress=progress, cancel=cancel)
     loaded = runtime.sessions.load(runtime.current.id)
     stopped = loaded.records[-1]
-    assert "stopped by user" in stopped["content"]
+    assert stopped.get("interrupted") is True
+    assert "stopped by user" not in stopped["content"]
     assert runtime._active_ask is None
     if stop_at == "stream":
-        assert stopped["content"].startswith("partia\n\n")
+        assert stopped["content"].startswith("partia")
         assert len(model.calls) == 1
     if stop_at == "tool":
         assert calls == ["first"]

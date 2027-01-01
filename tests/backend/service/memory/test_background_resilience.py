@@ -1,0 +1,126 @@
+"""后台记忆任务单条失败跳过、脱敏状态文案与失败事件。"""
+
+from __future__ import annotations
+
+from threading import Event
+
+import pytest
+
+from syvrio.backend.modules.memory import BackgroundMemory, Dream, MemoryDraft
+from syvrio.backend.modules.memory.background import distillation as distillation
+from syvrio.backend.modules.memory.background import dream as dream_module
+from syvrio.backend.modules.memory.background.model import failure_message
+from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
+from syvrio.backend.modules.sessions.repo.store import SessionStore
+
+pytestmark = pytest.mark.memory
+
+
+def message(sessions, session, mid, text):
+    sessions.append(session, {"type": "message", "role": "user", "id": mid, "content": text})
+
+
+def test_distillation_skips_single_bad_draft_and_still_advances(service, monkeypatch):
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+    session = owner.sessions.create()
+    message(owner.sessions, session, "first", "我养猫和狗")
+    owner.request_distillation(session.id)
+    path = job_key(service.paths, "distillation", session.id)
+    monkeypatch.setattr(
+        distillation,
+        "ask",
+        lambda *_: distillation.Result(
+            memories=[
+                MemoryDraft(topic="pets", text="好草稿"),
+                MemoryDraft(topic="pets", text="坏草稿"),
+            ]
+        ),
+    )
+    original_add = service.add
+
+    def selective_add(draft, **kwargs):
+        if draft.text == "坏草稿":
+            raise ValueError("synthetic invalid draft")
+        return original_add(draft, **kwargs)
+
+    events: list[str] = []
+    monkeypatch.setattr(
+        distillation, "record_event", lambda event, error: events.append(event)
+    )
+    monkeypatch.setattr(service, "add", selective_add)
+    assert distillation.process(service, owner.sessions, path, lambda _: False, Event())
+    assert [fact.text for fact in service.current_facts()] == ["好草稿"]
+    assert not owner.sessions.load(session.id).undistilled_messages()
+    assert "distillation.draft_skipped" in events
+
+
+def test_dream_skips_failed_proposal_and_records_event(service, monkeypatch):
+    first = service.add(MemoryDraft(topic="notes", text="First evidence"))
+    engine = Dream(service)
+    engine.request()
+    calls: list[str] = []
+
+    def generate(_, prompt, data, schema):
+        calls.append(prompt)
+        if prompt == dream_module.PROFILE:
+            return schema(summary="# Profile\nSynthetic.")
+        return schema(
+            proposals=[
+                {"kind": "interest", "text": "坏提案", "source_ids": [first.id]},
+                {"kind": "interest", "text": "好提案", "source_ids": [first.id]},
+            ]
+        )
+
+    original = service.propose_inference_with_status
+
+    def selective_propose(text, source_ids, kind, *, evidence_commit=None):
+        if "坏提案" in text:
+            raise ValueError("synthetic bad proposal")
+        return original(text, source_ids, kind, evidence_commit=evidence_commit)
+
+    events: list[str] = []
+    monkeypatch.setattr(dream_module, "ask", generate)
+    monkeypatch.setattr(dream_module, "record_event", lambda event, error: events.append(event))
+    monkeypatch.setattr(service, "propose_inference_with_status", selective_propose)
+    for _ in range(10):
+        if engine.status()["state"] != "queued":
+            break
+        engine.step(Event())
+    status = engine.status()
+    assert status["state"] == "completed"
+    assert status["proposed"] == 1
+    texts = {item.text for item in service.list_inferences()}
+    assert texts == {"好提案"}
+    assert "reflection.proposal_skipped" in events
+    assert calls == [dream_module.PROFILE, dream_module.INFER]
+
+
+def test_failure_message_drops_raw_error_and_is_persisted(service, monkeypatch):
+    raw = "RAW-SECRET provider payload"
+    timeout_message = failure_message(TimeoutError(raw), "Dream")
+    assert timeout_message == (
+        "Dream timed out waiting for the model. Check the provider connection and retry."
+    )
+    assert raw not in timeout_message
+    truncated = failure_message(ValueError(raw), "Maintenance")
+    assert raw not in truncated and "Maintenance" in truncated
+
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+    owner.max_job_failures = 1
+    session = owner.sessions.create()
+    message(owner.sessions, session, "source", "我种薄荷")
+    owner.request_distillation(session.id)
+    path = job_key(service.paths, "distillation", session.id)
+
+    def fail(*_args, **_kwargs):
+        raise TimeoutError(raw)
+
+    monkeypatch.setattr(distillation, "ask", fail)
+    assert owner._run_job("distillation", path, Event()) is False
+    terminal = read_job(path)
+    assert terminal["state"] == "failed"
+    expected = failure_message(TimeoutError(raw), "Memory distillation")
+    assert terminal["message"] == expected
+    assert raw not in terminal["message"]
+    status = owner.distillation_status()
+    assert status.get("message") == expected

@@ -266,8 +266,21 @@ def create_gateway(
                     headers=headers,
                     background=BackgroundTask(release_stream),
                 )
+            body = await response.aread()
+            if response.status_code >= 400 and not content_type.startswith("application/json"):
+                # 隧道/上游返回非 JSON 错误页（HTML 等）：归一化为稳定错误码，前端可映射为本地化文案。
+                try:
+                    parsed = json.loads(body.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError, TypeError):
+                    parsed = None
+                if not isinstance(parsed, dict) or not isinstance(parsed.get("error"), dict):
+                    return gateway_error(
+                        "upstream_error_page",
+                        "The gateway returned a non-JSON error response.",
+                        response.status_code,
+                    )
             return Response(
-                content=await response.aread(),
+                content=body,
                 status_code=response.status_code,
                 headers=headers,
                 background=BackgroundTask(response.aclose),

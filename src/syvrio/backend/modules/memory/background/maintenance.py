@@ -130,7 +130,7 @@ class Maintenance:
         return job
 
     def _resume(self, job):
-        resumed = {k: v for k, v in job.items() if k not in {"error", "next_at"}}
+        resumed = {k: v for k, v in job.items() if k not in {"error", "message", "next_at"}}
         resumed["state"] = "queued"
         save_job(self.key, resumed)
         return resumed
@@ -203,6 +203,7 @@ class Maintenance:
                             "next_at": now + min(3600, 30 * 2 ** min(failures - 1, 7)),
                             "failures": failures,
                             "error": type(exc).__name__,
+                            "message": model.failure_message(exc, "Maintenance"),
                         },
                     )
             self.index = None
@@ -240,42 +241,50 @@ class Maintenance:
             self.index = None
             return True
         seq, key = change
-        if self.index is None or self.index.commit != job["evidence_commit"]:
-            self.index = CandidateIndex(
-                self.service.store,
-                job["evidence_commit"],
-                max_shortlist=self.service.config.maintenance.max_shortlist,
-            )
-        # 同一事实在切点之前可以经历多次变更。审计逐条推进，固定版本只比较一次。
-        target = self.index.entries.get(key) if key not in self.index.checked else None
-        candidates = self.index.candidates(target) if target else {}
-        candidates = {k: e for k, e in candidates.items() if not self.reviews.known(target, e)}
+        target = None
+        candidates = {}
         suggestions = []
-        if candidates and not stop.is_set():
-
-            def evidence(e):
-                return {
-                    "id": e.id,
-                    "topic": e.topic,
-                    "text": e.text,
-                    "recorded_at": e.timestamp,
-                    "context": e.context.model_dump(exclude_none=True) if e.context else {},
-                }
-
-            with model.verification_scope(self.service.paths):
-                result = model.ask(
-                    self.service.config,
-                    PROMPT,
-                    {
-                        "target": evidence(target),
-                        "candidates": [evidence(e) for e in candidates.values()],
-                    },
-                    Assessment,
+        try:
+            if self.index is None or self.index.commit != job["evidence_commit"]:
+                self.index = CandidateIndex(
+                    self.service.store,
+                    job["evidence_commit"],
+                    max_shortlist=self.service.config.maintenance.max_shortlist,
                 )
-            suggestions = result.suggestions
-            ids = [s.candidate_id for s in suggestions]
-            if len(set(ids)) != len(ids) or set(ids) - candidates.keys():
-                raise ValueError("Maintenance returned an unknown or repeated candidate.")
+            # 同一事实在切点之前可以经历多次变更。审计逐条推进，固定版本只比较一次。
+            target = self.index.entries.get(key) if key not in self.index.checked else None
+            candidates = self.index.candidates(target) if target else {}
+            candidates = {k: e for k, e in candidates.items() if not self.reviews.known(target, e)}
+            if candidates and not stop.is_set():
+
+                def evidence(e):
+                    return {
+                        "id": e.id,
+                        "topic": e.topic,
+                        "text": e.text,
+                        "recorded_at": e.timestamp,
+                        "context": e.context.model_dump(exclude_none=True) if e.context else {},
+                    }
+
+                with model.verification_scope(self.service.paths):
+                    result = model.ask(
+                        self.service.config,
+                        PROMPT,
+                        {
+                            "target": evidence(target),
+                            "candidates": [evidence(e) for e in candidates.values()],
+                        },
+                        Assessment,
+                    )
+                suggestions = result.suggestions
+                ids = [s.candidate_id for s in suggestions]
+                if len(set(ids)) != len(ids) or set(ids) - candidates.keys():
+                    raise ValueError("Maintenance returned an unknown or repeated candidate.")
+        except Exception as exc:  # noqa: BLE001 - 单条确定性失败记录后跳过，游标继续推进
+            record_event("maintenance.entry_skipped", exc)
+            target = None
+            candidates = {}
+            suggestions = []
         with transaction(self.service.paths) as db:
             if stop.is_set() or self.status() != job:
                 return False
@@ -300,5 +309,6 @@ class Maintenance:
                     "suggestions_found": job.get("suggestions_found", 0) + len(suggestions),
                 },
             )
-        self.index.checked.add(key)
+        if self.index is not None:
+            self.index.checked.add(key)
         return True

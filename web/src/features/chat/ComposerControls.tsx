@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, NetworkError } from '../../api/client';
-import { describeError } from '../../shared/errors';
+import { describeError, describeMessage } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
 import { CheckIcon, ChevronDownIcon, SparkleIcon } from '../../shared/Icons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
@@ -187,7 +187,7 @@ export function ComposerControls({
         onSettingsChanged?.();
       } else {
         setOptimisticModel(null);
-        onError?.(result.message);
+        onError?.(describeMessage(result.message, result.code, result.params));
       }
     } catch (failure) {
       setOptimisticModel(null);
@@ -214,7 +214,7 @@ export function ComposerControls({
         onSettingsChanged?.();
       } else {
         setOptimisticEffort(null);
-        onError?.(result.message);
+        onError?.(describeMessage(result.message, result.code, result.params));
       }
     } catch (failure) {
       setOptimisticEffort(null);

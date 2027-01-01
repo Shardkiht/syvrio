@@ -4,6 +4,38 @@
 
 const fenceOpen = /^ {0,3}(`{3,}|~{3,})/;
 const listItem = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+// 脚注定义与引用式链接定义：两段会被喂给不同的 Markdown 实例，定义与引用拆散后无法解析。
+const footnoteDef = /^ {0,3}\[\^([^\s\]]+)\]:/;
+const linkDef = /^ {0,3}\[([^\s\]]+)\]:/;
+const footnoteRef = /\[\^([^\s\]]+)\]/g;
+const labelledLinkRef = /\[([^[\]]*)\]\s*\[([^[\]]+)\]/g;
+
+function isDefinitionLine(line: string): boolean {
+  return footnoteDef.test(line) || linkDef.test(line);
+}
+
+/** 前缀里引用的脚注/链接必须在前缀内有对应定义，否则单独渲染时引用无法解析。 */
+function prefixReferencesResolve(lines: string[], boundary: number): boolean {
+  const headLines = lines.slice(0, boundary);
+  const definitions = new Set<string>();
+  for (const line of headLines) {
+    const footnote = footnoteDef.exec(line);
+    if (footnote) { definitions.add(`^${footnote[1]}`); continue; }
+    const link = linkDef.exec(line);
+    if (link) definitions.add(`[${link[1]}`);
+  }
+  const head = headLines.join('\n');
+  footnoteRef.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = footnoteRef.exec(head))) {
+    if (!definitions.has(`^${match[1]}`)) return false;
+  }
+  labelledLinkRef.lastIndex = 0;
+  while ((match = labelledLinkRef.exec(head))) {
+    if (!definitions.has(`[${match[2]}`)) return false;
+  }
+  return true;
+}
 
 /** 返回 [前缀, 尾部]；文本过短或找不到安全边界时返回 null，退回整体解析。 */
 export function splitStreamingText(text: string, minHead = 1200): [string, string] | null {
@@ -27,8 +59,15 @@ export function splitStreamingText(text: string, minHead = 1200): [string, strin
     if (line.trim() === '') {
       const next = lines[i + 1];
       const indented = next.startsWith(' ') || next.startsWith('\t');
-      // 列表后跟空行：下一项会重排编号，缩进行可能是续段，都不能拆。
-      if (!(prevList && (listItem.test(next) || indented))) best = i;
+      let prevContent = '';
+      for (let j = i - 1; j >= 0; j -= 1) {
+        if (lines[j].trim() !== '') { prevContent = lines[j]; break; }
+      }
+      const definitionSplit = isDefinitionLine(prevContent) || isDefinitionLine(next);
+      // 列表后跟空行：下一项会重排编号，缩进行可能是续段，都不能拆；
+      // 脚注/引用定义块也不能与引用或自身的缩进续行拆散。
+      if (!(prevList && (listItem.test(next) || indented)) && !definitionSplit
+        && prefixReferencesResolve(lines, i)) best = i;
       prevList = false;
       continue;
     }

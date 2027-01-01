@@ -72,6 +72,8 @@ class SettingsResult:
     ok: bool
     message: str
     config_changed: bool = False
+    code: str = ""
+    params: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

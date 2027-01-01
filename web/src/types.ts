@@ -125,6 +125,8 @@ export interface HealthResponse {
   dream_state?: string;
   maintenance_state?: string;
   distillation_state?: string;
+  backup_state?: string;
+  backup_error?: string;
 }
 
 export type CompactionPhase = 'running' | 'done' | 'failed';
@@ -184,6 +186,7 @@ export interface SessionInfo {
 
 export interface SessionListResponse {
   items: SessionInfo[];
+  has_more?: boolean;
 }
 
 export interface DeleteSessionResponse {
@@ -237,6 +240,8 @@ export interface ActionResponse {
   ok: boolean;
   message: string;
   refresh_health: boolean;
+  code?: string;
+  params?: Record<string, string>;
 }
 
 export interface SearchQuota {
@@ -354,6 +359,9 @@ export interface HistoryItem {
   tool_content_length?: number | null;
   tool_content_truncated?: boolean;
   interrupted: boolean;
+  /** 错误项携带的错误码与参数，供历史错误行做本地化映射。 */
+  code?: string | null;
+  params?: Record<string, string | number> | null;
 }
 
 export interface MessageDraft {
@@ -428,6 +436,8 @@ export interface CommandResponse {
   session_id: string | null;
   refresh_sessions: boolean;
   refresh_history: boolean;
+  code?: string;
+  params?: Record<string, string>;
 }
 
 export interface UpdateStatus {

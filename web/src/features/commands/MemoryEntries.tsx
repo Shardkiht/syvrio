@@ -1,5 +1,5 @@
 import { describeError, ErrorCode } from '../../shared/errors';
-import { useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useId, useMemo, useState, useEffect, type KeyboardEvent } from 'react';
 import { api, ApiError, newRequestId } from '../../api/client';
 import type { MemoryRow } from '../../types';
 import { sortTopicsByEntries, topicLabels, type TopicListItem } from './commands';
@@ -14,8 +14,8 @@ import { TopicSelect } from './TopicSelect';
 import { hasTextSelection } from '../../shared/selection';
 import './topics.css';
 
-export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onCancel, onSaved }: {
-  entry?: MemoryRow; topic: string; topics?: TopicListItem[]; confirmAlign?: PopoverAlign; onCancel: (refresh: boolean) => void; onSaved: () => void;
+export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onCancel, onSaved, onDirtyChange }: {
+  entry?: MemoryRow; topic: string; topics?: TopicListItem[]; confirmAlign?: PopoverAlign; onCancel: (refresh: boolean) => void; onSaved: () => void; onDirtyChange?: (dirty: boolean) => void;
 }) {
   const t = useT();
   const orderedTopics = useMemo(() => sortTopicsByEntries(topics ?? []), [topics]);
@@ -27,6 +27,7 @@ export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onC
   const [text, setText] = useState(entry?.text ?? '');
   const [requestId] = useState(newRequestId);
   const [confirm, setConfirm] = useState(false);
+  const [discardConfirm, setDiscardConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
@@ -44,13 +45,20 @@ export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onC
   const trimmedTopic = name.trim();
   const topicChanged = !!base && trimmedTopic !== base.topic;
   const unchanged = !!base && text === base.text && !topicChanged;
+  const initialTopicName = initialTopic || orderedTopics[0]?.topic || '';
+  const dirty = base ? !unchanged : (text.trim() !== '' || trimmedTopic !== initialTopicName);
+
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => () => { onDirtyChange?.(false); }, [onDirtyChange]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
     if (busy) return;
-    if (confirm) setConfirm(false);
+    if (discardConfirm) setDiscardConfirm(false);
+    else if (confirm) setConfirm(false);
+    else if (dirty) setDiscardConfirm(true);
     else onCancel(conflict || unavailable);
   }
 
@@ -136,11 +144,36 @@ export function MemoryEditor({ entry, topic, topics, confirmAlign = 'start', onC
       onChange={e => setText(e.target.value)} /></label>
     {error && <p role="alert">{error}</p>}
     <div className="memory-editor-actions">
-      <button type="button" disabled={busy} onClick={() => onCancel(conflict || unavailable)}>{t('Cancel')}</button>
+      <span className="confirm-anchor">
+        <button type="button" disabled={busy} aria-expanded={discardConfirm} onClick={() => {
+          if (dirty) setDiscardConfirm(open => !open);
+          else onCancel(conflict || unavailable);
+        }}>{t('Cancel')}</button>
+        <ConfirmPopover
+          open={discardConfirm}
+          onDismiss={() => setDiscardConfirm(false)}
+          busy={busy}
+          placement="bottom"
+          align={confirmAlign}
+          ariaLabel={t('Confirm discard changes')}
+        >
+          <p>{t('Discard unsaved changes?')}</p>
+          <div className="confirm-popover-actions">
+            <button type="button" autoFocus disabled={busy} onClick={() => setDiscardConfirm(false)}>{t('Back')}</button>
+            <button type="button" className="is-danger" disabled={busy} onClick={() => {
+              setDiscardConfirm(false);
+              onCancel(conflict || unavailable);
+            }}>{t('Discard changes')}</button>
+          </div>
+        </ConfirmPopover>
+      </span>
       <span className="confirm-anchor">
         <button type="button" disabled={busy || unavailable || (conflict && !latest) || !trimmedTopic || !text.trim() || unchanged}
-          aria-expanded={confirm}
-          onClick={() => setConfirm(open => !open)}>{t('Save')}</button>
+          aria-expanded={entry ? confirm : undefined}
+          onClick={() => {
+            if (entry) setConfirm(open => !open);
+            else void save();
+          }}>{t('Save')}</button>
         <ConfirmPopover
           open={confirm}
           onDismiss={() => setConfirm(false)}
@@ -175,7 +208,7 @@ function handleEditableKeyDown(event: KeyboardEvent<HTMLDivElement>, onActivate:
 
 /** 单条记忆：点击正文原地编辑，⌄ 用 SurfacePresence 平滑展开详情。 */
 function MemoryEntryRow({
-  row, topics, pattern, editing, anyEditing, onStartEdit, onCancelEdit, onSaved,
+  row, topics, pattern, editing, anyEditing, onStartEdit, onCancelEdit, onSaved, onDirtyChange,
   detailOpen, onToggleDetail, onDeprecated, onOpenSource, topicTitle,
 }: {
   row: MemoryRow;
@@ -186,6 +219,7 @@ function MemoryEntryRow({
   onStartEdit: () => void;
   onCancelEdit: (refresh: boolean) => void;
   onSaved: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   detailOpen: boolean;
   onToggleDetail: () => void;
   onDeprecated: () => void;
@@ -198,7 +232,7 @@ function MemoryEntryRow({
       {topicTitle && <small>{topicTitle}</small>}
       {editing ? (
         <MemoryEditor entry={row} topic={row.topic} topics={topics} confirmAlign="end"
-          onCancel={onCancelEdit} onSaved={onSaved} />
+          onCancel={onCancelEdit} onSaved={onSaved} onDirtyChange={onDirtyChange} />
       ) : (
         <>
           <div
@@ -245,7 +279,7 @@ function MemoryEntryRow({
 
 /** 记忆行列表：主题卡片与搜索结果分组共用，同一时间只允许一条处于编辑态。 */
 export function MemoryRows({
-  rows, topics, pattern, editingId, onStartEdit, onCancelEdit, onSaved,
+  rows, topics, pattern, editingId, onStartEdit, onCancelEdit, onSaved, onDirtyChange,
   detailId, onToggleDetail, onDeprecated, onOpenSource, showTopic = false,
 }: {
   rows: MemoryRow[];
@@ -255,6 +289,7 @@ export function MemoryRows({
   onStartEdit: (id: string) => void;
   onCancelEdit: (refresh: boolean) => void;
   onSaved: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   detailId: string | null;
   onToggleDetail: (id: string) => void;
   onDeprecated: (id: string) => void;
@@ -279,6 +314,7 @@ export function MemoryRows({
           onStartEdit={() => onStartEdit(row.id)}
           onCancelEdit={onCancelEdit}
           onSaved={onSaved}
+          onDirtyChange={onDirtyChange}
           detailOpen={detailId === row.id}
           onToggleDetail={() => onToggleDetail(row.id)}
           onDeprecated={() => onDeprecated(row.id)}

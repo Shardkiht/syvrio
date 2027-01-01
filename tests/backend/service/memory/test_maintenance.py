@@ -456,7 +456,11 @@ def test_unknown_candidate_and_stop_during_model_leave_no_partial_publication(se
         ),
     )
     task.tick(stop)
-    assert task.status()["state"] == "failed" and task.status()["cursor"] == job["cursor"]
+    status = task.status()
+    assert status["state"] != "failed" and status["cursor"] > job["cursor"]
+    skipped_cursor = status["cursor"]
+    assert not task.reviews.pending()["items"]
+    assert service.store.find(a.id) == a and service.store.find(b.id) == b
 
     def cancel(*_):
         stop.set()
@@ -465,7 +469,7 @@ def test_unknown_candidate_and_stop_during_model_leave_no_partial_publication(se
     fake_model(monkeypatch, cancel)
     task.request()
     task.tick(stop)
-    assert task.status()["cursor"] == job["cursor"] and not task.reviews.pending()["items"]
+    assert task.status()["cursor"] == skipped_cursor and not task.reviews.pending()["items"]
     assert service.store.find(a.id) == a and service.store.find(b.id) == b
     fake_model(monkeypatch, lambda *_: "duplicate")
     drain(scanner.Maintenance(service))

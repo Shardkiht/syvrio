@@ -55,21 +55,76 @@ import type {
 import type { ShortcutOverrides, ShortcutSettingsResponse } from '../shared/shortcuts';
 
 export class ApiError extends Error {
-  constructor(message: string, readonly code?: string, readonly status?: number) { super(message); }
+  constructor(
+    message: string,
+    readonly code?: string,
+    readonly status?: number,
+    readonly params?: Record<string, string | number>,
+  ) {
+    super(message);
+  }
 }
 
+/** 上游/隧道返回非 JSON 错误页时使用的稳定错误码，与 shared/errors.ts 保持一致。 */
+const UPSTREAM_ERROR_PAGE = 'upstream_error_page';
+
 async function readError(response: Response): Promise<ApiError> {
-  const fallback = 'Unknown error';
   try {
-    const payload = await response.json();
-    return new ApiError(payload?.error?.message || fallback, payload?.error?.code, response.status);
+    const payload = await consumeBody(response, r => r.json());
+    const error = payload?.error ?? payload;
+    const params = error?.params ?? undefined;
+    return new ApiError(
+      error?.message || 'Unknown error',
+      error?.code,
+      response.status,
+      params,
+    );
   } catch {
-    return new ApiError(fallback, undefined, response.status);
+    // 非 JSON 错误页（HTML 等）：保留 status 供重连分支使用，给出可读的网关错误。
+    return new ApiError(
+      'The gateway returned a non-JSON error response.',
+      UPSTREAM_ERROR_PAGE,
+      response.status,
+    );
   }
 }
 
 /** 传输失败，尚未收到 HTTP 错误响应。 */
 export class NetworkError extends Error {}
+
+type BoundBody = {
+  controller: AbortController;
+  external: AbortSignal | null | undefined;
+  abortHandler: (() => void) | undefined;
+  timeoutMs: number;
+};
+const boundReads = new WeakMap<Response, BoundBody>();
+
+/**
+ * 正文读取阶段继续受控中止：响应头到达后定时器不清零，`response.json()/blob()` 等
+ * 正文读取受同一超时约束；读完（或失败后）释放定时器与外部 abort 监听。
+ */
+async function consumeBody<T>(response: Response, read: (response: Response) => Promise<T>): Promise<T> {
+  const bound = boundReads.get(response);
+  if (!bound) return read(response);
+  const { controller, external, abortHandler, timeoutMs } = bound;
+  let bodyTimer: ReturnType<typeof setTimeout> | undefined;
+  let bodyTimedOut = false;
+  bodyTimer = setTimeout(() => {
+    bodyTimedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await read(response);
+  } catch (error) {
+    if (bodyTimedOut) throw new NetworkError(`Request timed out after ${timeoutMs} ms.`);
+    throw error;
+  } finally {
+    if (bodyTimer !== undefined) clearTimeout(bodyTimer);
+    boundReads.delete(response);
+    if (external && abortHandler) external.removeEventListener('abort', abortHandler);
+  }
+}
 
 // 每个页面（包括复制的标签页）独立管理导航。只有选中同一会话的客户端才共享对话。
 export function newRequestId() {
@@ -104,17 +159,21 @@ export async function fetchChecked(
     }, timeoutMs);
   }
   try {
-    return await fetch(path, {
+    const response = await fetch(path, {
       ...init,
       headers,
       ...(controller ? { signal: controller.signal } : {}),
     });
+    if (controller) {
+      if (timer !== undefined) clearTimeout(timer);
+      boundReads.set(response, { controller, external, abortHandler, timeoutMs });
+    }
+    return response;
   } catch (error) {
-    if (timedOut) throw new NetworkError(`Request timed out after ${timeoutMs} ms.`);
-    throw new NetworkError(error instanceof Error ? error.message : 'Network unavailable');
-  } finally {
     if (timer !== undefined) clearTimeout(timer);
     if (external && abortHandler) external.removeEventListener('abort', abortHandler);
+    if (timedOut) throw new NetworkError(`Request timed out after ${timeoutMs} ms.`);
+    throw new NetworkError(error instanceof Error ? error.message : 'Network unavailable');
   }
 }
 
@@ -125,7 +184,7 @@ async function jsonRequest<T>(
 ): Promise<T> {
   const response = await fetchChecked(path, init, timeoutMs);
   if (!response.ok) throw await readError(response);
-  return (await response.json()) as T;
+  return (await consumeBody(response, r => r.json())) as T;
 }
 
 /** 从 Content-Disposition 响应头提取下载文件名，优先 RFC 5987 filename*。 */
@@ -161,7 +220,7 @@ async function downloadMarkdown(path: string, fallbackFilename: string): Promise
     response.headers?.get('Content-Disposition') ?? null,
     fallbackFilename,
   );
-  const blob = await response.blob();
+  const blob = await consumeBody(response, r => r.blob());
   const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement('a');
@@ -348,7 +407,7 @@ export const api = {
   async readUpload(sessionId: string, item: MessageDraft['attachments'][number]): Promise<File> {
     const response = await fetchChecked(attachmentUrl(sessionId, item.message_id, item.id));
     if (!response.ok) throw new Error(`${item.name}: ${(await readError(response)).message}`);
-    return new File([await response.blob()], item.name, { type: item.media_type });
+    return new File([await consumeBody(response, r => r.blob())], item.name, { type: item.media_type });
   },
   disconnect: () => fetchChecked('/api/view/disconnect', { method: 'POST', keepalive: true }),
   health: () => jsonRequest<HealthResponse>('/api/health'),
@@ -371,7 +430,9 @@ export const api = {
       { signal, cache: 'no-store' },
     ),
 
-  listSessions: () => jsonRequest<SessionListResponse>('/api/sessions?limit=100'),
+  listSessions: (offset = 0, limit = 100) => jsonRequest<SessionListResponse>(
+    '/api/sessions?' + new URLSearchParams({ limit: String(limit), ...(offset ? { offset: String(offset) } : {}) }),
+  ),
   renameSession: async (id: string, title: string) => {
     const response = await fetchChecked(`/api/sessions/${encodeURIComponent(id)}/title`, {
       method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ title }),
@@ -418,7 +479,7 @@ export const api = {
   async history(sessionId: string): Promise<HistoryResponse> {
     const response = await fetchChecked(`/api/sessions/${encodeURIComponent(sessionId)}?include_version=true`, { cache: 'no-store' });
     if (!response.ok) throw await readError(response);
-    const data: HistoryResponse = await response.json();
+    const data: HistoryResponse = await consumeBody(response, r => r.json());
     const version = response.headers?.get('X-Syvrio-History-Version');
     return version ? { ...data, history_version: version } : data;
   },
@@ -556,7 +617,7 @@ export async function submitChat(body: ChatRequest, files: readonly File[] = [],
   }, form || replace || editId ? LONG_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS);
   if (!response.ok) throw await readError(response);
   try {
-    return await response.json();
+    return await consumeBody(response, r => r.json());
   } catch {
     throw new NetworkError('The delivery receipt was interrupted.');
   }
@@ -594,7 +655,7 @@ export async function submitChatBatch(
   );
   if (!response.ok) throw await readError(response);
   try {
-    return await response.json();
+    return await consumeBody(response, r => r.json());
   } catch {
     throw new NetworkError('The delivery receipt was interrupted.');
   }

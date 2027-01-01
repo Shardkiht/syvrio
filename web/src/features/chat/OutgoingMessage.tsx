@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { useT } from '../../shared/i18n';
 import { RefreshIcon } from '../../shared/Icons';
 import { DraftAttachmentIcon, isPreviewableImageFile } from './AttachmentImage';
@@ -16,6 +17,23 @@ export function OutgoingMessage({ item, retry, discard }: {
   const returning = Boolean(item.returning);
   const hasText = Boolean(item.text);
   const hasAttachments = item.attachments.length > 0;
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const cancelDiscardRef = useRef<HTMLButtonElement>(null);
+  const discardButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (confirmDiscard) cancelDiscardRef.current?.focus({ preventScroll: true });
+  }, [confirmDiscard]);
+
+  function dismissDiscardConfirm(restoreFocus = false) {
+    setConfirmDiscard(false);
+    if (restoreFocus) discardButtonRef.current?.focus({ preventScroll: true });
+  }
+
+  function confirmDiscardMessage() {
+    setConfirmDiscard(false);
+    discard(item.id);
+  }
   const status = item.error ? (
     <button type="button" className="delivery-retry" aria-label={t('Retry delivery')} aria-describedby={errorId}
       onClick={() => void retry(item)}><RefreshIcon size={16} /></button>
@@ -62,7 +80,28 @@ export function OutgoingMessage({ item, retry, discard }: {
       {item.error ? (
         <div className="delivery-error">
           <span id={errorId} role="status">{t(item.error)}</span>
-          <button type="button" onClick={() => discard(item.id)}>{t('Dismiss')}</button>
+          <span className="confirm-anchor">
+            <button
+              ref={discardButtonRef}
+              type="button"
+              aria-expanded={confirmDiscard}
+              aria-haspopup="dialog"
+              onClick={() => setConfirmDiscard(open => !open)}
+            >{t('Discard')}</button>
+            <ConfirmPopover
+              open={confirmDiscard}
+              onDismiss={() => dismissDiscardConfirm(true)}
+              placement="bottom"
+              align="end"
+              ariaLabel={t('Confirm discard message')}
+            >
+              <p>{t('Discard this message and its attachments? They will be permanently deleted.')}</p>
+              <div className="confirm-popover-actions">
+                <button ref={cancelDiscardRef} type="button" onClick={() => dismissDiscardConfirm(true)}>{t('Cancel')}</button>
+                <button type="button" className="is-danger" onClick={confirmDiscardMessage}>{t('Discard')}</button>
+              </div>
+            </ConfirmPopover>
+          </span>
         </div>
       ) : (
         /* 预留与正式 UserRow 底部 .message-meta 等高的占位，避免回执接管时气泡上下跳动。 */

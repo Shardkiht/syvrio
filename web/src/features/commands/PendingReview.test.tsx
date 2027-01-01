@@ -55,7 +55,8 @@ describe('PendingReview card stream', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     expect(onResolve).not.toHaveBeenCalled();
-    expect(screen.getByRole('alertdialog', { name: 'Confirm reject' })).toBeTruthy();
+    const rejectDialog = screen.getByRole('alertdialog', { name: 'Confirm reject' });
+    expect(document.activeElement).toBe(within(rejectDialog).getByRole('button', { name: 'Back' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryByRole('alertdialog', { name: 'Confirm reject' })).toBeNull();
 
@@ -72,7 +73,8 @@ describe('PendingReview card stream', () => {
     expect(card.querySelector('.review-card-status')?.textContent).toBe('Pending');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm inference' }));
     expect(onResolve).not.toHaveBeenCalled();
-    expect(screen.getByRole('alertdialog', { name: 'Confirm approve' })).toBeTruthy();
+    const approveDialog = screen.getByRole('alertdialog', { name: 'Confirm approve' });
+    expect(document.activeElement).toBe(within(approveDialog).getByRole('button', { name: 'Back' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(onResolve).toHaveBeenCalledWith('approve', 'i-1', undefined));
   });
@@ -110,6 +112,7 @@ describe('PendingReview card stream', () => {
     fireEvent.change(editor, { target: { value: '  Prefers espresso  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save and approve' }));
     expect(onResolve).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Confirm' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(onResolve).toHaveBeenCalledWith('edit', 'f-2', 'Prefers espresso'));
   });
@@ -146,6 +149,15 @@ describe('PendingReview card stream', () => {
 
     fireEvent.scroll(stream, { target: { scrollTop: 100 } });
     expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks switching inbox tabs while a candidate is being edited and explains why', () => {
+    render(<PendingReview panel={factsPanel()} onRetry={vi.fn()} onResolve={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(screen.getByRole('textbox', { name: 'Edit candidate' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /Inferences/ }));
+    expect(screen.getByText('Finish or cancel the current edit before switching tabs.')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Edit candidate' })).toBeTruthy();
   });
 
   it('clears old cards and resets the stream scroll when a new filtered request starts', () => {

@@ -1,4 +1,4 @@
-import { describeError } from '../../shared/errors';
+import { describeError, describeMessage } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
@@ -26,17 +26,19 @@ async function submitProviderEdit(provider: string, action: ProviderAction, valu
   else if (action === 'set_endpoint') body.endpoint = value;
   else if (action === 'set_key' || action === 'update_key') body.api_key = value;
   const result = await api.providerAction(provider, body);
-  if (!result.ok) throw new Error(result.message);
-  return result.message;
+  if (!result.ok) throw new Error(describeMessage(result.message, result.code, result.params));
+  return describeMessage(result.message, result.code, result.params);
 }
 
-export function ProvidersSection({ onChanged }: {
+export function ProvidersSection({ active = true, onChanged }: {
+  active?: boolean;
   onChanged: () => void;
 }) {
   const t = useT();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [retrying, setRetrying] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const [value, setValue] = useState('');
@@ -63,10 +65,21 @@ export function ProvidersSection({ onChanged }: {
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     const request = new AbortController();
     void load(request.signal);
     return () => request.abort();
-  }, [load]);
+  }, [active, load]);
+
+  async function retryLoad() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await load();
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   useLayoutEffect(() => {
     if (!editor && restoreFocus.current) {
@@ -120,7 +133,8 @@ export function ProvidersSection({ onChanged }: {
     : providers;
 
   return (
-    <div className="settings-section" data-testid="providers-section">
+    <div className="settings-section" data-testid="providers-section" hidden={!active}
+      style={active ? undefined : { display: 'none' }}>
       <div className="settings-section-title">{t('Providers')}</div>
       <p className="settings-hint">
         {t('API keys are saved in the system credential store.')}
@@ -139,7 +153,14 @@ export function ProvidersSection({ onChanged }: {
       )}
       <div className="providers-list" data-testid="providers-list">
         {!loaded && <div className="empty" role="status">{t('Loading providers…')}</div>}
-        {loadError && <p className="provider-error" role="alert">{loadError}</p>}
+        {loadError && (
+          <p className="provider-error" role="alert">
+            {loadError}
+            <button type="button" onClick={() => void retryLoad()} disabled={retrying}>
+              {retrying ? t('Retrying…') : t('Retry')}
+            </button>
+          </p>
+        )}
         {loaded && !loadError && providers.length === 0 && <div className="empty">{t('No providers available.')}</div>}
         {loaded && !loadError && providers.length > 0 && filtered.length === 0 && (
           <div className="empty" role="status">{t('No matching providers.')}</div>

@@ -240,3 +240,66 @@ def test_import_file_propagates_cancel_and_registry_short_circuits(service, tmp_
     registry.register(ToolSpec("cancel_me", "", {}, blocked))
     outcome = registry.execute("cancel_me", {}, cancel=cancel)
     assert not outcome.ok and not calls
+
+
+def test_tool_cancel_interrupts_readonly_wait_with_fixed_message():
+    import threading
+    from threading import Event
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+    from syvrio.backend.modules.chat.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.chat.service.registry import ToolRegistry
+
+    assert GenerationCancelled
+    registry = ToolRegistry()
+    entered, release, cancel = Event(), Event(), Event()
+
+    def handler(arguments, *, cancel=None):
+        entered.set()
+        release.wait(5)
+        return ToolOutcome(True, "ok", "ok")
+
+    registry.register(ToolSpec("slow", "", {}, handler, timeout=5, mutating=False))
+    cancel_timer = threading.Timer(0.05, cancel.set)
+    cancel_timer.start()
+    try:
+        outcome = registry.execute("slow", {}, cancel=cancel)
+    finally:
+        release.set()
+        cancel_timer.cancel()
+    assert entered.is_set()
+    assert outcome.ok is False
+    assert "cancelled" in outcome.display.lower()
+    assert "stopped by user" not in outcome.display.lower()
+
+
+def test_tool_cancel_waits_for_started_mutating_tool_to_finish():
+    import threading
+    from threading import Event
+
+    from syvrio.backend.modules.chat.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.chat.service.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    entered, release, cancel, done = Event(), Event(), Event(), Event()
+    result = {}
+
+    def handler(arguments, *, cancel=None):
+        entered.set()
+        release.wait(5)
+        return ToolOutcome(True, "committed", "committed")
+
+    registry.register(ToolSpec("write", "", {}, handler, timeout=5, mutating=True))
+
+    def run():
+        result["outcome"] = registry.execute("write", {}, cancel=cancel)
+        done.set()
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    assert entered.wait(5)
+    cancel.set()
+    threading.Timer(0.1, release.set).start()
+    assert done.wait(5)
+    assert result["outcome"].ok is True
+    assert result["outcome"].content == "committed"

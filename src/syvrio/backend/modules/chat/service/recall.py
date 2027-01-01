@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from collections.abc import Iterable
@@ -175,6 +176,7 @@ def auto_recall(
     config: ChatConfig,
     recall_queries: RecallQueryBuilder,
     on_event: Callable[[str], None] | None = None,
+    cancel=None,
 ) -> str:
     """为个人话题或追问预取相关事实；用户画像已移至静态系统提示词以命中前缀缓存。"""
     del on_event
@@ -190,8 +192,11 @@ def auto_recall(
     limit = config.auto_recall
     if recall and (recall.cue or recall.rewrite_timed_out):
         limit = max(limit, config.cue_limit)
+    cancel_kwargs = {}
+    if cancel is not None and "cancel" in inspect.signature(service.recall).parameters:
+        cancel_kwargs["cancel"] = cancel
     if recall and recall.original and recall.original != query:
-        hits = service.recall(query, limit, original_query=recall.original)
+        hits = service.recall(query, limit, original_query=recall.original, **cancel_kwargs)
     else:
-        hits = service.recall(query, limit)
+        hits = service.recall(query, limit, **cancel_kwargs)
     return memory_references(hits)

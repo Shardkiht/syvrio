@@ -237,8 +237,8 @@ function ReviewCard({
                       >
                         <div role="status">{t('Reject this item?')}</div>
                         <div className="confirm-popover-actions">
-                          <button type="button" disabled={busy} onClick={() => onToggleAction(null)}>{t('Back')}</button>
-                          <button type="button" className="is-danger" disabled={busy} ref={confirmRef}
+                          <button type="button" disabled={busy} ref={confirmRef} onClick={() => onToggleAction(null)}>{t('Back')}</button>
+                          <button type="button" className="is-danger" disabled={busy}
                             onClick={onConfirm}>{busy ? t('Working…') : t('Confirm')}</button>
                         </div>
                       </ConfirmPopover>
@@ -259,8 +259,8 @@ function ReviewCard({
                         >
                           <div role="status">{t('Confirm this inference?')}</div>
                           <div className="confirm-popover-actions">
-                            <button type="button" disabled={busy} onClick={() => onToggleAction(null)}>{t('Back')}</button>
-                            <button type="button" className="is-primary" disabled={busy} ref={confirmRef}
+                            <button type="button" disabled={busy} ref={confirmRef} onClick={() => onToggleAction(null)}>{t('Back')}</button>
+                            <button type="button" className="is-primary" disabled={busy}
                               onClick={onConfirm}>{busy ? t('Working…') : t('Confirm')}</button>
                           </div>
                         </ConfirmPopover>
@@ -311,6 +311,7 @@ export function PendingReview({
   onTopicChange,
   keepsEdited = false,
   keyHandler,
+  onEditingChange,
 }: {
   panel: ReviewPanel;
   onRetry: () => void;
@@ -342,6 +343,7 @@ export function PendingReview({
   keepsEdited?: boolean;
   /** 供外层窗口转发键盘事件：焦点停在窗口上时也能操作内嵌的审核区。 */
   keyHandler?: { current: ((event: KeyboardEvent<HTMLDivElement>) => void) | null };
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const t = useT();
   const [editingId, setEditingId] = useState<string | null>(panel.edit?.id ?? null);
@@ -356,6 +358,7 @@ export function PendingReview({
   const [inboxTab, setInboxTab] = useState<InboxTab>(initialTab);
   const [localQuery, setLocalQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [tabHint, setTabHint] = useState('');
   const stream = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
@@ -400,8 +403,9 @@ export function PendingReview({
   );
 
   useEffect(() => { setInboxTab(initialTab); }, [initialTab]);
+  useEffect(() => { onEditingChange?.(editingId !== null); }, [editingId, onEditingChange]);
   useEffect(() => { setVisibleLimit(PAGE_SIZE); }, [query, filter, topic, panel.kind, inferenceScope]);
-  // 打开二次确认时聚焦确认按钮（内容未改动时聚焦返回）。
+  // 打开二次确认时聚焦取消/返回按钮（编辑确认内容有改动时聚焦确认）。
   useEffect(() => { if (action) confirm.current?.focus(); }, [action]);
   useEffect(() => { if (!action && editingId) editor.current?.focus({ preventScroll: true }); }, [action, editingId]);
   // 已从外层消失的条目不再需要本地隐藏记录，避免同一条目再次出现时被误隐藏。
@@ -698,13 +702,26 @@ export function PendingReview({
         </header>
       )}
       {inboxMode && (
-        <TabBar
-          tabs={inboxTabs}
-          active={inboxTab}
-          onChange={(next) => { if (!inboxBusy) setInboxTab(next); }}
-          idPrefix="inbox"
-          ariaLabel={t('Inbox sections')}
-        />
+        <>
+          <TabBar
+            tabs={inboxTabs}
+            active={inboxTab}
+            onChange={(next) => {
+              if (next === inboxTab) return;
+              if (editingId !== null) {
+                setTabHint(t('Finish or cancel the current edit before switching tabs.'));
+                return;
+              }
+              if (!inboxBusy) {
+                setTabHint('');
+                setInboxTab(next);
+              }
+            }}
+            idPrefix="inbox"
+            ariaLabel={t('Inbox sections')}
+          />
+          {tabHint && <p className="pending-meta" role="status">{tabHint}</p>}
+        </>
       )}
       {inboxMode && inboxTab === 'inferences' ? (
         <InferenceReview scope="inbox" keyHandler={childKeyHandler} />

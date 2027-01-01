@@ -42,6 +42,7 @@ class SessionInfo(BaseModel):
 
 class SessionListResponse(BaseModel):
     items: list[SessionInfo]
+    has_more: bool = False
 
 
 class CreateSessionResponse(BaseModel):

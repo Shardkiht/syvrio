@@ -23,6 +23,7 @@ class PeriodicTask:
         work: Callable[[], AbstractContextManager[bool]],
         error_event: str,
         interval: float = DEFAULT_POLL_INTERVAL,
+        on_error: Callable[[Exception], None] | None = None,
     ) -> None:
         self._name = name
         self._due = due
@@ -30,6 +31,7 @@ class PeriodicTask:
         self._work = work
         self._error_event = error_event
         self._interval = interval
+        self._on_error = on_error
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -56,5 +58,10 @@ class PeriodicTask:
                             self._run_task()
             except Exception as exc:  # noqa: BLE001
                 record_event(self._error_event, exc)
+                if self._on_error is not None:
+                    try:
+                        self._on_error(exc)
+                    except Exception as hook_exc:  # noqa: BLE001 - 提示钩子失败不能拖垮调度线程
+                        record_event(self._error_event, hook_exc)
             if self._stop.wait(self._interval):
                 return

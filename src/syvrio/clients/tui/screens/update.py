@@ -119,15 +119,26 @@ class UpdateScreen(ModalScreen):
         self.query_one("#update-status", Static).update(message)
 
     async def _watch(self) -> None:
+        # 更新过程中旧服务会停止、新服务再拉起；短暂断连要继续等待重连，
+        # 不能在第一次中断后就停在“Connection interrupted”。
+        reconnects = 0
         while self.is_mounted:
             try:
                 result = await self.app._request("GET", "/api/update/status")
             except Exception:
-                self.query_one("#update-progress", ProgressBar).display = False
+                reconnects += 1
+                if reconnects > 10:
+                    self.query_one("#update-progress", ProgressBar).display = False
+                    self.query_one("#update-status", Static).update(
+                        "Connection interrupted. Reopen Syvrio and use /update to check the result."
+                    )
+                    return
                 self.query_one("#update-status", Static).update(
-                    "Connection interrupted. Reopen Syvrio and use /update to check the result."
+                    "Waiting for the updated service to come back…"
                 )
-                return
+                await asyncio.sleep(2)
+                continue
+            reconnects = 0
             self._show_job(result)
             if result["state"] != "running":
                 return

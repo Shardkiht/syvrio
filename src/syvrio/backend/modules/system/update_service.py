@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -59,11 +60,22 @@ def _status(root: Path) -> dict:
         result = json.loads((root / "job.json").read_bytes())
     except FileNotFoundError:
         return {"state": "idle", "message": ""}
-    if result["state"] == "running" and update._service_state(UNIT) in {"inactive", "failed"}:
-        # 后台任务可能恰好在 systemd 将单元标记为未运行前完成。
-        result = json.loads((root / "job.json").read_bytes())
-        if result["state"] == "running":
-            return _save(root, "failed", "The previous update was interrupted.")
+    if result["state"] == "running":
+        try:
+            unit_state = update._service_state(UNIT)
+        except (OSError, subprocess.SubprocessError):
+            # 查询 systemd 失败时不能据此判定更新中断，保持运行状态继续等待。
+            unit_state = "unknown"
+        if unit_state in {"inactive", "failed"}:
+            # 后台任务可能恰好在 systemd 将单元标记为未运行前完成，短暂重读避免误判中断。
+            for attempt in range(3):
+                result = json.loads((root / "job.json").read_bytes())
+                if result["state"] != "running":
+                    break
+                if attempt < 2:
+                    time.sleep(0.05)
+            if result["state"] == "running":
+                return _save(root, "failed", "The previous update was interrupted.")
     return result
 
 

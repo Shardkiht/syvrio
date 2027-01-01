@@ -13,6 +13,7 @@ import numpy as np
 
 from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.infra.base.paths import SyvrioPaths
+from syvrio.backend.infra.llm import GenerationCancelled
 from syvrio.backend.infra.observability.diagnostics import record_event, record_once
 from syvrio.backend.infra.persistence.cache_database import cache_transaction
 from syvrio.backend.infra.persistence.database import DatabaseError, after_commit
@@ -149,18 +150,31 @@ class VectorRetriever:
         """向量后端是否降级；冷却到期后的成功重试会清除此状态。"""
         return self._degraded
 
-    def _mark_degraded(self) -> None:
+    def _mark_degraded(self, error: BaseException | None = None) -> None:
         self._degraded = True
         self._retry_at = self._clock() + RETRY_COOLDOWN_SECONDS
+        if error is not None:
+            record_once("retrieval.vector_degraded", error)
 
     def sync(self, *, expected_dim: int | None = None) -> None:
         """与记忆条目对齐：复用未变更向量，只为新增/变更条目计算 embedding。"""
         snapshot = self.store.snapshot()
         self._index_for(snapshot, expected_dim=expected_dim, refresh=True)
 
+    @staticmethod
+    def _check_cancel(cancel: Event | None) -> None:
+        if cancel is not None and cancel.is_set():
+            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+
     def _index_for(
-        self, snapshot: RecordSnapshot, *, expected_dim: int | None = None, refresh: bool = False
+        self,
+        snapshot: RecordSnapshot,
+        *,
+        expected_dim: int | None = None,
+        refresh: bool = False,
+        cancel: Event | None = None,
     ) -> _VectorIndex | None:
+        self._check_cancel(cancel)
         key = (snapshot.revision, expected_dim)
         with self._index_lock:
             if self._degraded and self._clock() < self._retry_at:
@@ -191,13 +205,16 @@ class VectorRetriever:
                 self._builds[key] = state
                 owner = True
         if not owner:
-            state.event.wait()
+            while not state.event.wait(0.05):
+                self._check_cancel(cancel)
             if state.error is not None:
                 raise state.error
             return None if state.result is None else state.result[0]
 
         try:
-            built = self._build(snapshot, expected_dim=expected_dim, digest_for=cache(text_hash))
+            built = self._build(
+                snapshot, expected_dim=expected_dim, digest_for=cache(text_hash), cancel=cancel
+            )
             if built is None:
                 with self._index_lock:
                     state.result = None
@@ -235,6 +252,13 @@ class VectorRetriever:
 
                 after_commit(persist)
             return result_index
+        except GenerationCancelled:
+            with self._index_lock:
+                state.result = None
+                if self._builds.get(key) is state:
+                    del self._builds[key]
+                state.event.set()
+            raise
         except BaseException as exc:
             with self._index_lock:
                 state.error = exc
@@ -359,12 +383,14 @@ class VectorRetriever:
         *,
         expected_dim: int | None,
         digest_for: Callable[[str], str],
+        cancel: Event | None = None,
     ):
         plan = self._prepare_build(snapshot, expected_dim=expected_dim, digest_for=digest_for)
         if plan is None:
             return None
         # 远程 embedding 在索引锁外执行，避免重建期间阻塞其他 recall。
         for start in range(0, len(plan.missing), self.batch_size):
+            self._check_cancel(cancel)
             batch = plan.missing[start : start + self.batch_size]
             try:
                 values = np.array(
@@ -377,19 +403,20 @@ class VectorRetriever:
                         ErrorMessage.EMBEDDING_CONTAINS_NO_DIMENSIONS_OR_HAS_NON_FINITE_VALUES
                     )
                 if plan.expected_dim is not None and values.shape[1] != plan.expected_dim:
-                    record_event(
-                        "retrieval.vector_dimension_failed",
-                        ValueError(
-                            ErrorMessage.EMBEDDING_DIMENSIONS_DO_NOT_MATCH_THE_EXPECTED_OR_EXISTING_VECTORS
-                        ),
+                    mismatch = ValueError(
+                        ErrorMessage.EMBEDDING_DIMENSIONS_DO_NOT_MATCH_THE_EXPECTED_OR_EXISTING_VECTORS
                     )
+                    record_event("retrieval.vector_dimension_failed", mismatch)
                     with self._index_lock:
-                        self._mark_degraded()
+                        self._mark_degraded(mismatch)
                     return None
                 if plan.dimensions is not None and plan.dimensions != values.shape[1]:
                     if plan.uses_cached and plan.expected_dim is None:
                         return self._build(
-                            snapshot, expected_dim=values.shape[1], digest_for=digest_for
+                            snapshot,
+                            expected_dim=values.shape[1],
+                            digest_for=digest_for,
+                            cancel=cancel,
                         )
                     raise ValueError(
                         ErrorMessage.EMBEDDING_DIMENSIONS_DO_NOT_MATCH_THE_EXPECTED_OR_EXISTING_VECTORS
@@ -398,12 +425,15 @@ class VectorRetriever:
                 plan.extra_vectors.update(
                     zip((digest for digest, _ in batch), _unit(values), strict=True)
                 )
+                self._check_cancel(cancel)
+            except GenerationCancelled:
+                raise
             except Exception as exc:
                 if isinstance(exc, _PROGRAMMING_ERRORS):
                     raise
                 # 冷却内停用整条向量路；不覆盖成功缓存，恢复后仍可增量复用。
                 with self._index_lock:
-                    self._mark_degraded()
+                    self._mark_degraded(exc)
                 return None
         return self._assemble(plan)
 
@@ -453,31 +483,41 @@ class VectorRetriever:
         return index, fresh, plan.removed
 
     def search(
-        self, query: str, limit: int = 10, *, snapshot: RecordSnapshot | None = None
+        self,
+        query: str,
+        limit: int = 10,
+        *,
+        snapshot: RecordSnapshot | None = None,
+        cancel: Event | None = None,
     ) -> list[SearchHit]:
+        self._check_cancel(cancel)
         query = query.strip()
         if not query:
             return []
         if snapshot is None:
             snapshot = self.store.snapshot()
-        index = self._index_for(snapshot)
+        index = self._index_for(snapshot, cancel=cancel)
         if index is None or index.matrix is None or not index.entries:
             return []
         try:
+            self._check_cancel(cancel)
             vector = np.array(self.embedder.embed_query(query), dtype=np.float32)
+            self._check_cancel(cancel)
             if vector.ndim != 1 or not vector.size or not np.isfinite(vector).all():
                 raise ValueError(ErrorMessage.THE_QUERY_EMBEDDING_IS_INVALID)
             if vector.size != index.matrix.shape[1]:
-                index = self._index_for(snapshot, expected_dim=vector.size)
+                index = self._index_for(snapshot, expected_dim=vector.size, cancel=cancel)
                 if index is None or index.matrix is None:
                     return []
             vector = _unit(vector[None, :])[0]
             scores = index.matrix @ vector
+        except GenerationCancelled:
+            raise
         except Exception as exc:
             if isinstance(exc, _PROGRAMMING_ERRORS):
                 raise
             with self._index_lock:
-                self._mark_degraded()
+                self._mark_degraded(exc)
             return []
         hits: list[SearchHit] = []
         for row in _top_rows(scores, limit):

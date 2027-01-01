@@ -31,8 +31,10 @@ function ErrorFallback({
     <div className="panel-error" role="alert">
       <p>{label ? t('{label} could not be shown.', { label: t(label) }) : t('This part of the interface could not be shown.')}</p>
       <p className="panel-error-detail">{describeError(error)}</p>
+      <p>{t('The interface may have been updated since this page was opened. Reload to load the latest version.')}</p>
       <div className="panel-error-actions">
         <button type="button" onClick={onRetry}>{t('Retry')}</button>
+        <button type="button" onClick={() => window.location.reload()}>{t('Reload page')}</button>
         {onDismiss && <button type="button" onClick={onDismiss}>{t(dismissLabel)}</button>}
       </div>
     </div>

@@ -92,7 +92,7 @@ def test_session_page_observes_title_completion(service, monkeypatch):
     with monkeypatch.context() as context:
         context.setattr(channel._background, "pending_titles", finish_during_list)
         row = channel.list_sessions(limit=1).items[0]
-    assert (row.title, row.title_pending) == ("未命名会话", True)
+    assert (row.title, row.title_pending) == ("Untitled session", True)
     refreshed = channel.list_sessions(limit=1).items[0]
     assert (refreshed.title, refreshed.title_pending) == ("Finished", False)
 
@@ -1027,6 +1027,8 @@ def test_latest_message_actions_use_the_saved_id_and_reject_an_outdated_view(cli
     assert first_mid != second_mid
     assert client.get(f"/api/sessions/{sid}/messages/{first_mid}/draft").status_code == 409
     body = {"line": "/undo", "session_id": sid, "expected_message_id": first_mid}
+    assert client.post("/api/commands", json=body).json()["status"] == "confirm_required"
+    body["confirmed"] = True
     assert client.post("/api/commands", json=body).json()["status"] == "error"
     assert len(backend._sessions.load(sid).messages) == 2
     body["expected_message_id"] = second_mid
@@ -1411,7 +1413,7 @@ def test_web_insert_waits_for_the_model_and_never_splits_a_tool_batch(
         f"/api/sessions/{last_inserted['session_id']}/messages/{last_inserted['message_id']}/draft"
     ).json()
     assert draft["text"] == expected_draft
-    undo = client.post("/api/commands", json={"line": "/undo"}).json()
+    undo = client.post("/api/commands", json={"line": "/undo", "confirmed": True}).json()
     assert undo["data"]["restored"] == expected_draft
     assert backend._conversation.current.user_texts() == []
 
@@ -1546,6 +1548,7 @@ def test_web_undo_during_generation_returns_saved_text_and_waits_for_rollback(cl
                     "line": "/undo",
                     "session_id": session_id,
                     "expected_message_id": "stale",
+                    "confirmed": True,
                 },
             ).json()
             assert stale["status"] == "error" and not backend._conversation.undo_requested
@@ -1555,12 +1558,18 @@ def test_web_undo_during_generation_returns_saved_text_and_waits_for_rollback(cl
                 command = pool.submit(
                     client.post,
                     "/api/commands",
-                    json={"line": "/undo", "session_id": session_id, "expected_message_id": target},
+                    json={
+                        "line": "/undo",
+                        "session_id": session_id,
+                        "expected_message_id": target,
+                        "confirmed": True,
+                    },
                 )
                 assert backend._conversation.cancel_event.wait(5)
                 assert not command.done()
                 duplicate = client.post(
-                    "/api/commands", json={"line": "/undo", "session_id": session_id}
+                    "/api/commands",
+                    json={"line": "/undo", "session_id": session_id, "confirmed": True},
                 )
                 assert duplicate.json()["status"] == "busy"
         finally:
@@ -1618,7 +1627,9 @@ def test_undo_during_tool_write_reverts_the_completed_write_and_stops_the_next(
             assert entered.wait(5)
             session_id = backend._conversation.current_id
             undo = pool.submit(
-                client.post, "/api/commands", json={"line": "/undo", "session_id": session_id}
+                client.post,
+                "/api/commands",
+                json={"line": "/undo", "session_id": session_id, "confirmed": True},
             )
             assert backend._conversation.cancel_event.wait(5)
             assert not undo.done()
@@ -2483,7 +2494,9 @@ def test_partial_reply_and_failure_reason_survive_refresh_and_follow_turn_undo(c
     assert [
         record["message_id"] for record in loaded.records if record["type"] == "turn_failed"
     ] == [history[0]["id"]]
-    undone = client.post("/api/commands", json={"line": "/undo", "session_id": sid}).json()
+    undone = client.post(
+        "/api/commands", json={"line": "/undo", "session_id": sid, "confirmed": True}
+    ).json()
     assert undone["status"] == "ok"
     assert client.get(f"/api/sessions/{sid}").json()["items"] == []
 
@@ -2522,7 +2535,7 @@ def test_second_chat_request_gets_busy_error(backend):
             assert_error(
                 controller.post("/api/chat", json={"message": "second", "session_id": None}),
                 409,
-                "busy",
+                "session_mismatch",
             )
             created = backend._conversation.current_id
             # 重新选中当前活跃会话不会取消或丢弃正在生成的回合。
@@ -2547,9 +2560,9 @@ def test_disconnect_keeps_turn_running_until_done_or_explicit_stop(backend, expl
         await generator.aclose()
         try:
             assert backend.active_turn_id() == turn.turn_id
-            with pytest.raises(WebError) as busy:
+            with pytest.raises(WebError) as mismatch:
                 backend.start_turn("second", None)
-            assert busy.value.code == "busy"
+            assert mismatch.value.code == "session_mismatch"
             if explicit_stop:
                 assert backend.cancel(turn.turn_id)
         finally:
@@ -2569,7 +2582,7 @@ def test_disconnect_keeps_turn_running_until_done_or_explicit_stop(backend, expl
     history = backend.history(session_id)
     (reply,) = [item for item in history.items if item.role == "assistant"]
     assert reply.interrupted is explicit_stop
-    assert ("generation stopped by user" in reply.content) is explicit_stop
+    assert "generation stopped by user" not in reply.content
     if not explicit_stop:
         assert reply.content == "partial done"
 
@@ -2706,10 +2719,14 @@ def test_long_command_keeps_health_and_dream_status_responsive(backend, monkeypa
         assert entered.wait(timeout=10)
         # 健康检查反映正在执行的命令，且不会阻塞在该命令的锁上。
         assert controller.get("/api/health").json()["busy"] is True
-        # 命令运行期间，聊天请求应收到忙碌响应，避免并发执行。
-        chat = controller.post("/api/chat", json={"message": "hi"})
-        assert chat.status_code == 409
-        assert chat.json()["error"]["code"] == "busy"
+        # 命令运行期间发送的消息进入队列，不再收到忙碌拒绝，且可随时放弃。
+        chat = controller.post("/api/chat?receipt=1", json={"message": "hi"})
+        assert chat.status_code == 202, chat.text
+        queued_id = chat.json()["turn_id"]
+        waiting = controller.get("/api/chat/queue").json()["waiting"]
+        assert [item["turn_id"] for item in waiting] == [queued_id]
+        assert controller.delete(f"/api/chat/queue/{queued_id}").status_code == 204
+        assert controller.get("/api/chat/queue").json()["waiting"] == []
         # 手工提交占用命令互斥锁时，仍可读取进度。
         status = controller.post("/api/commands", json={"line": "/dream status"})
         assert status.status_code == 200 and status.json()["data"]["state"] == "idle"
@@ -2811,18 +2828,20 @@ def test_background_title_and_manual_rename_across_views(
         sid = events[-1]["session_id"]
         other = {"X-Syvrio-View": str(uuid4())}
         row = client.get("/api/sessions", headers=other).json()["items"][0]
-        assert row["id"] == sid and row["title"] == "未命名会话" and row["title_pending"]
+        assert row["id"] == sid and row["title"] == "Untitled session" and row["title_pending"]
         if outcome == "renamed":
             result = client.put(f"/api/sessions/{sid}/title", json={"title": manual}, headers=other)
             assert result.status_code == 204
             assert not client.get("/api/sessions").json()["items"][0]["title_pending"]
         elif outcome == "undone":
-            result = client.post("/api/commands", json={"line": "/undo", "session_id": sid})
+            result = client.post(
+                "/api/commands", json={"line": "/undo", "session_id": sid, "confirmed": True}
+            )
             assert result.json()["status"] == "ok"
     finally:
         release.set()
     assert finished.wait(5)
-    expected = {"generated": generated, "renamed": manual}.get(outcome, "未命名会话")
+    expected = {"generated": generated, "renamed": manual}.get(outcome, "Untitled session")
     row = client.get("/api/sessions").json()["items"][0]
     assert row["title"] == expected and not row["title_pending"]
     assert backend._runtime.current.title() == backend._sessions.load(sid).title() == expected
@@ -3405,7 +3424,7 @@ def test_multiple_queued_messages_merge_into_single_next_turn(client, backend):
     )
     assert retry_q2.status_code == 202 and retry_q2.json()["turn_id"] == q2["turn_id"]
     assert len(seen_calls) == 2
-    undo = client.post("/api/commands", json={"line": "/undo"}).json()
+    undo = client.post("/api/commands", json={"line": "/undo", "confirmed": True}).json()
     assert undo["data"]["restored"] == "queued one\n\nqueued two\n\nqueued three"
 
 
@@ -3569,7 +3588,7 @@ def test_followup_turn_receives_previous_turn_image_and_fails_on_non_vision_mode
     )
     rejected_events = parse_sse(rejected.text)
     assert rejected.status_code == 200 and rejected_events[-1]["type"] == "failed"
-    assert "cannot read images" in rejected_events[-1]["message"].lower()
+    assert "cannot handle the attached input" in rejected_events[-1]["message"].lower()
 
 
 def test_topic_update_merge_and_memory_topic_change_api(client, backend):
@@ -4213,3 +4232,31 @@ def test_session_memories_endpoint_aggregates_changes_and_pending(client, backen
     edited_item = next(item for item in after_edit["memories"] if item["id"] == added.id)
     assert edited_item["text"] == "下午喝炭焙乌龙茶"
     assert edited_item["previous"]["text"] == "下午喝乌龙茶"
+
+
+def test_health_reports_backup_failure_state_and_error(client, backend):
+    body = client.get("/api/health").json()
+    assert body["backup_state"] == "idle" and body["backup_error"] == ""
+    backend.backup.record_failure(
+        RuntimeError("Synthetic backup failure at /home/user/vault/secret.db")
+    )
+    failed = client.get("/api/health").json()
+    assert failed["backup_state"] == "failed"
+    # health 只暴露脱敏固定文案：异常原文里的本机路径与凭据片段不得外泄。
+    assert failed["backup_error"] == (
+        "Backup failed unexpectedly. Check the backup folder and diagnostics, then retry."
+    )
+    assert "Synthetic backup failure" not in failed["backup_error"]
+    assert "/home/user/vault" not in failed["backup_error"]
+
+
+def test_session_listing_reports_has_more_and_trims_extra_row(service):
+    service.initialize_files()
+    channel = WebBackend(service=service)
+    for index in range(3):
+        session = channel._sessions.create()
+        channel._sessions.append(session, user_msg(f"message {index}"))
+    first = channel.list_sessions(limit=2)
+    assert len(first.items) == 2 and first.has_more is True
+    last = channel.list_sessions(limit=10)
+    assert len(last.items) == 3 and last.has_more is False

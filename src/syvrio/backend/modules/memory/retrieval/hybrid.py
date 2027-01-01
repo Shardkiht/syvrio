@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import inspect
 import re
+from threading import Event
 
 from syvrio.backend.modules.memory.models import SearchHit
 from syvrio.backend.modules.memory.protocols import RecordSnapshot, Retriever
@@ -23,16 +25,33 @@ class HybridRetriever:
         self.keyword = keyword
         self.vector = vector
 
+    @property
+    def degraded(self) -> bool:
+        return bool(getattr(self.vector, "degraded", False))
+
     def search(
-        self, query: str, limit: int = 10, *, snapshot: RecordSnapshot | None = None
+        self,
+        query: str,
+        limit: int = 10,
+        *,
+        snapshot: RecordSnapshot | None = None,
+        cancel: Event | None = None,
     ) -> list[SearchHit]:
         if snapshot is None and isinstance(self.keyword, KeywordRetriever):
             snapshot = self.keyword.store.snapshot()
         deep = max(limit * 3, 12)
         keyword_hits = self.keyword.search(query, deep, snapshot=snapshot)
-        vector_hits = self.vector.search(query, deep, snapshot=snapshot)
+        if cancel is not None and cancel.is_set():
+            from syvrio.backend.infra.base.errors import ErrorMessage
+            from syvrio.backend.infra.llm import GenerationCancelled
+
+            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+        if cancel is not None and "cancel" in inspect.signature(self.vector.search).parameters:
+            vector_hits = self.vector.search(query, deep, snapshot=snapshot, cancel=cancel)
+        else:
+            vector_hits = self.vector.search(query, deep, snapshot=snapshot)
         # 查询本身也可能触发降级；纯关键词兜底不套用于融合降噪的字面闸。
-        if not vector_hits or getattr(self.vector, "degraded", False):
+        if not vector_hits or self.degraded:
             return keyword_hits[:limit]
         # 中文 bigram 与技术名称都可以提供字面证据。
         literal_gate = has_literal_bigrams(query)

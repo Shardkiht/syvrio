@@ -83,4 +83,79 @@ describe('splitStreamingText', () => {
     expect(head + tail).toBe(text);
     expect(head).toContain('- 项目二');
   });
+
+  it('不把脚注引用与脚注定义拆散到两段', () => {
+    const plain = para('前面没有引用的普通段落');
+    const text = [
+      plain,
+      '',
+      para('正文里引用了第一则脚注[^1]'),
+      '',
+      '[^1]: 脚注定义内容',
+    ].join('\n');
+    const parts = splitStreamingText(text);
+    expect(parts).not.toBeNull();
+    const [head, tail] = parts as [string, string];
+    expect(head + tail).toBe(text);
+    expect(head.trimEnd()).toBe(plain);
+    expect(tail).toContain('[^1]');
+    expect(tail).toContain('[^1]:');
+  });
+
+  it('不把引用式链接与链接定义拆散到两段', () => {
+    const plain = para('前面没有链接的普通段落');
+    const text = [
+      plain,
+      '',
+      para('详见 [Syvrio][syvrio] 说明'),
+      '',
+      '[syvrio]: https://example.com/syvrio',
+    ].join('\n');
+    const parts = splitStreamingText(text);
+    expect(parts).not.toBeNull();
+    const [head, tail] = parts as [string, string];
+    expect(head + tail).toBe(text);
+    expect(head.trimEnd()).toBe(plain);
+    expect(tail).toContain('[Syvrio][syvrio]');
+    expect(tail).toContain('[syvrio]:');
+  });
+
+  it('不把脚注定义与其缩进续行拆散到两段', () => {
+    const plain = para('前面没有引用的普通段落');
+    const later = para('后面才出现的普通段落');
+    const text = [
+      plain,
+      '',
+      '[^1]: 定义首行',
+      '  定义续行',
+      '',
+      later,
+    ].join('\n');
+    const parts = splitStreamingText(text);
+    expect(parts).not.toBeNull();
+    const [head, tail] = parts as [string, string];
+    expect(head + tail).toBe(text);
+    // 定义首行与缩进续行必须一起留在前缀，不能把续行推到尾部。
+    expect(head).toContain('[^1]:');
+    expect(head).toContain('定义续行');
+    expect(tail.trimEnd()).toBe(later);
+  });
+
+  it('前缀里出现未定义的脚注引用时不在该边界拆分', () => {
+    const plain = para('前面的普通段落');
+    const text = [
+      plain,
+      '',
+      para('正文里提前引用了[^9]'),
+      '',
+      para('后面才出现的其他段落'),
+    ].join('\n');
+    const parts = splitStreamingText(text);
+    expect(parts).not.toBeNull();
+    const [head, tail] = parts as [string, string];
+    expect(head + tail).toBe(text);
+    // 带未解析引用的段落连同后续段落一起留在尾部，前缀保持无引用的普通段落。
+    expect(head.trimEnd()).toBe(plain);
+    expect(tail).toContain('[^9]');
+  });
 });

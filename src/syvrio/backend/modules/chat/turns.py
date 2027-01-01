@@ -514,6 +514,7 @@ class TurnEvents:
                 "failed",
                 session_id=result.session_id or self.session_id,
                 message=result.error or "Request failed",
+                code=result.error_code or "request_failed",
             )
 
     def close(self) -> None:

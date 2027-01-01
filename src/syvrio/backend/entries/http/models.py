@@ -37,6 +37,8 @@ class HealthResponse(BaseModel):
     dream_state: str = "idle"
     maintenance_state: str = "idle"
     distillation_state: str = "idle"
+    backup_state: str = "idle"
+    backup_error: str = ""
 
 
 class ContextUsageResponse(BaseModel):
@@ -89,6 +91,7 @@ class SessionInfo(BaseModel):
 
 class SessionListResponse(BaseModel):
     items: list[SessionInfo]
+    has_more: bool = False
 
 
 class CreateSessionResponse(BaseModel):
@@ -149,6 +152,8 @@ class ActionResponse(BaseModel):
     ok: bool
     message: str
     refresh_health: bool = False
+    code: str = ""
+    params: dict[str, str] = Field(default_factory=dict)
 
 
 class ShortcutSettingsResponse(BaseModel):
@@ -249,6 +254,7 @@ class HistoryItem(BaseModel):
     tool_content_truncated: bool = False
     tool_ok: bool | None = None
     interrupted: bool = False
+    code: str = ""
 
 
 class DraftAttachment(BaseModel):
@@ -314,6 +320,8 @@ class CommandResponse(BaseModel):
     session_id: str | None = None
     refresh_sessions: bool = False
     refresh_history: bool = False
+    code: str = ""
+    params: dict[str, str] = Field(default_factory=dict)
 
 
 def sse_frame(event: TurnEvent) -> str:

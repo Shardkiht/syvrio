@@ -30,7 +30,7 @@ def test_create_append_and_reload(tmp_path):
     assert loaded.id == session.id
     assert [message["role"] for message in loaded.messages] == ["user"]
     assert loaded.messages[0]["content"] == "你好"
-    assert loaded.title() == "未命名会话"
+    assert loaded.title() == "Untitled session"
 
 
 def test_navigation_snapshots_are_detached_and_follow_archive_moves(tmp_path):
@@ -94,11 +94,11 @@ def test_title_job_survives_restart_and_uses_first_valid_exchange(service, monke
     )
     saved = store.load(session.id)
     assert saved.title() == "Generated title"
-    assert store.load(untouched.id).title() == "未命名会话"
+    assert store.load(untouched.id).title() == "Untitled session"
     backend.request_title(session.id)
     assert not backend.pending_titles([session.id, untouched.id])
     store.append(saved, {"type": "undo", "message_id": "m2"})
-    assert saved.title() == "未命名会话"
+    assert saved.title() == "Untitled session"
 
 
 def test_generated_title_only_reads_title_evidence(service, monkeypatch):
@@ -239,7 +239,7 @@ def test_missing_title_credentials_leave_history_readable(service, monkeypatch):
     path = job_key(service.paths, "title", session.id)
     assert backend._step_job("title", path, Event()) and not read_job(path)
     loaded = backend.sessions.load(session.id)
-    assert loaded.title() == "未命名会话" and loaded.user_texts() == ["question"]
+    assert loaded.title() == "Untitled session" and loaded.user_texts() == ["question"]
 
 
 def test_session_redacts_credentials_in_nested_records(tmp_path):

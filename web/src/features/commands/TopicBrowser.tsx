@@ -8,6 +8,7 @@ import { MemoryEditor, MemoryRows } from './MemoryEntries';
 import { SoulEditor } from './SoulEditor';
 import { TopicEditor } from './TopicEditor';
 import { CommandDialog, moveOption } from './CommandUI';
+import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { DocumentResult, InferenceReview } from './documentTabs';
 import { ArrowUpIcon, ChevronDownIcon, DownloadIcon, EditIcon, SearchIcon } from '../../shared/Icons';
 import { literalPattern } from '../../shared/Highlight';
@@ -109,6 +110,11 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   const [groups, setGroups] = useState<Record<string, TopicMemoryState>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [memoryDirty, setMemoryDirty] = useState(false);
+  const [soulDirty, setSoulDirty] = useState(false);
+  const [leaveGuard, setLeaveGuard] = useState<(() => void) | null>(null);
+  const handleMemoryDirty = useCallback((value: boolean) => setMemoryDirty(value), []);
+  const handleSoulDirty = useCallback((value: boolean) => setSoulDirty(value), []);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [exportError, setExportError] = useState('');
@@ -222,7 +228,8 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       return;
     }
     const controller = new AbortController();
-    setSearchState({ hits: [], mode: '', loading: true, error: '' });
+    // 刷新检索时保留上一份命中结果，仅首次读取显示空态。
+    setSearchState(prev => ({ hits: prev?.hits ?? [], mode: prev?.mode ?? '', loading: true, error: '' }));
     const scoped = topicFilter && !topicFilter.startsWith(CATEGORY_PREFIX) ? topicFilter : '';
     api.searchMemories(needle, scoped, controller.signal, SEARCH_LIMIT).then(
       page => {
@@ -244,11 +251,23 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
     retry();
   }
 
+  function confirmLeave(action: () => void) {
+    const dirty = (editingId !== null || adding) ? memoryDirty : tab === 'soul' ? soulDirty : false;
+    if (dirty) {
+      setLeaveGuard(() => action);
+      return;
+    }
+    action();
+  }
+
   function chooseTab(next: DocumentTab) {
-    setTab(next);
-    setEditingTopic(null);
-    setNotice('');
-    setExportError('');
+    if (next === tab) return;
+    confirmLeave(() => {
+      setTab(next);
+      setEditingTopic(null);
+      setNotice('');
+      setExportError('');
+    });
   }
 
   async function handleExport() {
@@ -267,10 +286,14 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   }
 
   function startEdit(id: string) {
-    setAdding(false);
-    setDetailId(null);
-    setNotice('');
-    setEditingId(id);
+    const commit = () => {
+      setAdding(false);
+      setDetailId(null);
+      setNotice('');
+      setEditingId(id);
+    };
+    if ((editingId !== null && editingId !== id) || adding) confirmLeave(commit);
+    else commit();
   }
 
   function refreshAfterMutation() {
@@ -403,6 +426,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                   onStartEdit={startEdit}
                   onCancelEdit={cancelEdit}
                   onSaved={handleSaved}
+                  onDirtyChange={handleMemoryDirty}
                   detailId={detailId}
                   onToggleDetail={toggleDetail}
                   onDeprecated={handleDeprecated}
@@ -467,9 +491,11 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                       aria-label={t('Edit topic')}
                       onClick={(event) => {
                         event.stopPropagation();
-                        setNotice('');
-                        setExportError('');
-                        setEditingTopic(row.topic);
+                        confirmLeave(() => {
+                          setNotice('');
+                          setExportError('');
+                          setEditingTopic(row.topic);
+                        });
                       }}
                     >
                       <EditIcon size={15} />
@@ -480,14 +506,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                       <div className="topic-card-body-clip">
                         {state.loading && !state.entries.length ? (
                           <p className="topics-notice" role="status">{t('Loading entries…')}</p>
-                        ) : state.error ? (
-                          <div role="alert">
-                            {state.error}{' '}
-                            <button type="button" onClick={() => void loadTopic(row.topic)}>{t('Retry')}</button>
-                          </div>
-                        ) : !state.entries.length ? (
-                          <p className="topics-notice">{t('No entries in this topic.')}</p>
-                        ) : (
+                        ) : state.entries.length > 0 ? (
                           <MemoryRows
                             rows={state.entries}
                             topics={topics ?? undefined}
@@ -496,16 +515,25 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                             onStartEdit={startEdit}
                             onCancelEdit={cancelEdit}
                             onSaved={handleSaved}
+                            onDirtyChange={handleMemoryDirty}
                             detailId={detailId}
                             onToggleDetail={toggleDetail}
                             onDeprecated={handleDeprecated}
                             onOpenSource={onOpenSource}
                           />
+                        ) : !state.error ? (
+                          <p className="topics-notice">{t('No entries in this topic.')}</p>
+                        ) : null}
+                        {state.error && (
+                          <div role="alert">
+                            {state.error}{' '}
+                            <button type="button" onClick={() => void loadTopic(row.topic, state.next ?? '')}>{t('Retry')}</button>
+                          </div>
                         )}
                         {state.loading && state.entries.length > 0 && (
                           <p className="topics-notice" role="status">{t('Loading more…')}</p>
                         )}
-                        {!state.loading && state.next && (
+                        {!state.loading && !state.error && state.next && (
                           <button
                             type="button"
                             className="topics-load-more"
@@ -527,7 +555,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   );
 
   return (
-    <CommandDialog title={t('Documents')} className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={onClose}
+    <CommandDialog title={t('Documents')} className="command-panel topics-browser" overlayClass="fixed-panel-overlay" onClose={() => confirmLeave(onClose)}
       onKeyDown={(event) => {
         if (tab === 'topics' && editingTopic === null && !searching) {
           moveOption(event, Array.from(list.current?.querySelectorAll<HTMLButtonElement>('.topic-card-toggle') ?? []));
@@ -547,7 +575,27 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
             </span>
           )}
         </div>
-        <PanelCloseButton className="topics-close" aria-label={t('Close documents')} onClick={onClose} />
+        <span className="confirm-anchor">
+          <PanelCloseButton className="topics-close" aria-label={t('Close documents')}
+            onClick={() => confirmLeave(onClose)} />
+          <ConfirmPopover
+            open={leaveGuard !== null}
+            onDismiss={() => setLeaveGuard(null)}
+            placement="bottom"
+            align="end"
+            ariaLabel={t('Confirm discard changes')}
+          >
+            <p>{t('Discard unsaved changes?')}</p>
+            <div className="confirm-popover-actions">
+              <button type="button" autoFocus onClick={() => setLeaveGuard(null)}>{t('Back')}</button>
+              <button type="button" className="is-danger" onClick={() => {
+                const run = leaveGuard;
+                setLeaveGuard(null);
+                run?.();
+              }}>{t('Discard changes')}</button>
+            </div>
+          </ConfirmPopover>
+        </span>
       </header>
       <TabBar tabs={documentTabs} active={tab} onChange={chooseTab} idPrefix="documents" ariaLabel={t('Document views')} />
       {tab === 'topics' && !editorVisible && (
@@ -620,6 +668,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                 confirmAlign="end"
                 onCancel={() => setAdding(false)}
                 onSaved={handleSaved}
+                onDirtyChange={handleMemoryDirty}
               />
             </div>
           )}
@@ -657,7 +706,7 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
       )}
       {tab === 'soul' && <div className="topics-view">
         <header className="topics-reader-head"><h2>{t('Soul')}</h2></header>
-        <SoulEditor />
+        <SoulEditor onDirtyChange={handleSoulDirty} />
       </div>}
       {tab === 'profile' && <div className="topics-view documents-tab-view">
         <DocumentResult line="/profile" onRun={onRun} />

@@ -37,6 +37,13 @@ describe('ErrorBoundary', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('offers a page reload action alongside the local retry for stale chunks', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<ErrorBoundary label="Settings"><Boom broken /></ErrorBoundary>);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy();
+  });
+
   it('offers a dismiss action only when the host provides one', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const onDismiss = vi.fn();

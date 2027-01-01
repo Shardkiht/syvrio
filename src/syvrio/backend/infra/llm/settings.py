@@ -388,7 +388,9 @@ class SettingsManager:
         if new_llm.provider != current.provider and not new_llm.api_key():
             return SettingsResult(
                 False,
-                f"{provider} has no API key yet; run syvrio setup in a terminal to configure it.",
+                f"{provider} has no API key yet. Add one under Settings -> Providers, then switch again.",
+                code="provider_key_missing",
+                params={"provider": provider},
             )
 
         if new_llm.is_spark:
@@ -402,12 +404,19 @@ class SettingsManager:
 
         new_llm.recent_models = new_llm.recent_model_ids()
         self._save_turn_settings(new_llm, context_window)
+        reasoning = self.reasoning_selection()[1] or "default"
         return SettingsResult(
             True,
             f"Model switched: {self.runtime.model_label}"
             f" · context {format_tokens(context_window)}"
-            f" · reasoning {self.reasoning_selection()[1] or 'default'} · applies next turn.",
+            f" · reasoning {reasoning} · applies next turn.",
             True,
+            code="model_switched",
+            params={
+                "model": self.runtime.model_label,
+                "context": format_tokens(context_window),
+                "reasoning": reasoning,
+            },
         )
 
     def apply_reasoning(self, value: str) -> SettingsResult:
@@ -417,34 +426,59 @@ class SettingsManager:
         choices = reasoning_values(llm)
         if value not in choices:
             allowed = ", ".join(option or "default" for option in choices)
-            return SettingsResult(False, f"Allowed thinking options: {allowed or '(none)'}.")
+            return SettingsResult(
+                False,
+                f"Allowed thinking options: {allowed or '(none)'}.",
+                code="invalid_reasoning",
+                params={"allowed": allowed or "(none)"},
+            )
         if self.config.llm is not llm:
-            return SettingsResult(False, "The active model changed. Reopen Thinking and try again.")
+            return SettingsResult(
+                False,
+                "The active model changed. Reopen Thinking and try again.",
+                code="model_changed",
+            )
         if llm.is_spark:
             new_llm = replace(llm, spark_thinking=value)
         else:
             new_llm = replace(llm, reasoning_effort=value or None)
         self._save_turn_settings(new_llm, self.context_window)
         label, current = self.reasoning_selection()
-        return SettingsResult(True, f"{label}: {current or 'default'} · applies next turn.", True)
+        return SettingsResult(
+            True,
+            f"{label}: {current or 'default'} · applies next turn.",
+            True,
+            code="reasoning_changed",
+            params={"label": label, "value": current or "default"},
+        )
 
     def apply_context(self, value: int) -> SettingsResult:
         max_input = self._max_input()
         if value < MIN_CONTEXT_WINDOW:
             return SettingsResult(
-                False, f"Context window must be at least {MIN_CONTEXT_WINDOW:,} tokens."
+                False,
+                f"Context window must be at least {MIN_CONTEXT_WINDOW:,} tokens.",
+                code="context_too_small",
+                params={"min": str(MIN_CONTEXT_WINDOW)},
             )
         if max_input and value > max_input:
             note = f"This model can use up to {format_tokens(max_input)} tokens."
         else:
             note = ""
         if value == self.config.chat.context_window:
-            return SettingsResult(True, "Context window unchanged.")
+            return SettingsResult(
+                True,
+                "Context window unchanged.",
+                code="context_unchanged",
+                params={"context": format_tokens(value)},
+            )
         self._save_turn_settings(self.config.llm, value)
         return SettingsResult(
             True,
             f"Context window set to {format_tokens(value)} · applies next turn. {note}".strip(),
             True,
+            code="context_changed",
+            params={"context": format_tokens(value), "note": note},
         )
 
     # ---------- 内部 ----------

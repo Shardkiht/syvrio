@@ -187,7 +187,10 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
             continue;
           }
           setOnline(false);
-          await new Promise(resolve => setTimeout(resolve, 1000));
+          // 流中断后先做一次队列对账探测后端可达性；恢复后由事件把 online 置回 true，
+          // 缩短离线等待间隔，避免空等空闲超时才开始重连。
+          await syncQueue.current().catch(() => undefined);
+          await new Promise(resolve => setTimeout(resolve, 500));
         }
       }
     } finally {

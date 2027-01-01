@@ -94,7 +94,7 @@ describe('usage section', () => {
     state.mode = 'fail';
     render(<UsageSection />);
     const alert = await screen.findByTestId('settings-usage-error');
-    expect(alert.textContent).toContain('Backend unavailable.');
+    expect(alert.textContent).toContain('Could not reach the backend.');
     expect(screen.queryByTestId('usage-totals')).toBeNull();
 
     state.mode = 'ok';

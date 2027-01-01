@@ -32,6 +32,15 @@ export function useSelectionHistory(
     if (cache.current.size > MAX_CACHED_SESSIONS) cache.current.delete(cache.current.keys().next().value!);
     return snapshot.chat;
   }, []);
+  /** 用后端历史重建视图，同时从当前状态继承已加载分页与折叠面板展开态，并刷新缓存快照。 */
+  const applyHistory = useCallback((data: HistoryResponse, previous: ChatState): ChatState => {
+    const next = loadHistory(previous, data);
+    const snapshot = { chat: next, version: data.history_version };
+    cache.current.delete(data.session_id);
+    cache.current.set(data.session_id, snapshot);
+    if (cache.current.size > MAX_CACHED_SESSIONS) cache.current.delete(cache.current.keys().next().value!);
+    return next;
+  }, []);
   const forget = useCallback((id: string) => {
     cache.current.delete(id);
     if (binding.current === id) binding.current = null;
@@ -101,7 +110,7 @@ export function useSelectionHistory(
     try {
       const data = await api.history(id);
       if (request === refreshSequence.current && selection === version.current && chat.current.sessionId === id && data.session_id === id) {
-        update(() => remember(data));
+        update(prev => applyHistory(data, prev));
         onRefresh();
         return true;
       }
@@ -110,7 +119,7 @@ export function useSelectionHistory(
       // 刷新失败后，当前显示的对话仍可使用。
       return false;
     }
-  }, [chat, onRefresh, remember, update, version]);
+  }, [chat, onRefresh, applyHistory, update, version]);
 
   const fetchHistorySnapshot = useCallback(async (id: string | null, reason: 'refresh' | 'stream-ended' = 'refresh') => {
     if (!id || chat.current.sessionId !== id || (chat.current.busy && reason !== 'stream-ended')) return null;
@@ -121,7 +130,7 @@ export function useSelectionHistory(
       return {
         commit: () => {
           if (request === refreshSequence.current && selection === version.current && chat.current.sessionId === id && data.session_id === id) {
-            update(() => remember(data));
+            update(prev => applyHistory(data, prev));
             onRefresh();
             return true;
           }
@@ -131,14 +140,14 @@ export function useSelectionHistory(
     } catch {
       return null;
     }
-  }, [chat, onRefresh, remember, update, version]);
+  }, [chat, onRefresh, applyHistory, update, version]);
 
   const loadSelectionHistory = useCallback((id: string) => {
     const revision = version.current;
     const current = () => revision === version.current && chat.current.sessionId === id;
     setReading(true);
     const loading = api.history(id).then(snapshot => {
-      if (current() && !chat.current.busy && snapshot.session_id === id) update(() => remember(snapshot));
+      if (current() && !chat.current.busy && snapshot.session_id === id) update(prev => applyHistory(snapshot, prev));
     }).catch((error: unknown) => {
       if (current()) {
         setRetry(() => selfRef.current(id));
@@ -151,7 +160,7 @@ export function useSelectionHistory(
       }
     });
     history.current = loading;
-  }, [chat, history, remember, setRetry, update, version]);
+  }, [chat, history, applyHistory, setRetry, update, version]);
   selfRef.current = loadSelectionHistory;
 
   return { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory, reloadHistory, fetchHistorySnapshot, invalidateHistoryRefresh, committedKey, blankDraftId,

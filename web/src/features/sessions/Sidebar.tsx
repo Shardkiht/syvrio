@@ -53,6 +53,13 @@ export const Sidebar = memo(function Sidebar({
   backgroundTone,
   pendingCount = 0,
   onClose,
+  sessionsLoading = false,
+  sessionsError = null,
+  onRetrySessions,
+  sessionsHasMore = false,
+  loadingMore = false,
+  loadMoreError = null,
+  onLoadMore,
 }: {
   sessions: SessionInfo[];
   previewTitle: (session: SessionInfo) => string;
@@ -72,11 +79,18 @@ export const Sidebar = memo(function Sidebar({
   backgroundTone?: 'running' | 'attention' | 'done';
   pendingCount?: number;
   onClose: () => void;
+  sessionsLoading?: boolean;
+  sessionsError?: string | null;
+  onRetrySessions?: () => void;
+  sessionsHasMore?: boolean;
+  loadingMore?: boolean;
+  loadMoreError?: string | null;
+  onLoadMore?: () => void;
 }) {
   const t = useT();
   const search = useChatSearch();
   const [exportingId, setExportingId] = useState<string | null>(null);
-  const [exportError, setExportError] = useState('');
+  const [exportError, setExportError] = useState<{ id: string; message: string } | null>(null);
   const [menu, setMenu] = useState<SessionMenuState | null>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -188,11 +202,11 @@ export const Sidebar = memo(function Sidebar({
   async function handleExport(session: SessionInfo) {
     if (exportingId !== null) return;
     setExportingId(session.id);
-    setExportError('');
+    setExportError(null);
     try {
       await api.exportSessionMarkdown(session.id, false);
     } catch (error) {
-      setExportError(describeError(error));
+      setExportError({ id: session.id, message: describeError(error) });
     } finally {
       setExportingId(null);
     }
@@ -236,12 +250,36 @@ export const Sidebar = memo(function Sidebar({
           <div className="session-list" onScroll={menu ? closeMenu : undefined}>
             {exportError && (
               <div className="session-export-error" role="alert">
-                <span>{exportError}</span>
-                <button type="button" className="icon-button" aria-label={t('Dismiss')} onClick={() => setExportError('')}>×</button>
+                <span>{exportError.message}</span>
+                {(() => {
+                  const target = sessions.find(item => item.id === exportError.id);
+                  return target ? (
+                    <button type="button" className="icon-button" aria-label={t('Retry')}
+                      onClick={() => void handleExport(target)}>{t('Retry')}</button>
+                  ) : null;
+                })()}
+                <button type="button" className="icon-button" aria-label={t('Dismiss')} onClick={() => setExportError(null)}>×</button>
               </div>
             )}
-            {sessions.length === 0 && <div className="empty">{t('No conversations yet')}</div>}
-            {groupSessions(sessions).map((group) => (
+            {exportingId && (
+              <div className="session-export-status" role="status"
+                style={{ padding: 'var(--space-2) var(--space-3)', color: 'var(--muted)', fontSize: 'var(--text-sm)' }}>
+                {t('Exporting…')}
+              </div>
+            )}
+            {sessionsLoading ? (
+              <div className="empty" role="status">{t('Loading…')}</div>
+            ) : sessionsError ? (
+              <div className="session-export-error" role="alert">
+                <span>{sessionsError}</span>
+                {onRetrySessions && (
+                  <button type="button" onClick={onRetrySessions}>{t('Retry')}</button>
+                )}
+              </div>
+            ) : (
+              <>
+                {sessions.length === 0 && <div className="empty">{t('No conversations yet')}</div>}
+                {groupSessions(sessions).map((group) => (
               <section className="session-group" key={group.key} aria-label={t(group.label)}>
                 <div className="sidebar-section">{t(group.label)}</div>
                 {group.rows.map((session) => {
@@ -338,7 +376,24 @@ export const Sidebar = memo(function Sidebar({
                   );
                 })}
               </section>
-            ))}
+                ))}
+                {sessionsHasMore && (
+                  <div className="session-list-more"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-3)', padding: 'var(--space-3)', color: 'var(--muted)', fontSize: 'var(--text-sm)' }}>
+                    {loadingMore ? (
+                      <span role="status">{t('Loading more…')}</span>
+                    ) : loadMoreError ? (
+                      <>
+                        <span>{loadMoreError}</span>
+                        {onLoadMore && <button type="button" onClick={onLoadMore}>{t('Retry')}</button>}
+                      </>
+                    ) : onLoadMore ? (
+                      <button type="button" onClick={onLoadMore}>{t('Load more')}</button>
+                    ) : null}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </ChatSearchPanel>
         <div className="sidebar-footer">

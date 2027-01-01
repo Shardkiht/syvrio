@@ -104,6 +104,10 @@ class ResidentChannel:
             self._wal_connection = keep_wal_open(self._service.paths)
             self._sessions.recover_deletions()
             open_vault(self._service.paths, self._service.initialize_files)
+            try:
+                self._conversation.restore_queue()
+            except Exception as exc:
+                record_event("backend.startup_hook_failed", exc)
             self.backup.ensure_schedule_initialized()
             self._background.start()
             self._backup_scheduler.start()

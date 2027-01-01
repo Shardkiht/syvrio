@@ -1013,3 +1013,32 @@ def test_model_change_preserves_same_provider_endpoint_and_credentials(
     assert saved.llm.base_url == "https://provider.example.invalid/v1"
     assert saved.llm.api_key_env == "SYNTHETIC_CUSTOM_KEY"
     assert reloaded == [config]
+
+
+def test_settings_results_expose_codes_and_params(tmp_path, isolate_llm_credentials):
+    service, runtime, settings = build(tmp_path)
+    missing = settings.apply_model("qianwen", "qwen3.8-max")
+    assert not missing.ok and missing.code == "provider_key_missing"
+    assert missing.params == {"provider": "qianwen"}
+    assert "Settings -> Providers" in missing.message
+
+    invalid = settings.apply_reasoning("bogus")
+    assert not invalid.ok and invalid.code == "invalid_reasoning"
+    assert "allowed" in invalid.params
+
+    small = settings.apply_context(1)
+    assert not small.ok and small.code == "context_too_small"
+    assert small.params["min"] == str(settings_module.MIN_CONTEXT_WINDOW)
+
+    switched = settings.apply_model("deepseek", "deepseek-v4-pro")
+    assert switched.ok and switched.code == "model_switched"
+    assert set(switched.params) == {"model", "context", "reasoning"}
+
+    allowed_value = settings.reasoning_options()[-1][0]
+    reasoning = settings.apply_reasoning(allowed_value)
+    assert reasoning.ok and reasoning.code == "reasoning_changed"
+    assert set(reasoning.params) == {"label", "value"}
+
+    unchanged = settings.apply_context(settings.context_window)
+    assert unchanged.ok and unchanged.code == "context_unchanged"
+    assert "context" in unchanged.params

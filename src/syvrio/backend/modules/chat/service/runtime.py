@@ -290,7 +290,7 @@ class AgentRuntime:
                 self.sessions,
                 session,
                 AssistantTurn(
-                    content=partial + "\n\n*(generation stopped by user)*",
+                    content=partial,
                     reasoning_content=getattr(exc, "partial_reasoning", ""),
                 ),
                 on_thinking,
@@ -364,7 +364,7 @@ class AgentRuntime:
             "session_id": session.id,
             "title": session.title(),
             "model": self.model_label,
-            "retrieval": self.service.retrieval_mode,
+            "retrieval": self.service.active_retrieval_mode(),
             "messages": len(session.messages),
             "records": len(session.records),
             "summaries": sum(1 for record in session.records if record.get("type") == "summary"),
