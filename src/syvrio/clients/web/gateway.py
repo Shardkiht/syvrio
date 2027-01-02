@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import posixpath
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -38,6 +39,8 @@ _API_DOCS = {"openapi.json", "docs", "docs/oauth2-redirect", "redoc"}
 # 把几十字节的 JSON 也压一遍（80 字节压完约 96 字节）。常驻服务只返回 JSON 与 SSE，没有大体积下载，
 # 所以除 SSE 和声明超过该体积的响应外都先读完整正文，让压缩阈值正常生效。
 _BUFFER_LIMIT = 1 << 20
+_SETTINGS_BODY_LIMIT = 64 * 1024
+_FORBIDDEN_PATH_TOKENS = (b"..", b"\\", b"%2e", b"%2f", b"%5c")
 
 
 def create_gateway(
@@ -71,12 +74,26 @@ def create_gateway(
     )
     async def forward(request: Request, path: str):
         nonlocal upstream, token
+        raw_route = request.scope.get("raw_path", b"")
+        raw_bytes = (
+            raw_route if isinstance(raw_route, bytes) else str(raw_route).encode("utf-8", "replace")
+        )
+        lowered = raw_bytes.lower()
+        if any(token in lowered for token in _FORBIDDEN_PATH_TOKENS):
+            return gateway_error("not_found", "Not found.", 404)
+        normalized = posixpath.normpath("/" + path.lstrip("/"))
+        normalized_path = "" if normalized == "/" else normalized.lstrip("/")
+        route_segments = [
+            segment for segment in raw_bytes.split(b"/") if segment not in {b"", b"."}
+        ]
+        normalized_route = b"/" + b"/".join(route_segments)
+
         activity = getattr(request.app.state, "activity", None)
         if not isinstance(activity, GatewayActivity):
             activity = GatewayActivity()
             request.app.state.activity = activity
         controller = getattr(request.app.state, "route_controller", None)
-        activity.enter(request.method, path)
+        activity.enter(request.method, normalized_path)
         release_deferred = False
 
         def release_request() -> None:
@@ -87,13 +104,17 @@ def create_gateway(
                 activity.leave(is_stream=False)
 
         try:
-            if path.startswith("api/resident"):
+            if normalized_path.startswith("api/resident"):
                 return gateway_error("not_found", "Not found.", 404)
-            if path != "api" and not path.startswith("api/") and path not in _API_DOCS:
+            if (
+                normalized_path != "api"
+                and not normalized_path.startswith("api/")
+                and normalized_path not in _API_DOCS
+            ):
                 if request.method in {"GET", "HEAD"}:
-                    return assets.serve(path, request.headers)
+                    return assets.serve(normalized_path, request.headers)
                 return gateway_error("http_error", "Method Not Allowed", 405)
-            route = request.scope["raw_path"]
+            route = normalized_route
             query = request.scope.get("query_string", b"")
             url = upstream.copy_with(raw_path=route + (b"?" + query if query else b""))
             headers = {
@@ -103,23 +124,44 @@ def create_gateway(
             }
             # 软件更新接口仅接受来自回环网关的授权，包括经 GitHub 验证的分享入口。
             # 不转发浏览器令牌。
-            admin = path == "api/update" and host in {"localhost", "127.0.0.1", "::1"}
+            admin = normalized_path == "api/update" and host in {"localhost", "127.0.0.1", "::1"}
             if admin and token:
                 headers["X-Syvrio-Token"] = token
             probe_settings = (
                 controller is not None
-                and path == "api/settings/remote/probe"
+                and normalized_path == "api/settings/remote/probe"
                 and request.method == "POST"
             )
             put_settings = (
-                controller is not None and path == "api/settings/remote" and request.method == "PUT"
+                controller is not None
+                and normalized_path == "api/settings/remote"
+                and request.method == "PUT"
             )
             get_settings = (
-                controller is not None and path == "api/settings/remote" and request.method == "GET"
+                controller is not None
+                and normalized_path == "api/settings/remote"
+                and request.method == "GET"
             )
             body_bytes: bytes | None = None
             if probe_settings or put_settings:
-                body_bytes = await request.body()
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in request.stream():
+                    total += len(chunk)
+                    if total > _SETTINGS_BODY_LIMIT:
+                        return gateway_error("upload_too_large", "Request body is too large.", 413)
+                    chunks.append(chunk)
+                body_bytes = b"".join(chunks)
+            if probe_settings and body_bytes:
+                media_type = (
+                    request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                )
+                if media_type != "application/json":
+                    return gateway_error(
+                        "unsupported_media_type",
+                        "Content-Type must be application/json.",
+                        415,
+                    )
             if probe_settings:
                 try:
                     payload = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
@@ -174,7 +216,11 @@ def create_gateway(
                 return gateway_error(
                     "backend_unavailable", "The resident backend is unavailable.", 503
                 )
-            if path == "api/health" and request.method == "GET" and response.status_code == 200:
+            if (
+                normalized_path == "api/health"
+                and request.method == "GET"
+                and response.status_code == 200
+            ):
                 try:
                     await response.aread()
                     health = response.json()
@@ -234,9 +280,11 @@ def create_gateway(
             headers = {k: v for k, v in response.headers.items() if k not in _HOP_HEADERS}
             content_type = response.headers.get("content-type", "")
             declared = response.headers.get("content-length", "")
-            if content_type.startswith("text/event-stream") or (
-                declared.isdigit() and int(declared) > _BUFFER_LIMIT
-            ):
+
+            def streaming_response(
+                iterator: AsyncIterator[bytes], prefix: tuple[bytes, ...] = ()
+            ) -> StreamingResponse:
+                nonlocal release_deferred
                 activity.mark_stream()
                 release_deferred = True
                 stream_released = False
@@ -255,7 +303,9 @@ def create_gateway(
                 async def stream_body() -> AsyncIterator[bytes]:
                     # 上游流异常时 Starlette 会跳过 BackgroundTask，必须在生成器 finally 中释放。
                     try:
-                        async for chunk in response.aiter_raw():
+                        for chunk in prefix:
+                            yield chunk
+                        async for chunk in iterator:
                             yield chunk
                     finally:
                         await release_stream()
@@ -266,7 +316,40 @@ def create_gateway(
                     headers=headers,
                     background=BackgroundTask(release_stream),
                 )
-            body = await response.aread()
+
+            if content_type.startswith("text/event-stream") or (
+                declared.isdigit() and int(declared) > _BUFFER_LIMIT
+            ):
+                return streaming_response(response.aiter_raw())
+
+            # 无 Content-Length（chunked）或已声明小体积的响应按块读取并限制缓冲；
+            # 超过上限后转为流式透传，避免上游 chunked 大响应占满内存。
+            iterator = response.aiter_raw()
+            chunks: list[bytes] = []
+            total = 0
+            exceeded = False
+            try:
+                while True:
+                    try:
+                        chunk = await iterator.__anext__()
+                    except StopAsyncIteration:
+                        break
+                    chunks.append(chunk)
+                    total += len(chunk)
+                    if total > _BUFFER_LIMIT:
+                        exceeded = True
+                        break
+            except httpx.HTTPError:
+                await response.aclose()
+                return gateway_error(
+                    "backend_unavailable", "The resident backend is unavailable.", 503
+                )
+            except BaseException:
+                await response.aclose()
+                raise
+            if exceeded:
+                return streaming_response(iterator, tuple(chunks))
+            body = b"".join(chunks)
             if response.status_code >= 400 and not content_type.startswith("application/json"):
                 # 隧道/上游返回非 JSON 错误页（HTML 等）：归一化为稳定错误码，前端可映射为本地化文案。
                 try:
@@ -274,6 +357,7 @@ def create_gateway(
                 except (UnicodeDecodeError, ValueError, TypeError):
                     parsed = None
                 if not isinstance(parsed, dict) or not isinstance(parsed.get("error"), dict):
+                    await response.aclose()
                     return gateway_error(
                         "upstream_error_page",
                         "The gateway returned a non-JSON error response.",

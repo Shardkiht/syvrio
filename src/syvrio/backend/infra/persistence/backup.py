@@ -6,7 +6,9 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import stat
 import zipfile
+import zlib
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,6 +19,8 @@ from .database import encode, require_current_schema
 DATABASE_FILENAME = "syvrio.sqlite3"
 MANIFEST_FILENAME = "manifest.json"
 SNAPSHOT_MEMBERS = frozenset({DATABASE_FILENAME, MANIFEST_FILENAME})
+MAX_SNAPSHOT_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024
+_CHUNK_SIZE = 1024 * 1024
 
 
 def _require_regular_file(path: Path) -> None:
@@ -54,16 +58,51 @@ def _extract_snapshot_zip(archive: Path, staging: Path) -> Path:
     """校验并安全解包 .zip 快照到临时目录，拒绝路径穿越和多余成员。"""
     if archive.is_symlink() or not archive.is_file():
         raise ValueError("Missing or redirected backup archive.")
+    limit = MAX_SNAPSHOT_UNCOMPRESSED_BYTES
     try:
         with zipfile.ZipFile(archive, "r") as zf:
-            if zf.testzip() is not None:
-                raise ValueError("Backup archive integrity check failed.")
-            names = set(zf.namelist())
-            if names != SNAPSHOT_MEMBERS:
+            infos = zf.infolist()
+            if (
+                len(infos) != len(SNAPSHOT_MEMBERS)
+                or {info.filename for info in infos} != SNAPSHOT_MEMBERS
+            ):
                 raise ValueError("Invalid snapshot archive members.")
-            for member in SNAPSHOT_MEMBERS:
-                (staging / member).write_bytes(zf.read(member))
-    except zipfile.BadZipFile as exc:
+            total = 0
+            for info in infos:
+                if info.is_dir() or stat.S_ISLNK(info.external_attr >> 16):
+                    raise ValueError("Invalid snapshot archive members.")
+                if info.flag_bits & 0x1:
+                    raise ValueError("Invalid backup archive.")
+                if info.file_size > limit - total:
+                    raise ValueError("Backup archive exceeds the uncompressed size limit.")
+                total += info.file_size
+            total = 0
+            for info in infos:
+                target = staging / info.filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as source, target.open("wb") as sink:
+                    while chunk := source.read(_CHUNK_SIZE):
+                        total += len(chunk)
+                        if total > limit:
+                            raise ValueError("Backup archive exceeds the uncompressed size limit.")
+                        sink.write(chunk)
+    except ValueError:
+        if staging.exists():
+            for written in staging.iterdir():
+                if written.is_file():
+                    written.unlink(missing_ok=True)
+        raise
+    except (
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        zlib.error,
+        EOFError,
+        RuntimeError,
+    ) as exc:
+        if staging.exists():
+            for written in staging.iterdir():
+                if written.is_file():
+                    written.unlink(missing_ok=True)
         raise ValueError("Invalid backup archive.") from exc
     return staging
 

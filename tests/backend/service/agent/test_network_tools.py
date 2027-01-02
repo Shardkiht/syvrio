@@ -94,3 +94,37 @@ def test_network_search_tool_accepts_and_forwards_objective(service):
     empty = registry.execute("search", {"query": "Synthetic report", "objective": None})
     assert empty.ok is True
     assert captured[-1].objective == ""
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8080/admin",
+        "http://[64:ff9b::7f00:1]/",
+        "http://[2002:7f00:1::]/",
+        "https://example.com\\@127.0.0.1/",
+        "https://example.com/a\nb",
+        "https://user:pass@example.com/",
+    ],
+)
+def test_fetch_web_tool_rejects_ssrf_and_ambiguous_urls(service, url):
+    class NeverFetch:
+        capabilities = {"fetch"}
+
+        def fetch(self, query):
+            raise AssertionError("provider must not be called for rejected URLs")
+
+    registry = ToolRegistry()
+    register_network_tools(
+        registry,
+        service.config.search,
+        service.config.fetch,
+        service.paths,
+        5,
+        SearchRouter({}),
+        FetchRouter({"fake": NeverFetch()}),
+    )
+
+    outcome = registry.execute("fetch_web", {"url": url})
+
+    assert outcome.ok is False

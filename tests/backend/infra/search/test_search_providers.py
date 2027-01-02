@@ -442,3 +442,16 @@ def test_fetch_registry_registers_tavily_only_with_api_key(isolate_llm_credentia
     del isolate_llm_credentials["TAVILY_API_KEY"]
     registry = build_fetch_registry(FetchConfig(providers=["tavily"]), SearchConfig())
     assert "tavily" not in registry
+
+
+def test_open_websearch_version_is_pinned_across_transports():
+    from syvrio.backend.modules.search.service.providers.open_websearch import (
+        OPEN_WEBSEARCH_PACKAGE,
+        McpStdioTransport,
+        OpenWebSearchProvider,
+    )
+
+    assert OPEN_WEBSEARCH_PACKAGE == "open-websearch@2.2.0"
+    assert McpStdioTransport().args == ("-y", OPEN_WEBSEARCH_PACKAGE)
+    provider = OpenWebSearchProvider("http://127.0.0.1:3000", transport="mcp")
+    assert provider.transport.args == ("-y", OPEN_WEBSEARCH_PACKAGE)

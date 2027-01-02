@@ -4264,3 +4264,125 @@ def test_session_listing_reports_has_more_and_trims_extra_row(service):
     assert len(first.items) == 2 and first.has_more is True
     last = channel.list_sessions(limit=10)
     assert len(last.items) == 3 and last.has_more is False
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://127.0.0.1:3000",
+        "http://user:pass@127.0.0.1:8746",
+        "ftp://127.0.0.1:8746",
+        "http://127.0.0.1:99999",
+        "http://127.0.0.1:notaport",
+        "null",
+    ],
+)
+def test_cross_port_and_malformed_origin_are_rejected(client, origin):
+    response = client.post("/api/sessions", headers={"Origin": origin})
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "untrusted_origin"
+
+
+def test_custom_domain_without_explicit_port_allows_same_origin(backend):
+    probe = new_client(
+        backend,
+        base_url="https://demo.ngrok-free.dev",
+        allowed_hosts=["demo.ngrok-free.dev"],
+    )
+    response = probe.post("/api/sessions", headers={"Origin": "https://demo.ngrok-free.dev"})
+    assert response.status_code == 201
+
+
+def test_wildcard_listen_host_is_not_trusted(backend):
+    probe = TestClient(
+        create_app(backend, autostart=False, host="0.0.0.0"),
+        base_url="http://0.0.0.0:8746",
+    )
+    response = probe.get("/api/health", headers={"Host": "0.0.0.0:8746"})
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "untrusted_host"
+
+
+def test_chat_batch_rejects_non_json_content_type_and_oversized_body(client):
+    payload = json.dumps({"items": [{"message": "hi", "submission_id": "a" * 32}]}).encode("utf-8")
+    rejected = client.post(
+        "/api/chat/batch",
+        content=payload,
+        headers={"content-type": "text/plain"},
+    )
+    assert rejected.status_code == 415
+    oversized = client.post(
+        "/api/chat/batch",
+        content=b'{"session_id":null,"items":[{"message":"'
+        + b"x" * (2 * 1024 * 1024)
+        + b'","submission_id":"'
+        + b"a" * 32
+        + b'"}]}',
+        headers={"content-type": "application/json"},
+    )
+    assert oversized.status_code == 413
+
+
+def test_unexpected_attachment_parse_failure_cleans_incoming_staging(client, backend, monkeypatch):
+    from syvrio.backend.infra.persistence.attachments import AttachmentBatch
+
+    def explode(self, paths):
+        raise RuntimeError("synthetic parse failure")
+
+    monkeypatch.setattr(AttachmentBatch, "parse_documents", explode)
+    with pytest.raises(RuntimeError):
+        client.post(
+            "/api/chat/attachments",
+            data={"message": "hi"},
+            files=[("files", ("notes.txt", b"synthetic"))],
+        )
+    incoming = backend._service.paths.attachments_dir / ".incoming"
+    assert not incoming.exists() or not list(incoming.iterdir())
+
+
+def test_chat_batch_unexpected_failure_cleans_all_staged_batches(client, backend, monkeypatch):
+    from syvrio.backend.infra.persistence.attachments import AttachmentBatch
+
+    calls = 0
+
+    def explode(self, paths):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("synthetic parse failure")
+
+    monkeypatch.setattr(AttachmentBatch, "parse_documents", explode)
+    payload = {
+        "items": [
+            {"message": "one", "submission_id": "1" * 32, "file_count": 1},
+            {"message": "two", "submission_id": "2" * 32, "file_count": 1},
+        ]
+    }
+    with pytest.raises(RuntimeError):
+        client.post(
+            "/api/chat/batch",
+            data={"payload": json.dumps(payload)},
+            files=[
+                ("files", ("one.txt", b"first document")),
+                ("files", ("two.txt", b"second document")),
+            ],
+        )
+    incoming = backend._service.paths.attachments_dir / ".incoming"
+    assert not incoming.exists() or not list(incoming.iterdir())
+
+
+def test_chat_with_files_bounds_multipart_file_count(client):
+    from syvrio.backend.infra.persistence.attachment_policy import ATTACHMENT_POLICY
+
+    files = [
+        ("files", (f"f{index}.txt", b"x")) for index in range(ATTACHMENT_POLICY.max_files * 4 + 1)
+    ]
+    response = client.post(
+        "/api/chat/attachments",
+        data={"message": "hi"},
+        files=files,
+    )
+    assert response.status_code == 422
+    body = response.json()["error"]
+    assert body["code"] == "invalid_upload"
+    assert body["message"] == "Invalid multipart upload."

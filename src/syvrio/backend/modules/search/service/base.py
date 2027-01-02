@@ -34,20 +34,57 @@ def _fake_ip_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, 
     return tuple(networks)
 
 
+_TRANSITION_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in (
+        "64:ff9b::/96",  # NAT64 well-known prefix
+        "64:ff9b:1::/48",  # NAT64 local-use prefix
+        "::/96",  # IPv4-compatible（已废弃）
+        "2001::/32",  # Teredo
+        "2002::/16",  # 6to4
+    )
+)
+
+
 def _is_blocked_address(
     address: ipaddress.IPv4Address | ipaddress.IPv6Address,
     allowed: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
 ) -> bool:
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        elif any(address in network for network in _TRANSITION_NETWORKS):
+            return True
+    # 这些类别即使 Python 3.12 的 is_global 返回 True 也必须拒绝。
+    if (
+        address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+        or address.is_link_local
+        or address.is_loopback
+    ):
+        return True
+    # FAKE_IP_CIDRS 只允许用于域名解析结果；字面 IP 传入的 allowed 为空。
+    if any(address in network for network in allowed):
+        return False
+    if address.is_private:
+        return True
     if address.is_global:
         return False
-    return not any(address in network for network in allowed)
+    return True
 
 
 def assert_public_fetch_url(url: str, label: str = "Fetch URL") -> None:
     """抓取入口只接受公网 http(s) 地址，作为上游 daemon 校验之外的纵深防御。"""
+    if "\\" in url or any(
+        character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F for character in url
+    ):
+        raise ValueError(
+            ErrorMessage.MUST_NOT_CONTAIN_BACKSLASHES_WHITESPACE_OR_CONTROL_CHARACTERS.format(label)
+        )
     parts = urlsplit(url)
+    if parts.username is not None or parts.password is not None:
+        raise ValueError(ErrorMessage.MUST_NOT_CONTAIN_A_USERNAME_OR_PASSWORD.format(label))
     if parts.scheme.lower() not in ("http", "https"):
         raise ValueError(ErrorMessage.MUST_USE_HTTP_OR_HTTPS.format(label))
     host = (parts.hostname or "").rstrip(".").lower()

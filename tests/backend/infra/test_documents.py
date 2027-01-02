@@ -141,3 +141,59 @@ def test_real_pptx_conversion_preserves_slide_text(tmp_path):
     path = tmp_path / "synthetic.pptx"
     presentation.save(path)
     assert "用户偏好合成茶饮" in read_document(path)
+
+
+def test_extracted_text_over_limit_is_rejected(tmp_path, monkeypatch):
+    import syvrio.backend.infra.persistence.documents as documents
+
+    path = tmp_path / "synthetic.pdf"
+    path.write_bytes(b"synthetic")
+
+    class Converter:
+        def __init__(self, **kwargs):
+            pass
+
+        def convert(self, filename):
+            return SimpleNamespace(text_content="x" * 11)
+
+    monkeypatch.setitem(sys.modules, "markitdown", SimpleNamespace(MarkItDown=Converter))
+    monkeypatch.setattr(documents, "MAX_EXTRACTED_CHARS", 10)
+    with pytest.raises(DocumentError, match="size limit"):
+        documents.read_document(path)
+
+
+def test_shared_document_copy_does_not_read_original_into_memory(tmp_path, monkeypatch):
+    import shutil
+    from pathlib import Path
+
+    import syvrio.backend.infra.persistence.documents as documents
+
+    shared = tmp_path / "stored-blob"
+    shared.write_bytes(b"synthetic")
+    copies: list[tuple[Path, Path]] = []
+    original_copyfile = shutil.copyfile
+
+    def copyfile(source, target):
+        copies.append((Path(source), Path(target)))
+        return original_copyfile(source, target)
+
+    class Converter:
+        def __init__(self, **kwargs):
+            pass
+
+        def convert(self, filename):
+            assert Path(filename).suffix == ".pdf"
+            return SimpleNamespace(text_content="ok")
+
+    original_read_bytes = Path.read_bytes
+
+    def guarded_read_bytes(self):
+        if self == shared:
+            pytest.fail("shared document must not be read into memory")
+        return original_read_bytes(self)
+
+    monkeypatch.setattr(documents.shutil, "copyfile", copyfile)
+    monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
+    monkeypatch.setitem(sys.modules, "markitdown", SimpleNamespace(MarkItDown=Converter))
+    assert documents.read_document(shared, filename="synthetic.pdf") == "ok"
+    assert len(copies) == 1 and copies[0][0] == shared

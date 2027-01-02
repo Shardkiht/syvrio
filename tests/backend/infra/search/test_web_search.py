@@ -46,7 +46,11 @@ from syvrio.backend.modules.search.service.base import (
     normalize_search_engines,
 )
 from syvrio.backend.modules.search.service.daemon import ensure_daemon
-from syvrio.backend.modules.search.service.providers.open_websearch import OpenWebSearchProvider
+from syvrio.backend.modules.search.service.providers.open_websearch import (
+    OPEN_WEBSEARCH_PACKAGE,
+    OpenWebSearchProvider,
+    subprocess_env,
+)
 from syvrio.backend.modules.search.service.router import normalize_url
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
@@ -423,6 +427,52 @@ def test_fetch_5xx_surfaces_daemon_error_body():
 def test_fetch_url_rejects_non_public_targets(url):
     with pytest.raises(ValueError):
         assert_public_fetch_url(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://[64:ff9b::7f00:1]/",
+        "http://[64:ff9b:1::7f00:1]/",
+        "http://[::127.0.0.1]/",
+        "http://[2002:7f00:1::]/",
+        "http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/",
+        "http://[ff02::1]/",
+        "http://[fe80::1]/",
+        "http://[::]/",
+        "http://240.0.0.1/",
+    ],
+)
+def test_fetch_url_rejects_ipv6_transition_and_special_targets(url):
+    with pytest.raises(ValueError, match="private or local"):
+        assert_public_fetch_url(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com\\@127.0.0.1/",
+        "https://example.com/a\nb",
+        "https://example.com/a\rb",
+        "https://example.com/a\tb",
+        "https://example.com/a\x00b",
+        "https://user:pass@example.com/",
+        "https://user@example.com/",
+    ],
+)
+def test_fetch_url_rejects_ambiguous_syntax_and_userinfo(url):
+    with pytest.raises(ValueError):
+        assert_public_fetch_url(url)
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "169.254.169.254", "fe80::1", "ff02::1"])
+def test_broad_fake_ip_config_cannot_allow_special_dns_answers(monkeypatch, address):
+    monkeypatch.setenv("FAKE_IP_CIDRS", "0.0.0.0/0,::/0")
+    monkeypatch.setattr(
+        search_base.socket, "getaddrinfo", lambda host, port, **kwargs: _dns([address])
+    )
+    with pytest.raises(ValueError, match="non-public"):
+        assert_public_fetch_url("https://example.com/")
 
 
 def test_fetch_url_rejects_private_dns_answer(monkeypatch):
@@ -1183,7 +1233,7 @@ def test_ensure_daemon_prefers_installed_service(monkeypatch, tmp_path, installe
         )
         == "started"
     )
-    expected = [installed] if installed else ["npx", "-y", "open-websearch@latest"]
+    expected = [installed] if installed else ["npx", "-y", OPEN_WEBSEARCH_PACKAGE]
     assert commands == [expected + ["serve", "--port", "3000"]]
 
 
@@ -1214,6 +1264,98 @@ def test_spawn_daemon_hides_console_window(tmp_path, monkeypatch):
     assert captured["creationflags"] & daemon_module.subprocess.CREATE_NO_WINDOW
     assert captured["startupinfo"].dwFlags & daemon_module.subprocess.STARTF_USESHOWWINDOW
     assert captured["startupinfo"].wShowWindow == daemon_module.subprocess.SW_HIDE
+
+
+def test_open_websearch_subprocess_env_whitelists_secrets(monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.local:8080")
+    monkeypatch.setenv("LC_ALL", "C.UTF-8")
+    monkeypatch.setenv("NPM_CONFIG_CACHE", "/tmp/npm-cache")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-secret")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp-secret")
+    monkeypatch.setenv("NPM_TOKEN", "npm-secret")
+    monkeypatch.setenv("SYVRIO_VAULT", "/secret/vault")
+
+    env = subprocess_env({"MODE": "stdio"})
+
+    assert env["PATH"] == "/usr/bin"
+    assert env["HTTP_PROXY"] == "http://proxy.local:8080"
+    assert env["LC_ALL"] == "C.UTF-8"
+    assert env["NPM_CONFIG_CACHE"] == "/tmp/npm-cache"
+    assert env["MODE"] == "stdio"
+    for name in (
+        "OPENAI_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "GITHUB_TOKEN",
+        "NPM_TOKEN",
+        "SYVRIO_VAULT",
+    ):
+        assert name not in env
+
+
+def test_spawn_daemon_filters_secrets_and_pins_package(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-secret")
+    monkeypatch.setenv("SYVRIO_TOKEN", "secret")
+    captured = {}
+    monkeypatch.setattr(
+        daemon_module.subprocess, "Popen", lambda command, **kwargs: captured.update(kwargs)
+    )
+
+    daemon_module._spawn_daemon(["unused"], tmp_path / "daemon.log")
+
+    env = captured["env"]
+    assert OPEN_WEBSEARCH_PACKAGE == "open-websearch@2.2.0"
+    assert env["PATH"] == "/usr/bin"
+    assert env["OPEN_WEBSEARCH_QUIET_STARTUP"] == "true"
+    assert "TAVILY_API_KEY" not in env
+    assert "SYVRIO_TOKEN" not in env
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX uid-scoped log directory")
+def test_default_log_path_is_uid_scoped(monkeypatch, tmp_path):
+    monkeypatch.setattr(daemon_module.tempfile, "gettempdir", lambda: str(tmp_path))
+
+    path = daemon_module._default_log_path()
+
+    assert path == tmp_path / f"syvrio-open-websearch-{os.getuid()}" / "open-websearch.log"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX log permissions and O_NOFOLLOW")
+def test_prepare_log_dir_creates_private_uid_dir(tmp_path):
+    import stat
+
+    log_path = tmp_path / "uid-dir" / "daemon.log"
+    daemon_module._prepare_log_dir(log_path)
+
+    assert log_path.parent.is_dir()
+    assert stat.S_IMODE(log_path.parent.stat().st_mode) == 0o700
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX O_NOFOLLOW")
+def test_spawn_daemon_refuses_symlink_log(tmp_path, monkeypatch):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    log_path = tmp_path / "daemon.log"
+    log_path.symlink_to(victim)
+    monkeypatch.setattr(daemon_module.subprocess, "Popen", lambda *a, **k: None)
+
+    with pytest.raises(ProviderError, match="无法启动 open-websearch"):
+        daemon_module._spawn_daemon(["unused"], log_path)
+
+    assert victim.read_text() == "keep"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX O_NOFOLLOW")
+def test_prepare_log_dir_rejects_symlink_parent(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+
+    with pytest.raises(OSError):
+        daemon_module._prepare_log_dir(link / "daemon.log")
 
 
 @pytest.mark.parametrize(

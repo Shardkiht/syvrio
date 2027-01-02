@@ -69,6 +69,9 @@ class RetryRequest(BaseModel):
     message_id: str
 
 
+_JSON_BATCH_MAX_BYTES = 2 * 1024 * 1024
+
+
 def register_agent_routes(
     app: FastAPI,
     *,
@@ -159,12 +162,32 @@ def register_agent_routes(
                         if batch.folder.exists():
                             batch.discard()
                     raise APIError(ErrorCode.INVALID_UPLOAD, str(exc), 422) from exc
+                except BaseException:
+                    for batch in staged_batches:
+                        if batch.folder.exists():
+                            batch.discard()
+                    raise
             finally:
                 await form.close()
         else:
+            media_type = content_type.split(";", 1)[0].strip()
+            if media_type != "application/json":
+                raise APIError(
+                    ErrorCode.INVALID_REQUEST,
+                    ErrorMessage.REQUESTS_MUST_USE_APPLICATION_JSON,
+                    415,
+                )
+            raw_chunks: list[bytes] = []
+            size = 0
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > _JSON_BATCH_MAX_BYTES:
+                    raise APIError(
+                        ErrorCode.UPLOAD_TOO_LARGE, ErrorMessage.REQUEST_BODY_IS_TOO_LARGE, 413
+                    )
+                raw_chunks.append(chunk)
             try:
-                raw_json = await request.body()
-                body = BatchChatRequest.model_validate(json.loads(raw_json))
+                body = BatchChatRequest.model_validate(json.loads(b"".join(raw_chunks)))
             except (ValueError, ValidationError) as exc:
                 raise APIError(
                     ErrorCode.INVALID_REQUEST, ErrorMessage.INVALID_ATTACHMENT_OR_MESSAGE, 422
@@ -178,7 +201,7 @@ def register_agent_routes(
                 body.session_id,
             )
             return JSONResponse(result, status_code=202)
-        except Exception:
+        except BaseException:
             for batch in staged_batches:
                 if batch.folder.exists():
                     batch.discard()
@@ -212,6 +235,7 @@ def register_agent_routes(
                 limited_body(),
                 # 解析器限制原始表单数量，消息的八份名额在内容去重后核算。
                 max_fields=3,
+                max_files=ATTACHMENT_POLICY.max_files * 4,
             ).parse()
         except MultiPartException as exc:
             raise APIError(
@@ -255,11 +279,15 @@ def register_agent_routes(
                 if batch is not None:
                     batch.discard()
                 raise APIError(ErrorCode.INVALID_UPLOAD, str(exc), 422) from exc
+            except BaseException:
+                if batch is not None:
+                    batch.discard()
+                raise
         finally:
             await form.close()
         try:
             return await stream_reply(request, body, batch, replace=replace)
-        except Exception:
+        except BaseException:
             # 追加日志失败时，与之绑定的一批记录可能已被丢弃。
             if batch.folder.exists():
                 batch.discard()

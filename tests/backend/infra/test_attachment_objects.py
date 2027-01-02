@@ -251,3 +251,44 @@ def test_model_content_with_empty_text_omits_blank_prompt(tmp_path):
     doc_text = doc_batch.model_content("")
     assert isinstance(doc_text, str)
     assert doc_text.startswith("附件文档（使用 read_file 查看）：\n1. notes.txt")
+
+
+def test_image_without_detected_format_is_rejected_and_staging_cleaned(tmp_path, monkeypatch):
+    import syvrio.backend.infra.persistence.attachments as attachments
+
+    class ImageWithoutFormat:
+        format = None
+        width = height = 1
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def verify(self):
+            return None
+
+    monkeypatch.setattr(attachments.Image, "open", lambda path: ImageWithoutFormat())
+    root = tmp_path / "attachments"
+    with pytest.raises(DocumentError, match="Invalid or oversized image attachment"):
+        AttachmentBatch.stage(root, [("photo.png", BytesIO(b"synthetic"))])
+    incoming = root / ".incoming"
+    assert not incoming.exists() or not list(incoming.iterdir())
+
+
+def test_snapshot_zip_rejects_uncompressed_size_over_limit(tmp_path, monkeypatch):
+    import zipfile
+
+    from syvrio.backend.infra.persistence import backup
+
+    archive = tmp_path / "snapshot.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(backup.MANIFEST_FILENAME, b"{}")
+        zf.writestr(backup.DATABASE_FILENAME, b"\0" * 4096)
+    monkeypatch.setattr(backup, "MAX_SNAPSHOT_UNCOMPRESSED_BYTES", 1024)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    with pytest.raises(ValueError, match="uncompressed size limit"):
+        backup._extract_snapshot_zip(archive, staging)
+    assert not list(staging.iterdir())
