@@ -77,7 +77,7 @@ def read_backup_state(paths: SyvrioPaths) -> dict:
         return {}
 
 
-def write_backup_state(paths: SyvrioPaths, state: dict) -> None:
+def write_backup_state(paths: SyvrioPaths, state: dict) -> bool:
     try:
         with transaction(paths) as db:
             db.execute(
@@ -85,8 +85,10 @@ def write_backup_state(paths: SyvrioPaths, state: dict) -> None:
                    ON CONFLICT(singleton) DO UPDATE SET state=excluded.state""",
                 (encode(state),),
             )
+        return True
     except (OSError, ValueError, sqlite3.Error) as exc:
         record_event("degraded.backup_state", exc)
+        return False
 
 
 def _sha256(path: Path) -> str:

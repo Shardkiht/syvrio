@@ -3,19 +3,22 @@ from __future__ import annotations
 import inspect
 import json
 import re
+import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from contextvars import copy_context
 from dataclasses import replace
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Event
 from typing import TYPE_CHECKING, Callable
 from unicodedata import normalize
 
+from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.modules.chat.models import RecallQuery
 from syvrio.backend.modules.memory import RecallEntry
 
 from ....infra.config import DEFAULTS, ChatConfig, LLMConfig
+from ....infra.llm import GenerationCancelled
 from ....infra.llm.client import complete
 from .prompts import REWRITE_PROMPT
 
@@ -54,6 +57,17 @@ _REWRITE_SLOTS = BoundedSemaphore(2)
 
 
 Completer = Callable[..., object]
+
+
+def _accepts_cancel(func: Callable) -> bool:
+    try:
+        parameters = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.name == "cancel" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
 
 
 def should_auto_recall(text: str, recent_texts: list[str]) -> bool:
@@ -101,7 +115,11 @@ class RecallQueryBuilder:
         self.context_turns = max(1, context_turns)
         self.completer = completer
 
-    def build(self, text: str, recent_texts: list[str]) -> RecallQuery:
+    def build(
+        self, text: str, recent_texts: list[str], *, cancel: Event | None = None
+    ) -> RecallQuery:
+        if cancel is not None and cancel.is_set():
+            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
         text = text.strip()
         recent = [item.strip() for item in recent_texts if item.strip()][-self.context_turns :]
         cue = bool(MEMORY_CUE_RE.search(text))
@@ -121,6 +139,8 @@ class RecallQueryBuilder:
             return RecallQuery(combined, cue=cue, original=text, rewrite_timed_out=attribute)
         timeout = min(self.rewrite_timeout or REWRITE_TIMEOUT, self.llm.timeout)
         try:
+            if cancel is not None and cancel.is_set():
+                raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
             future = _REWRITE_EXECUTOR.submit(
                 copy_context().run,
                 self.completer,
@@ -145,13 +165,35 @@ class RecallQueryBuilder:
         # 避免缓慢的改写请求积压。
         future.add_done_callback(lambda _: _REWRITE_SLOTS.release())
         try:
-            response = future.result(timeout=timeout)
+            if cancel is None:
+                response = future.result(timeout=timeout)
+            else:
+                deadline = time.monotonic() + max(0.0, timeout)
+                while True:
+                    if cancel.is_set():
+                        future.cancel()
+                        raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
+                    if future.done():
+                        response = future.result(timeout=0)
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise FutureTimeout
+                    try:
+                        response = future.result(timeout=min(0.05, remaining))
+                        break
+                    except FutureTimeout:
+                        if cancel.wait(min(0.01, max(0.0, deadline - time.monotonic()))):
+                            future.cancel()
+                            raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER) from None
             content = (response.choices[0].message.content or "").strip()
             query = content.splitlines()[0].strip().strip("\"'“”")
             if query:
                 return RecallQuery(
                     query[:REWRITTEN_QUERY_MAX_CHARS], cue=cue, rewritten=True, original=text
                 )
+        except GenerationCancelled:
+            raise
         except FutureTimeout:
             future.cancel()
             return RecallQuery(combined, cue=cue, original=text, rewrite_timed_out=attribute)
@@ -180,6 +222,8 @@ def auto_recall(
 ) -> str:
     """为个人话题或追问预取相关事实；用户画像已移至静态系统提示词以命中前缀缓存。"""
     del on_event
+    if cancel is not None and cancel.is_set():
+        raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
     if config.auto_recall <= 0:
         return ""
     # 显式绑定请求的会话：进行中切换会话时不得读错当前会话的近期消息。
@@ -187,14 +231,21 @@ def auto_recall(
     if not should_auto_recall(text, recent):
         return ""
     field = direct_recall_field(text)
-    recall = None if field and service.current_field(field) else recall_queries.build(text, recent)
+    if field and service.current_field(field):
+        recall = None
+    elif cancel is not None and _accepts_cancel(recall_queries.build):
+        recall = recall_queries.build(text, recent, cancel=cancel)
+    else:
+        recall = recall_queries.build(text, recent)
+    if cancel is not None and cancel.is_set():
+        raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
     query = recall.text if recall else field
     limit = config.auto_recall
     if recall and (recall.cue or recall.rewrite_timed_out):
         limit = max(limit, config.cue_limit)
-    cancel_kwargs = {}
-    if cancel is not None and "cancel" in inspect.signature(service.recall).parameters:
-        cancel_kwargs["cancel"] = cancel
+    cancel_kwargs = (
+        {"cancel": cancel} if cancel is not None and _accepts_cancel(service.recall) else {}
+    )
     if recall and recall.original and recall.original != query:
         hits = service.recall(query, limit, original_query=recall.original, **cancel_kwargs)
     else:

@@ -334,5 +334,58 @@ def test_backup_failure_text_maps_known_causes_without_leaking_raw_error():
     assert failure_text(RuntimeError("database is locked")) == (
         "Backup failed: the database was busy. Retry in a moment."
     )
+    assert failure_text(sqlite3.OperationalError("database or disk is full")) == (
+        "Backup failed: the disk is full. Free some space and retry."
+    )
+    assert failure_text(sqlite3.OperationalError("attempt to write a readonly database")) == (
+        "Backup failed: the backup folder is read-only."
+    )
+    if hasattr(errno, "EDQUOT"):
+        assert failure_text(OSError(errno.EDQUOT, "Disk quota exceeded")) == (
+            "Backup failed: the disk is full. Free some space and retry."
+        )
     for error in (disk_full, denied, read_only):
         assert "/home/user/vault" not in failure_text(error)
+
+
+def test_backup_in_memory_fallback_and_legacy_last_error_sanitization(tmp_path, monkeypatch):
+    from syvrio.backend.modules.system import backup as backup_module
+    from syvrio.backend.modules.system.repo.backup import write_backup_state
+
+    config = Config(vault=tmp_path / "vault", backup=BackupConfig(interval_days=1, time="04:00"))
+    service = MemoryService(config)
+    open_vault(service.paths, service.initialize_files)
+    backup = BackupService(config, service.paths)
+
+    # 旧库中遗留的非白名单原始错误文案，在 status() 返回前统一替换为通用脱敏文案。
+    write_backup_state(
+        service.paths,
+        {"last_status": "failed", "last_error": "OSError: /home/private/vault/syvrio.sqlite3"},
+    )
+    sanitized = backup.status()
+    assert sanitized["last_error"] == (
+        "Backup failed unexpectedly. Check the backup folder and diagnostics, then retry."
+    )
+    assert "/home/private" not in sanitized["last_error"]
+
+    # 满盘导致快照和状态写库同时失败时，内存兜底仍保留失败态与退避窗口。
+    tz = datetime.now().astimezone().tzinfo
+    now = datetime(2026, 12, 12, 4, 0, 0, tzinfo=tz)
+    write_backup_state(
+        service.paths,
+        {"first_due_at": datetime(2026, 12, 12, 4, 0, 0, tzinfo=tz).isoformat()},
+    )
+    monkeypatch.setattr(
+        backup_module,
+        "create_snapshot_zip",
+        lambda *a, **k: (_ for _ in ()).throw(OSError(errno.ENOSPC, "No space left")),
+    )
+    monkeypatch.setattr(backup_module, "write_backup_state", lambda *a, **k: False)
+    failed = backup.run("scheduled", now=now)
+    assert failed.status == "failed"
+    assert backup.status()["last_status"] == "failed"
+    assert backup.status()["last_error"] == (
+        "Backup failed: the disk is full. Free some space and retry."
+    )
+    assert backup.due(now + timedelta(minutes=10)) is False
+    assert backup.due(now + timedelta(minutes=31)) is True

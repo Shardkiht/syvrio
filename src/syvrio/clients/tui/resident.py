@@ -95,7 +95,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
         ("ctrl+o", "attach_files", "Attach files"),
         Binding("ctrl+enter", "insert_message", "Insert message", priority=True, show=False),
         Binding("ctrl+r", "retry_delivery", "Retry delivery", priority=True, show=False),
-        Binding("ctrl+d", "discard_delivery", "Discard unsent message", show=False),
+        Binding("ctrl+d", "discard_delivery", "Discard unsent message", priority=True, show=False),
         Binding("ctrl+c", "interrupt", "Stop generation", show=False),
     ]
 
@@ -123,6 +123,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
         self._refresh = asyncio.Lock()
         self._submitting = asyncio.Lock()
         self._unsent: list[UnsentMessage] = []
+        self._waiting: list[dict] = []
         self._offline = False
         self._queued_command: str | None = None
         self._review_locks = {name: asyncio.Lock() for name in ("pending", "inferences")}
@@ -202,17 +203,9 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
                         item.set_class(row["id"] == self.sid, "current")
                         await view.append(item)
                 waiting = state["waiting"]
-                queue = self.query_one("#send-queue", Static)
+                self._waiting = list(waiting)
                 failed = [item for item in self._unsent if self._owns_delivery(item)]
-                lines = [item["text"] for item in waiting]
-                lines.extend(
-                    f"Waiting for first delivery: {item.text}"
-                    if item.waiting_for_session
-                    else f"Delivery unconfirmed (Ctrl+R retry · Ctrl+D discard): {item.text}"
-                    for item in failed
-                )
-                queue.update("\n".join(lines))
-                queue.display = bool(lines)
+                self._refresh_send_queue()
                 active = state["active"]
                 changed = self._revision != state["revision"]
                 self._revision = state["revision"]
@@ -421,8 +414,37 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
             self._uploads[session_id] = files
         self._submission_view.session_id = self.sid = session_id
 
+    def _discardable_delivery(self) -> UnsentMessage | None:
+        return next(
+            (
+                row
+                for row in self._unsent
+                if self._owns_delivery(row) and not row.waiting_for_session
+            ),
+            None,
+        )
+
+    def _refresh_send_queue(self) -> None:
+        queue = self.query_one("#send-queue", Static)
+        failed = [item for item in self._unsent if self._owns_delivery(item)]
+        lines = [item["text"] for item in self._waiting]
+        lines.extend(
+            f"Waiting for first delivery: {item.text}"
+            if item.waiting_for_session
+            else f"Delivery unconfirmed (Ctrl+R retry · Ctrl+D discard): {item.text}"
+            for item in failed
+        )
+        queue.update("\n".join(lines))
+        queue.display = bool(lines)
+
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "retry_delivery" and len(self.screen_stack) > 1:
+            return False
+        if action == "discard_delivery" and (
+            len(self.screen_stack) > 1
+            or self._submitting.locked()
+            or self._discardable_delivery() is None
+        ):
             return False
         return super().check_action(action, parameters)
 
@@ -432,9 +454,12 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
             self._run_request(self._send(item, self._version, retry=True))
 
     def action_discard_delivery(self) -> None:
-        item = next((row for row in self._unsent if self._owns_delivery(row)), None)
+        if self._submitting.locked():
+            return
+        item = self._discardable_delivery()
         if item:
             self._unsent.remove(item)
+            self._refresh_send_queue()
             self.notify("Message discarded.")
 
     async def _send(self, item: UnsentMessage, version: int, *, retry: bool = False) -> None:
@@ -533,8 +558,14 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
             self.action_help_quit()
 
     def _flush_queued_command(self) -> None:
-        # 忙碌态被后端拒绝的指令留到本轮生成结束后再执行，不静默丢弃。
-        if self._queued_command and not self._active_id and len(self.screen_stack) == 1:
+        # 忙碌态被后端拒绝的指令留到本轮生成及排队消息全部结束后再执行，不静默丢弃也不刷屏。
+        if (
+            self._queued_command
+            and not self._active_id
+            and not self._ask_active
+            and not self._waiting
+            and len(self.screen_stack) == 1
+        ):
             command, self._queued_command = self._queued_command, None
             self._submit_command(command)
 
@@ -554,6 +585,7 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
             await self._poll(force=True)
 
     def _bind(self, sid: str | None, *, keep_input: bool = False) -> None:
+        self._queued_command = None
         if sid != self.sid:
             self._session_title = ""
             field = self.query_one("#input", BarInput)
@@ -579,3 +611,4 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
         self._active_id = None
         self._revision = None
         self._ask_active = False
+        self._waiting = []

@@ -112,9 +112,11 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   const [adding, setAdding] = useState(false);
   const [memoryDirty, setMemoryDirty] = useState(false);
   const [soulDirty, setSoulDirty] = useState(false);
+  const [inferencesEditing, setInferencesEditing] = useState(false);
   const [leaveGuard, setLeaveGuard] = useState<(() => void) | null>(null);
   const handleMemoryDirty = useCallback((value: boolean) => setMemoryDirty(value), []);
   const handleSoulDirty = useCallback((value: boolean) => setSoulDirty(value), []);
+  const handleInferencesEditing = useCallback((value: boolean) => setInferencesEditing(value), []);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [exportError, setExportError] = useState('');
@@ -251,9 +253,18 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
     retry();
   }
 
+  const editingRow = editingTopic !== null ? topics?.find(row => row.topic === editingTopic) : undefined;
+  const editorVisible = tab === 'topics' && editingRow !== undefined;
+
   function confirmLeave(action: () => void) {
-    const dirty = (editingId !== null || adding) ? memoryDirty : tab === 'soul' ? soulDirty : false;
-    if (dirty) {
+    const hasUnsaved = tab === 'topics' && !editorVisible
+      ? (editingId !== null || adding) && memoryDirty
+      : tab === 'soul'
+        ? soulDirty
+        : tab === 'inferences'
+          ? inferencesEditing
+          : false;
+    if (hasUnsaved) {
       setLeaveGuard(() => action);
       return;
     }
@@ -263,6 +274,8 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   function chooseTab(next: DocumentTab) {
     if (next === tab) return;
     confirmLeave(() => {
+      setEditingId(null);
+      setAdding(false);
       setTab(next);
       setEditingTopic(null);
       setNotice('');
@@ -392,8 +405,6 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
   );
   const searching = search.trim() !== '';
   const pattern = useMemo(() => literalPattern(search.trim(), 'ascii'), [search]);
-  const editingRow = editingTopic !== null ? topics?.find(row => row.topic === editingTopic) : undefined;
-  const editorVisible = tab === 'topics' && editingRow !== undefined;
   const addTopic = topicFilter && !topicFilter.startsWith(CATEGORY_PREFIX) ? topicFilter : '';
   const documentTabs = DOCUMENT_TABS.map((item) => ({
     key: item.key,
@@ -492,6 +503,8 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
                       onClick={(event) => {
                         event.stopPropagation();
                         confirmLeave(() => {
+                          setEditingId(null);
+                          setAdding(false);
                           setNotice('');
                           setExportError('');
                           setEditingTopic(row.topic);
@@ -712,7 +725,12 @@ export function TopicBrowser({ initialTopics, initialTopic, initialView, readTop
         <DocumentResult line="/profile" onRun={onRun} />
       </div>}
       {tab === 'inferences' && <div className="topics-view documents-tab-view">
-        <InferenceReview keyHandler={inferenceKeys} onCountChange={handleInferencesChange} onResolved={handleInferencesChange} />
+        <InferenceReview
+          keyHandler={inferenceKeys}
+          onCountChange={handleInferencesChange}
+          onResolved={handleInferencesChange}
+          onEditingChange={handleInferencesEditing}
+        />
       </div>}
     </CommandDialog>
   );

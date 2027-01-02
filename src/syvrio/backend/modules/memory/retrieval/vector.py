@@ -88,6 +88,7 @@ class _BuildState:
     event: Event
     result: tuple | None = None
     error: BaseException | None = None
+    cancelled: bool = False
 
 
 @dataclass(slots=True)
@@ -174,42 +175,48 @@ class VectorRetriever:
         refresh: bool = False,
         cancel: Event | None = None,
     ) -> _VectorIndex | None:
-        self._check_cancel(cancel)
         key = (snapshot.revision, expected_dim)
-        with self._index_lock:
-            if self._degraded and self._clock() < self._retry_at:
-                return None
-            index = self._index
-            if (
-                not refresh
-                and not self._degraded
-                and index.revision == snapshot.revision
-                and (
-                    expected_dim is None
-                    or index.matrix is not None
-                    and index.matrix.shape[1] == expected_dim
-                )
-            ):
-                return index
-            state = self._builds.get(key)
-            if state is not None:
-                # 已有可用旧索引时先服务 recall，等待重建完成再发布新索引。
-                if index.revision >= 0 and (
-                    expected_dim is None
-                    or (index.matrix is not None and index.matrix.shape[1] == expected_dim)
+        while True:
+            self._check_cancel(cancel)
+            with self._index_lock:
+                if self._degraded and self._clock() < self._retry_at:
+                    return None
+                index = self._index
+                if (
+                    not refresh
+                    and not self._degraded
+                    and index.revision == snapshot.revision
+                    and (
+                        expected_dim is None
+                        or index.matrix is not None
+                        and index.matrix.shape[1] == expected_dim
+                    )
                 ):
                     return index
-                owner = False
-            else:
-                state = _BuildState(Event())
-                self._builds[key] = state
-                owner = True
-        if not owner:
-            while not state.event.wait(0.05):
-                self._check_cancel(cancel)
-            if state.error is not None:
-                raise state.error
-            return None if state.result is None else state.result[0]
+                state = self._builds.get(key)
+                if state is not None:
+                    # 已有可用旧索引时先服务 recall，等待重建完成再发布新索引。
+                    if index.revision >= 0 and (
+                        expected_dim is None
+                        or (index.matrix is not None and index.matrix.shape[1] == expected_dim)
+                    ):
+                        return index
+                    owner = False
+                else:
+                    state = _BuildState(Event())
+                    self._builds[key] = state
+                    owner = True
+            if not owner:
+                while not state.event.wait(0.05):
+                    self._check_cancel(cancel)
+                if state.cancelled:
+                    # 原构建者被用户取消时，未取消的等待者重入循环接管构建，不静默返回空结果。
+                    self._check_cancel(cancel)
+                    continue
+                if state.error is not None:
+                    raise state.error
+                return None if state.result is None else state.result[0]
+            break
 
         try:
             built = self._build(
@@ -254,6 +261,7 @@ class VectorRetriever:
             return result_index
         except GenerationCancelled:
             with self._index_lock:
+                state.cancelled = True
                 state.result = None
                 if self._builds.get(key) is state:
                     del self._builds[key]

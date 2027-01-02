@@ -119,13 +119,15 @@ class UpdateScreen(ModalScreen):
         self.query_one("#update-status", Static).update(message)
 
     async def _watch(self) -> None:
-        # 更新过程中旧服务会停止、新服务再拉起；短暂断连要继续等待重连，
-        # 不能在第一次中断后就停在“Connection interrupted”。
+        # 更新过程中旧服务会停止、新服务再拉起；仅对传输/连接中断重试并重新发现端点，
+        # 非传输错误直接反馈并结束等待。
         reconnects = 0
         while self.is_mounted:
             try:
                 result = await self.app._request("GET", "/api/update/status")
-            except Exception:
+            except (httpx.TransportError, OSError):
+                if not self.is_mounted:
+                    return
                 reconnects += 1
                 if reconnects > 10:
                     self.query_one("#update-progress", ProgressBar).display = False
@@ -136,8 +138,24 @@ class UpdateScreen(ModalScreen):
                 self.query_one("#update-status", Static).update(
                     "Waiting for the updated service to come back…"
                 )
+                rediscover = getattr(getattr(self.app, "client", None), "rediscover", None)
+                if callable(rediscover):
+                    try:
+                        await asyncio.to_thread(rediscover)
+                    except OSError:
+                        pass
                 await asyncio.sleep(2)
                 continue
+            except Exception as exc:
+                if not self.is_mounted:
+                    return
+                self.query_one("#update-progress", ProgressBar).display = False
+                self.query_one("#update-status", Static).update(
+                    f"{exc}\nReopen /update to check the installation status."
+                )
+                return
+            if not self.is_mounted:
+                return
             reconnects = 0
             self._show_job(result)
             if result["state"] != "running":

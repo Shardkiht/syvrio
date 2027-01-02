@@ -171,4 +171,31 @@ describe('PendingReview card stream', () => {
     expect(screen.queryAllByRole('article')).toHaveLength(0);
     expect(screen.getByRole('status').textContent).toBe('Loading candidates…');
   });
+
+  it('clears the tab hint when editing ends and notifies onEditingChange(false) on unmount', () => {
+    const onEditingChange = vi.fn();
+    const { unmount } = render(
+      <PendingReview
+        panel={factsPanel()}
+        onRetry={vi.fn()}
+        onResolve={vi.fn()}
+        onClose={vi.fn()}
+        onEditingChange={onEditingChange}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(onEditingChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('tab', { name: /Inferences/ }));
+    expect(screen.getByText('Finish or cancel the current edit before switching tabs.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
+    expect(screen.queryByText('Finish or cancel the current edit before switching tabs.')).toBeNull();
+    expect(onEditingChange).toHaveBeenLastCalledWith(false);
+
+    // 编辑中途卸载必须回调 onEditingChange(false) 防止外层锁死。
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(onEditingChange).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onEditingChange).toHaveBeenLastCalledWith(false);
+  });
 });

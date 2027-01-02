@@ -95,3 +95,88 @@ def test_chat_model_error_carries_code_and_generation_cancel_is_distinct():
     assert ChatModelError("boom").code == "llm_failed"
     assert ChatModelError("fixed", code="llm_context_length").code == "llm_context_length"
     assert GenerationCancelled("Stopped by user").code == "llm_cancelled"
+
+
+def test_classify_preserves_specific_chat_model_codes_and_avoids_local_oserror_misclassification():
+    for code in (
+        "llm_missing_key",
+        "llm_output_limit",
+        "llm_unsupported_input",
+        "llm_context_length",
+    ):
+        err = ChatModelError("custom detail", code=code)
+        assert classify_llm_error(err) == (code, LLM_ERROR_MESSAGES[code])
+
+    # PermissionError / FileNotFoundError 等本地 OSError 不能被误判成 llm_auth / llm_bad_request。
+    assert classify_llm_error(PermissionError("permission denied"))[0] == "llm_failed"
+    assert classify_llm_error(FileNotFoundError("file does not exist"))[0] == "llm_failed"
+
+    assert "API key" in failure_message(
+        ChatModelError("missing", code="llm_missing_key"), "Maintenance"
+    )
+    assert "output limit" in failure_message(
+        ChatModelError("limit", code="llm_output_limit"), "Dream"
+    )
+    assert "cannot handle the input" in failure_message(
+        ChatModelError("vision", code="llm_unsupported_input"), "Distillation"
+    )
+
+
+@pytest.mark.parametrize("reason", ["length", "content_filter"])
+def test_stream_tool_truncation_raises_llm_output_limit(reason):
+    from syvrio.backend.infra.llm.stream import _StreamAccumulator
+
+    acc = _StreamAccumulator(None, None)
+    acc.feed(
+        {
+            "choices": [
+                {
+                    "finish_reason": reason,
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call-1",
+                                "function": {"name": "recall", "arguments": '{"query":'},
+                            }
+                        ]
+                    },
+                }
+            ]
+        }
+    )
+    with pytest.raises(ChatModelError) as exc:
+        acc.finish()
+    assert exc.value.code == "llm_output_limit"
+
+
+def test_context_budget_and_empty_reply_raise_specific_codes(tmp_path):
+    from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig, RetrievalConfig
+    from syvrio.backend.infra.llm.models import AssistantTurn
+    from syvrio.backend.modules.chat.service.context import ContextManager
+    from syvrio.backend.modules.chat.service.runtime import AgentRuntime
+    from syvrio.backend.modules.memory import MemoryService
+    from syvrio.backend.modules.sessions.repo.store import SessionStore
+
+    ctx = ContextManager(ChatConfig(context_window=2048), summarizer=None, sessions=None)  # type: ignore[arg-type]
+    with pytest.raises(ChatModelError) as budget_err:
+        ctx.check_input_budget(used=ctx.input_budget + 10, tool_tokens=100)
+    assert budget_err.value.code == "llm_context_length"
+
+    class EmptyModel:
+        def chat(self, messages, tools, on_delta=None):
+            return AssistantTurn(content="   ")
+
+    config = Config(
+        vault=tmp_path / "vault",
+        llm=LLMConfig(),
+        chat=ChatConfig(context_window=32000, auto_recall=0, recall_rewrite=False),
+        retrieval=RetrievalConfig(method="keyword"),
+    )
+    service = MemoryService(config)
+    service.initialize_files()
+    runtime = AgentRuntime(service, EmptyModel(), SessionStore(config.vault), config=config.chat)
+    runtime.start()
+    with pytest.raises(ChatModelError) as empty_err:
+        runtime.ask("hello")
+    assert empty_err.value.code == "llm_empty_response"

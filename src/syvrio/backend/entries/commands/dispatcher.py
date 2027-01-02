@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import nullcontext
 from typing import Any
+
+from pydantic import ValidationError
 
 from syvrio.backend.entries.commands.catalog import command_names, parse_command
 from syvrio.backend.entries.commands.web_commands import (
@@ -20,10 +23,12 @@ from syvrio.backend.entries.commands.web_commands import (
 from syvrio.backend.modules.chat import CommandResult
 from syvrio.backend.modules.contracts import (
     MIN_CONTEXT_WINDOW,
+    ChatModelError,
     ConversationError,
     ErrorCode,
     SyvrioError,
     record_event,
+    redact_secrets,
 )
 from syvrio.backend.modules.memory import TurnUndoError
 
@@ -35,7 +40,9 @@ MODEL_REFRESH = frozenset({"refresh", "--refresh", "-r"})
 
 
 def _command_failure_message(exc: Exception) -> str:
-    """优先透出可读的业务错误文案；内部类型名只作兜底。"""
+    """优先透出可读的业务错误文案；底层解析异常与内部类型名只作脱敏兜底。"""
+    if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError, ValidationError)):
+        return f"Command failed ({type(exc).__name__})."
     if isinstance(exc, KeyError):
         raw = exc.args[0] if exc.args else ""
         detail = raw if isinstance(raw, str) else ""
@@ -43,9 +50,11 @@ def _command_failure_message(exc: Exception) -> str:
         detail = str(exc)
     else:
         detail = ""
-    detail = detail.strip().splitlines()[0] if detail.strip() else ""
-    if detail and len(detail) <= 240 and (" " in detail or "." in detail):
-        return f"Command failed: {detail}"
+    detail = redact_secrets(detail).strip().splitlines()[0] if detail.strip() else ""
+    if detail and len(detail) <= 240:
+        readable = " " in detail if isinstance(exc, KeyError) else (" " in detail or "." in detail)
+        if readable:
+            return redact_secrets(f"Command failed: {detail}")
     return f"Command failed ({type(exc).__name__})."
 
 
@@ -280,12 +289,17 @@ class CommandDispatcher:
             return CommandResult("error", name, capability.intent, message=str(exc))
         except Exception as exc:  # noqa: BLE001 - 避免向浏览器泄露异常调用栈
             record_event("command.failed", exc)
+            code = "command_failed"
+            if isinstance(exc, (ChatModelError, ConversationError)):
+                explicit = str(getattr(exc, "code", "") or "").strip()
+                if explicit:
+                    code = explicit
             return CommandResult(
                 "error",
                 name,
                 capability.intent,
                 message=_command_failure_message(exc),
-                code="command_failed",
+                code=code,
             )
 
     def _dispatch(
@@ -319,7 +333,7 @@ class CommandDispatcher:
             status = {
                 "provider": llm.provider,
                 "model": llm.model,
-                "retrieval": application.config.retrieval.method,
+                "retrieval": application.memory.service.active_retrieval_mode(),
                 "context_window": application.settings.context_window,
                 "session": conversation.current_id,
                 "generating": busy,
@@ -676,13 +690,6 @@ class CommandDispatcher:
         # 浏览器选择器将空选项显示为“default”。
         if value == "default" and "" in options:
             value = ""
-        if value not in options:
-            return CommandResult(
-                "error",
-                "think",
-                "think",
-                f"Allowed values: {', '.join(item or 'default' for item in options) or '(none)'}.",
-            )
         result = settings.apply_reasoning(value)
         return CommandResult(
             "ok" if result.ok else "error",

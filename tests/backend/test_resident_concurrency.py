@@ -256,3 +256,104 @@ def test_resident_health_route_is_async(service):
     api = create_api(owner, resident_token="local")
     route = next(item for item in api.routes if getattr(item, "path", "") == "/api/resident")
     assert inspect.iscoroutinefunction(route.endpoint)
+
+
+def test_multichannel_queue_persists_per_session_restores_lazily_and_survives_shutdown(service):
+    from syvrio.backend.infra.llm import GenerationCancelled
+    from syvrio.backend.infra.llm.models import AssistantTurn
+    from syvrio.backend.infra.persistence.settings import read_setting, write_setting
+    from syvrio.backend.modules.chat.conversation import QUEUE_SETTING_KEY
+
+    class _GatedModel:
+        def __init__(self, reply: str, cancel_getter=None) -> None:
+            self.reply = reply
+            self.cancel_getter = cancel_getter
+            self.entered = Event()
+            self.release = Event()
+
+        def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
+            self.entered.set()
+            while not self.release.wait(0.01):
+                active_cancel = cancel or (self.cancel_getter() if self.cancel_getter else None)
+                if active_cancel is not None and active_cancel.is_set():
+                    raise GenerationCancelled("stopped")
+            active_cancel = cancel or (self.cancel_getter() if self.cancel_getter else None)
+            if active_cancel is not None and active_cancel.is_set():
+                raise GenerationCancelled("stopped")
+            return AssistantTurn(content=self.reply)
+
+    service.initialize_files()
+    owner = APIChannel(service=service)
+    owner.startup()
+    sid_a = owner._sessions.create().id
+    sid_b = owner._sessions.create().id
+
+    chan_a = owner.directory.select("view-a", sid_a)
+    chan_b = owner.directory.select("view-b", sid_b)
+    model_a = _GatedModel("reply A", lambda: chan_a.conversation.cancel_event)
+    model_b = _GatedModel("reply B", lambda: chan_b.conversation.cancel_event)
+    chan_a.conversation.runtime.model = model_a
+    chan_b.conversation.runtime.model = model_b
+
+    _, turn_a = owner.directory.submit("view-a", "active A", sid_a)
+    assert model_a.entered.wait(5)
+    _, turn_b = owner.directory.submit("view-b", "active B", sid_b)
+    assert model_b.entered.wait(5)
+    owner.directory.submit("view-a", "queued A1", sid_a)
+    owner.directory.submit("view-b", "queued B1", sid_b)
+
+    # 两通道同时排队互不覆盖，按 session_id 分组落盘。
+    persisted = read_setting(service.paths, QUEUE_SETTING_KEY)
+    assert persisted == {sid_a: ["queued A1"], sid_b: ["queued B1"]}
+
+    # 活动回合带未注入直接插话时触发停机：空 owner 不得抹掉子通道队列，直接插话也须保留。
+    direct_req = chan_a.conversation.insert_message(turn_a.turn_id, "direct A0")
+    assert direct_req is not None
+    owner.shutdown()
+
+    after_shutdown = read_setting(service.paths, QUEUE_SETTING_KEY)
+    assert after_shutdown == {sid_a: ["direct A0", "queued A1"], sid_b: ["queued B1"]}
+
+    # 重启后由 directory 托管，不孤立挂在 current_id=None 的 owner 上，且不阻塞更新。
+    restarted = APIChannel(service=service)
+    restarted.startup()
+    try:
+        assert restarted.conversation.current_id is None
+        assert restarted.conversation.has_queued is False
+        assert restarted.directory.busy is False
+
+        # 空白页发新消息绝不会跨会话抢跑恢复队列。
+        restarted.conversation.runtime.model = _GatedModel("blank ok")
+        restarted.conversation.runtime.model.release.set()
+        _, blank_turn = restarted.directory.submit("blank-view", "hello new", None)
+        assert blank_turn.finished.wait(5)
+        assert blank_turn.session_id not in {sid_a, sid_b}
+
+        # 打开会话 A 才惰性加载其暂停队列，并登记到 registry 使 SSE 回放不 404。
+        loaded_a = restarted.directory.select("view-a2", sid_a)
+        state_a = restarted.directory.queue_state("view-a2")
+        assert state_a["paused"] is True
+        assert [row["text"] for row in state_a["waiting"]] == ["direct A0", "queued A1"]
+        first_id = state_a["waiting"][0]["turn_id"]
+        assert loaded_a.scheduling.registry.get(first_id, sid_a) is not None
+
+        # 清空会话 A 后仅删除 A 的持久化键，尚未打开的会话 B 队列必须保留。
+        for row in state_a["waiting"]:
+            loaded_a.scheduling.remove_queued(row["turn_id"])
+        assert read_setting(service.paths, QUEUE_SETTING_KEY) == {sid_b: ["queued B1"]}
+    finally:
+        restarted.shutdown()
+
+    # 停机后再重启，未打开的会话 B 队列依然保留；且向后兼容旧版扁平列表格式。
+    assert read_setting(service.paths, QUEUE_SETTING_KEY) == {sid_b: ["queued B1"]}
+    write_setting(service.paths, QUEUE_SETTING_KEY, [{"session_id": sid_b, "line": "legacy B"}])
+    legacy = APIChannel(service=service)
+    legacy.startup()
+    try:
+        assert legacy.directory.busy is False
+        legacy.directory.select("view-b2", sid_b)
+        state_b = legacy.directory.queue_state("view-b2")
+        assert state_b["paused"] is True
+        assert [row["text"] for row in state_b["waiting"]] == ["legacy B"]
+    finally:
+        legacy.shutdown()

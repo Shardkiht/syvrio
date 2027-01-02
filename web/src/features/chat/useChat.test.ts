@@ -3,11 +3,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as client from '../../api/client';
 import { api } from '../../api/client';
+import { setLanguage } from '../../shared/i18n';
 import type { HistoryResponse, SessionInfo, StreamEvent } from '../../types';
 import { useChat } from './useChat';
 import { sessionHistory, switchResponse } from '../../test/sessionHistory';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  setLanguage('en');
+  vi.restoreAllMocks();
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -817,7 +821,39 @@ it('releases busy and surfaces the stream error when history reload fails after 
   await act(async () => { await result.current.send('hello'); });
 
   await waitFor(() => expect(result.current.chat.busy).toBe(false));
-  expect(result.current.chat.error).toBe('Rate limit exceeded');
+  expect(result.current.chat.error).toBe(
+    'The model provider rate-limited the request. Wait a moment and try again.',
+  );
+});
+
+it('localizes SSE failed event code and params when history reload fails', async () => {
+  setLanguage('zh');
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(client, 'submitChat').mockResolvedValue({
+    session_id: 's-code', turn_id: 10, text: 'hello', message_id: 'm-10', submission_id: 'sub-10',
+  });
+  vi.spyOn(client, 'queueState').mockResolvedValue({
+    session_id: 's-code', active: null, waiting: [], paused: false, revision: 1,
+  });
+  vi.spyOn(client, 'replayTurn').mockImplementation(async (_turnId, _afterSeq, onEvent) => {
+    onEvent({ type: 'start', seq: 1, session_id: 's-code', turn_id: 10 });
+    onEvent({
+      type: 'failed',
+      seq: 2,
+      session_id: 's-code',
+      message: 'raw timeout',
+      code: 'llm_timeout',
+    });
+  });
+  vi.spyOn(api, 'history').mockRejectedValue(new client.NetworkError('offline'));
+
+  const { result } = renderHook(() => useChat());
+  await act(async () => { await result.current.send('hello'); });
+
+  await waitFor(() => expect(result.current.chat.busy).toBe(false));
+  expect(result.current.chat.error).toBe('模型未在规定时间内响应，请检查连接后重试。');
 });
 
 it('stops replaying after repeated eventless EOFs and releases busy once reconciled', async () => {
@@ -995,16 +1031,24 @@ it('records the resume failure and rethrows so the queued strip can show it', as
   unmount();
 });
 
-it('rolls back the optimistic pin when the pin request fails', async () => {
+it('rolls back the optimistic pin and restores the sorted order when the pin request fails', async () => {
   vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  const row = sessionRow('pinned');
-  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [row] });
+  const newer = sessionRow('newer', {
+    updated_at: '2026-12-02T00:00:00+00:00',
+    last_message_at: '2026-12-02T00:00:00+00:00',
+  });
+  const older = sessionRow('older', {
+    updated_at: '2026-12-01T00:00:00+00:00',
+    last_message_at: '2026-12-01T00:00:00+00:00',
+  });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [newer, older] });
   vi.spyOn(api, 'pinSession').mockRejectedValue(new Error('offline'));
   const { result, unmount } = renderHook(() => useChat());
-  await waitFor(() => expect(result.current.sessions).toHaveLength(1));
-  await act(async () => { await result.current.pinSession(row); });
-  expect(result.current.sessions[0].pinned_at ?? '').toBe('');
+  await waitFor(() => expect(result.current.sessions.map(item => item.id)).toEqual(['newer', 'older']));
+  await act(async () => { await result.current.pinSession(older); });
+  expect(result.current.sessions.map(item => item.id)).toEqual(['newer', 'older']);
+  expect(result.current.sessions[1].pinned_at ?? '').toBe('');
   expect(result.current.chat.error).toBeTruthy();
   unmount();
 });
@@ -1020,5 +1064,110 @@ it('restores the removed row when the archive request fails', async () => {
   await act(async () => { await result.current.archiveSession(row); });
   expect(result.current.sessions.map(item => item.id)).toEqual(['archive-me']);
   expect(result.current.chat.error).toBeTruthy();
+  unmount();
+});
+
+it('rolls back an optimistically removed queued item when both remove and queue sync fail offline', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'switchSession').mockResolvedValue(switchResponse(sessionHistory('a')));
+  const waitingItem = { turn_id: 61, session_id: 'a', text: 'Stay queued' };
+  const queue = vi.spyOn(client, 'queueState').mockResolvedValue({
+    session_id: 'a', active: null, waiting: [waitingItem], paused: true, revision: 1,
+  });
+  vi.spyOn(client, 'removeQueuedTurn').mockRejectedValue(new client.NetworkError('offline'));
+
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => { await result.current.selectSession('a'); });
+  await waitFor(() => expect(result.current.queued.map(item => item.turnId)).toEqual([61]));
+
+  queue.mockRejectedValue(new client.NetworkError('offline'));
+  await act(async () => {
+    await expect(result.current.removeQueued(61)).rejects.toBeInstanceOf(client.NetworkError);
+  });
+  expect(result.current.queued.map(item => item.turnId)).toEqual([61]);
+  unmount();
+});
+
+it('does not clear or sever SSE when archiving a busy current session fails', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  const row = sessionRow('busy-chat', { current: true });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [row] });
+  vi.spyOn(api, 'switchSession').mockResolvedValue(switchResponse(sessionHistory('busy-chat', 'Hi')));
+  const turn = { turn_id: 88, session_id: 'busy-chat', text: 'Hi' };
+  const queue = vi.spyOn(client, 'queueState').mockResolvedValue({
+    session_id: 'busy-chat', active: turn, waiting: [], paused: false, revision: 1,
+  });
+  let emitStream!: (event: StreamEvent) => void;
+  let endStream!: () => void;
+  let aborted = false;
+  vi.spyOn(client, 'replayTurn').mockImplementation(async (_id, _after, emit, signal) => {
+    emitStream = emit;
+    signal?.addEventListener('abort', () => { aborted = true; });
+    emit({ type: 'start', seq: 1, turn_id: 88, session_id: 'busy-chat' });
+    await new Promise<void>(resolve => { endStream = resolve; });
+  });
+  let rejectArchive!: (err: unknown) => void;
+  vi.spyOn(api, 'archiveSession').mockImplementation(() => new Promise((_res, rej) => {
+    rejectArchive = rej;
+  }));
+  vi.spyOn(api, 'history').mockResolvedValue(sessionHistory('busy-chat', 'Hi'));
+
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => { await result.current.selectSession('busy-chat'); });
+  await waitFor(() => expect(result.current.chat.busy).toBe(true));
+
+  let archivePromise!: Promise<void>;
+  act(() => { archivePromise = result.current.archiveSession(row); });
+  // 请求在途期间不得提前清屏，SSE 流仍绑定原会话且不被中断。
+  expect(result.current.chat.sessionId).toBe('busy-chat');
+  expect(aborted).toBe(false);
+  act(() => {
+    emitStream({ type: 'content_delta', seq: 2, turn_id: 88, session_id: 'busy-chat', text: 'still streaming' });
+  });
+
+  await act(async () => {
+    rejectArchive(new client.ApiError('Session is generating.', 'session_generating', 409));
+    await archivePromise;
+  });
+  expect(aborted).toBe(false);
+  expect(result.current.chat.sessionId).toBe('busy-chat');
+  expect(result.current.chat.busy).toBe(true);
+  expect(result.current.chat.error).toBe('Session is generating or has queued tasks; try again later.');
+
+  queue.mockResolvedValue({
+    session_id: 'busy-chat', active: null, waiting: [], paused: false, revision: 2,
+  });
+  await act(async () => {
+    emitStream({ type: 'done', seq: 3, turn_id: 88, session_id: 'busy-chat', text: 'still streaming' });
+    endStream();
+  });
+  await waitFor(() => expect(result.current.chat.busy).toBe(false));
+  unmount();
+});
+
+it('reconciles queue and history when rolling back an idle current-session archive failure', async () => {
+  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  const row = sessionRow('idle-chat', { current: true });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [row] });
+  vi.spyOn(api, 'switchSession').mockResolvedValue(switchResponse(sessionHistory('idle-chat', 'Original')));
+  const queue = vi.spyOn(client, 'queueState').mockResolvedValue({
+    session_id: 'idle-chat', active: null, waiting: [], paused: false, revision: 1,
+  });
+  const history = vi.spyOn(api, 'history').mockResolvedValue(sessionHistory('idle-chat', 'Reconciled'));
+  vi.spyOn(api, 'archiveSession').mockRejectedValue(new client.ApiError('Busy elsewhere', 'session_generating', 409));
+
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => { await result.current.selectSession('idle-chat'); });
+  queue.mockClear();
+  history.mockClear();
+
+  await act(async () => { await result.current.archiveSession(row); });
+  await waitFor(() => expect(queue).toHaveBeenCalled());
+  await waitFor(() => expect(result.current.chat.sessionId).toBe('idle-chat'));
+  await waitFor(() => expect(history).toHaveBeenCalledWith('idle-chat'));
   unmount();
 });

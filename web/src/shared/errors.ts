@@ -84,6 +84,10 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
 };
 
 const CONTEXT_CHANGED_PLAIN = 'Context window set to {context} · applies next turn.';
+const PLACEHOLDER_PATTERN = /\{(\w+)\}/g;
+
+/** 仅在没有错误码或错误码仅为泛化占位码时，才按旧英文消息关键词兜底映射。 */
+const GENERIC_ERROR_CODES: ReadonlySet<string> = new Set(['error', 'unknown', 'unknown_error']);
 
 /** 旧格式后端只回英文动态串：按已知类别关键词兜底映射，避免英文原文直出中文界面。 */
 const MESSAGE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
@@ -94,7 +98,7 @@ const MESSAGE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
   [/ratelimiterror|rate limit error/i, ErrorCode.LLM_RATE_LIMITED],
   [/rate[- ]?limit|rate-limited/i, ErrorCode.LLM_RATE_LIMIT],
   [/syvrio setup|no api key|missing api key/i, ErrorCode.LLM_KEY_MISSING],
-  [/needs an api key/i, ErrorCode.LLM_MISSING_KEY],
+  [/model provider needs an api key/i, ErrorCode.LLM_MISSING_KEY],
   [/did not respond in time/i, ErrorCode.LLM_TIMEOUT],
   [/could not reach the model provider/i, ErrorCode.LLM_CONNECTION],
   [/too long for this model|conversation is too long/i, ErrorCode.LLM_CONTEXT_LENGTH],
@@ -107,26 +111,67 @@ const MESSAGE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
   [/allowed thinking options/i, ErrorCode.INVALID_REASONING],
 ];
 
+function isGenericOrMissingCode(code?: string): boolean {
+  return !code || GENERIC_ERROR_CODES.has(code);
+}
+
 function mappedCode(message: string, code?: string): string | undefined {
   if (code && CODE_TEXT[code]) return code;
+  if (!isGenericOrMissingCode(code)) return undefined;
   for (const [pattern, mapped] of MESSAGE_PATTERNS) {
     if (pattern.test(message)) return mapped;
   }
   return undefined;
 }
 
+/** 从旧格式英文消息中补提模板参数，避免无 params 时漏参或直出占位符。 */
+function extractLegacyParams(code: string, message: string): Record<string, string> | undefined {
+  if (code === ErrorCode.CONTEXT_TOO_SMALL) {
+    const min = message.match(/context window must be at least\s+([\d,]+)(?:\s+tokens)?/i)?.[1]?.trim();
+    return min ? { min } : undefined;
+  }
+  if (code === ErrorCode.INVALID_REASONING) {
+    const allowed = message.match(/allowed thinking options:\s*(.+?)\.?\s*$/i)?.[1]?.trim();
+    return allowed ? { allowed } : undefined;
+  }
+  return undefined;
+}
+
+function resolveParams(
+  code: string,
+  message: string,
+  params?: Record<string, string | number> | null,
+): Record<string, string | number> | undefined {
+  const extracted = extractLegacyParams(code, message);
+  if (!params && !extracted) return undefined;
+  return { ...extracted, ...(params ?? undefined) };
+}
+
+function hasAllPlaceholders(template: string, params?: Record<string, string | number>): boolean {
+  PLACEHOLDER_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = PLACEHOLDER_PATTERN.exec(template))) {
+    const value = params?.[match[1]];
+    if (value === undefined || value === null || String(value).trim() === '') return false;
+  }
+  return true;
+}
+
 /** command_failed：优先透出 `Command failed: <可读原因>` 中的原因，拆不出时用通用失败文案。 */
-function commandFailedText(message: string): string {
-  const detail = message.match(/^Command failed:\s*(.+)$/i)?.[1]?.trim();
+function commandFailedText(message: string, params?: Record<string, string | number> | null): string {
+  const fromParam = params?.detail !== undefined && params?.detail !== null ? String(params.detail).trim() : '';
+  const detail = fromParam || message.match(/^Command failed:\s*(.+)$/i)?.[1]?.trim();
   if (detail) return tNow('Command failed: {detail}', { detail });
   return tNow('Command failed');
 }
 
 /** context_changed：note 为空时去掉尾部备注占位，不保留多余空格。 */
-function contextChangedText(params?: Record<string, string | number> | null): string {
+function contextChangedText(message: string, params?: Record<string, string | number> | null): string {
+  const context = params?.context !== undefined && params?.context !== null ? String(params.context).trim() : '';
+  if (!context) return message || tNow(UNKNOWN_ERROR);
   const note = String(params?.note ?? '').trim();
   if (note) return tNow(CODE_TEXT[ErrorCode.CONTEXT_CHANGED], params ?? undefined);
-  return tNow(CONTEXT_CHANGED_PLAIN, { context: params?.context ?? '' });
+  return tNow(CONTEXT_CHANGED_PLAIN, { context });
 }
 
 /**
@@ -153,10 +198,17 @@ export function describeMessage(
   params?: Record<string, string | number> | null,
 ): string {
   const raw = message ?? '';
-  if (code === ErrorCode.COMMAND_FAILED || /^Command failed/i.test(raw)) return commandFailedText(raw);
-  if (code === ErrorCode.CONTEXT_CHANGED) return contextChangedText(params);
-  const mapped = mappedCode(raw, code ?? undefined);
-  if (mapped) return tNow(CODE_TEXT[mapped], params ?? undefined);
+  const normalizedCode = code?.trim() || undefined;
+  if (normalizedCode === ErrorCode.COMMAND_FAILED || (isGenericOrMissingCode(normalizedCode) && /^Command failed/i.test(raw))) {
+    return commandFailedText(raw, params);
+  }
+  if (normalizedCode === ErrorCode.CONTEXT_CHANGED) return contextChangedText(raw, params);
+  const mapped = mappedCode(raw, normalizedCode);
+  if (mapped) {
+    const template = CODE_TEXT[mapped];
+    const resolved = resolveParams(mapped, raw, params);
+    if (hasAllPlaceholders(template, resolved)) return tNow(template, resolved);
+  }
   if (!raw) return tNow(UNKNOWN_ERROR);
   return raw;
 }

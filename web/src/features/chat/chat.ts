@@ -409,7 +409,11 @@ export function reduceChat(state: ChatState, event: StreamEvent): ChatState {
       const next = patchLive(base, (segments) => segments);
       return {
         ...finishLive(next, (live) => ({ ...live, streaming: false, interrupted: Boolean(event.interrupted) })),
-        error: event.message || 'Request failed',
+        error: describeMessage(
+          event.message || 'Request failed',
+          event.code ?? undefined,
+          event.params ?? undefined,
+        ),
       };
     }
 
@@ -529,7 +533,7 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
         }
         const remaining = [...results];
         const toolSegments: Segment[] = [];
-        for (const call of assistant.tool_calls) {
+        assistant.tool_calls.forEach((call, callIndex) => {
           let match = remaining.findIndex(row => row.tool_call_id && row.tool_call_id === call.id);
           // 缺少调用 ID 的历史记录先按名称、再按记录顺序配对。
           if (match < 0) match = remaining.findIndex(row => !row.tool_call_id && row.tool_name === call.name);
@@ -539,11 +543,11 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
             ? `tool:${result.id}`
             : call.id
               ? `tool:${call.id}`
-              : `tool:${messageId}:${stepIndex}:${call.name}`;
+              : `tool:${messageId}:${stepIndex}:${callIndex}:${call.name}`;
           toolSegments.push(toolSegment(key, call.name, messageId, result));
-        }
+        });
         remaining.forEach((row, leftoverIndex) => {
-          const key = row.id || `tool:${messageId}:${stepIndex}:${leftoverIndex}:${row.tool_name || 'tool'}`;
+          const key = row.id || `tool:${messageId}:${stepIndex}:leftover:${leftoverIndex}:${row.tool_name || 'tool'}`;
           toolSegments.push(toolSegment(key, row.tool_name || 'tool', messageId, row));
         });
 
@@ -575,7 +579,7 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
       });
     } else if (item.role === 'error') {
       const reason = describeMessage(item.content, item.code, item.params);
-      messages.push({ id: item.id, role: 'info', content: tNow('Reply failed: {error}', { error: reason }), retryable: true, at: item.at });
+      messages.push({ id: item.id || nextId('e'), role: 'info', content: tNow('Reply failed: {error}', { error: reason }), retryable: true, at: item.at });
     } else if (item.role === 'tool') {
       const messageId = item.id || nextId('a');
       messages.push({

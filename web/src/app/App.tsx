@@ -697,34 +697,31 @@ export default function App() {
               <PlusIcon size={22} />
             </button>
           </header>
-          {chat.error && (
-            <div className="error-banner" role="alert" data-testid="error-banner">
-              <span>{t(chat.error)}</span>
-              <span className="error-banner-actions">
-                {errorRetryable && <button type="button" onClick={retryError}>{t('Retry')}</button>}
-                <button type="button" onClick={dismissError}>{t('Dismiss')}</button>
-              </span>
-            </div>
-          )}
-          {!online && (
-            <div className="connection-banner" role="status" data-testid="connection-banner"
-              style={{
-                marginBlockStart: 'var(--topbar-height)',
-                padding: 'var(--space-3) 18px',
-                background: 'var(--accent-soft)',
-                color: 'var(--accent)',
-                fontSize: 'var(--text-base)',
-              }}>
-              {t('Connection interrupted. Reconnecting…')}
-            </div>
-          )}
-          {preloadStale && (
-            <div className="error-banner" role="alert" data-testid="preload-stale-banner">
-              <span>{t('The interface may have been updated since this page was opened. Reload to load the latest version.')}</span>
-              <span className="error-banner-actions">
-                <button type="button" onClick={() => window.location.reload()}>{t('Reload page')}</button>
-                <button type="button" onClick={() => setPreloadStale(false)}>{t('Dismiss')}</button>
-              </span>
+          {(chat.error || !online || preloadStale) && (
+            <div className="topbar-banners" data-testid="topbar-banners">
+              {chat.error && (
+                <div className="error-banner" role="alert" data-testid="error-banner">
+                  <span>{t(chat.error)}</span>
+                  <span className="error-banner-actions">
+                    {errorRetryable && <button type="button" onClick={retryError}>{t('Retry')}</button>}
+                    <button type="button" onClick={dismissError}>{t('Dismiss')}</button>
+                  </span>
+                </div>
+              )}
+              {!online && (
+                <div className="connection-banner" role="status" data-testid="connection-banner">
+                  {t('Connection interrupted. Reconnecting…')}
+                </div>
+              )}
+              {preloadStale && (
+                <div className="error-banner" role="alert" data-testid="preload-stale-banner">
+                  <span>{t('The interface may have been updated since this page was opened. Reload to load the latest version.')}</span>
+                  <span className="error-banner-actions">
+                    <button type="button" onClick={() => window.location.reload()}>{t('Reload page')}</button>
+                    <button type="button" onClick={() => setPreloadStale(false)}>{t('Dismiss')}</button>
+                  </span>
+                </div>
+              )}
             </div>
           )}
           <div className="thread" ref={thread}>

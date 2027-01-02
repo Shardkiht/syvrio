@@ -400,6 +400,7 @@ export const ZH: Record<string, string> = {
   'Discard changes': '放弃改动',
   'Confirm discard changes': '确认放弃改动',
   'Finish or cancel the current edit before switching tabs.': '请先完成或取消当前编辑，再切换页签。',
+  'Finish or cancel the current edit before closing.': '请先完成或取消当前编辑，再关闭窗口。',
   'Inserting message': '正在插入消息',
   'Sending message': '正在发送消息',
   'Retry last turn': '重试上一轮回复',

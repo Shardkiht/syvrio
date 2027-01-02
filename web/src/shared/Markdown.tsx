@@ -10,7 +10,7 @@ const InsideLink = createContext(false);
 
 const chatReferences: Components = {
   a({ href, title, children }) {
-    const external = typeof href === 'string' && /^https?:\/\//i.test(href);
+    const external = typeof href === 'string' && /^(?:https?:)?\/\//i.test(href);
     return (
       <InsideLink.Provider value={true}><a href={href} title={title}
         {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a></InsideLink.Provider>

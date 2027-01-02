@@ -173,10 +173,12 @@ export const Composer = memo(function Composer({
 
   useEffect(() => {
     if (undoDraft === undefined) return;
-    setValue((current) => {
-      const existing = current.trimEnd();
-      return existing ? `${existing}\n\n${undoDraft}` : undoDraft;
-    });
+    if (undoDraft) {
+      setValue((current) => {
+        const existing = current.trimEnd();
+        return existing ? `${existing}\n\n${undoDraft}` : undoDraft;
+      });
+    }
     onUndoDraftApplied?.();
   }, [undoDraft, onUndoDraftApplied]);
 

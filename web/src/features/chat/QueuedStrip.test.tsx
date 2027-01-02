@@ -114,6 +114,21 @@ describe('QueuedStrip', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
+  it('clears a stale resume error when the queue unpauses or empties', async () => {
+    const onResume = vi.fn().mockRejectedValueOnce(new Error('Queue is no longer paused.'));
+    const { rerender } = render(
+      <QueuedStrip items={[{ turnId: 42, text: 'Paused item' }]} paused busy={false} onResume={onResume} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+
+    rerender(<QueuedStrip items={[{ turnId: 42, text: 'Paused item' }]} paused={false} busy={false} onResume={onResume} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    rerender(<QueuedStrip items={[{ turnId: 42, text: 'Paused item' }]} paused busy={false} onResume={onResume} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('does not save an edit while the IME composition is in progress', async () => {
     const onEdit = vi.fn().mockResolvedValue(undefined);
     render(<QueuedStrip items={[{ turnId: 51, text: 'Original' }]} busy onEdit={onEdit} />);

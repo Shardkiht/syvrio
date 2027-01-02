@@ -116,13 +116,131 @@ describe('chat client', () => {
       ok: false,
       status: 502,
       headers: new Headers(),
-      json: async () => { throw new Error('Unexpected token <'); },
+      json: async () => { throw new SyntaxError('Unexpected token <'); },
     }) as unknown as Response);
     await expect(api.health()).rejects.toMatchObject({
       code: 'upstream_error_page',
       status: 502,
       message: 'The gateway returned a non-JSON error response.',
     });
+  });
+
+  it('enforces a single total timeout budget across headers and body read', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((resolve) => {
+        setTimeout(() => {
+          resolve({
+            ok: true,
+            status: 200,
+            json: () => new Promise((_res, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+            }),
+          } as unknown as Response);
+        }, 20_000);
+      })));
+      const pending = api.health();
+      let settled = false;
+      const expectation = expect(pending).rejects.toBeInstanceOf(NetworkError);
+      void pending.catch(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(settled).toBe(false);
+      // 总计时到 30_000ms（剩余 10_000ms）即超时，而非再等完整的 30_000ms。
+      await vi.advanceTimersByTimeAsync(1);
+      await expectation;
+      expect(settled).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('wraps body transport drops as NetworkError while preserving external AbortError', async () => {
+    vi.stubGlobal('fetch', async () => ({
+      ok: true,
+      status: 200,
+      json: async () => { throw new TypeError('terminated'); },
+    }) as unknown as Response);
+    await expect(api.health()).rejects.toBeInstanceOf(NetworkError);
+
+    const controller = new AbortController();
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: () => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }),
+    }) as unknown as Response);
+    const aborted = api.backgroundStatus(controller.signal);
+    await Promise.resolve();
+    controller.abort();
+    const error = await aborted.catch((err: unknown) => err);
+    expect(error).not.toBeInstanceOf(NetworkError);
+    expect((error as { name?: string }).name).toBe('AbortError');
+  });
+
+  it('rethrows timeout, transport drop, and external abort from readError instead of upstream_error_page', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => ({
+        ok: false,
+        status: 500,
+        json: () => new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        }),
+      }) as unknown as Response);
+      const timedOut = api.health();
+      const timeoutExpectation = expect(timedOut).rejects.toBeInstanceOf(NetworkError);
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      await timeoutExpectation;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    vi.stubGlobal('fetch', async () => ({
+      ok: false,
+      status: 500,
+      json: async () => { throw new TypeError('socket hang up'); },
+    }) as unknown as Response);
+    await expect(api.health()).rejects.toBeInstanceOf(NetworkError);
+
+    const controller = new AbortController();
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => ({
+      ok: false,
+      status: 500,
+      json: () => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }),
+    }) as unknown as Response);
+    const aborted = api.backgroundStatus(controller.signal);
+    await Promise.resolve();
+    controller.abort();
+    const error = await aborted.catch((err: unknown) => err);
+    expect(error).not.toBeInstanceOf(NetworkError);
+    expect((error as { name?: string }).name).toBe('AbortError');
+  });
+
+  it('applies fallback timeout when reading an error body from an unbound SSE response', async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn(async () => {});
+      vi.stubGlobal('fetch', async () => ({
+        ok: false,
+        status: 503,
+        body: { cancel },
+        json: () => new Promise(() => {}),
+      }) as unknown as Response);
+      const pending = replayTurn(7, 0, () => {});
+      const expectation = expect(pending).rejects.toBeInstanceOf(NetworkError);
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      await expectation;
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('times out while reading a hanging response body', async () => {

@@ -17,6 +17,17 @@ it('appends a restored undo draft after existing input instead of dropping it', 
   expect(onUndoDraftApplied).toHaveBeenCalledOnce();
 });
 
+it('does not append blank lines when undoing an attachment-only message with empty text', () => {
+  const onUndoDraftApplied = vi.fn();
+  const { rerender } = render(<Composer busy={false} onSend={vi.fn()} onStop={vi.fn()} />);
+  const input = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: 'Current draft' } });
+  rerender(<Composer busy={false} onSend={vi.fn()} onStop={vi.fn()}
+    undoDraft="" onUndoDraftApplied={onUndoDraftApplied} />);
+  expect(input.value).toBe('Current draft');
+  expect(onUndoDraftApplied).toHaveBeenCalledOnce();
+});
+
 it('restores draft text from storage after a simulated reload', () => {
   sessionStorage.clear();
   const drafts = new Map<string | null, ComposerDraft>();

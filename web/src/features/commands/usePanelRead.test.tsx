@@ -49,3 +49,21 @@ it('keeps the cached value and shows the error in place when the refresh fails',
   await waitFor(() => expect(result.current.error).toContain('refresh failed'));
   expect(result.current.value).toBe('cached');
 });
+
+it('drops stale loaded data when key changes while disabled or supplied with initial data', async () => {
+  const read = vi.fn((target: string) => Promise.resolve(`loaded-${target}`));
+  const { result, rerender } = renderHook(
+    ({ initial, enabled, target }: { initial?: string; enabled: boolean; target: string }) =>
+      usePanelRead<string>(initial, () => read(target), enabled, target),
+    { initialProps: { initial: undefined as string | undefined, enabled: true, target: 'a' } },
+  );
+  await waitFor(() => expect(result.current.value).toBe('loaded-a'));
+
+  // 停用期间切换 key，旧目标的 loaded 必须立即清空而不是继续泄露。
+  rerender({ initial: undefined, enabled: false, target: 'b' });
+  expect(result.current.value).toBeUndefined();
+
+  // 传入新 key 的 initial 后再清空 initial，也不应残留旧 key 数据。
+  rerender({ initial: 'initial-c', enabled: true, target: 'c' });
+  expect(result.current.value).toBe('initial-c');
+});

@@ -159,3 +159,78 @@ def test_automatic_recall_gate(text, recent, expected):
     from syvrio.backend.modules.chat.service.recall import should_auto_recall
 
     assert should_auto_recall(text, recent) is expected
+
+
+def test_rewrite_and_auto_recall_respond_to_cancel_and_accept_var_kwargs(monkeypatch):
+    import time
+    from threading import Event, Thread
+
+    from syvrio.backend.infra.config import ChatConfig
+    from syvrio.backend.infra.llm import GenerationCancelled
+    from syvrio.backend.modules.chat.service.recall import _accepts_cancel, auto_recall
+
+    monkeypatch.setattr(LLMConfig, "api_key", lambda self: "test-key")
+    entered, release = Event(), Event()
+
+    def slow(*_args, **_kwargs):
+        entered.set()
+        release.wait(5)
+        return response("姓名")
+
+    cancel = Event()
+
+    def trigger():
+        assert entered.wait(2)
+        cancel.set()
+
+    Thread(target=trigger, daemon=True).start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(GenerationCancelled):
+            RecallQueryBuilder(
+                LLMConfig(), rewrite=True, rewrite_timeout=5.0, completer=slow
+            ).build("我叫什么名字", [], cancel=cancel)
+        assert time.monotonic() - started < 1.5
+    finally:
+        release.set()
+
+    # _accepts_cancel 兼容 **kwargs 与不可内省 callable；auto_recall 在 recall 前检查取消。
+    assert _accepts_cancel(lambda query, limit, **kwargs: []) is True
+    assert _accepts_cancel(dict) is False
+
+    seen: list[dict] = []
+
+    class FakeService:
+        def current_field(self, field):
+            return None
+
+        def recall(self, query, limit, **kwargs):
+            seen.append(kwargs)
+            return []
+
+    class FakeSession:
+        def user_texts(self):
+            return ["我喜欢什么"]
+
+    live_cancel = Event()
+    auto_recall(
+        FakeService(),
+        FakeSession(),
+        "我喜欢什么",
+        ChatConfig(auto_recall=3),
+        RecallQueryBuilder(LLMConfig(), rewrite=False),
+        cancel=live_cancel,
+    )
+    assert seen == [{"cancel": live_cancel}]
+
+    cancelled = Event()
+    cancelled.set()
+    with pytest.raises(GenerationCancelled):
+        auto_recall(
+            FakeService(),
+            FakeSession(),
+            "我喜欢什么",
+            ChatConfig(auto_recall=3),
+            RecallQueryBuilder(LLMConfig(), rewrite=False),
+            cancel=cancelled,
+        )

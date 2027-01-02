@@ -68,9 +68,9 @@ export class ApiError extends Error {
 /** 上游/隧道返回非 JSON 错误页时使用的稳定错误码，与 shared/errors.ts 保持一致。 */
 const UPSTREAM_ERROR_PAGE = 'upstream_error_page';
 
-async function readError(response: Response): Promise<ApiError> {
+async function readError(response: Response, signal?: AbortSignal): Promise<ApiError> {
   try {
-    const payload = await consumeBody(response, r => r.json());
+    const payload = await consumeBody(response, r => r.json(), DEFAULT_REQUEST_TIMEOUT_MS, signal);
     const error = payload?.error ?? payload;
     const params = error?.params ?? undefined;
     return new ApiError(
@@ -79,13 +79,16 @@ async function readError(response: Response): Promise<ApiError> {
       response.status,
       params,
     );
-  } catch {
-    // 非 JSON 错误页（HTML 等）：保留 status 供重连分支使用，给出可读的网关错误。
-    return new ApiError(
-      'The gateway returned a non-JSON error response.',
-      UPSTREAM_ERROR_PAGE,
-      response.status,
-    );
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      // 非 JSON 错误页（HTML 等）：保留 status 供重连分支使用，给出可读的网关错误。
+      return new ApiError(
+        'The gateway returned a non-JSON error response.',
+        UPSTREAM_ERROR_PAGE,
+        response.status,
+      );
+    }
+    throw error;
   }
 }
 
@@ -97,31 +100,95 @@ type BoundBody = {
   external: AbortSignal | null | undefined;
   abortHandler: (() => void) | undefined;
   timeoutMs: number;
+  deadline: number;
 };
 const boundReads = new WeakMap<Response, BoundBody>();
 
+function isAbortError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
+}
+
+function abortReason(signal?: AbortSignal | null): unknown {
+  if (signal?.reason !== undefined) return signal.reason;
+  return new DOMException('The request was aborted.', 'AbortError');
+}
+
+function cancelBodyQuietly(response: Response) {
+  void Promise.resolve(response.body?.cancel?.()).catch(() => {});
+}
+
 /**
- * 正文读取阶段继续受控中止：响应头到达后定时器不清零，`response.json()/blob()` 等
- * 正文读取受同一超时约束；读完（或失败后）释放定时器与外部 abort 监听。
+ * 正文读取阶段继续受控中止：沿用 fetchChecked 记录的总超时截止时间，避免首包 + 正文翻倍；
+ * 未绑定超时的响应（如 SSE 返回错误状态）可传兜底超时；读完或失败后释放定时器与外部 abort 监听。
  */
-async function consumeBody<T>(response: Response, read: (response: Response) => Promise<T>): Promise<T> {
+async function consumeBody<T>(
+  response: Response,
+  read: (response: Response) => Promise<T>,
+  fallbackTimeoutMs = 0,
+  fallbackSignal?: AbortSignal,
+): Promise<T> {
   const bound = boundReads.get(response);
-  if (!bound) return read(response);
-  const { controller, external, abortHandler, timeoutMs } = bound;
+  const external = bound?.external ?? fallbackSignal;
+  const timeoutMs = bound ? bound.timeoutMs : fallbackTimeoutMs;
+  const remaining = bound ? bound.deadline - Date.now() : fallbackTimeoutMs;
+  const cleanupBound = () => {
+    if (!bound) return;
+    boundReads.delete(response);
+    if (bound.external && bound.abortHandler) {
+      bound.external.removeEventListener('abort', bound.abortHandler);
+    }
+  };
+
+  if (external?.aborted) {
+    bound?.controller.abort();
+    cancelBodyQuietly(response);
+    cleanupBound();
+    throw abortReason(external);
+  }
+  if (timeoutMs > 0 && remaining <= 0) {
+    bound?.controller.abort();
+    cancelBodyQuietly(response);
+    cleanupBound();
+    throw new NetworkError(`Request timed out after ${timeoutMs} ms.`);
+  }
+
   let bodyTimedOut = false;
-  const bodyTimer = setTimeout(() => {
-    bodyTimedOut = true;
-    controller.abort();
-  }, timeoutMs);
+  let bodyTimer: ReturnType<typeof setTimeout> | undefined;
+  let externalAbortListener: (() => void) | undefined;
+  const racers: Promise<T>[] = [read(response)];
+
+  if (timeoutMs > 0) {
+    racers.push(new Promise<T>((_resolve, reject) => {
+      bodyTimer = setTimeout(() => {
+        bodyTimedOut = true;
+        bound?.controller.abort();
+        cancelBodyQuietly(response);
+        reject(new NetworkError(`Request timed out after ${timeoutMs} ms.`));
+      }, remaining);
+    }));
+  }
+  if (external) {
+    racers.push(new Promise<T>((_resolve, reject) => {
+      externalAbortListener = () => {
+        bound?.controller.abort();
+        cancelBodyQuietly(response);
+        reject(abortReason(external));
+      };
+      external.addEventListener('abort', externalAbortListener, { once: true });
+    }));
+  }
+
   try {
-    return await read(response);
+    return await (racers.length === 1 ? racers[0] : Promise.race(racers));
   } catch (error) {
     if (bodyTimedOut) throw new NetworkError(`Request timed out after ${timeoutMs} ms.`);
-    throw error;
+    if (external?.aborted || isAbortError(error)) throw error;
+    if (error instanceof SyntaxError || error instanceof NetworkError) throw error;
+    throw new NetworkError(error instanceof Error ? error.message : 'Network unavailable');
   } finally {
-    clearTimeout(bodyTimer);
-    boundReads.delete(response);
-    if (external && abortHandler) external.removeEventListener('abort', abortHandler);
+    if (bodyTimer !== undefined) clearTimeout(bodyTimer);
+    if (external && externalAbortListener) external.removeEventListener('abort', externalAbortListener);
+    cleanupBound();
   }
 }
 
@@ -143,6 +210,7 @@ export async function fetchChecked(
   headers.set('X-Syvrio-View', viewId);
   const external = init?.signal;
   const controller = timeoutMs > 0 ? new AbortController() : null;
+  const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : 0;
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let abortHandler: (() => void) | undefined;
@@ -165,7 +233,7 @@ export async function fetchChecked(
     });
     if (controller) {
       if (timer !== undefined) clearTimeout(timer);
-      boundReads.set(response, { controller, external, abortHandler, timeoutMs });
+      boundReads.set(response, { controller, external, abortHandler, timeoutMs, deadline });
     }
     return response;
   } catch (error) {
@@ -707,7 +775,7 @@ async function consumeStream(
   idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
   signal?: AbortSignal,
 ) {
-  if (!response.ok) throw await readError(response);
+  if (!response.ok) throw await readError(response, signal);
   if (!response.body) throw new Error('Streaming is unavailable in this browser.');
 
   const reader = response.body.getReader();

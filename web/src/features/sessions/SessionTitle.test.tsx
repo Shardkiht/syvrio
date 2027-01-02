@@ -78,14 +78,23 @@ describe('SessionTitle editing', () => {
     await waitFor(() => expect(rename).toHaveBeenCalledWith('s-1', 'New title'));
   });
 
-  it('discards the draft on Escape without saving', () => {
+  it('discards the draft and blurs the input on Escape or unchanged Enter', () => {
     const rename = vi.fn();
     renderTitle('Earlier chat', rename);
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Conversation title' });
+    input.focus();
+    expect(document.activeElement).toBe(input);
     fireEvent.change(input, { target: { value: 'Discarded' } });
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(rename).not.toHaveBeenCalled();
     expect(input.value).toBe('Earlier chat');
+    expect(document.activeElement).not.toBe(input);
+
+    input.focus();
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(rename).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(input);
   });
 
   it('shows the localized untitled placeholder', () => {

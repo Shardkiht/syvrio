@@ -289,18 +289,31 @@
 
 .sessions-toggle, .topbar-new-chat { display: none; }
 
+.topbar-banners {
+  /* 顶栏悬浮后，由统一容器承担单次让位，避免多条横幅同时展示时出现空白裂缝。 */
+  margin-block-start: var(--topbar-height);
+  display: flex;
+  flex-direction: column;
+}
+
 .error-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-5);
-  /* 顶栏悬浮后，错误提示让出顶栏高度，避免被图标遮挡。 */
-  margin-block-start: var(--topbar-height);
   padding: var(--space-4) 18px;
   background: var(--danger-soft);
   border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
   color: var(--danger);
+  font-size: var(--text-base);
+}
+
+.connection-banner {
+  padding: var(--space-3) 18px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  color: var(--accent);
   font-size: var(--text-base);
 }
 

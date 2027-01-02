@@ -1194,3 +1194,62 @@ def test_vector_degraded_emits_once_event_and_reports_fallback_mode(service, mon
     assert service.retriever.degraded is True
     assert service.active_retrieval_mode() == "hybrid-fallback-keyword"
     assert any(name == "retrieval.vector_degraded" for name, _ in events)
+
+    # 纯 vector 降级运行时没有关键词兜底，应报告 vector-degraded。
+    service.retriever = persisted_vector(service.store, FakeEmbedder(GROUPS, fail=True))
+    service.retrieval_mode = "vector"
+    assert service.recall("住房预算") == []
+    assert service.retriever.degraded is True
+    assert service.active_retrieval_mode() == "vector-degraded"
+
+
+def test_vector_build_waiter_takes_over_when_owner_is_cancelled(tmp_path):
+    import time
+    from threading import Event, Thread
+
+    from syvrio.backend.infra.llm import GenerationCancelled
+
+    store = seeded_store(tmp_path)
+    owner_started = Event()
+    owner_cancelled = Event()
+    calls = 0
+
+    class BlockingOnceEmbedder(FakeEmbedder):
+        def embed(self, texts):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                owner_started.set()
+                assert owner_cancelled.wait(5)
+            return super().embed(texts)
+
+    retriever = persisted_vector(store, BlockingOnceEmbedder(GROUPS), batch_size=1)
+    cancel_a = Event()
+    result_a: list[object] = []
+    result_b: list[object] = []
+
+    def run_owner():
+        try:
+            result_a.append(retriever.search("房子", 3, cancel=cancel_a))
+        except GenerationCancelled as exc:
+            result_a.append(exc)
+
+    def run_waiter():
+        result_b.append(retriever.search("房子", 3))
+
+    t1 = Thread(target=run_owner, daemon=True)
+    t1.start()
+    assert owner_started.wait(5)
+    t2 = Thread(target=run_waiter, daemon=True)
+    t2.start()
+    # 等待 t2 进入同一构建的 waiter 队列后再取消 owner。
+    deadline = time.monotonic() + 2.0
+    while not retriever._builds and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.05)
+    cancel_a.set()
+    owner_cancelled.set()
+    t1.join(5)
+    t2.join(5)
+    assert result_a and isinstance(result_a[0], GenerationCancelled)
+    assert result_b and len(result_b[0]) > 0

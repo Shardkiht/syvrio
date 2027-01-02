@@ -25,6 +25,7 @@ from syvrio.backend.infra.config import (
     credential_revision,
 )
 from syvrio.backend.infra.jobs import ResidentActivity
+from syvrio.backend.infra.llm import ChatModelError
 from syvrio.backend.infra.llm.models import ModelOption, ModelType
 from syvrio.backend.infra.observability.diagnostics import record_event
 from syvrio.backend.infra.persistence.attachment_policy import ATTACHMENT_POLICY, AttachmentPolicy
@@ -36,6 +37,7 @@ from syvrio.backend.infra.persistence.errors import (
     SessionProtectedError,
 )
 from syvrio.backend.infra.persistence.llm_usage import summarize_llm_usage
+from syvrio.backend.infra.security.secrets import redact_secrets
 from syvrio.backend.infra.system.endpoint import client_paths, connect
 from syvrio.backend.infra.system.lease import BackendLease, discover
 
@@ -45,6 +47,7 @@ __all__ = [
     "AttachmentBatch",
     "AttachmentPolicy",
     "BackendLease",
+    "ChatModelError",
     "ConfigError",
     "ConfigWriteError",
     "ConversationError",
@@ -68,6 +71,7 @@ __all__ = [
     "discover",
     "format_local_timestamp",
     "record_event",
+    "redact_secrets",
     "summarize_llm_usage",
     "view_key",
 ]

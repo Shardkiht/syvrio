@@ -358,6 +358,7 @@ export function PendingReview({
   const [inboxTab, setInboxTab] = useState<InboxTab>(initialTab);
   const [localQuery, setLocalQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [inferencesEditing, setInferencesEditing] = useState(false);
   const [tabHint, setTabHint] = useState('');
   const stream = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -402,8 +403,13 @@ export function PendingReview({
     [topicOptions],
   );
 
+  const activeEditing = inboxMode ? (inboxTab === 'inferences' ? inferencesEditing : editingId !== null) : editingId !== null;
   useEffect(() => { setInboxTab(initialTab); }, [initialTab]);
   useEffect(() => { onEditingChange?.(editingId !== null); }, [editingId, onEditingChange]);
+  useEffect(() => () => { onEditingChange?.(false); }, [onEditingChange]);
+  useEffect(() => {
+    if (!activeEditing) setTabHint('');
+  }, [activeEditing]);
   useEffect(() => { setVisibleLimit(PAGE_SIZE); }, [query, filter, topic, panel.kind, inferenceScope]);
   // 打开二次确认时聚焦取消/返回按钮（编辑确认内容有改动时聚焦确认）。
   useEffect(() => { if (action) confirm.current?.focus(); }, [action]);
@@ -708,7 +714,7 @@ export function PendingReview({
             active={inboxTab}
             onChange={(next) => {
               if (next === inboxTab) return;
-              if (editingId !== null) {
+              if (activeEditing) {
                 setTabHint(t('Finish or cancel the current edit before switching tabs.'));
                 return;
               }
@@ -724,7 +730,7 @@ export function PendingReview({
         </>
       )}
       {inboxMode && inboxTab === 'inferences' ? (
-        <InferenceReview scope="inbox" keyHandler={childKeyHandler} />
+        <InferenceReview scope="inbox" keyHandler={childKeyHandler} onEditingChange={setInferencesEditing} />
       ) : inboxMode && inboxTab === 'suggestions' ? (
         <MaintenanceReview embedded onClose={onClose} />
       ) : (
@@ -739,7 +745,7 @@ export function PendingReview({
   return (
     <CommandDialog title={inboxMode ? t('Inbox') : t(panel.title)} className={`command-panel pending-review${inboxMode ? ' inbox-dialog' : onBack ? ' document-subview' : ''}`}
       overlayClass={inboxMode || onBack ? 'fixed-panel-overlay' : ''}
-      onClose={() => { if (!busy && editingId === null && action === null) onClose(); }} onKeyDown={onKeyDown}>
+      onClose={() => { if (!busy && !activeEditing && action === null) onClose(); }} onKeyDown={onKeyDown}>
       {content}
     </CommandDialog>
   );

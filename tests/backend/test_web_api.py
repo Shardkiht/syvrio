@@ -2477,11 +2477,12 @@ def test_partial_reply_and_failure_reason_survive_refresh_and_follow_turn_undo(c
     class Interrupted(FakeModel):
         def chat(self, messages, tools, on_delta=None, cancel=None, *, on_reasoning=None):
             on_delta("A partial answer")
-            raise ChatModelError("synthetic upstream timeout")
+            raise ChatModelError("synthetic upstream timeout", code="llm_timeout")
 
     backend._runtime.model = Interrupted([])
     terminal = collect(client, "synthetic history check")[-1]
     assert terminal["type"] == "failed"
+    assert terminal["code"] == "llm_timeout"
     sid = terminal["session_id"]
     history = client.get(f"/api/sessions/{sid}", headers={"X-Syvrio-View": uuid4().hex}).json()[
         "items"
@@ -2489,6 +2490,7 @@ def test_partial_reply_and_failure_reason_survive_refresh_and_follow_turn_undo(c
     assert [row["role"] for row in history] == ["user", "assistant", "error"]
     assert "A partial answer" in history[1]["content"] and history[1]["interrupted"]
     assert history[2]["content"] == "synthetic upstream timeout"
+    assert history[2]["code"] == "llm_timeout"
     loaded = backend._sessions.load(sid)
     assert all(record["type"] != "turn_failed" for record in loaded.records_after_summary())
     assert [
@@ -2710,17 +2712,19 @@ def test_long_command_keeps_health_and_dream_status_responsive(backend, monkeypa
     app = create_app(backend, autostart=False)
     command_client = TestClient(app, base_url=BASE_URL)
     controller = TestClient(app, base_url=BASE_URL)
+    sid = backend._sessions.create().id
+    assert controller.post(f"/api/sessions/{sid}/switch").status_code == 200
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(
             lambda: command_client.post(
-                "/api/commands", json={"line": "/dream run", "confirmed": True}
+                "/api/commands", json={"line": "/dream run", "session_id": sid, "confirmed": True}
             )
         )
         assert entered.wait(timeout=10)
         # 健康检查反映正在执行的命令，且不会阻塞在该命令的锁上。
         assert controller.get("/api/health").json()["busy"] is True
-        # 命令运行期间发送的消息进入队列，不再收到忙碌拒绝，且可随时放弃。
-        chat = controller.post("/api/chat?receipt=1", json={"message": "hi"})
+        # 已绑定会话在命令运行期间发送的消息进入队列，不再收到忙碌拒绝，且可随时放弃。
+        chat = controller.post("/api/chat?receipt=1", json={"message": "hi", "session_id": sid})
         assert chat.status_code == 202, chat.text
         queued_id = chat.json()["turn_id"]
         waiting = controller.get("/api/chat/queue").json()["waiting"]
@@ -2728,7 +2732,7 @@ def test_long_command_keeps_health_and_dream_status_responsive(backend, monkeypa
         assert controller.delete(f"/api/chat/queue/{queued_id}").status_code == 204
         assert controller.get("/api/chat/queue").json()["waiting"] == []
         # 手工提交占用命令互斥锁时，仍可读取进度。
-        status = controller.post("/api/commands", json={"line": "/dream status"})
+        status = controller.post("/api/commands", json={"line": "/dream status", "session_id": sid})
         assert status.status_code == 200 and status.json()["data"]["state"] == "idle"
         release.set()
         assert future.result(timeout=10).json()["data"]["state"] == "queued"

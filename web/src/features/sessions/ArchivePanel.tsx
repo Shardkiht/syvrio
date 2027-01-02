@@ -122,8 +122,12 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, fo
           <button type="button" className="archive-purge" autoFocus={!!initialSelected && focusDelete} disabled={restoring} onClick={() => onDelete(selected)}>{t('Delete permanently…')}</button>
         </footer>
       </> : <div className="archive-list">
-        {loading && !rows.length ? <p>{t('Loading…')}</p> : !rows.length && !error && <p>{t('No archived conversations.')}</p>}
-        {!rows.length && error && (
+        {loading && !rows.length ? (
+          <p role="status">{t('Loading…')}</p>
+        ) : !rows.length && !error && !reloading ? (
+          <p>{t('No archived conversations.')}</p>
+        ) : null}
+        {!rows.length && (error || reloading) && (
           <div className="archive-list-error">
             <button type="button" disabled={reloading} onClick={() => void reloadList()}>
               {reloading ? t('Loading…') : t('Retry')}

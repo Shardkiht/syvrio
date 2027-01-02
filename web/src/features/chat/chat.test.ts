@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '../../shared/i18n';
 import type { HistoryResponse, StreamEvent } from '../../types';
 import { addInfo, findLastUserMessage, initialChatState, loadHistory, reduceChat, startTurn, toggleSegment } from './chat';
+
+afterEach(() => setLanguage('en'));
 
 const event = (type: StreamEvent['type'], fields: Partial<StreamEvent> = {}): StreamEvent => ({
   seq: 1,
@@ -331,6 +334,21 @@ describe('chat reducer', () => {
     expect(provider.messages[provider.messages.length - 1]).toMatchObject({ interrupted: false });
   });
 
+  it('localizes failed stream events using code and params', () => {
+    setLanguage('zh');
+    let timedOut = startTurn(initialChatState, 'hi', 's-1');
+    timedOut = reduceChat(timedOut, event('failed', { message: 'raw timeout', code: 'llm_timeout' }));
+    expect(timedOut.error).toBe('模型未在规定时间内响应，请检查连接后重试。');
+
+    let withParams = startTurn(initialChatState, 'hi', 's-1');
+    withParams = reduceChat(withParams, event('failed', {
+      message: 'raw',
+      code: 'context_too_small',
+      params: { min: '2,500' },
+    }));
+    expect(withParams.error).toBe('上下文窗口至少为 2,500 tokens。');
+  });
+
   it('auto-expands committed memory writes from streaming content and history while keeping review_required collapsed', () => {
     const review = JSON.stringify({ status: 'review_required', related: [{ id: 'm-1', text: 'old' }] });
     const commit = JSON.stringify({
@@ -470,5 +488,68 @@ describe('history reload', () => {
       'Reply failed: Some other failure.',
     ]);
     expect(info.every((item) => item.retryable === true)).toBe(true);
+  });
+
+  it('generates unique segment keys for id-less duplicate tool calls and fallback ids for id-less error items', () => {
+    const response: HistoryResponse = {
+      session_id: 's-idless',
+      title: 'ID-less',
+      has_earlier: false,
+      summary: null,
+      current: true,
+      items: [
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: 'done',
+          at: '',
+          reasoning: null,
+          tool_calls: [{ id: '', name: 'search' }, { id: '', name: 'search' }],
+          tool_name: null,
+          tool_ok: null,
+          interrupted: false,
+        },
+        {
+          id: '',
+          role: 'error',
+          content: 'First failure',
+          at: '',
+          reasoning: null,
+          tool_calls: [],
+          tool_name: null,
+          tool_ok: null,
+          interrupted: false,
+        },
+        {
+          id: '',
+          role: 'error',
+          content: 'Second failure',
+          at: '',
+          reasoning: null,
+          tool_calls: [],
+          tool_name: null,
+          tool_ok: null,
+          interrupted: false,
+        },
+      ],
+    };
+    const state = loadHistory(initialChatState, response);
+    const assistant = state.messages[0];
+    if (assistant.role !== 'assistant') throw new Error('expected assistant message');
+    const tools = assistant.segments.filter((segment) => segment.kind === 'tool');
+    expect(tools).toHaveLength(2);
+    expect(tools[0].id).not.toBe(tools[1].id);
+    const toggled = toggleSegment(state, tools[0].id);
+    const toggledAssistant = toggled.messages[0];
+    if (toggledAssistant.role !== 'assistant') throw new Error('expected assistant message');
+    const toggledTools = toggledAssistant.segments.filter((segment) => segment.kind === 'tool');
+    expect(toggledTools[0]).toMatchObject({ expanded: true });
+    expect(toggledTools[1]).toMatchObject({ expanded: false });
+
+    const errors = state.messages.filter((item) => item.role === 'info');
+    expect(errors).toHaveLength(2);
+    expect(errors[0].id).toBeTruthy();
+    expect(errors[1].id).toBeTruthy();
+    expect(errors[0].id).not.toBe(errors[1].id);
   });
 });

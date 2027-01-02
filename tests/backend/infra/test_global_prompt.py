@@ -11,18 +11,21 @@ from syvrio.backend.infra.llm.global_prompt import CLAUSES, HEADER, compose
 from syvrio.backend.modules.chat.service import prompts as chat_prompts
 from syvrio.backend.modules.memory import prompts as memory_prompts
 
-MEMORY_PROMPTS = (
-    "SYSTEM_PROMPT",
-    "IMPORT_PROMPT",
-    "DISTILL_PROMPT",
-    "DISTILL_REVIEW_PROMPT",
-    "CONTEXT_FILL_PROMPT",
-    "MAINTENANCE_PROMPT",
-    "DREAM_PROFILE_PROMPT",
-    "DREAM_INFER_PROMPT",
-    "TITLE_PROMPT",
-)
-CHAT_PROMPTS = ("MECHANISM_PROMPT", "REWRITE_PROMPT", "SUMMARY_PROMPT")
+FRAGMENT_PROMPTS = frozenset({"CONTEXT_PROMPT", "BACKGROUND_SEARCH_PROMPT"})
+
+
+def _discovered_prompts() -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for label, module in (("memory", memory_prompts), ("chat", chat_prompts)):
+        for name, value in sorted(vars(module).items()):
+            if (
+                name.endswith("_PROMPT")
+                and not name.startswith("_")
+                and isinstance(value, str)
+                and name not in FRAGMENT_PROMPTS
+            ):
+                found.append((f"{label}.{name}", value))
+    return found
 
 
 def test_compose_appends_selected_clauses_in_fixed_order():
@@ -41,7 +44,22 @@ def test_compose_is_idempotent_and_rejects_unknown_clause():
         compose("任务说明", "unknown_clause")
 
 
-@pytest.mark.parametrize("name", [*MEMORY_PROMPTS, *CHAT_PROMPTS])
-def test_every_prompt_declares_shared_clauses(name):
-    module = memory_prompts if name in MEMORY_PROMPTS else chat_prompts
-    assert HEADER in getattr(module, name), f"{name} 未组装共享条款"
+def test_language_clause_allows_explicit_other_language_request():
+    assert "除非用户明确要求使用其他语言" in CLAUSES["language"]
+
+
+@pytest.mark.parametrize("prompt_id,content", _discovered_prompts())
+def test_every_prompt_declares_shared_clauses(prompt_id, content):
+    assert HEADER in content, f"{prompt_id} 未组装共享条款"
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        chat_prompts.SUMMARY_PROMPT,
+        memory_prompts.TITLE_PROMPT,
+        memory_prompts.CONTEXT_FILL_PROMPT,
+    ],
+)
+def test_prompts_producing_persisted_text_include_no_secrets_clause(prompt):
+    assert CLAUSES["no_secrets"] in prompt

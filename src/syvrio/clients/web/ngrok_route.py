@@ -507,6 +507,9 @@ class NgrokRouteController:
         return base
 
     def _settle_state(self) -> None:
+        if self._switch_lock.locked():
+            self.state = "switching"
+            return
         if self.pending_target_key:
             # 排队中的切换优先于冷却显示：后台循环等空闲就会切，界面据此轮询。
             self.state = "pending_idle"
@@ -604,6 +607,7 @@ class NgrokRouteController:
                 # 在途请求尚未排空，不是目标线路故障：不加罚期，空闲后继续切过去。
                 self.pending_target_key = normalized
                 self.state = "pending_idle"
+                self._wakeup.set()
                 return False
             self.penalties[normalized] = time.monotonic() + self.PENALTY_SECONDS
             self.pending_target_key = ""
@@ -689,6 +693,9 @@ class NgrokRouteController:
         return False
 
     def _restore_or_settle(self, previous_state: str) -> None:
+        if self._switch_lock.locked():
+            self.state = "switching"
+            return
         if previous_state == "pending_idle" and self.pending_target_key:
             self.state = "pending_idle"
         else:
@@ -696,7 +703,7 @@ class NgrokRouteController:
 
     async def probe_now(self, *, switch: bool = False) -> dict:
         previous_state = self.state
-        if previous_state != "switching":
+        if not self._switch_lock.locked() and previous_state != "switching":
             self.state = "probing"
         domain = (getattr(self.share, "domain", "") or "").strip()
         jobs: list[Awaitable[Any]] = [probe_candidates()]
@@ -731,6 +738,9 @@ class NgrokRouteController:
             )
             if target:
                 switched = await self._switch_to(target)
+            elif self.pending_target_key and self.pending_target_key != self._preferred_route:
+                # 测速证实当前已是最佳线路时清理陈旧自动挂起目标，避免误停留在等待空闲态。
+                self.pending_target_key = ""
         if not switched:
             self._restore_or_settle(previous_state)
         result = self.snapshot()
@@ -828,16 +838,19 @@ class NgrokRouteController:
             if healthy:
                 # 公网正常时同样测速评估：候选线路明显更快才在空闲时优化过去。
                 self.bad_runs = 0
-                if self.state in {"probing", "pending_idle"}:
+                if (
+                    self.state in {"probing", "pending_idle"}
+                    and self.pending_target_key != self._preferred_route
+                ):
                     self.pending_target_key = ""
                     self._settle_state()
-        if not healthy:
+            else:
+                self.bad_runs += 1
+        else:
             self.bad_runs += 1
-            if not full_failure and self.bad_runs < self.REQUIRED_BAD_RUNS:
-                self._settle_state()
-                return
         previous_state = self.state
-        self.state = "probing"
+        if not self._switch_lock.locked():
+            self.state = "probing"
         try:
             raw_scores = await probe_candidates()
             scores = [dict(item) for item in raw_scores if isinstance(item, dict)]
@@ -860,12 +873,19 @@ class NgrokRouteController:
         if not full_failure and await self._is_interacting():
             self.pending_target_key = target
             self.state = "pending_idle"
+            self._wakeup.set()
             return
         await self._switch_to(target)
 
     async def _warmup_scores(self, stop_event: asyncio.Event) -> None:
         """启动后先测一轮让界面有数据可用；只记录结果，不触发切换。"""
-        await self._wait_event_or_stop(stop_event, self.INITIAL_PROBE_DELAY)
+        if stop_event.is_set():
+            return
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=self.INITIAL_PROBE_DELAY)
+            return
+        except TimeoutError:
+            pass
         if stop_event.is_set():
             return
         try:

@@ -81,6 +81,10 @@ export function QueuedStrip({
   }, [confirmRemoveId, items]);
 
   useEffect(() => {
+    if (!paused || !items.length) setResumeError(null);
+  }, [paused, items.length]);
+
+  useEffect(() => {
     if (confirmRemoveId !== null) removeCancelRef.current?.focus({ preventScroll: true });
   }, [confirmRemoveId]);
 

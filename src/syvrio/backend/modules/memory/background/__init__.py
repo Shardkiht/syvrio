@@ -142,10 +142,9 @@ class BackgroundMemory:
             if failures > 0:
                 failed += 1
                 max_failures = max(max_failures, failures)
-                if job.get("error"):
-                    last_error = str(job["error"])
-                if job.get("message"):
-                    last_message = str(job["message"])
+                if job.get("error") or job.get("message"):
+                    last_error = str(job["error"]) if job.get("error") else None
+                    last_message = str(job["message"]) if job.get("message") else None
                 retry_at = float(job.get("retry_at", 0) or 0)
                 if retry_at > now and (next_retry_at is None or retry_at < next_retry_at):
                     next_retry_at = retry_at
@@ -175,11 +174,15 @@ class BackgroundMemory:
         for path in list_jobs(self.service.paths, "distillation"):
             with transaction(self.service.paths):
                 job = read_job(path)
-                if job and (job.get("retry_at", 0) > 0 or job.get("state") == "failed"):
-                    job["retry_at"] = 0
-                    if job.get("state") == "failed":
-                        job.pop("state", None)
-                        job["failures"] = 0
+                if job and (
+                    job.get("retry_at", 0) > 0
+                    or job.get("state") == "failed"
+                    or int(job.get("failures", 0) or 0) > 0
+                    or job.get("error")
+                    or job.get("message")
+                ):
+                    for field in ("state", "failures", "retry_at", "error", "message"):
+                        job.pop(field, None)
                     save_job(path, job)
                     changed = True
         if changed:

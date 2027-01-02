@@ -16,6 +16,7 @@ from syvrio.backend.modules.memory import (
     TurnJournal,
 )
 from syvrio.backend.modules.memory.background import maintenance as scanner
+from syvrio.backend.modules.memory.models import PairSuggestion
 from syvrio.backend.modules.memory.repo.jobs import list_jobs
 from syvrio.backend.modules.memory.repo.maintenance_review import ReviewConflict
 from syvrio.backend.modules.sessions.repo.store import SessionStore
@@ -449,15 +450,16 @@ def test_unknown_candidate_and_stop_during_model_leave_no_partial_publication(se
         "ask",
         lambda *args: scanner.Assessment(
             suggestions=[
-                scanner.PairSuggestion(
-                    candidate_id="outside-shortlist", kind="duplicate", reason="invalid"
-                )
+                PairSuggestion(candidate_id="outside-shortlist", kind="duplicate", reason="invalid")
             ]
         ),
     )
+    skipped_events: list[str] = []
+    monkeypatch.setattr(scanner, "record_event", lambda event, exc: skipped_events.append(event))
     task.tick(stop)
     status = task.status()
     assert status["state"] != "failed" and status["cursor"] > job["cursor"]
+    assert "maintenance.entry_skipped" in skipped_events
     skipped_cursor = status["cursor"]
     assert not task.reviews.pending()["items"]
     assert service.store.find(a.id) == a and service.store.find(b.id) == b
@@ -501,3 +503,59 @@ def test_model_response_with_both_suggestions_and_unrelated_facts(service, monke
     assert any(len(p["candidates"]) > 1 for p in calls)
     assert {frozenset(f["id"] for f in row["facts"]): row["kind"] for row in rows} == expected
     assert service.store.entries() == facts
+
+
+def test_maintenance_skips_validation_error_but_retries_transient_and_storage_errors(
+    service, monkeypatch
+):
+    from pydantic import ValidationError
+
+    from syvrio.backend.modules.memory.background.model import BackgroundOutputTruncated
+
+    service.note("Station tea is free")
+    service.note("Free station tea")
+    task = scanner.Maintenance(service)
+
+    # 1. 瞬态/模型截断/存储异常不能被单条跳过，必须落盘 failed 并保留游标等待退避重试。
+    for error in (
+        TimeoutError("upstream timeout"),
+        BackgroundOutputTruncated("truncated"),
+        OSError("disk unreadable"),
+    ):
+        job = task.request()
+        monkeypatch.setattr(
+            scanner.model, "ask", lambda *_a, _err=error: (_ for _ in ()).throw(_err)
+        )
+        assert task.tick(Event()) is False
+        status = task.status()
+        assert status["state"] == "failed"
+        assert status["cursor"] == job["cursor"]
+        assert status["next_at"] > 0
+
+    # 2. CandidateIndex / 数据库查询异常同样必须上抛到 tick() 走失败重试。
+    job = task.request()
+    task.index = None
+    monkeypatch.setattr(
+        scanner, "CandidateIndex", lambda *_a, **_k: (_ for _ in ()).throw(OSError("db locked"))
+    )
+    assert task.tick(Event()) is False
+    assert task.status()["state"] == "failed"
+    assert task.status()["cursor"] == job["cursor"]
+
+    # 3. 模型输出 Pydantic 校验失败才记录 maintenance.entry_skipped 并推进游标。
+    monkeypatch.undo()
+    events: list[str] = []
+    monkeypatch.setattr(scanner, "record_event", lambda event, _exc: events.append(event))
+
+    def bad_schema(*_args):
+        scanner.Assessment.model_validate_json('{"suggestions": "not-a-list"}')
+
+    monkeypatch.setattr(scanner.model, "ask", bad_schema)
+    job = task.request()
+    assert task.tick(Event()) is True
+    status = task.status()
+    assert status["state"] != "failed"
+    assert status["cursor"] > job["cursor"]
+    assert "maintenance.entry_skipped" in events
+    with pytest.raises(ValidationError):
+        bad_schema()

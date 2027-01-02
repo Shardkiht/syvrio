@@ -158,4 +158,54 @@ describe('splitStreamingText', () => {
     expect(head.trimEnd()).toBe(plain);
     expect(tail).toContain('[^9]');
   });
+
+  it('不把前缀链接定义与尾部引用拆散，并归一化标签大小写与空白', () => {
+    const plain = para('前面的普通段落');
+    const text = [
+      plain,
+      '',
+      '[Syvrio   Docs]: https://example.com/docs',
+      '',
+      para('中间段落'),
+      '',
+      '详见 [使用手册][syvrio docs] 说明',
+    ].join('\n');
+    const parts = splitStreamingText(text);
+    expect(parts).not.toBeNull();
+    const [head, tail] = parts as [string, string];
+    expect(head + tail).toBe(text);
+    // 定义与尾部引用一起留在尾部，前缀只保留无关联的普通段落。
+    expect(head.trimEnd()).toBe(plain);
+    expect(tail).toContain('[Syvrio   Docs]:');
+    expect(tail).toContain('[使用手册][syvrio docs]');
+  });
+
+  it('防范折叠引用与快捷引用依赖前缀定义（含顶层无前置安全段落返回 null）', () => {
+    const collapsed = [
+      '[Guide   Page]: https://example.com/guide',
+      '',
+      para('中间段落'),
+      '',
+      '参见 [guide page][]',
+    ].join('\n');
+    expect(splitStreamingText(collapsed)).toBeNull();
+
+    const plain = para('独立前缀段落');
+    const shortcut = [
+      plain,
+      '',
+      '[Guide   Page]: https://example.com/guide',
+      '',
+      para('中间段落'),
+      '',
+      '直接参考 [GUIDE page] 即可',
+    ].join('\n');
+    const parts = splitStreamingText(shortcut);
+    expect(parts).not.toBeNull();
+    const [head, tail] = parts as [string, string];
+    expect(head + tail).toBe(shortcut);
+    expect(head.trimEnd()).toBe(plain);
+    expect(tail).toContain('[Guide   Page]:');
+    expect(tail).toContain('[GUIDE page]');
+  });
 });

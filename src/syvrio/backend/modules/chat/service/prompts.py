@@ -43,7 +43,7 @@ MECHANISM_PROMPT = compose(
 )
 REWRITE_PROMPT = compose(REWRITE_PROMPT, "untrusted_input", "output_format")
 SUMMARY_PROMPT = compose(
-    SUMMARY_PROMPT, "language", "untrusted_input", "output_format", "no_fabrication"
+    SUMMARY_PROMPT, "language", "untrusted_input", "output_format", "no_fabrication", "no_secrets"
 )
 
 

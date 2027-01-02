@@ -796,8 +796,11 @@ def test_listing_produces_options_but_applying_does_not(client):
     applied = run(client, "/model no-such-provider/no-such-model").json()
     assert applied["status"] == "error"
     assert "options" not in (applied["data"] or {})
-    assert run(client, "/think impossible").json()["status"] == "error"
-    assert "options" not in (run(client, "/think impossible").json()["data"] or {})
+    bad_think = run(client, "/think impossible").json()
+    assert bad_think["status"] == "error"
+    assert bad_think["code"] == "invalid_reasoning"
+    assert "allowed" in (bad_think.get("params") or {})
+    assert "options" not in (bad_think["data"] or {})
     assert run(client, "/context abc").json()["status"] == "error"
 
 
@@ -897,6 +900,80 @@ def test_command_unexpected_failure_prefers_readable_message_and_hides_raw(
     assert body["status"] == "error" and body["code"] == "command_failed"
     assert body["message"] == "Command failed (RuntimeError)."
     assert "RAW-SECRET" not in body["message"]
+
+
+def test_command_failure_preserves_specific_codes_filters_parse_errors_and_redacts_secrets(
+    client, backend, monkeypatch
+):
+    import json
+
+    from pydantic import BaseModel
+
+    from syvrio.backend.infra.llm import ChatModelError
+    from syvrio.backend.infra.persistence.errors import ConversationError
+
+    class _Strict(BaseModel):
+        count: int
+
+    # ChatModelError / ConversationError 的细分码必须原样透传，不能被盖成 command_failed。
+    monkeypatch.setattr(
+        CommandDispatcher,
+        "_dispatch",
+        lambda *a, **k: (_ for _ in ()).throw(
+            ChatModelError("Model context limit hit.", code="llm_context_length")
+        ),
+    )
+    body = run(client, "/help").json()
+    assert body["status"] == "error" and body["code"] == "llm_context_length"
+
+    monkeypatch.setattr(
+        CommandDispatcher,
+        "_dispatch",
+        lambda *a, **k: (_ for _ in ()).throw(ConversationError("invalid_title", "Title is bad.")),
+    )
+    body = run(client, "/help").json()
+    assert body["status"] == "error" and body["code"] == "invalid_title"
+
+    # 底层解析异常与含点号的 KeyError 内部键名不得当成可读句子透出。
+    for exc in (
+        json.JSONDecodeError("expecting value", "raw secret text", 0),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+        KeyError("llm.api_key"),
+    ):
+        monkeypatch.setattr(
+            CommandDispatcher, "_dispatch", lambda *a, _e=exc, **k: (_ for _ in ()).throw(_e)
+        )
+        body = run(client, "/help").json()
+        assert body["message"] == f"Command failed ({type(exc).__name__})."
+
+    try:
+        _Strict.model_validate({"count": "not-an-int"})
+    except Exception as validation_exc:
+        monkeypatch.setattr(
+            CommandDispatcher,
+            "_dispatch",
+            lambda *a, _e=validation_exc, **k: (_ for _ in ()).throw(_e),
+        )
+        body = run(client, "/help").json()
+        assert body["message"] == "Command failed (ValidationError)."
+
+    # 可读业务错误中的凭据片段必须脱敏。
+    monkeypatch.setattr(
+        CommandDispatcher,
+        "_dispatch",
+        lambda *a, **k: (_ for _ in ()).throw(ValueError("Invalid api_key demo-secret-9999.")),
+    )
+    body = run(client, "/help").json()
+    assert "demo-secret-9999" not in body["message"]
+    assert "[敏感信息已隐藏]" in body["message"]
+
+
+def test_status_command_reports_active_retrieval_mode(backend, monkeypatch):
+    monkeypatch.setattr(backend._service, "active_retrieval_mode", lambda: "vector-degraded")
+    result = backend._commands.execute("/status")
+    assert result.status == "ok"
+    assert result.data["status"]["retrieval"] == "vector-degraded"
+    assert "Retrieval: vector-degraded" in result.message
 
 
 def test_context_command_receipt_exposes_error_code_and_params(client):

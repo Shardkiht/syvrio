@@ -1111,3 +1111,72 @@ async def test_failed_fallback_and_rollback_remains_recoverable(monkeypatch, tmp
         assert controller.snapshot()["share_active"] is True
     finally:
         await server._stop_agent()
+
+
+async def test_controller_scheduling_wakeup_warmup_first_degradation_and_stale_pending(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        calls.append(key)
+        return False, ngrok_route.DRAIN_TIMEOUT_DETAIL
+
+    activity = GatewayActivity()
+    share_config = WebShareConfig("demo.example", "123", False, "")
+    controller = NgrokRouteController(share_config, activity, fake_switch)
+
+    # 1. drain_timeout 挂起 pending_idle 后必须立即唤醒 _wakeup，确保 auto_route=False 也能重试。
+    assert controller._wakeup.is_set() is False
+    assert await controller._switch_to("jp") is False
+    assert controller.pending_target_key == "jp"
+    assert controller.state == "pending_idle"
+    assert controller._wakeup.is_set() is True
+
+    # 2. _warmup_scores 只等待 stop_event，绝不消费或清空 _wakeup。
+    async def fast_probe() -> list[dict]:
+        return [_score("ap", 100.0), _score("jp", 200.0)]
+
+    monkeypatch.setattr(ngrok_route, "probe_candidates", fast_probe)
+    monkeypatch.setattr(ngrok_route, "INITIAL_PROBE_DELAY", 0.01)
+    stop = asyncio.Event()
+    await controller._warmup_scores(stop)
+    assert controller._wakeup.is_set() is True
+
+    # 3. probe_now(switch=True) 测速证实当前已最优时，清理非 preferred_route 的陈旧挂起目标。
+    monkeypatch.setattr(ngrok_route, "probe_public_health", _fake_healthy)
+    result = await controller.probe_now(switch=True)
+    assert result["probe_outcome"]["reason"] == "already_best"
+    assert controller.pending_target_key == ""
+    assert controller.state == "idle"
+
+    # 4. 首次公网劣化（bad_runs=0）不再早退跳过测速，应与健康时一致继续评估并按门槛优选。
+    calls.clear()
+    degraded_switch_calls: list[str] = []
+
+    async def ok_switch(key: str) -> tuple[bool, str]:
+        degraded_switch_calls.append(key)
+        return True, ""
+
+    controller.switch_fn = ok_switch
+    controller._auto_route = True
+    controller.bad_runs = 0
+    activity.last_interactive_at = time.monotonic() - 200.0
+
+    async def degraded_health(domain: str, count: int = 3) -> dict:
+        return {"ok": False, "probes": 3, "failures": 1, "p50_s": 2.5, "p90_s": 3.0}
+
+    async def faster_jp() -> list[dict]:
+        return [_score("ap", 220.0), _score("jp", 110.0)]
+
+    monkeypatch.setattr(ngrok_route, "probe_public_health", degraded_health)
+    monkeypatch.setattr(ngrok_route, "probe_candidates", faster_jp)
+    await controller._periodic_check()
+    assert degraded_switch_calls == ["jp"]
+    assert controller.current_key == "jp"
+
+    # 5. 热切锁持有期间 _restore_or_settle/_settle_state 必须保留 switching 状态。
+    async with controller._switch_lock:
+        controller.state = "probing"
+        controller._restore_or_settle("idle")
+        assert controller.state == "switching"
+        controller._settle_state()
+        assert controller.state == "switching"

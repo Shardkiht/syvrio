@@ -61,6 +61,12 @@ def classify_llm_error(exc: BaseException) -> tuple[str, str]:
     不在异常文本里匹配裸数字：token 数、端口、请求 ID 里常出现 400/401/404/429，
     会把普通失败误判成限流、鉴权或参数错误。
     """
+    if isinstance(exc, ChatModelError):
+        explicit = (exc.code or "").strip()
+        if explicit and explicit != "llm_failed" and explicit in LLM_ERROR_MESSAGES:
+            return explicit, llm_error_message(explicit)
+    if isinstance(exc, OSError) and not isinstance(exc, (TimeoutError, ConnectionError)):
+        return "llm_failed", llm_error_message("llm_failed")
     name = type(exc).__name__.lower()
     text = str(exc).lower()
     status = http_status_code(exc)
@@ -346,7 +352,7 @@ class _StreamAccumulator:
 
     def finish(self) -> AssistantTurn:
         if self.tool_acc and self.finish_reason in {"length", "content_filter"}:
-            raise ChatModelError("Model stopped before its tool calls completed.")
+            raise ChatModelError(llm_error_message("llm_output_limit"), code="llm_output_limit")
         tool_calls: list[ToolCall] = []
         for _, acc in sorted(self.tool_acc.items()):
             raw = acc["arguments"]

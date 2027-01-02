@@ -126,9 +126,9 @@ IMPORT_PROMPT = compose(IMPORT_PROMPT, *_FULL)
 DISTILL_PROMPT = compose(DISTILL_PROMPT, *_FULL)
 DISTILL_REVIEW_PROMPT = compose(DISTILL_REVIEW_PROMPT, "untrusted_input", "output_format")
 CONTEXT_FILL_PROMPT = compose(
-    CONTEXT_FILL_PROMPT, "untrusted_input", "output_format", "no_fabrication"
+    CONTEXT_FILL_PROMPT, "untrusted_input", "output_format", "no_fabrication", "no_secrets"
 )
 MAINTENANCE_PROMPT = compose(MAINTENANCE_PROMPT, *_FULL)
 DREAM_PROFILE_PROMPT = compose(DREAM_PROFILE_PROMPT, *_FULL)
 DREAM_INFER_PROMPT = compose(DREAM_INFER_PROMPT, *_FULL)
-TITLE_PROMPT = compose(TITLE_PROMPT, "language", "untrusted_input", "output_format")
+TITLE_PROMPT = compose(TITLE_PROMPT, "language", "untrusted_input", "output_format", "no_secrets")
