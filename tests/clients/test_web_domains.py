@@ -153,3 +153,12 @@ def test_unwritable_hosts_degrades_to_a_manual_instruction(tmp_path, monkeypatch
     assert result.changed is False
     assert "Add manually" in result.message
     assert "127.0.0.1\tsyvrio.local" in result.message
+
+
+def test_remove_keeps_other_hostnames_comment_and_line_ending(tmp_path):
+    hosts = tmp_path / "hosts"
+    hosts.write_bytes(b"127.0.0.1 localhost syvrio.local # local names\r\n10.0.0.2 other.local\n")
+    result = remove_hosts_mapping("syvrio.local", path=hosts)
+    assert result.changed is True
+    assert hosts.read_bytes() == (b"127.0.0.1 localhost # local names\r\n10.0.0.2 other.local\n")
+    assert remove_hosts_mapping("syvrio.local", path=hosts).changed is False

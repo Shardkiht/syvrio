@@ -178,7 +178,13 @@ class BackupService:
             # 尚未登记首个窗口：锚定到即将到来的 backup.time，本次不立即执行。
             first_due = _next_clock_after(local, cfg.time)
             state["first_due_at"] = serialize_timestamp(first_due)
-            self._write_state(state)
+            if self._write_state(state):
+                self._fallback_state = {}
+            else:
+                self._fallback_state = {
+                    **self._fallback_state,
+                    "first_due_at": state["first_due_at"],
+                }
             return False
         return local >= target
 
@@ -215,7 +221,7 @@ class BackupService:
                 if self._write_state(state):
                     self._fallback_state = {}
                 else:
-                    self._fallback_state = dict(failure_fields)
+                    self._fallback_state = {**self._fallback_state, **failure_fields}
                 return BackupResult(
                     status="failed",
                     trigger=trigger,
@@ -237,8 +243,10 @@ class BackupService:
             )
             state.pop("retry_after", None)
             state.pop("first_due_at", None)
-            self._fallback_state = {}
-            self._write_state(state)
+            if self._write_state(state):
+                self._fallback_state = {}
+            else:
+                self._fallback_state = dict(state)
             return BackupResult(
                 status="ok",
                 trigger=trigger,

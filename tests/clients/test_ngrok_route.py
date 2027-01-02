@@ -972,6 +972,46 @@ async def test_controller_retries_pending_route_when_idle_without_auto_route(mon
         await asyncio.gather(loop_task, return_exceptions=True)
 
 
+async def test_controller_pending_switch_waits_for_busy_state_without_spinning(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_switch(key: str) -> tuple[bool, str]:
+        calls.append(key)
+        return False, ngrok_route.DRAIN_TIMEOUT_DETAIL
+
+    share_config = WebShareConfig("demo.example", "123", False, "ap")
+    activity = GatewayActivity()
+    busy = True
+    controller = NgrokRouteController(share_config, activity, fake_switch, is_busy_fn=lambda: busy)
+    controller.current_key = "ap"
+    controller.current_url = NGROK_ROUTE_URLS["ap"]
+    activity.last_interactive_at = time.monotonic() - 200.0
+    assert await controller._switch_to("jp") is False
+    assert controller._wakeup.is_set() is False
+    monkeypatch.setattr(ngrok_route, "PENDING_POLL_INTERVAL", 0.01)
+    stop = asyncio.Event()
+    loop_task = asyncio.create_task(controller.run_loop(stop))
+    try:
+        await asyncio.sleep(0.05)
+        # is_busy_fn 仍为 True 时即使活动计数空闲也不切换。
+        assert calls == ["jp"]
+        busy = False
+        activity.enter("POST", "api/chat")
+        await asyncio.sleep(0.05)
+        assert calls == ["jp"]
+        activity.leave()
+        activity.last_interactive_at = time.monotonic() - 200.0
+        for _ in range(100):
+            if len(calls) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        assert calls == ["jp", "jp"]
+    finally:
+        stop.set()
+        controller._wakeup.set()
+        await asyncio.gather(loop_task, return_exceptions=True)
+
+
 async def test_cancelled_pooled_switch_terminates_unactivated_agent(monkeypatch, tmp_path):
     share_config = WebShareConfig("demo.example", "123", True, "ap")
     activity = GatewayActivity()
@@ -1124,14 +1164,16 @@ async def test_controller_scheduling_wakeup_warmup_first_degradation_and_stale_p
     share_config = WebShareConfig("demo.example", "123", False, "")
     controller = NgrokRouteController(share_config, activity, fake_switch)
 
-    # 1. drain_timeout 挂起 pending_idle 后必须立即唤醒 _wakeup，确保 auto_route=False 也能重试。
+    # 1. drain_timeout 挂起 pending_idle 后不唤醒 _wakeup，避免 _run_checks 立即自旋。
     assert controller._wakeup.is_set() is False
     assert await controller._switch_to("jp") is False
     assert controller.pending_target_key == "jp"
     assert controller.state == "pending_idle"
-    assert controller._wakeup.is_set() is True
+    assert controller._wakeup.is_set() is False
 
     # 2. _warmup_scores 只等待 stop_event，绝不消费或清空 _wakeup。
+    controller._wakeup.set()
+
     async def fast_probe() -> list[dict]:
         return [_score("ap", 100.0), _score("jp", 200.0)]
 

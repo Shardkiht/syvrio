@@ -75,6 +75,7 @@ def register_admin_commands(
     @app.command("verify-attachments")
     def verify_attachments(
         vault: Annotated[Path, typer.Option("--vault")],
+        config: Path | None = config_option,
     ) -> None:
         """按会话清单核验附件的文件大小和 SHA-256。"""
         try:
@@ -83,6 +84,7 @@ def register_admin_commands(
                 remote_verify=lambda endpoint: ResidentClient.from_endpoint(endpoint).call(
                     "verify_attachments"
                 ),
+                config_path=config,
             )
         except maintenance.MaintenanceError as exc:
             fail(str(exc), exc=exc)

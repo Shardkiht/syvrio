@@ -27,6 +27,15 @@ from ....infra.persistence.database import (
 )
 
 SNAPSHOT_NAME_RE = re.compile(r"^syvrio-\d{8}-\d{6}(?:-\d+)?\.zip$")
+SNAPSHOT_KEY_RE = re.compile(r"^syvrio-(\d{8}-\d{6})(?:-(\d+))?\.zip$")
+
+
+def _snapshot_sort_key(path: Path) -> tuple[str, int]:
+    """同秒多份快照按 (时间戳, 序号) 排序，序号按数值而非字符串比较。"""
+    match = SNAPSHOT_KEY_RE.match(path.name)
+    if match is None:
+        return ("", -1)
+    return (match.group(1), int(match.group(2) or 0))
 
 
 def _vault_backup_subdir(paths: SyvrioPaths) -> str | None:
@@ -58,7 +67,7 @@ def list_snapshots(paths: SyvrioPaths) -> list[Path]:
         for item in directory.iterdir()
         if item.is_file() and not item.is_symlink() and SNAPSHOT_NAME_RE.match(item.name)
     ]
-    files.sort(key=lambda item: item.name, reverse=True)
+    files.sort(key=_snapshot_sort_key, reverse=True)
     return files
 
 
@@ -115,11 +124,17 @@ def _hot_copy_database(source: Path, target: Path) -> None:
 
 def _unique_target(directory: Path, local_now: datetime) -> Path:
     stem = f"syvrio-{local_now.strftime('%Y%m%d-%H%M%S')}"
-    candidate = directory / f"{stem}.zip"
-    counter = 1
+    timestamp = stem[len("syvrio-") :]
+    highest = -1
+    for item in directory.iterdir():
+        match = SNAPSHOT_KEY_RE.match(item.name)
+        if match is not None and match.group(1) == timestamp:
+            highest = max(highest, int(match.group(2) or 0))
+    counter = highest + 1
+    candidate = directory / (f"{stem}.zip" if counter == 0 else f"{stem}-{counter}.zip")
     while candidate.exists():
-        candidate = directory / f"{stem}-{counter}.zip"
         counter += 1
+        candidate = directory / f"{stem}-{counter}.zip"
     return candidate
 
 

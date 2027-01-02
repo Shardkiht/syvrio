@@ -131,3 +131,20 @@ async def test_mcp_search_reports_quota_even_when_fallback_succeeds(resident_bac
         failed = (await client.call_tool("search", strict)).data
         assert failed["quota_exhausted"] == ["exa"] and failed["results"] == []
         assert failed["failed"][0]["kind"] == "quota"
+
+
+async def test_mcp_review_token_for_another_view_is_not_consumed(resident_backend):
+    from syvrio.backend.entries.local.client import ResidentClient
+
+    _, resident = resident_backend
+    other = ResidentClient.from_endpoint((resident.base, resident.token))
+    args = {"draft": {"text": "跨视图核验不消费令牌", "topic": "tests"}}
+    first = resident.call("mcp_write", action="memorize", arguments=args)
+    assert first["status"] == "review_required"
+    token = first["review_token"]
+    # 其他视图误用令牌只开启自己的审阅流程，不能销毁原视图的令牌。
+    cross = other.call("mcp_write", action="memorize", arguments=args, review_token=token)
+    assert cross["status"] == "review_required"
+    saved = resident.call("mcp_write", action="memorize", arguments=args, review_token=token)
+    assert saved.get("status") != "review_required"
+    assert saved["text"] == "跨视图核验不消费令牌"

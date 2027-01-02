@@ -888,3 +888,148 @@ def test_shared_fifo_replay_disconnect_and_textual_pilot(tmp_path, monkeypatch):
         thread.join(timeout=15)
         sock.close()
         assert not thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"error": "plain string"},
+        {"error": {"code": 500, "message": "bad"}},
+        {"error": {"code": "http_error"}},
+        {"detail": "missing"},
+        ["bad"],
+    ],
+)
+def test_resident_error_check_falls_back_to_http_status_for_malformed_body(payload):
+    request = httpx.Request("GET", "http://127.0.0.1:1/api/health")
+    response = httpx.Response(401, json=payload, request=request)
+    with pytest.raises(httpx.HTTPStatusError):
+        ResidentClient._check(response)
+
+
+def test_resident_error_check_falls_back_to_http_status_for_non_json_body():
+    request = httpx.Request("GET", "http://127.0.0.1:1/api/health")
+    response = httpx.Response(403, text="forbidden", request=request)
+    with pytest.raises(httpx.HTTPStatusError):
+        ResidentClient._check(response)
+
+
+def test_resident_client_rediscovers_and_retries_once_on_auth_error(tmp_path, monkeypatch):
+    from syvrio.backend.entries.local import client as local_client_module
+
+    calls = []
+
+    def handler(request):
+        calls.append((str(request.url), request.headers.get("x-syvrio-token")))
+        if request.headers.get("x-syvrio-token") == "old-token":
+            return httpx.Response(
+                401, json={"error": {"code": "http_error", "message": "bad token"}}
+            )
+        return httpx.Response(200, json={"ok": True})
+
+    real_client = local_client_module.httpx.Client
+
+    def fake_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(local_client_module.httpx, "Client", fake_client)
+    client = ResidentClient.from_endpoint(("http://old.invalid", "old-token"))
+    client.paths = tmp_path
+
+    def rediscover():
+        client._endpoint = ("http://new.invalid", "new-token")
+        return True
+
+    monkeypatch.setattr(client, "rediscover", rediscover)
+    assert client.request("GET", "/api/health") == {"ok": True}
+    assert calls == [
+        ("http://old.invalid/api/health", "old-token"),
+        ("http://new.invalid/api/health", "new-token"),
+    ]
+
+
+def test_resident_client_does_not_retry_auth_error_when_endpoint_is_unchanged(
+    tmp_path, monkeypatch
+):
+    from syvrio.backend.entries.local import client as local_client_module
+    from syvrio.backend.entries.local.client import ResidentRequestError
+
+    calls = []
+
+    def handler(request):
+        calls.append(request.headers.get("x-syvrio-token"))
+        return httpx.Response(401, json={"error": {"code": "http_error", "message": "bad token"}})
+
+    real_client = local_client_module.httpx.Client
+
+    def fake_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(local_client_module.httpx, "Client", fake_client)
+    client = ResidentClient.from_endpoint(("http://same.invalid", "old-token"))
+    client.paths = tmp_path
+    monkeypatch.setattr(client, "rediscover", lambda: True)
+    with pytest.raises(ResidentRequestError):
+        client.request("GET", "/api/health")
+    assert calls == ["old-token"]
+
+
+def test_resident_client_rediscovers_and_retries_once_on_transport_error(tmp_path, monkeypatch):
+    from syvrio.backend.entries.local import client as local_client_module
+
+    calls = []
+
+    def handler(request):
+        calls.append(request.headers.get("x-syvrio-token"))
+        if request.headers.get("x-syvrio-token") == "old-token":
+            raise httpx.ConnectError("backend restarted", request=request)
+        return httpx.Response(200, json={"ok": True})
+
+    real_client = local_client_module.httpx.Client
+
+    def fake_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(local_client_module.httpx, "Client", fake_client)
+    client = ResidentClient.from_endpoint(("http://old.invalid", "old-token"))
+    client.paths = tmp_path
+
+    def rediscover():
+        client._endpoint = ("http://new.invalid", "new-token")
+        return True
+
+    monkeypatch.setattr(client, "rediscover", rediscover)
+    assert client.request_text("GET", "/api/health") == '{"ok":true}'
+    assert calls == ["old-token", "new-token"]
+
+
+def test_resident_client_transport_retry_is_bounded_to_one_attempt(tmp_path, monkeypatch):
+    from syvrio.backend.entries.local import client as local_client_module
+
+    calls = []
+
+    def handler(request):
+        calls.append(request.headers.get("x-syvrio-token"))
+        raise httpx.ConnectError("backend down", request=request)
+
+    real_client = local_client_module.httpx.Client
+
+    def fake_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(local_client_module.httpx, "Client", fake_client)
+    client = ResidentClient.from_endpoint(("http://old.invalid", "old-token"))
+    client.paths = tmp_path
+
+    def rediscover():
+        client._endpoint = (client.base, "new-token")
+        return True
+
+    monkeypatch.setattr(client, "rediscover", rediscover)
+    with pytest.raises(httpx.TransportError):
+        client.request("GET", "/api/health")
+    assert calls == ["old-token", "new-token"]

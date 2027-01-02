@@ -122,6 +122,19 @@ def test_classify_preserves_specific_chat_model_codes_and_avoids_local_oserror_m
     )
 
 
+def test_classify_llm_error_keeps_dns_and_tls_oserror_out_of_generic_short_circuit():
+    import socket
+    import ssl
+
+    assert classify_llm_error(socket.gaierror(-2, "Name or service not known"))[0] == (
+        "llm_connection"
+    )
+    assert classify_llm_error(ssl.SSLError("The handshake operation timed out"))[0] == "llm_timeout"
+    assert classify_llm_error(ssl.SSLError("EOF occurred in violation of protocol"))[0] == (
+        "llm_connection"
+    )
+
+
 @pytest.mark.parametrize("reason", ["length", "content_filter"])
 def test_stream_tool_truncation_raises_llm_output_limit(reason):
     from syvrio.backend.infra.llm.stream import _StreamAccumulator

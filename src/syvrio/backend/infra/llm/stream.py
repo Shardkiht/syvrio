@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import socket
+import ssl
 import time
 from urllib.parse import urlsplit
 
@@ -65,7 +67,9 @@ def classify_llm_error(exc: BaseException) -> tuple[str, str]:
         explicit = (exc.code or "").strip()
         if explicit and explicit != "llm_failed" and explicit in LLM_ERROR_MESSAGES:
             return explicit, llm_error_message(explicit)
-    if isinstance(exc, OSError) and not isinstance(exc, (TimeoutError, ConnectionError)):
+    if isinstance(exc, OSError) and not isinstance(
+        exc, (TimeoutError, ConnectionError, socket.gaierror, ssl.SSLError)
+    ):
         return "llm_failed", llm_error_message("llm_failed")
     name = type(exc).__name__.lower()
     text = str(exc).lower()
@@ -96,7 +100,13 @@ def classify_llm_error(exc: BaseException) -> tuple[str, str]:
         or status in {401, 403}
     ):
         code = "llm_auth"
-    elif "connection" in name or "connection" in text or "network" in text or "unreachable" in text:
+    elif (
+        "connection" in name
+        or "connection" in text
+        or "network" in text
+        or "unreachable" in text
+        or isinstance(exc, (socket.gaierror, ssl.SSLError))
+    ):
         code = "llm_connection"
     elif (
         "badrequest" in name

@@ -49,8 +49,12 @@ class MCPWrites:
             return record.as_recall().model_dump(exclude_none=True)
 
         with self._lock:
-            challenge = self._challenges.pop(review_token, None) if review_token else None
-        context = challenge[1] if challenge and challenge[0] == view else RecallContext(service)
+            challenge = self._challenges.get(review_token) if review_token else None
+            if challenge is not None and challenge[0] == view:
+                self._challenges.pop(review_token, None)
+            else:
+                challenge = None
+        context = challenge[1] if challenge is not None else RecallContext(service)
         context.begin_model_request()
         result = context.run(
             action,

@@ -604,10 +604,9 @@ class NgrokRouteController:
                 return True
             self.last_error = error or "ngrok 线路热切失败。"
             if reason == DRAIN_TIMEOUT_REASON or error == DRAIN_TIMEOUT_DETAIL:
-                # 在途请求尚未排空，不是目标线路故障：不加罚期，空闲后继续切过去。
+                # 在途请求尚未排空，不是目标线路故障：不加罚期，空闲后按轮询间隔继续切过去。
                 self.pending_target_key = normalized
                 self.state = "pending_idle"
-                self._wakeup.set()
                 return False
             self.penalties[normalized] = time.monotonic() + self.PENALTY_SECONDS
             self.pending_target_key = ""
@@ -912,11 +911,7 @@ class NgrokRouteController:
                 await self._wait_event_or_stop(stop_event, self.PENDING_POLL_INTERVAL)
                 if stop_event.is_set():
                     break
-                if (
-                    self.pending_target_key
-                    and self.activity.active_streams == 0
-                    and self.activity.idle_seconds() >= self.IDLE_WINDOW_SECONDS
-                ):
+                if self.pending_target_key and not await self._is_interacting():
                     await self._switch_to(self.pending_target_key)
                 continue
             if not self._auto_route:

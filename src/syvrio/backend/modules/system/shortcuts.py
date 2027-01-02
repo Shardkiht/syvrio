@@ -105,10 +105,21 @@ def load_shortcuts(paths: SyvrioPaths) -> dict[str, str]:
     stored = read_setting(paths, SHORTCUTS_KEY)
     if not isinstance(stored, dict):
         return {}
+    raw = {
+        action: stored[action]
+        for action in SHORTCUT_ACTIONS
+        if action in stored and isinstance(stored[action], str)
+    }
+    if not raw:
+        return {}
+    try:
+        return _effective_overrides(raw)
+    except ShortcutSettingsError:
+        pass
     result: dict[str, str] = {}
     for action in SHORTCUT_ACTIONS:
-        value = stored.get(action)
-        if not isinstance(value, str):
+        value = raw.get(action)
+        if value is None:
             continue
         try:
             candidate = _effective_overrides({**result, action: value})
