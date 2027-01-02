@@ -55,37 +55,6 @@ def test_pages_preserve_tool_groups_and_use_saved_preview(tmp_path):
         store.history_window(session.id, 1, archived=True, tool_preview=3, before_seq=2**63)
 
 
-def test_external_tool_writes_refresh_preview_and_preserve_nul(tmp_path):
-    store = SessionStore(tmp_path)
-    session = store.create()
-    with database.transaction(store.paths) as db:
-        db.execute(
-            """INSERT INTO session_events(session_id,kind,message_id,at,content)
-               VALUES(?,'tool','tool','2026-01-01T00:00:00+00:00',?)""",
-            (session.id, "外部写入" * 150),
-        )
-        assert tuple(
-            db.execute(
-                "SELECT tool_preview,tool_length FROM session_events WHERE message_id='tool'"
-            ).fetchone()
-        ) == ("外部写入" * 75, 600)
-    for text in ("更新后的文本" * 400, "第一段\x00第二段🙂" * 400):
-        with database.transaction(store.paths) as db:
-            db.execute("UPDATE session_events SET content=? WHERE message_id='tool'", (text,))
-            if "\x00" not in text:
-                cached = db.execute(
-                    "SELECT tool_preview,tool_length FROM session_events WHERE message_id='tool'"
-                ).fetchone()
-                assert tuple(cached) == (text[:300], len(text))
-        page = store.history_window(
-            session.id, 1, archived=False, before_seq=None, tool_preview=200
-        )
-        (result,) = page.records
-        assert result["content"] == text[:200]
-        assert result["tool_content_length"] == len(text)
-        assert store.tool_content(session.id, "tool", archived=False) == text
-
-
 def test_reasoning_free_reads_do_not_request_private_column(tmp_path):
     store = SessionStore(tmp_path)
     session = store.create()

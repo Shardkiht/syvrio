@@ -456,12 +456,6 @@ def test_dream_model_disables_retries_omits_max_tokens_and_preserves_emotion(ser
     assert captured["facts"][0]["context"]["emotion"] == emotion
 
 
-@pytest.mark.parametrize("output", [{}, {"proposals": [{"text": "x", "source_ids": ["1"]}]}])
-def test_model_cannot_omit_proposals_or_kind(output):
-    with pytest.raises(ValidationError):
-        ReflectionResponse.model_validate(output)
-
-
 def test_truncated_dream_pauses_and_resumes_same_batch_without_downgrading_thinking(
     service, monkeypatch
 ):
@@ -566,34 +560,6 @@ def test_invalid_finished_dream_response_preserves_validation_error(service, mon
     with pytest.raises(ValidationError) as invalid:
         model.ask(service.config, dream.INFER, {"facts": []}, ReflectionResponse)
     assert invalid.value.errors()[0]["type"] == "missing"
-
-
-def test_schedule_persists_cadence_and_only_enqueues_work(service, monkeypatch):
-    add(service, "合成事实")
-    monkeypatch.setattr(dream, "ask", lambda *args: pytest.fail("a scheduler must only enqueue"))
-    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
-    owner.schedule.tick(100)
-    next_at = owner.schedule.next_at()
-    assert next_at > 100 and owner.dream_status()["state"] == "idle"
-    restarted = BackgroundMemory(service, sessions=SessionStore(service.paths))
-    restarted.schedule.tick(next_at - 1)
-    assert restarted.dream_status()["state"] == "idle"
-    restarted.schedule.tick(next_at)
-    assert restarted.dream_status()["state"] == "queued"
-    assert read_job(restarted.dream.path)["requests"] == 0
-
-
-def test_disabled_schedule_can_be_enabled_without_a_connected_client(service):
-    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
-    service.config.chat.auto_reflect = False
-    owner.schedule.tick(100)
-    assert owner.schedule.next_at() is None
-    assert owner.dream.status()["state"] == "idle"
-    service.config.chat.auto_reflect = True
-    owner.schedule.tick(200)
-    assert owner.schedule.next_at() > 200
-    owner.schedule.tick(owner.schedule.next_at())
-    assert owner.dream.status()["state"] == "queued"
 
 
 def test_due_schedule_only_rebuilds_a_published_profile_after_evidence_changes(

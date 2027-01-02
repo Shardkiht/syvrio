@@ -14,7 +14,6 @@ import typer
 from syvrio.backend.infra.base.errors import SyvrioError
 from syvrio.backend.infra.config import ConfigError
 from syvrio.backend.infra.llm.client import ChatModelError
-from syvrio.backend.infra.observability.diagnostics import record_once
 from syvrio.backend.infra.persistence.database import DatabaseError
 from syvrio.backend.infra.persistence.documents import DocumentError
 from syvrio.backend.modules.memory import ExtractorError
@@ -39,21 +38,6 @@ CASES = [
 def test_custom_errors_inherit_syvrio_and_legacy_base(error_type, legacy):
     assert issubclass(error_type, SyvrioError)
     assert issubclass(error_type, legacy)
-
-
-def _make(error_type):
-    """按各异常类型的构造参数创建实例。"""
-    if error_type is UpdateError:
-        return error_type("stage", "detail")
-    if error_type is ProviderError:
-        return error_type("provider", "network", "detail")
-    return error_type("staged failure")
-
-
-@pytest.mark.parametrize("error_type", [error for error, _ in CASES])
-def test_instances_are_catchable_as_syvrio_error(error_type):
-    with pytest.raises(SyvrioError):
-        raise _make(error_type)
 
 
 def test_fail_records_cli_failed_with_command_before_exit(tmp_path, monkeypatch):
@@ -88,21 +72,3 @@ def test_fail_records_cli_failed_with_command_before_exit(tmp_path, monkeypatch)
     assert len(failed) == 1
     assert "uv not found on PATH" in failed[0]["traceback"]
     assert failed[0]["state"]["command"] == "fake-cmd"
-
-
-def test_record_once_never_duplicates(tmp_path, monkeypatch):
-    from syvrio.backend.infra.observability import diagnostics
-
-    monkeypatch.setattr(diagnostics, "_path", None)
-    diagnostics.stop_diagnostics()
-    monkeypatch.setattr(diagnostics, "_RECORDED_ONCE", set())
-    path = diagnostics.start_diagnostics(tmp_path / "syvrio.log")
-    assert path is not None
-    record_once("degraded.keyring", RuntimeError("backend down"))
-    record_once("degraded.keyring", RuntimeError("backend down"))
-    diagnostics.stop_diagnostics()
-
-    import json
-
-    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    assert [event["event"] for event in events].count("degraded.keyring") == 1

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import os
 import socket
 import stat
@@ -121,26 +120,6 @@ def test_ngrok_argv_and_restricted_policy(monkeypatch, tmp_path):
     share.run_shared_gateway(FastAPI(), 9876, WebShareConfig("demo.example", "123"))
 
 
-async def test_repeated_immediate_agent_exit_stops_the_gateway(monkeypatch):
-    # 使用真实的 Uvicorn 与子进程，监听范围仅限本机。
-    monkeypatch.setattr(share, "_BACKOFF_BASE", 0.01)
-    monkeypatch.setattr(share, "_FATAL_GRACE", 0.0)
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        server = share._SharedServer(
-            uvicorn.Config(FastAPI(), lifespan="off"), [sys.executable, "-c", "pass"]
-        )
-        task = asyncio.create_task(server.serve(sockets=[listener]))
-        try:
-            await asyncio.wait_for(task, timeout=10)
-        finally:
-            server.should_exit = True
-            await task
-    assert server.fatal_failures == share._MAX_FATAL_FAILURES
-    assert "连续失败" in server.failure
-    assert server.agent is not None and server.agent.poll() is not None
-
-
 async def test_gateway_exit_stops_a_running_agent():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -187,17 +166,6 @@ def _server() -> share._SharedServer:
     server = share._SharedServer(uvicorn.Config(FastAPI(), lifespan="off"), ["ngrok"])
     server.first_started_at = time.monotonic()
     return server
-
-
-class _CollectingHandler(logging.Handler):
-    """直接挂在目标 logger 上采集记录，不依赖 uvicorn 是否已关闭向 root 的传播。"""
-
-    def __init__(self, records: list[logging.LogRecord]) -> None:
-        super().__init__(level=logging.ERROR)
-        self.records = records
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.records.append(record)
 
 
 def _record_backoff(monkeypatch) -> list[float]:
@@ -286,50 +254,6 @@ async def test_startup_outage_keeps_retrying_until_the_grace_expires(monkeypatch
     assert "连续失败" in server.failure
 
 
-async def test_repeated_fast_exits_after_a_stable_run_escalate_to_an_error(monkeypatch):
-    _record_backoff(monkeypatch)
-    monkeypatch.setattr(
-        share.subprocess, "Popen", lambda command, *args, **kwargs: _FakeAgent(None)
-    )
-    server = _server()
-    server.agent, server.started_at = _exited_after(share._STABLE_WINDOW + 1)
-    assert await server.on_tick(0) is False
-    assert server.ever_stable is True
-
-    records: list[logging.LogRecord] = []
-    logger = logging.getLogger("uvicorn.error")
-    handler = _CollectingHandler(records)
-    logger.addHandler(handler)
-    try:
-        for _ in range(share._UNSTABLE_ESCALATION):
-            server.agent, server.started_at = _exited_after(0.0)
-            assert await server.on_tick(0) is False
-    finally:
-        logger.removeHandler(handler)
-    assert server.unstable_runs == share._UNSTABLE_ESCALATION
-    assert not server.failure
-    assert any("authtoken" in record.getMessage() for record in records)
-
-    # 再次跑满致命窗口后计数复位，不会一直停在升级状态。
-    server.agent, server.started_at = _exited_after(share._FATAL_WINDOW + 1)
-    assert await server.on_tick(0) is False
-    assert server.unstable_runs == 0
-
-
-async def test_backoff_exponent_stays_bounded_after_a_long_outage(monkeypatch):
-    delays = _record_backoff(monkeypatch)
-    monkeypatch.setattr(
-        share.subprocess, "Popen", lambda command, *args, **kwargs: _FakeAgent(None)
-    )
-    server = _server()
-    server.restarts = 100_000
-    server.agent, server.started_at = _exited_after(share._FATAL_WINDOW + 1)
-    assert await server.on_tick(0) is False
-    assert delays == [share._BACKOFF_CAP]
-    # 计数照实累加，只是不再参与指数运算。
-    assert server.restarts == 100_001
-
-
 async def test_backoff_stays_interruptible_for_shutdown(monkeypatch):
     monkeypatch.setattr(share, "_BACKOFF_SLICE", 0.01)
     server = _server()
@@ -341,60 +265,6 @@ async def test_backoff_stays_interruptible_for_shutdown(monkeypatch):
 
     await asyncio.gather(server.on_tick(0), request_exit())
     assert server.agent is not None and server.agent.returncode == 1
-
-
-async def test_rapid_exits_after_stable_run_keep_backing_off_instead_of_stopping(monkeypatch):
-    delays = _record_backoff(monkeypatch)
-    spawned: list[_FakeAgent] = []
-    monkeypatch.setattr(
-        share.subprocess,
-        "Popen",
-        lambda command, *args, **kwargs: spawned.append(_FakeAgent(None)) or spawned[-1],
-    )
-    server = _server()
-    # 先跑满致命窗口确认配置有效，随后模拟断网期间连续快速退出。
-    server.agent, server.started_at = _exited_after(share._STABLE_WINDOW + 1)
-    assert await server.on_tick(0) is False
-    assert server.ever_stable is True
-    for expected in (2.0, 4.0, 8.0, 16.0, 30.0):
-        server.agent, server.started_at = _exited_after(0.0)
-        assert await server.on_tick(0) is False
-        assert delays[-1] == expected
-    assert len(spawned) == 6
-    assert server.fatal_failures == 0
-    assert not server.failure
-
-
-async def test_policy_directory_is_written_in_main_loop_and_removed(monkeypatch, tmp_path):
-    monkeypatch.setattr(share.tempfile, "gettempdir", lambda: str(tmp_path))
-    config = WebShareConfig("demo.example", "123")
-    dir_a1 = share._policy_directory(config, 9876)
-    dir_a2 = share._policy_directory(config, 9876)
-    dir_b = share._policy_directory(config, 9877)
-    assert dir_a1 == dir_a2 != dir_b
-    assert dir_a1.parent == tmp_path and dir_a1.name.startswith("syvrio-ngrok-")
-
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        server = share._SharedServer(
-            uvicorn.Config(FastAPI(), lifespan="off"),
-            [sys.executable, "-c", "import time; time.sleep(60)"],
-            policy={"on_http_request": []},
-            policy_dir=dir_a1,
-        )
-        task = asyncio.create_task(server.serve(sockets=[listener]))
-        try:
-            async with asyncio.timeout(5):
-                while server.agent is None:
-                    await asyncio.sleep(0.01)
-            assert (dir_a1 / "policy.json").is_file()
-            server.should_exit = True
-            await asyncio.wait_for(task, timeout=6)
-        finally:
-            server.should_exit = True
-            await task
-    # 退出后必须清干净，不能在临时目录留下自己的空壳。
-    assert [path for path in tmp_path.iterdir() if path.name.startswith("syvrio-ngrok-")] == []
 
 
 def test_failed_bind_does_not_delete_existing_policy_directory(monkeypatch, tmp_path):

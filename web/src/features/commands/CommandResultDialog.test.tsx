@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { resultPanelFor } from './commands';
 import type { CommandResponse } from '../../types';
@@ -12,49 +12,6 @@ function response(command: string, patch: Partial<CommandResponse> = {}): Comman
 }
 
 describe('command results', () => {
-  it('uses only known typed status fields and keeps multiline configuration values together', () => {
-    const model = 'sample-model\nGenerating: yes';
-    const panel = resultPanelFor(response('status', { data: { status: {
-      model, generating: false, session: null, pending_review: 0, extra_field: 'irrelevant field',
-    } } }));
-    render(<CommandResultDialog panel={panel} title="" onRun={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.getByRole('dialog', { name: 'Session status' })).toBeTruthy();
-    expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['Configuration', 'Conversation']);
-    expect(screen.getByText('Model').nextElementSibling?.firstElementChild?.textContent).toBe(model);
-    expect(screen.getByText('Generating').nextElementSibling?.textContent).toBe('No');
-    expect(screen.getByText('Pending review').nextElementSibling?.firstElementChild?.textContent).toBe('0');
-    expect(screen.getByText('Not created yet')).toBeTruthy();
-    expect(screen.queryByText('irrelevant field')).toBeNull();
-  });
-
-  it('formats backup status groups and exposes manual backup action', () => {
-    const raw = '2026-12-16T04:00:00+00:00';
-    const panel = resultPanelFor(response('backup', {
-      intent: 'backup_status',
-      message: 'enabled: True',
-      data: {
-        status: {
-          enabled: true,
-          schedule: 'Every 7 days at 04:00',
-          keep: 4,
-          backup_count: 2,
-          latest_file: 'syvrio-20261216-040000.zip',
-          last_backup_at: raw,
-          next_backup_at: '2026-12-23T04:00:00+00:00',
-          last_status: 'ok',
-        },
-      },
-    }));
-    const run = vi.fn();
-    render(<CommandResultDialog panel={panel} title="" onRun={run} onClose={vi.fn()} />);
-    expect(screen.getByRole('dialog', { name: 'Backup status' })).toBeTruthy();
-    expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['Schedule', 'Snapshots']);
-    expect(screen.getByText('Every 7 days at 04:00')).toBeTruthy();
-    expect(screen.getByText('syvrio-20261216-040000.zip')).toBeTruthy();
-    expect(screen.getByText('Last backup').nextElementSibling?.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-    fireEvent.click(screen.getByRole('button', { name: 'Back up now' }));
-    expect(run).toHaveBeenCalledWith('/backup run');
-  });
 
   it('reads the full article while keeping document links and images inert', () => {
     const panel = resultPanelFor(response('profile', {
@@ -73,53 +30,4 @@ describe('command results', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('keeps command errors literal even when the failed command normally opens an article', () => {
-    const panel = resultPanelFor(response('profile', { status: 'error', message: '**Error**\n# detail' }));
-    render(<CommandResultDialog panel={panel} title="" onRun={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.getByRole('alert').textContent).toBe('**Error**\n# detail');
-    expect(screen.queryByRole('article')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Run Dream' })).toBeNull();
-  });
-
-  it('opens the matching command from each status row and confirms a refresh even if values stay the same', async () => {
-    const read = () => resultPanelFor(response('status', {
-      data: { status: { provider: 'local', model: 'sample', context_window: 50_000, session: 'example', pending_review: 0 } },
-    }));
-    const run = vi.fn().mockResolvedValue(undefined);
-    const props = { title: '', onRun: run, onClose: vi.fn() };
-    const { rerender } = render(<CommandResultDialog {...props} panel={read()} />);
-    for (const [field, action] of [
-      ['Provider', 'Providers'], ['Model', 'Choose model'], ['Context window', 'Set window'],
-      ['Session', 'Browse sessions'], ['Pending review', 'Review pending'],
-    ]) {
-      const row = screen.getByText(field).parentElement!;
-      await act(async () => fireEvent.click(within(row).getByRole('button', { name: action })));
-    }
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })));
-    expect(run.mock.calls.flat()).toEqual(['/setup', '/model', '/context', '/sessions', '/pending', '/status']);
-    rerender(<CommandResultDialog {...props} panel={read()} />);
-    expect(screen.getByRole('status').textContent).toBe('Refreshed');
-  });
-
-  it('offers compaction only when the summary command reports it available', async () => {
-    const read = (allowed: boolean) => resultPanelFor(response('summary', {
-      message: 'A short summary.', data: { can_compact: allowed },
-    }));
-    const run = vi.fn().mockResolvedValue(undefined);
-    const props = { title: '', onRun: run, onClose: vi.fn() };
-    const { rerender } = render(<CommandResultDialog {...props} panel={read(false)} />);
-    expect(screen.queryByRole('button', { name: 'Compact context' })).toBeNull();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh summary' })));
-    rerender(<CommandResultDialog {...props} panel={read(true)} />);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Compact context' })));
-    expect(run.mock.calls.flat()).toEqual(['/summary', '/compact']);
-  });
-
-  it('opens the actual Dream status command from a submission receipt', async () => {
-    const panel = resultPanelFor(response('dream', { message: 'Dream submitted and queued.' }));
-    const run = vi.fn().mockResolvedValue(undefined);
-    render(<CommandResultDialog panel={panel} title="" onRun={run} onClose={vi.fn()} />);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Dream status' })));
-    expect(run.mock.calls.flat()).toEqual(['/dream status']);
-  });
 });

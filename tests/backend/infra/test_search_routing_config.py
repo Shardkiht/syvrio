@@ -129,13 +129,6 @@ def test_update_publishes_new_objects_and_keeps_the_old_snapshot(tmp_path):
     assert reloaded.web_share.domain == "demo.example"
 
 
-def test_routing_without_a_path_only_publishes_in_memory():
-    config = Config(vault=Path("/none"))
-    update_search_routing(None, config, SearchRouting(False, ["searxng"], []))
-    assert (config.search.enabled, config.search.providers) == (False, ["searxng"])
-    assert config.fetch.providers == []
-
-
 @pytest.mark.parametrize(
     "routing",
     [

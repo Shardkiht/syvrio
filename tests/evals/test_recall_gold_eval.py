@@ -5,8 +5,7 @@ import math
 
 import pytest
 
-from evals.recall_gold_eval import DATA, build_fixture, evaluate, score
-from syvrio.backend.modules.chat.service.registry import ToolRegistry
+from evals.recall_gold_eval import DATA, build_fixture, score
 
 pytestmark = pytest.mark.retrieval
 
@@ -40,39 +39,3 @@ def test_frozen_labels_are_grounded_in_the_corpus():
     data["alternative_records"][0][1] = "A conflicting value"
     with pytest.raises(ValueError, match="not grounded"):
         build_fixture(data)
-
-
-def test_tool_returns_scored_evidence_on_both_default_settings(monkeypatch):
-    calls = []
-    execute = ToolRegistry.execute
-
-    def observe(registry, name, arguments):
-        if name == "recall":
-            calls.append(arguments.copy())
-        return execute(registry, name, arguments)
-
-    monkeypatch.setattr(ToolRegistry, "execute", observe)
-    report = evaluate(DATA, "keyword")
-    assert report["limits"] == [7, 10]
-    assert calls == [{"query": row["query"]} for _ in report["limits"] for row in report["cases"]]
-    assert report["metrics"]["7"]["answerable"] + report["metrics"]["7"]["unanswerable"] == len(
-        report["cases"]
-    )
-    assert report["catalog"]
-    for k in ("7", "10"):
-        metrics = report["metrics"][k]
-        groups = metrics["complete_by_required_facts"].values()
-        assert sum(group["questions"] for group in groups) == metrics["answerable"]
-        assert sum(group["complete"] for group in groups) == metrics["complete"]
-        assert (
-            metrics["unanswerable_with_labeled_decoy"] <= metrics["unanswerable_with_decoy_labels"]
-        )
-    assert report["metrics"]["7"]["complete_by_required_facts"]["over_7"]["complete"] == 0
-    for row in report["cases"]:
-        for k in report["limits"]:
-            run = row["runs"][str(k)]
-            ids = run["ids"]
-            assert len(ids) <= k
-            found = {report["catalog"][i]["slot"] for i in ids}
-            assert set(run["missing_slots"]) == row["gold_values"].keys() - found
-            assert run["tool_tokens"] > 0

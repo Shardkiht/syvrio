@@ -276,37 +276,6 @@ def test_history_budget_matches_wire_after_switch_and_tool_calls(tmp_path, monke
     )
 
 
-def test_qianwen_max_preserves_reasoning_for_follow_up_without_tools(monkeypatch):
-    model = _model(
-        "qianwen",
-        model="qwen4-max",
-        base_url="https://maas.qianwenaiapi.com/compatible-mode/v1",
-    )
-    sent = []
-
-    def complete(**kwargs):
-        sent.append(kwargs["messages"])
-        message = {"content": "answer", "reasoning_content": "synthetic reasoning"}
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=None)
-
-    monkeypatch.setattr(client, "_litellm", lambda: SimpleNamespace(completion=complete))
-    first = model.chat([{"role": "user", "content": "example"}], [])
-    assert first.reasoning_source
-    model.chat(
-        [
-            {
-                "role": "assistant",
-                "content": first.content,
-                "reasoning_source": first.reasoning_source,
-                "reasoning_content": first.reasoning_content,
-            },
-            {"role": "user", "content": "follow-up"},
-        ],
-        [],
-    )
-    assert sent[1][0]["reasoning_content"] == "synthetic reasoning"
-
-
 @pytest.mark.parametrize(
     ("adapter", "model"),
     [

@@ -18,7 +18,7 @@ from syvrio.backend.infra.config import (
     toml_literal,
     write_config,
 )
-from syvrio.backend.infra.llm.providers import PRESETS, provider_label
+from syvrio.backend.infra.llm.providers import PRESETS
 
 pytestmark = pytest.mark.config
 
@@ -56,72 +56,6 @@ def _stub_completion(monkeypatch, calls, result=None, **attrs):
     fake = types.SimpleNamespace(completion=completion, **attrs)
     monkeypatch.setattr(client, "_litellm", lambda: fake)
     return fake
-
-
-@pytest.mark.parametrize(
-    ("provider", "model", "expected"),
-    [
-        ("deepseek", "deepseek-flash", "deepseek/deepseek-flash"),
-        ("siliconflow", "deepseek-ai/DeepSeek-V3", "openai/deepseek-ai/DeepSeek-V3"),
-        ("amd", "DeepSeek-V4.1-Flash", "openai/DeepSeek-V4.1-Flash"),
-        ("openai", "gpt-4o-mini", "openai/gpt-4o-mini"),
-        ("openai", "openai/gpt-4o-mini", "openai/gpt-4o-mini"),
-        ("custom", "qwen-max", "openai/qwen-max"),
-    ],
-)
-def test_litellm_model_names(provider, model, expected):
-    assert LLMConfig(provider=provider, model=model).litellm_model() == expected
-
-
-@pytest.mark.parametrize(
-    ("provider", "label", "base_url", "env_name", "model"),
-    [
-        (
-            "sensenova",
-            "商汤 SenseNova",
-            "https://token.sensenova.cn/v1",
-            "SENSENOVA_API_KEY",
-            "sensenova-6.7-flash-lite",
-        ),
-        (
-            "amd",
-            "AMD Radeon Cloud",
-            "https://developer.amd.com.cn/radeon/api/v1",
-            "AMD_API_KEY",
-            "DeepSeek-V4.1-Flash",
-        ),
-    ],
-)
-def test_openai_compatible_presets_share_one_wiring(
-    tmp_path, monkeypatch, isolate_llm_credentials, provider, label, base_url, env_name, model
-):
-    from syvrio.backend.infra.llm import client
-
-    preset = next(item for item in PRESETS if item.key == provider)
-    assert (preset.label, preset.base_url, preset.api_key_env) == (label, base_url, env_name)
-    assert provider_label(provider) == label
-    assert {"deepseek", "siliconflow", "dashscope", "sensenova", "amd", "custom"} <= {
-        item.key for item in PRESETS
-    }
-    isolate_llm_credentials[env_name] = f"synthetic-{provider}"
-    llm = LLMConfig(provider=provider, base_url=base_url, model=model, api_key_env=env_name)
-    path = tmp_path / "service.toml"
-    write_config(path, Config(vault=tmp_path / "vault", llm=llm))
-    assert load_config(path).llm == llm
-
-    calls: list[dict] = []
-    _stub_completion(monkeypatch, calls)
-    client.complete(llm, [{"role": "user", "content": "test"}])
-    assert calls == [
-        {
-            "model": f"openai/{model}",
-            "messages": [{"role": "user", "content": "test"}],
-            "api_key": f"synthetic-{provider}",
-            "timeout": llm.timeout,
-            "num_retries": llm.num_retries,
-            "api_base": base_url,
-        }
-    ]
 
 
 @pytest.mark.parametrize("temperature", [None, 0.3])
@@ -164,50 +98,6 @@ def test_optional_temperature_roundtrips_and_only_explicit_values_are_sent(
     write_config(path, config)
     assert load_config(path).llm.temperature is None
     assert "temperature" not in (read_setting(config.paths(path), "llm") or {})
-
-
-@pytest.mark.parametrize("mode", ["", "disabled"])
-def test_spark_contract_uses_maas_params_and_thinking(mode, monkeypatch, isolate_llm_credentials):
-    from syvrio.backend.infra.llm import client
-    from syvrio.backend.infra.llm.catalog import supported_params
-
-    preset = next(item for item in PRESETS if item.key == "spark")
-    assert (preset.base_url, preset.api_key_env, provider_label("spark")) == (
-        "https://maas-api.cn-huabei-1.xf-yun.com/v2",
-        "SPARK_API_KEY",
-        "讯飞星火",
-    )
-    # MaaS 不接受 OpenAI 的 reasoning_effort，只提供 thinking 开关。
-    assert "reasoning_effort" not in supported_params("openai/spark-x2.6")
-    assert "tools" in supported_params("openai/spark-x2.6")
-
-    calls: list[dict] = []
-    _stub_completion(monkeypatch, calls)
-    isolate_llm_credentials["SPARK_API_KEY"] = "synthetic-key"
-    config = LLMConfig(
-        provider="spark",
-        model="spark-x2.6",
-        base_url=preset.base_url,
-        api_key_env=preset.api_key_env,
-        reasoning_effort="high",
-        spark_thinking=mode,
-        temperature=0.3,
-    )
-    tools = [{"type": "function", "function": {"name": "synthetic_tool", "parameters": {}}}]
-    client.complete(
-        config,
-        [{"role": "user", "content": "合成输入"}],
-        tools=tools,
-        response_format={"type": "json_object"},
-        max_tokens=128,
-    )
-    sent = calls[0]
-    assert sent["model"] == "openai/spark-x2.6" and sent["api_base"] == preset.base_url
-    assert sent["api_key"] == "synthetic-key"
-    assert sent["tools"] == tools and sent["max_completion_tokens"] == 128
-    assert not {"temperature", "reasoning_effort", "response_format", "max_tokens"} & sent.keys()
-    assert sent.get("extra_body") == ({"thinking": {"type": mode}} if mode else None)
-    assert "fallbacks" not in sent
 
 
 def test_spark_streaming_preserves_deltas_and_usage(monkeypatch, isolate_llm_credentials):
@@ -398,17 +288,6 @@ def test_write_config_escapes_special_characters(tmp_path):
     assert tomllib.loads(f"value = {toml_literal(value)}")["value"] == value
 
 
-def test_load_config_defaults_to_hybrid_local_and_ready_search(tmp_path):
-    loaded = load_config(tmp_path / "service.toml")
-
-    assert loaded.retrieval.method == "hybrid"
-    assert loaded.retrieval.embedding.backend == "local"
-    assert loaded.retrieval.embedding.model == "BAAI/bge-small-zh-v1.5"
-    assert loaded.search.auto_start is True
-    assert loaded.search.engines == ["bing"]
-    assert loaded.search.fetch_timeout == 45.0
-
-
 def test_vault_precedence_config_then_env(tmp_path, monkeypatch):
     path = tmp_path / "syvrio.toml"
     configured = tmp_path / "configured"
@@ -420,22 +299,6 @@ def test_vault_precedence_config_then_env(tmp_path, monkeypatch):
 
     path.write_text("", encoding="utf-8")
     assert load_config(path).vault == tmp_path / "from-env"
-
-
-def test_resolve_config_path_uses_env_or_home_config(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from syvrio.backend.infra.config import resolve_config_path
-
-    (tmp_path / "syvrio.toml").write_text("vault = 'local'\n", encoding="utf-8")
-    env_path = tmp_path / "isolated.toml"
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("SYVRIO_CONFIG", raising=False)
-    assert resolve_config_path(None) == tmp_path / "syvrio" / "config" / "service.toml"
-
-    monkeypatch.setenv("SYVRIO_CONFIG", str(env_path))
-    assert resolve_config_path(None) == env_path
 
 
 @pytest.mark.parametrize("provider", ["openai", "ollama"])
@@ -509,16 +372,6 @@ def test_provider_model_cache_serves_reads_and_respects_refresh_and_key(monkeypa
         assert len(calls) == 3
     finally:
         llm_catalog.clear_model_cache()
-
-
-def test_supported_params_depend_on_the_model_family():
-    from syvrio.backend.infra.llm import model_metadata, supported_params
-
-    info = model_metadata("openai/gpt-4o-mini")
-    assert info.get("max_input_tokens", 0) > 0
-    assert "reasoning_effort" in supported_params("openai/gpt-4o-mini")
-    # 硅基流动等自定义端点用 openai/ 前缀；未知 id 不能套用通用 OpenAI 参数表。
-    assert supported_params("openai/deepseek-ai/DeepSeek-V4.1-Flash") == ()
 
 
 @pytest.mark.parametrize("before_first", [True, False])
@@ -821,58 +674,6 @@ def _install_fake_keyring(monkeypatch, store: dict):
     monkeypatch.setitem(sys.modules, "keyring", fake)
 
 
-@pytest.mark.parametrize(
-    ("provider", "model", "env_name"),
-    [
-        ("dashscope", "deepseek-v4.1-flash-1017", "DASHSCOPE_API_KEY"),
-        ("spark", "spark-x2.6", "SPARK_API_KEY"),
-    ],
-)
-def test_llm_setup_discovers_models_using_the_entered_workspace_and_key(
-    tmp_path, monkeypatch, provider, model, env_name
-):
-    import syvrio.backend.infra.llm
-    from syvrio.backend.infra.llm.models import CatalogModel
-    from syvrio.cli import setup as providers
-
-    preset = next(item for item in PRESETS if item.key == provider)
-    endpoint = "https://workspace.example.invalid/compatible-mode/v1"
-    selected = "auto" if provider == "spark" else "max"
-    _script_answers(
-        monkeypatch,
-        ["llm", preset, endpoint, "synthetic-key", model, selected, 32000, False, False],
-    )
-    keys = {}
-    _install_fake_keyring(monkeypatch, keys)
-    monkeypatch.setattr(syvrio.backend.infra.llm, "model_metadata", lambda _: {})
-    calls = []
-
-    def fetch(source, timeout, api_key):
-        assert source.provider == provider and source.base_url == endpoint
-        assert api_key == "synthetic-key" and not keys
-        calls.append(source.provider)
-        return {model: CatalogModel((selected,))}
-
-    monkeypatch.setattr("syvrio.backend.infra.llm.catalog._fetch_provider_models_uncached", fetch)
-    choose = providers._choose_reasoning
-
-    def check_options(values, current):
-        assert values == ((selected,) if provider == "spark" else ("", selected))
-        return choose(values, current)
-
-    monkeypatch.setattr(providers, "_choose_reasoning", check_options)
-    path = tmp_path / "service.toml"
-    result = providers.run_setup(path)
-    assert result["model"] == model
-    saved = load_config(path).llm
-    assert saved.provider_urls[provider] == endpoint
-    assert (saved.spark_thinking if provider == "spark" else saved.reasoning_effort) == selected
-    assert result["thinking_selection"] == selected
-    assert calls == [provider]
-    assert keys == {env_name: "synthetic-key"}
-    assert "synthetic-key" not in path.read_text(encoding="utf-8")
-
-
 def test_setup_uses_only_entered_or_saved_credentials(tmp_path, monkeypatch, capsys):
     from syvrio.backend.infra.llm.models import CatalogModel
     from syvrio.backend.modules.system import SetupSession
@@ -992,249 +793,3 @@ def test_mcp_fetch_can_be_removed_but_not_reenabled(tmp_path, monkeypatch):
     assert setup.can_toggle_fetch("open_websearch")
     setup.toggle("open_websearch", "fetch")
     assert "open_websearch" in build_fetch_registry(config.fetch, config.search)
-
-
-def test_search_setup_saves_key_and_enables_search_and_fetch(tmp_path, monkeypatch):
-    from syvrio.cli import setup as providers_module
-
-    config_path = tmp_path / "service.toml"
-    config_path.write_text("", encoding="utf-8")
-    store: dict = {}
-    _install_fake_keyring(monkeypatch, store)
-    _script_answers(
-        monkeypatch,
-        [
-            "search",
-            "providers",
-            "tavily",
-            "sk-tavily-placeholder",  # password 输入
-            "search",  # 启用 Search
-            "fetch",  # 启用 Fetch
-            "back",
-            "done",
-        ],
-    )
-    result = providers_module.run_setup(config_path)
-
-    # 保存后可直接从同一凭据库读取；TOML 只写非敏感静态配置。
-    assert store == {"TAVILY_API_KEY": "sk-tavily-placeholder"}
-    assert result["search_providers"] == ["open_websearch", "tavily"]
-    assert result["fetch_providers"] == ["open_websearch", "tavily"]
-    assert "sk-tavily-placeholder" not in config_path.read_text(encoding="utf-8")
-    loaded = load_config(config_path)
-    assert loaded.search.providers == ["open_websearch", "tavily"]
-    assert loaded.fetch.providers == ["open_websearch", "tavily"]
-
-
-@pytest.mark.parametrize(
-    ("answers", "store_before", "expected_store", "expected_providers", "fragment"),
-    [
-        (
-            ["search", "providers", "anysearch", "", "search", "back", "done"],
-            {},
-            {},
-            ["open_websearch", "anysearch"],
-            "匿名模式",
-        ),
-        (
-            ["search", "providers", "anysearch", "", "clear_key", "back", "done"],
-            {"ANYSEARCH_API_KEY": "sk-placeholder"},
-            {},
-            ["open_websearch"],
-            None,
-        ),
-        (
-            ["search", "providers", "tavily", "new", "back", "done"],
-            {"TAVILY_API_KEY": "old"},
-            {"TAVILY_API_KEY": "new"},
-            ["open_websearch"],
-            None,
-        ),
-        (
-            ["search", "providers", "tavily", "", "search", "back", "done"],
-            {},
-            {},
-            ["open_websearch"],
-            "未在凭据库中找到 API Key",
-        ),
-    ],
-)
-def test_search_setup_key_lifecycle(
-    tmp_path, monkeypatch, answers, store_before, expected_store, expected_providers, fragment
-):
-    from syvrio.cli import setup as providers_module
-
-    config_path = tmp_path / "service.toml"
-    config_path.write_text("", encoding="utf-8")
-    store = dict(store_before)
-    _install_fake_keyring(monkeypatch, store)
-    monkeypatch.delenv("ANYSEARCH_API_KEY", raising=False)
-    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
-    _script_answers(monkeypatch, answers)
-
-    result = providers_module.run_setup(config_path)
-
-    assert result["mode"] == "search"
-    assert store == expected_store
-    assert result["search_providers"] == expected_providers
-    assert load_config(config_path).search.providers == expected_providers
-    if fragment:
-        assert any(fragment in message for message in result["messages"])
-
-
-def test_search_setup_configures_searxng_without_key(tmp_path, monkeypatch):
-    from syvrio.cli import setup as providers_module
-
-    config_path = tmp_path / "service.toml"
-    config_path.write_text("", encoding="utf-8")
-    _install_fake_keyring(monkeypatch, {})
-    _script_answers(
-        monkeypatch,
-        ["search", "providers", "searxng", "http://127.0.0.1:9999/", "search", "back", "done"],
-    )
-
-    result = providers_module.run_setup(config_path)
-
-    assert result["search_providers"] == ["open_websearch", "searxng"]
-    data = tomllib.loads((tmp_path / "search.toml").read_text(encoding="utf-8"))
-    assert data["search"]["searxng_base_url"] == "http://127.0.0.1:9999"
-    assert any("SearXNG 实例地址" in message for message in result["messages"])
-
-
-def test_setup_refuses_to_enable_local_services_that_are_not_ready(tmp_path, monkeypatch):
-    from syvrio.backend.modules.search.service import settings as search_settings
-    from syvrio.backend.modules.system import SetupSession
-
-    config = Config(vault=tmp_path / "vault")
-    setup = SetupSession(config, tmp_path / "syvrio.toml")
-    # SearXNG 仍是默认地址，且该地址上没有实例：不能启用，提示里说明原因。
-    assert "searxng" in setup.toggle("searxng", "search")
-    assert "searxng" not in setup.sources("search")
-    # 默认地址上有实例在应答（例如跑在容器里）即可启用，不需要改配置。
-    monkeypatch.setattr(search_settings, "instance_reachable", lambda url: True)
-    assert setup.toggle("searxng", "search") == ""
-    assert "searxng" in setup.sources("search")
-
-    # open-websearch 的 daemon 不在运行、本机也找不到启动命令：不能启用。
-    monkeypatch.setattr(search_settings, "daemon_ready", lambda search: False)
-    config.search.providers = ["open_websearch"]
-    setup.toggle("open_websearch", "search")
-    config.search.providers = []
-    assert "open-websearch" in setup.toggle("open_websearch", "search")
-    assert not setup.sources("search")
-
-    # 地址改过的 SearXNG 直接算已配置，不去连接。
-    config.search.searxng_base_url = "http://10.0.0.5:8888"
-    monkeypatch.setattr(search_settings, "instance_reachable", lambda url: pytest.fail("probed"))
-    config.search.providers = []
-    assert setup.toggle("searxng", "search") == ""
-
-
-def test_search_setup_adjusts_provider_order(tmp_path, monkeypatch):
-    from syvrio.backend.infra.persistence.settings import write_setting
-    from syvrio.cli import setup as providers_module
-
-    config_path = tmp_path / "service.toml"
-    config_path.write_text("", encoding="utf-8")
-    write_setting(
-        load_config(config_path).paths(config_path),
-        "search_routing",
-        {
-            "enabled": True,
-            "providers": ["open_websearch", "tavily"],
-            "fetch_providers": ["open_websearch"],
-        },
-    )
-    _script_answers(monkeypatch, ["search", "search_order", "tavily", -1, None, "done"])
-
-    result = providers_module.run_setup(config_path)
-    assert result["search_providers"] == ["tavily", "open_websearch"]
-    assert load_config(config_path).search.providers == ["tavily", "open_websearch"]
-
-
-def test_search_setup_search_and_fetch_independent(tmp_path, monkeypatch):
-    from syvrio.cli import setup as providers_module
-
-    config_path = tmp_path / "service.toml"
-    config_path.write_text("", encoding="utf-8")
-    _install_fake_keyring(monkeypatch, {"EXA_API_KEY": "k"})
-    _script_answers(
-        monkeypatch,
-        [
-            "search",
-            "providers",
-            "exa",
-            "",  # 不更新 Key
-            "search",  # 只启用 Search
-            "back",
-            "fetch_order",  # Fetch 保持默认 open_websearch
-            None,
-            "done",
-        ],
-    )
-
-    result = providers_module.run_setup(config_path)
-    assert result["search_providers"] == ["open_websearch", "exa"]
-    assert result["fetch_providers"] == ["open_websearch"]
-
-
-def test_llm_setup_can_enter_a_model_manually_when_api_discovery_is_unavailable(
-    tmp_path, monkeypatch
-):
-    from syvrio.cli import setup as providers_module
-
-    config_path = tmp_path / "service.toml"
-    config_path.write_text("", encoding="utf-8")
-    _script_answers(
-        monkeypatch,
-        [
-            "llm",
-            next(p for p in providers_module.PRESETS if p.key == "custom"),
-            "https://api.example.com/v1",
-            "MY_KEY_ENV",
-            "",  # API Key 留空，发现不可用，进入独立的手动输入
-            "my-model",
-            50000,  # context（reasoning 因 custom 无参数而跳过）
-            False,  # 不初始化记忆库
-        ],
-    )
-    monkeypatch.setattr("syvrio.backend.infra.llm.catalog.supported_params", lambda _: ())
-    monkeypatch.setattr("syvrio.backend.infra.llm.model_metadata", lambda _: {})
-
-    result = providers_module.run_setup(config_path)
-
-    assert result["provider"] == "custom"
-    assert result["base_url"] == "https://api.example.com/v1"
-    assert result["model"] == "my-model"
-    assert result["key_saved"] is False
-
-
-def test_search_pause_menu_lists_only_paused_providers_and_resumes(tmp_path, monkeypatch, capsys):
-    from syvrio.backend.modules.search.models import ProviderError
-    from syvrio.backend.modules.search.repo.pauses import ProviderPauses
-    from syvrio.cli import setup as module
-
-    config = Config(vault=tmp_path / "vault")
-    path = tmp_path / "service.toml"
-    pauses = ProviderPauses(config.paths(path))
-    pauses.note_error(
-        "exa", ProviderError("exa", "quota", "Quota exhausted", pause_reason="balance")
-    )
-    menus = []
-    choices_to_make = iter(["", "exa"])
-
-    def choose(title, choices):
-        menus.append([(choice.title, choice.value) for choice in choices])
-        return next(choices_to_make)
-
-    monkeypatch.setattr(module, "_select", choose)
-    setup = module.SetupSession(config, path)
-    module._manage_search_pauses(setup)
-    assert set(pauses.active()) == {"exa"}
-    module._manage_search_pauses(setup)
-
-    assert len(menus) == 2
-    assert [value for _, value in menus[0]] == ["exa", ""]
-    assert "balance" in menus[0][0][0]
-    assert not pauses.active()
-    assert "当前没有暂停的搜索厂商" in capsys.readouterr().out

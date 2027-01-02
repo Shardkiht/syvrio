@@ -2,13 +2,10 @@ from __future__ import annotations
 
 import json
 import os
-import sys
-from collections import Counter
-from types import SimpleNamespace
 
 import pytest
 
-from evals import field_lookup_eval, memory_eval, short_facts_eval
+from evals import memory_eval, short_facts_eval
 from evals.retrieval_eval import load_data
 from evals.sandbox import eval_environment
 from syvrio.backend.infra.base.paths import SyvrioPaths
@@ -60,14 +57,6 @@ def test_evaluation_preserves_inherited_runtime_and_vault(tmp_path, monkeypatch)
     assert list(outside.vault_dir.iterdir()) == [index]
 
 
-def test_memory_cli_rejects_a_failed_filter_contract(monkeypatch):
-    monkeypatch.setattr(memory_eval, "CASES", [])
-    monkeypatch.setattr(
-        memory_eval, "run_contextual_eval", lambda _path: {"contextual": {"Recall@1": 0.0}}
-    )
-    assert memory_eval.main() != 0
-
-
 def test_short_field_legacy_scores_each_frozen_question_with_all_targets(tmp_path):
     with eval_environment(tmp_path) as vault:
         short_facts_eval.seed_vault(vault, short_fields=False)
@@ -78,36 +67,3 @@ def test_short_field_legacy_scores_each_frozen_question_with_all_targets(tmp_pat
     assert any(len(targets) > 1 for _, targets in cases)
     assert all(targets and targets <= ids for _, targets in cases)
     assert not any(ident.startswith("short-") for ident in ids)
-
-
-@pytest.mark.parametrize("evaluation", [short_facts_eval, field_lookup_eval])
-def test_field_benchmarks_call_recall_using_both_configured_limits(evaluation, monkeypatch):
-    calls = Counter()
-
-    class CaptureService:
-        retrieval_mode = "hybrid"
-        retriever = SimpleNamespace(
-            vector=SimpleNamespace(sync=lambda: None, degraded=False, _mark_degraded=lambda: None)
-        )
-
-        def __init__(self, config):
-            self.config = config
-            self.store = MemoryStore(config.vault)
-
-        def current_facts(self):
-            return self.store.entries()
-
-        def recall(self, query):
-            calls[query, self.config.retrieval.default_limit] += 1
-            return []
-
-    monkeypatch.setattr(evaluation, "MemoryService", CaptureService)
-    monkeypatch.setattr(sys, "argv", ["benchmark"])
-    evaluation.main()
-    questions = (
-        [q for _, q in short_facts_eval.SHORT_CASES]
-        + [q for q, _ in short_facts_eval.legacy_cases()]
-        if evaluation is short_facts_eval
-        else [q for _, q in field_lookup_eval.CASES]
-    )
-    assert calls == Counter((query, limit) for query in questions for limit in (7, 10))

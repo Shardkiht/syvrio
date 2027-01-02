@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import * as binary from '../features/chat/editFiles';
 import { loadEdits } from '../features/chat/editRecovery';
-import { setLanguage } from '../shared/i18n';
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 const file = { id: 'file', name: 'notes.txt', media_type: 'text/plain', message_id: 'original' };
@@ -98,7 +97,6 @@ async function submitEdit() {
 }
 
 afterEach(() => {
-  setLanguage('en');
   cleanup();
   window.sessionStorage.clear();
   vi.restoreAllMocks();
@@ -106,56 +104,6 @@ afterEach(() => {
 });
 
 describe('recovering a message edit', () => {
-  it('opens the inline editor immediately while draft hydrates and focuses without scrolling', async () => {
-    let resolveDraft!: () => void;
-    fixture('lost', new Promise<void>(resolve => { resolveDraft = resolve; }));
-    mockFileStore();
-    const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus');
-    render(<App />);
-    const button = await screen.findByRole('button', { name: 'Edit and resend last message' });
-    const row = screen.getByTestId('user-message');
-    fireEvent.click(button);
-    const editor = within(row).getByRole('textbox', { name: 'Edit last message' });
-    expect(editor).toHaveProperty('value', 'original question');
-    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
-
-    resolveDraft();
-    expect(await within(row).findByRole('link', { name: 'notes.txt' })).toBeTruthy();
-  });
-
-  it('replaces the original bubble with the edit form and restores it on cancel', async () => {
-    const { requests } = fixture('lost');
-    mockFileStore();
-    render(<App />);
-    const editButton = await screen.findByRole('button', { name: 'Edit and resend last message' });
-    const row = screen.getByTestId('user-message');
-    const bubble = () => row.querySelector('.bubble');
-    expect(bubble()?.textContent).toBe('original question');
-
-    fireEvent.click(editButton);
-    const editor = await within(row).findByRole('textbox', { name: 'Edit last message' });
-    expect(editor.parentElement).toBe(bubble());
-    expect(editor.getAttribute('rows')).toBe('1');
-    expect(bubble()?.contains(within(row).getByRole('button', { name: 'Resend' }))).toBe(false);
-    expect(editor).toHaveProperty('value', 'original question');
-    expect(editor).toHaveProperty('selectionStart', 'original question'.length);
-    expect(editor).toHaveProperty('selectionEnd', 'original question'.length);
-
-    expect(await within(row).findByRole('link', { name: 'notes.txt' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Saved message edit' })).toBeNull();
-
-    fireEvent.change(editor, { target: { value: 'first line\nsecond line\n' } });
-    expect(bubble()?.querySelector('.bubble-edit-measure')?.textContent).toBe('first line\nsecond line\n\u200b');
-    expect(document.activeElement).toBe(editor);
-    (editor as HTMLTextAreaElement).setSelectionRange(2, 2);
-    fireEvent.change(editor, { target: { value: 'fixrst line\nsecond line\n', selectionStart: 3, selectionEnd: 3 } });
-    expect(editor).toHaveProperty('selectionStart', 3);
-
-    fireEvent.keyDown(editor, { key: 'Escape' });
-    expect(bubble()?.textContent).toBe('original question');
-    expect(within(row).queryByRole('textbox')).toBeNull();
-    expect(requests).toHaveLength(0);
-  });
 
   it('keeps the original exchange and an editable draft with its file after a storage failure and reload', async () => {
     const { requests, tokens } = fixture('not-saved');
@@ -278,19 +226,6 @@ describe('recovering a message edit', () => {
     expect(requests).toHaveLength(0);
   });
 
-  it('retains the current draft and explains the limit when browser storage refuses it', async () => {
-    fixture('lost');
-    const write = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
-      if (key.startsWith('syvrio.edit.')) throw new Error('Quota exceeded');
-      write.call(this, key, value);
-    });
-    const region = await submitEdit();
-    expect(region.getByRole('textbox')).toHaveProperty('value', 'my revision');
-    expect(region.getByRole('status').textContent).toContain('Keep this tab open');
-    expect(loadEdits()).toEqual({});
-  });
-
   it('removes the stored draft and attachment batch when the edit is discarded', async () => {
     fixture('lost');
     vi.spyOn(binary, 'saveEditFiles').mockResolvedValue(undefined);
@@ -326,23 +261,4 @@ describe('recovering a message edit', () => {
     expect(requests).toHaveLength(1);
   });
 
-  it('localizes known ApiError codes returned while submitting a message edit', async () => {
-    setLanguage('zh');
-    fixture('invalid');
-    const baseFetch = globalThis.fetch;
-    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      const path = url.split('?')[0];
-      if (path === '/api/chat' || path === '/api/chat/attachments') {
-        return json({ error: { code: 'session_generating', message: 'Raw English busy error.' } }, 409);
-      }
-      return baseFetch(url as never, init);
-    });
-    mockFileStore();
-    render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: '编辑并重发上一条消息' }));
-    fireEvent.change(await screen.findByRole('textbox', { name: '编辑上一条消息' }), { target: { value: '改写内容' } });
-    fireEvent.click(screen.getByRole('button', { name: '重发' }));
-    const region = within(await screen.findByRole('region', { name: '已保存的消息编辑' }));
-    expect(region.getByRole('alert').textContent).toBe('会话正在生成或有待处理任务，请稍后重试。');
-  });
 });

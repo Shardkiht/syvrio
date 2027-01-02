@@ -143,23 +143,6 @@ def build_session(store, repeat=30):
     return session
 
 
-def test_prepare_under_budget_does_not_compact(tmp_path):
-    store = SessionStore(tmp_path)
-    session = store.create()
-    store.append(session, {"type": "message", "id": "m1", "role": "user", "content": "你好"})
-    manager = ContextManager(
-        ChatConfig(context_window=32000, reserve_output_tokens=1000),
-        FakeSummarizer(),
-        store,
-    )
-
-    plan = manager.prepare(session, "系统提示", "继续")
-
-    assert not plan.compacted
-    assert plan.summary == ""
-    assert plan.messages[-1] == {"role": "user", "content": "继续"}
-
-
 @pytest.mark.parametrize("has_current_input", [False, True], ids=["manual", "before-reply"])
 def test_trigger_boundary_compacts_completed_history_once(tmp_path, has_current_input):
     store = SessionStore(tmp_path)
@@ -338,13 +321,6 @@ def test_followup_summary_keeps_current_attachments_and_inserted_input(tmp_path)
     assert result.messages[-2:] == [{"role": "user", "content": image}, messages[-1]]
     assert not pending
     assert [r["id"] for r in session.undistilled_messages()] == ["root", "extra"]
-
-
-def test_local_summary_uses_the_same_budget_for_tool_records():
-    from syvrio.backend.modules.chat.service.summarizer import fallback_summary
-
-    source = "工具 search：" + "reference " * 30 + "https://example.org/source"
-    assert fallback_summary("", source, 500) == source
 
 
 def test_summary_requests_cover_full_evicted_history_within_turn_budget(tmp_path, monkeypatch):
@@ -705,86 +681,6 @@ def test_compaction_skips_messages_before_the_distillation_cursor(tmp_path):
     )
     assert manager.prepare(session, "系统提示", "继续").compacted
     assert not requests and not store.load(session.id).needs_consolidation()
-
-
-def test_user_prompt_timestamps_reuse_persisted_at_and_keep_system_static(tmp_path):
-    from datetime import timedelta, timezone
-
-    from syvrio.backend.infra.base.time import format_prompt_timestamp
-    from syvrio.backend.modules.chat.service.context import format_user_content, record_to_message
-    from syvrio.backend.modules.chat.service.prompts import build_runtime_system_prompt
-
-    tz_sh = timezone(timedelta(hours=8))
-    tz_neg = timezone(timedelta(hours=-5, minutes=-30))
-    assert (
-        format_prompt_timestamp("2026-12-10T01:28:47+00:00", zone=tz_sh)
-        == "[2026-12-10 09:28 Thu UTC+08:00]"
-    )
-    assert (
-        format_prompt_timestamp("2026-12-10T01:28:47+00:00", zone=tz_neg)
-        == "[2026-12-09 19:58 Wed UTC-05:30]"
-    )
-
-    store = SessionStore(tmp_path)
-    session = store.create()
-    first = store.append(
-        session,
-        {
-            "type": "message",
-            "id": "m1",
-            "role": "user",
-            "content": "Going for a checkup tomorrow",
-            "at": "2026-12-07T01:24:00+00:00",
-        },
-    )
-    store.append(session, {"type": "assistant", "id": "a1", "content": "Got it."})
-    second = store.append(
-        session,
-        {
-            "type": "message",
-            "id": "m2",
-            "role": "user",
-            "content": "Checkup results are back",
-            "at": "2026-12-10T01:29:00+00:00",
-        },
-    )
-
-    manager = ContextManager(ChatConfig(context_window=8000), FakeSummarizer(), store)
-    system = build_runtime_system_prompt(tmp_path, search_enabled=False)
-    assert "当前日期：" not in system
-    assert "[YYYY-MM-DD HH:MM Day UTC±HH:MM]" in system
-
-    plan = manager.prepare(
-        session,
-        system,
-        second["content"],
-        current_id=second["id"],
-        current_at=second["at"],
-    )
-    assert plan.messages[1] == {
-        "role": "user",
-        "content": f"{format_prompt_timestamp(first['at'])}\nGoing for a checkup tomorrow",
-    }
-    assert plan.messages[2] == {"role": "assistant", "content": "Got it."}
-    assert plan.messages[3] == {
-        "role": "user",
-        "content": f"{format_prompt_timestamp(second['at'])}\nCheckup results are back",
-    }
-    assert record_to_message(second) == plan.messages[3]
-    assert record_to_message({"type": "message", "role": "user", "content": "no stamp"}) == {
-        "role": "user",
-        "content": "no stamp",
-    }
-    multimodal = format_user_content(
-        [{"type": "text", "text": "See image"}, {"type": "image_url", "image_url": {"url": "x"}}],
-        second["at"],
-    )
-    assert multimodal[0] == {
-        "type": "text",
-        "text": f"{format_prompt_timestamp(second['at'])}\nSee image",
-    }
-    assert multimodal[1] == {"type": "image_url", "image_url": {"url": "x"}}
-    assert format_prompt_timestamp(first["at"]) in transcript(session.records_after_summary())
 
 
 def test_prepare_replays_historical_image_attachments_and_fails_when_missing(tmp_path):

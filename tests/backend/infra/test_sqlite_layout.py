@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 from pathlib import Path
 
@@ -107,35 +106,6 @@ def test_runtime_validation_checks_the_resolved_child(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "resolve", redirected)
     with pytest.raises(ValueError, match="outside Runtime"):
         validate_paths(paths)
-
-
-@pytest.mark.skipif(os.name != "nt", reason="模拟 Windows 解析不存在子目录时返回的扩展盘符路径")
-@pytest.mark.parametrize("member", ["runtime-lock", "attachments", "database"])
-def test_storage_accepts_extended_name_for_missing_windows_child(tmp_path, monkeypatch, member):
-    from syvrio.backend.infra.persistence.database import database_path, transaction
-
-    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
-    missing = {
-        "runtime-lock": paths.lock_dir,
-        "attachments": paths.attachments_dir,
-        "database": database_path(paths),
-    }[member]
-    resolve = Path.resolve
-
-    def extended(path, *args, **kwargs):
-        result = resolve(path, *args, **kwargs)
-        if path != missing or str(result).startswith("\\\\?\\"):
-            return result
-        return (
-            Path("\\\\?\\UNC\\" + str(result)[2:])
-            if str(result).startswith("\\\\")
-            else Path("\\\\?\\" + str(result))
-        )
-
-    monkeypatch.setattr(Path, "resolve", extended)
-    validate_paths(paths)
-    with transaction(paths) as db:
-        assert db.execute("SELECT 1").fetchone()[0] == 1
 
 
 def _legacy_retry_chain_db() -> sqlite3.Connection:

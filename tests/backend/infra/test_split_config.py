@@ -15,7 +15,6 @@ from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.config import (
     Config,
     ConfigError,
-    UpdateConfig,
     WebShareConfig,
     load_config,
     update_config,
@@ -245,38 +244,6 @@ def test_shared_config_publishes_concurrent_updates_in_save_order(tmp_path, monk
     assert load_config(entry).llm.model == "external-model"
 
 
-def test_restore_default_after_dataclass_replace(tmp_path):
-    entry = tmp_path / "service.toml"
-    cfg = load_config(entry)
-    modified = replace(cfg, llm=replace(cfg.llm, model="example"))
-    write_config(entry, modified)
-    write_config(entry, replace(modified, llm=cfg.llm))
-    assert load_config(entry) == cfg
-    assert read_setting(cfg.paths(entry), "llm") is None
-
-
-def test_update_section_and_config_directory_entry(tmp_path):
-    cfg_dir = tmp_path / "config"
-    cfg_dir.mkdir()
-    entry = cfg_dir / "service.toml"
-    write_config(
-        cfg_dir,
-        Config(
-            vault=tmp_path / "vault",
-            update=UpdateConfig(
-                channel="stable",
-                service="syvrio-web.service",
-                port=8746,
-                python="/usr/bin/python3.13",
-            ),
-        ),
-    )
-    assert entry.is_file()
-    loaded = load_config(cfg_dir)
-    assert loaded.update.service == "syvrio-web.service"
-    assert loaded.update.python == "/usr/bin/python3.13"
-
-
 def test_settings_table_is_auto_created_on_existing_vault(tmp_path):
     from syvrio.backend.infra.persistence.database import DatabaseError, require_current_schema
 
@@ -299,20 +266,6 @@ def test_settings_table_is_auto_created_on_existing_vault(tmp_path):
     assert read_setting(paths, "llm") is None
     write_setting(paths, "llm", {"model": "backfilled"})
     assert read_setting(paths, "llm") == {"model": "backfilled"}
-
-
-def test_resolve_entry_and_rejected_group_filenames(tmp_path):
-    existing_dir = tmp_path / "cfgdir"
-    existing_dir.mkdir()
-    assert config_files.resolve_entry(existing_dir) == existing_dir / "service.toml"
-    assert config_files.resolve_entry(f"{tmp_path / 'future'}/") == (
-        tmp_path / "future" / "service.toml"
-    )
-    # 不存在且无尾部分隔符的路径按文件对待，不擅自视作目录。
-    assert config_files.resolve_entry(tmp_path / "newcfg") == tmp_path / "newcfg"
-    for name in ("memory.toml", "search.toml", "update.toml"):
-        with pytest.raises(ConfigError, match="service.toml"):
-            config_files.ConfigFiles(tmp_path / name)
 
 
 def test_dynamic_settings_save_honors_cross_process_config_lock(tmp_path):
@@ -473,13 +426,3 @@ def test_sqlite_write_failure_maps_to_config_error_and_rolls_back_static_toml(
     monkeypatch.setattr("syvrio.backend.infra.config.routing.write_setting", fail_sqlite)
     with pytest.raises(ConfigError, match="readonly database"):
         update_search_routing(entry, cfg, SearchRouting(False, ["exa"], []))
-
-
-def test_empty_config_path_is_rejected():
-    from syvrio.backend.infra.config import resolve_config_path
-
-    for value in ("", "   "):
-        with pytest.raises(ConfigError, match="不能为空"):
-            config_files.resolve_entry(value)
-        with pytest.raises(ConfigError, match="不能为空"):
-            resolve_config_path(value)

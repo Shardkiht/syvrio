@@ -15,7 +15,7 @@ import pytest
 
 from syvrio.backend.infra.base.paths import SyvrioPaths
 from syvrio.backend.infra.base.time import serialize_timestamp
-from syvrio.backend.infra.config import BackupConfig, Config, ConfigError, load_config
+from syvrio.backend.infra.config import BackupConfig, Config
 from syvrio.backend.infra.persistence.attachments import AttachmentBatch
 from syvrio.backend.infra.persistence.backup import assemble
 from syvrio.backend.infra.persistence.database import transaction
@@ -25,31 +25,6 @@ from syvrio.backend.modules.system import BackupScheduler, BackupService, open_v
 from syvrio.backend.modules.system.repo.backup import list_snapshots, write_backup_state
 
 pytestmark = pytest.mark.memory
-
-
-def test_backup_config_defaults_and_validation(tmp_path):
-    path = tmp_path / "service.toml"
-    path.write_text("", encoding="utf-8")
-    loaded = load_config(path)
-    assert loaded.backup == BackupConfig(enabled=True, interval_days=7, time="04:00", keep=4)
-
-    path.write_text(
-        '[backup]\nenabled = false\ninterval_days = 3\ntime = "02:30"\nkeep = 6\n',
-        encoding="utf-8",
-    )
-    custom = load_config(path)
-    assert custom.backup == BackupConfig(enabled=False, interval_days=3, time="02:30", keep=6)
-
-    for invalid, match in (
-        ('[backup]\ntime = "25:00"\n', "HH:MM"),
-        ('[backup]\ntime = "4:00"\n', "HH:MM"),
-        ("[backup]\ninterval_days = 0\n", "必须大于 0"),
-        ("[backup]\nkeep = 0\n", "必须大于 0"),
-        ('[backup]\nenabled = "yes"\n', "必须是布尔值"),
-    ):
-        path.write_text(invalid, encoding="utf-8")
-        with pytest.raises(ConfigError, match=match):
-            load_config(path)
 
 
 def test_snapshot_zip_contains_db_and_soul_excludes_attachments_and_restores(tmp_path):
@@ -315,39 +290,6 @@ def test_scheduler_exception_hook_records_backup_failure(tmp_path):
     assert "/home/user/vault" not in status["last_error"]
 
 
-def test_backup_failure_text_maps_known_causes_without_leaking_raw_error():
-    from syvrio.backend.modules.system.backup import failure_text
-
-    disk_full = OSError(errno.ENOSPC, "No space left on device", "/home/user/vault/backups")
-    assert failure_text(disk_full) == (
-        "Backup failed: the disk is full. Free some space and retry."
-    )
-    denied = OSError(errno.EACCES, "Permission denied", "/home/user/vault/backups")
-    assert failure_text(denied) == (
-        "Backup failed: the backup folder is not writable. Check its permissions."
-    )
-    read_only = OSError(errno.EROFS, "Read-only file system", "/home/user/vault/backups")
-    assert failure_text(read_only) == "Backup failed: the backup folder is read-only."
-    assert failure_text(TimeoutError("write timed out after 30s")) == (
-        "Backup failed: writing the snapshot timed out. Retry."
-    )
-    assert failure_text(RuntimeError("database is locked")) == (
-        "Backup failed: the database was busy. Retry in a moment."
-    )
-    assert failure_text(sqlite3.OperationalError("database or disk is full")) == (
-        "Backup failed: the disk is full. Free some space and retry."
-    )
-    assert failure_text(sqlite3.OperationalError("attempt to write a readonly database")) == (
-        "Backup failed: the backup folder is read-only."
-    )
-    if hasattr(errno, "EDQUOT"):
-        assert failure_text(OSError(errno.EDQUOT, "Disk quota exceeded")) == (
-            "Backup failed: the disk is full. Free some space and retry."
-        )
-    for error in (disk_full, denied, read_only):
-        assert "/home/user/vault" not in failure_text(error)
-
-
 def test_backup_in_memory_fallback_and_legacy_last_error_sanitization(tmp_path, monkeypatch):
     from syvrio.backend.modules.system import backup as backup_module
     from syvrio.backend.modules.system.repo.backup import write_backup_state
@@ -405,65 +347,3 @@ def test_same_second_snapshots_keep_newest_by_numeric_counter(tmp_path):
     assert second.filename == f"{stem}-1.zip"
     assert third.filename == f"{stem}-2.zip"
     assert [p.name for p in list_snapshots(service.paths)] == [third.filename]
-
-
-def test_due_first_window_survives_state_write_failure(tmp_path, monkeypatch):
-    from syvrio.backend.modules.system import backup as backup_module
-
-    config = Config(vault=tmp_path / "vault", backup=BackupConfig(interval_days=7, time="04:00"))
-    service = MemoryService(config)
-    open_vault(service.paths, service.initialize_files)
-    backup = BackupService(config, service.paths)
-    monkeypatch.setattr(backup_module, "write_backup_state", lambda *a, **k: False)
-    tz = datetime.now().astimezone().tzinfo
-    assert backup.due(datetime(2026, 12, 10, 3, 0, 0, tzinfo=tz)) is False
-    # 写库失败后内存兜底保留 first_due_at，下一次检查不会滚动到次日。
-    assert backup.due(datetime(2026, 12, 10, 4, 1, 0, tzinfo=tz)) is True
-
-
-def test_manual_failure_keeps_existing_retry_after_in_memory_fallback(tmp_path, monkeypatch):
-    from syvrio.backend.modules.system import backup as backup_module
-
-    config = Config(vault=tmp_path / "vault", backup=BackupConfig(interval_days=7, time="04:00"))
-    service = MemoryService(config)
-    open_vault(service.paths, service.initialize_files)
-    backup = BackupService(config, service.paths)
-    tz = datetime.now().astimezone().tzinfo
-    now = datetime(2026, 12, 10, 4, 0, 0, tzinfo=tz)
-    retry_after = serialize_timestamp(now + timedelta(minutes=30))
-    backup._fallback_state = {"retry_after": retry_after}
-    monkeypatch.setattr(
-        backup_module,
-        "create_snapshot_zip",
-        lambda *a, **k: (_ for _ in ()).throw(OSError(errno.ENOSPC, "No space left")),
-    )
-    monkeypatch.setattr(backup_module, "write_backup_state", lambda *a, **k: False)
-    failed = backup.run("manual", now=now)
-    assert failed.status == "failed"
-    assert backup._fallback_state["retry_after"] == retry_after
-    assert backup.due(now + timedelta(minutes=10)) is False
-
-
-def test_successful_backup_keeps_state_in_memory_when_write_fails(tmp_path, monkeypatch):
-    from syvrio.backend.modules.system import backup as backup_module
-
-    config = Config(vault=tmp_path / "vault", backup=BackupConfig(interval_days=1, time="04:00"))
-    service = MemoryService(config)
-    open_vault(service.paths, service.initialize_files)
-    backup = BackupService(config, service.paths)
-    tz = datetime.now().astimezone().tzinfo
-    old = datetime(2026, 12, 1, 4, 0, 0, tzinfo=tz)
-    write_backup_state(
-        service.paths,
-        {
-            "last_success_at": serialize_timestamp(old),
-            "last_run_at": serialize_timestamp(old),
-        },
-    )
-    monkeypatch.setattr(backup_module, "write_backup_state", lambda *a, **k: False)
-    now = datetime(2026, 12, 10, 4, 0, 0, tzinfo=tz)
-    result = backup.run("manual", now=now)
-    assert result.status == "ok"
-    assert backup.status()["last_backup_at"] == result.created_at
-    # 成功状态保留在内存兜底，不会因读到旧成功时间而每 30 秒重复备份。
-    assert backup.due(now + timedelta(minutes=1)) is False

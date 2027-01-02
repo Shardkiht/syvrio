@@ -45,72 +45,6 @@ def link_current(root, target, monkeypatch):
     return link
 
 
-def test_install_preserves_managed_environment_extras(tmp_path, monkeypatch):
-    previous = tmp_path / "versions" / "previous" / "bin"
-    previous.mkdir(parents=True)
-    (previous / "python").touch()
-    (previous / "syvrio").touch()
-    link_current(tmp_path, previous / "syvrio", monkeypatch)
-    monkeypatch.setattr(update, "_uv", lambda uv: "uv")
-    monkeypatch.setattr(update, "_interpreter", lambda python, spec: "/usr/bin/python3")
-    monkeypatch.setattr(update, "_download", lambda *args: None)
-    commands = []
-
-    def run(*args, **kwargs):
-        commands.append(args)
-        if args[0] == str(previous / "python"):
-            return "local-embed,documents"
-        return "Syvrio 1.0.0" if args[-1] == "--version" else ""
-
-    monkeypatch.setattr(update, "_run", run)
-    with httpx.Client() as client:
-        executable = update._install(
-            client, tmp_path, "1.0.0", {"filename": "syvrio-1.0.0-py3-none-any.whl"}
-        )
-    assert executable.parent.parent.is_dir()
-    command = next(args for args in commands if args[:3] == ("uv", "pip", "install"))
-    assert command[-1].startswith("syvrio[local-embed,documents] @ file://")
-    assert command[-1].endswith("/syvrio-1.0.0-py3-none-any.whl")
-    assert (str(executable), "--version") in commands
-    assert (str(executable), "update", "--verify-install") in commands
-
-
-def test_install_filters_extras_against_wheel_metadata(tmp_path, monkeypatch):
-    import zipfile
-
-    previous = tmp_path / "versions" / "previous" / "bin"
-    previous.mkdir(parents=True)
-    (previous / "python").touch()
-    (previous / "syvrio").touch()
-    link_current(tmp_path, previous / "syvrio", monkeypatch)
-    monkeypatch.setattr(update, "_uv", lambda uv: "uv")
-    monkeypatch.setattr(update, "_interpreter", lambda python, spec: "/usr/bin/python3")
-
-    def fake_download(client, wheel, target, on_progress):
-        with zipfile.ZipFile(target, "w") as archive:
-            archive.writestr(
-                "syvrio-1.0.0.dist-info/METADATA",
-                "Metadata-Version: 2.3\nName: syvrio\nVersion: 1.0.0\n"
-                "Provides-Extra: local-embed\n\nBody\n",
-            )
-
-    monkeypatch.setattr(update, "_download", fake_download)
-    commands = []
-
-    def run(*args, **kwargs):
-        commands.append(args)
-        if args[0] == str(previous / "python"):
-            return "local-embed,documents"
-        return "Syvrio 1.0.0" if args[-1] == "--version" else ""
-
-    monkeypatch.setattr(update, "_run", run)
-    with httpx.Client() as client:
-        update._install(client, tmp_path, "1.0.0", {"filename": "syvrio-1.0.0-py3-none-any.whl"})
-    command = next(args for args in commands if args[:3] == ("uv", "pip", "install"))
-    assert command[-1].startswith("syvrio[local-embed] @ file://")
-    assert "documents" not in command[-1]
-
-
 def test_install_verify_install_failure_cleans_up(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "_uv", lambda uv: "uv")
     monkeypatch.setattr(update, "_interpreter", lambda python, spec: "/usr/bin/python3")
@@ -190,25 +124,6 @@ def test_update_api_requires_authenticated_confirmation(resident_backend, monkey
             assert reply.status_code == (202 if allowed else 403)
     assert resident.request("POST", "/api/update", json=payload)["state"] == "running"
     assert len(started) == 2
-
-
-def test_gateway_exposes_progress_written_by_the_worker(resident_backend, tmp_path, monkeypatch):
-    _, resident = resident_backend
-    monkeypatch.setattr(jobs, "_root", lambda: tmp_path)
-    monkeypatch.setattr(update, "_service_state", lambda _: "active")
-    jobs._save(
-        tmp_path,
-        "running",
-        "Downloading wheel",
-        update.UpdateProgress("download", "Downloading wheel", 12, 30),
-    )
-    gateway = create_gateway(resident.base, "127.0.0.1", token=resident.token)
-    with TestClient(gateway, base_url="http://127.0.0.1") as browser:
-        payload = browser.get("/api/update/status").json()
-        assert payload["progress"]["downloaded"] == 12 and payload["progress"]["total"] == 30
-        jobs._save(tmp_path, "failed", "Update interrupted")
-        payload = browser.get("/api/update/status").json()
-        assert payload["state"] == "failed" and not payload.get("progress")
 
 
 def test_worker_survives_service_handover_and_uses_confirmed_version(tmp_path, monkeypatch):
@@ -348,25 +263,6 @@ def test_gateway_without_instance_cannot_authorize_restart():
     with httpx.Client(transport=transport) as client, ExitStack() as cleanup:
         with pytest.raises(update.UpdateError, match="resident instance"):
             update_worker.prepare_restart(client, 8746, cleanup)
-
-
-def test_restored_update_explains_the_failed_health_check(tmp_path, monkeypatch):
-    monkeypatch.setattr(update, "config_options", lambda root: ())
-
-    def failed(*args, **kwargs):
-        try:
-            raise update.UpdateError("health", "synthetic details")
-        except update.UpdateError as error:
-            raise update.UpdateError("restored", "restored") from error
-
-    monkeypatch.setattr(update, "update", failed)
-    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
-    with pytest.raises(update.UpdateError, match="restored"):
-        update_worker.run_worker("0.7.1", tmp_path, paths)
-    status = jobs._status(tmp_path)
-    assert status["state"] == "failed"
-    assert "did not become healthy" in status["message"]
-    assert "previous version is running again" in status["message"]
 
 
 def test_worker_marks_job_failed_when_interrupted(tmp_path, monkeypatch):

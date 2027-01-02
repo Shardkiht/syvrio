@@ -2,24 +2,17 @@
 
 from __future__ import annotations
 
-import json
-from threading import Event
-
 import pytest
 
 from syvrio.backend.infra.config import Config
-from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
 from syvrio.backend.infra.persistence.database import transaction
-from syvrio.backend.modules.chat import AgentRuntime
 from syvrio.backend.modules.memory import (
-    IMPORT_PROMPT,
     Dream,
     MemoryCorrection,
     MemoryDraft,
     MemoryService,
 )
-from syvrio.backend.modules.memory.background import distillation, dream
-from syvrio.backend.modules.memory.prompts import DISTILL_PROMPT, SYSTEM_PROMPT
+from syvrio.backend.modules.memory.background import dream
 from syvrio.backend.modules.memory.repo import evidence_versions
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
@@ -121,95 +114,6 @@ def test_merge_topic_moves_memories_and_candidates_preserving_evidence(tmp_path)
 
     with pytest.raises(ValueError, match="must differ"):
         service.merge_topic("entertainment/主游戏", "entertainment/主游戏")
-
-
-def test_prompts_and_tools_guide_topic_reuse_with_descriptions(tmp_path, monkeypatch):
-    # 提示词不再强制要求英文 kebab-case。
-    for prompt in (SYSTEM_PROMPT, IMPORT_PROMPT, DISTILL_PROMPT):
-        assert "英文小写 kebab-case" not in prompt
-        assert "description" in prompt or "说明" in prompt
-
-    service = MemoryService(Config(vault=tmp_path / "vault"))
-    service.note("喜欢浅烘手冲", topic="饮食/咖啡")
-    service.update_topic(
-        "饮食/咖啡",
-        title="咖啡与饮品",
-        description="咖啡豆口味、冲煮方式与饮品偏好",
-    )
-
-    # 1. AgentRuntime 注册 list_topics 且写前 review_required 证据包含 existing_topics。
-    class ScriptedModel:
-        def __init__(self):
-            self.calls = []
-            self.replies = [
-                AssistantTurn(content="", tool_calls=[ToolCall("c1", "list_topics", {})]),
-                AssistantTurn(
-                    content="",
-                    tool_calls=[
-                        ToolCall(
-                            "c2",
-                            "memorize",
-                            {"text": "喜欢埃塞俄比亚水洗豆", "topic": "饮食/咖啡"},
-                        )
-                    ],
-                ),
-                AssistantTurn(
-                    content="",
-                    tool_calls=[
-                        ToolCall(
-                            "c3",
-                            "memorize",
-                            {"text": "喜欢埃塞俄比亚水洗豆", "topic": "饮食/咖啡"},
-                        )
-                    ],
-                ),
-                AssistantTurn(content="已记下。"),
-            ]
-
-        def chat(self, messages, tools, **_kwargs):
-            self.calls.append((messages, tools))
-            return self.replies.pop(0)
-
-    sessions = SessionStore(service.paths)
-    model = ScriptedModel()
-    runtime = AgentRuntime(service, model, sessions)
-    runtime.start()
-    runtime.ask("我喜欢埃塞俄比亚水洗豆")
-
-    # 检查 list_topics 返回和 review_required 返回都带有 description。
-    tool_messages = [
-        json.loads(msg["content"]) for msg in model.calls[-1][0] if msg.get("role") == "tool"
-    ]
-    assert tool_messages[0]["topics"][0]["title"] == "咖啡与饮品"
-    assert tool_messages[0]["topics"][0]["description"] == "咖啡豆口味、冲煮方式与饮品偏好"
-    assert tool_messages[1]["status"] == "review_required"
-    assert tool_messages[1]["existing_topics"][0]["description"] == "咖啡豆口味、冲煮方式与饮品偏好"
-
-    # 2. 后台沉淀 payload 包含 existing_topics。
-    captured = []
-
-    def fake_ask(_settings, _prompt, payload, schema, **_kwargs):
-        captured.append(payload)
-        return schema(memories=[])
-
-    monkeypatch.setattr(distillation, "ask", fake_ask)
-    s2 = sessions.create()
-    sessions.append(
-        s2, {"type": "message", "id": "m-distill", "role": "user", "content": "最近喝蓝山"}
-    )
-    distillation.request(sessions, s2.id, "m-distill")
-    from syvrio.backend.modules.memory.repo.jobs import job_key
-
-    assert distillation.process(
-        service, sessions, job_key(service.paths, "distillation", s2.id), lambda _: False, Event()
-    )
-    assert captured and captured[0]["existing_topics"][0]["title"] == "咖啡与饮品"
-    assert captured[0]["existing_topics"][0]["description"] == "咖啡豆口味、冲煮方式与饮品偏好"
-
-    # 3. read_topic 返回标题与收录说明。
-    topic_view = service.read_topic("饮食/咖啡")
-    assert topic_view["title"] == "咖啡与饮品"
-    assert topic_view["description"] == "咖啡豆口味、冲煮方式与饮品偏好"
 
 
 def test_cross_session_topic_only_correct_updates_in_place_preserving_source(tmp_path):

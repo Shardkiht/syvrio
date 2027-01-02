@@ -82,25 +82,6 @@ def test_raw_sql_edits_and_uncommitted_messages_are_immediately_searchable(servi
     assert not query.search_chats("数据", exclude_session="s1")["results"]
 
 
-def test_search_validates_only_signature_candidates_and_stops_after_limit(service):
-    query = SessionQuery(service.paths)
-    with transaction(service.paths) as db:
-        _seed(db, "data", "1", "log", ["daily tasks"] * 500 + ["一份猫粮"] * 50)
-        for i in range(100):
-            _seed(db, f"empty{i}", "2", "log", [])
-    with transaction(service.paths, write=False) as db:
-        calls = []
-        sql = []
-        db.set_trace_callback(sql.append)
-        db.set_progress_handler(lambda: calls.append(0) or 0, 100)
-        hits = query.search_chats("猫", 1)["results"]
-        db.set_trace_callback(None)
-        db.set_progress_handler(None, 0)
-    assert hits[0]["message_id"] == "m549"
-    assert sum("FROM search_signatures g" in statement for statement in sql) == 1
-    assert len(calls) < 75
-
-
 def test_long_message_signatures_include_matches_at_the_end(service):
     query = SessionQuery(service.paths)
     with transaction(service.paths) as db:

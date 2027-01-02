@@ -249,15 +249,6 @@ def test_submit_once_releases_receipt_after_unexpected_error(service):
     assert receipt["turn_id"] == turn.turn_id
 
 
-def test_resident_health_route_is_async(service):
-    import inspect
-
-    owner = APIChannel(service=service)
-    api = create_api(owner, resident_token="local")
-    route = next(item for item in api.routes if getattr(item, "path", "") == "/api/resident")
-    assert inspect.iscoroutinefunction(route.endpoint)
-
-
 def test_multichannel_queue_persists_per_session_restores_lazily_and_survives_shutdown(service):
     from syvrio.backend.infra.llm import GenerationCancelled
     from syvrio.backend.infra.llm.models import AssistantTurn

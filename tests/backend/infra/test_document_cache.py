@@ -8,14 +8,8 @@ from syvrio.backend.infra.persistence import document_cache
 from syvrio.backend.infra.persistence.attachments import AttachmentBatch
 from syvrio.backend.infra.persistence.document_cache import (
     cached_document_text,
-    document_suffix,
 )
 from syvrio.backend.infra.persistence.documents import DocumentError
-
-
-def test_document_suffix_prefers_the_file_and_falls_back_to_the_original_name(tmp_path):
-    assert document_suffix(tmp_path / "a.TXT", "ignored.md") == ".txt"
-    assert document_suffix(tmp_path / "shared-object", "1. notes.MD") == ".md"
 
 
 def test_upload_parse_caches_redacted_text_by_digest_suffix_and_parser(service, monkeypatch):

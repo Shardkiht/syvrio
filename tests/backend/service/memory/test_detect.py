@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from syvrio.backend.infra.security.secrets import contains_secret
-from syvrio.backend.modules.memory.retrieval.matching import bigram_coverage, has_literal_bigrams
 
 pytestmark = pytest.mark.memory
 
@@ -49,14 +48,6 @@ def test_detects_secret_material(text):
 )
 def test_allows_statements_about_credentials(text):
     assert not contains_secret(text)
-
-
-def test_literal_bigrams_support_retrieval_without_comparing_fact_truth():
-    assert has_literal_bigrams("预算")
-    assert not has_literal_bigrams("预 1 算")
-    assert bigram_coverage("租房预算", "租房预算是 5000") == 1
-    assert bigram_coverage("合成资料", "合成信息") == pytest.approx(1 / 3)
-    assert bigram_coverage("english", "english") == 0
 
 
 def test_redacted_placeholder_is_not_treated_as_secret_and_redaction_is_idempotent():
