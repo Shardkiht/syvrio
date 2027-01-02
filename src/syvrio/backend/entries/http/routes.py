@@ -35,8 +35,8 @@ from syvrio.backend.modules.memory import register_memory_routes
 from syvrio.backend.modules.search import register_search_routes
 from syvrio.backend.modules.sessions import register_sessions_routes
 from syvrio.backend.modules.system import (
-    NGROK_ROUTE_CANDIDATES,
     ShortcutSettingsError,
+    current_route_candidates,
     detect_ngrok_environment,
     load_shortcuts,
     normalize_route_key,
@@ -300,7 +300,7 @@ def create_api(
             auto_route=bool(share.auto_route),
             preferred_route=preferred_route,
             candidates=[
-                NgrokCandidateInfo(key=key, url=url) for key, url in NGROK_ROUTE_CANDIDATES
+                NgrokCandidateInfo(key=key, url=url) for key, url in current_route_candidates()
             ],
             scores=[NgrokCandidateScore(**item) for item in remote_scores],
             scores_at=remote_scores_at,

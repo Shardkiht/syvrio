@@ -1203,6 +1203,11 @@ export const ZH: Record<string, string> = {
   'Singapore (ap)': '新加坡 (ap)',
   'Tokyo (jp)': '东京 (jp)',
   'Sydney (au)': '悉尼 (au)',
+  'Mumbai (in)': '孟买 (in)',
+  'California (us-cal-1)': '美国加州 (us-cal-1)',
+  'Ohio (us)': '美国俄亥俄 (us)',
+  'Frankfurt (eu)': '法兰克福 (eu)',
+  'São Paulo (sa)': '圣保罗 (sa)',
   'Selecting a specific region switches seamlessly while sharing. With automatic selection on, routes are re-checked periodically and switched while idle when another route is clearly faster.':
     '选定具体区域会在分享模式下无缝热切。开启自动优选后会定期复测，其他线路明显更快时在空闲时自动切换。',
   'Selecting a specific region switches seamlessly while sharing. With automatic selection on, routes are re-checked every {interval} min and switched while idle when another route is at least {ratio}% and {ms} ms faster.':

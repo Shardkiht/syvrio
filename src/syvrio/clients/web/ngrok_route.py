@@ -17,10 +17,10 @@ from typing import Any
 
 from syvrio.backend.entries.local.contracts import (
     DEFAULT_NGROK_ROUTE_KEY,
-    NGROK_ROUTE_CANDIDATES,
-    NGROK_ROUTE_URLS,
     SyvrioError,
     WebShareConfig,
+    current_route_candidates,
+    current_route_urls,
     effective_ms,
     normalize_route_key,
     probe_candidates,
@@ -456,9 +456,15 @@ class NgrokRouteController:
         configured = base.get("configured")
         if configured is None:
             configured = bool(domain and getattr(self.share, "github_user_id", ""))
-        candidates = base.get("candidates")
-        if not isinstance(candidates, list) or not candidates:
-            candidates = [{"key": key, "url": url} for key, url in NGROK_ROUTE_CANDIDATES]
+        merged_candidates: dict[str, str] = dict(current_route_candidates())
+        if isinstance(base.get("candidates"), list):
+            for item in base["candidates"]:
+                if isinstance(item, dict):
+                    key = str(item.get("key") or "").strip().lower()
+                    url = str(item.get("url") or "").strip()
+                    if key and url and key not in merged_candidates:
+                        merged_candidates[key] = url
+        candidates = [{"key": key, "url": url} for key, url in merged_candidates.items()]
         state = self.state
         cooldown_remaining = 0
         if self._cooldown_until > now_mono:
@@ -652,10 +658,11 @@ class NgrokRouteController:
             return ""
         self._prune_penalties(now)
         current = next((item for item in scores if item.get("key") == self.current_key), None)
+        valid_routes = current_route_urls()
         options = [
             item
             for item in scores
-            if (key := str(item.get("key") or "")) in NGROK_ROUTE_URLS
+            if (key := str(item.get("key") or "")) in valid_routes
             and key != self.current_key
             and item.get("reachable")
             and _safe_float(item.get("failure_rate"), 1.0) < FAILURE_RATE_GUARD

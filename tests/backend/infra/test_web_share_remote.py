@@ -100,7 +100,7 @@ def test_update_web_share_route_requires_local_share_config(tmp_path):
     assert load_config(entry).web_share == WebShareConfig("demo.example", "123", True, "jp")
 
     with pytest.raises(ValueError):
-        update_web_share_route(config, entry, preferred_route="eu")
+        update_web_share_route(config, entry, preferred_route="xx")
     assert load_config(entry).web_share.preferred_route == "jp"
 
     cleared = update_web_share_route(config, entry, preferred_route="")
@@ -132,12 +132,21 @@ def test_detect_ngrok_environment(monkeypatch, tmp_path):
 def test_route_catalog_and_normalization_helpers():
     assert DEFAULT_NGROK_ROUTE_KEY == "ap"
     assert NGROK_ROUTE_URLS == dict(NGROK_ROUTE_CANDIDATES)
-    assert [key for key, _ in NGROK_ROUTE_CANDIDATES] == ["ap", "jp", "au"]
+    assert [key for key, _ in NGROK_ROUTE_CANDIDATES] == [
+        "ap",
+        "jp",
+        "au",
+        "in",
+        "us-cal-1",
+        "us",
+        "eu",
+        "sa",
+    ]
     assert normalize_route_key(None) == ""
     assert normalize_route_key("") == ""
     assert normalize_route_key("  jP ") == "jp"
     with pytest.raises(ValueError):
-        normalize_route_key("us")
+        normalize_route_key("xx")
     assert route_key_for_url("connect.au.ngrok-agent.com:443") == "au"
     assert route_key_for_url("https://connect.ap.ngrok-agent.com:443") == ""
     assert route_key_for_url(None) == ""
@@ -289,7 +298,7 @@ async def test_probe_candidates_sorts_by_reachability_and_effective_latency(monk
         return rows[key]
 
     monkeypatch.setattr(ngrok_probe, "score_candidate", fake_score)
-    results = await ngrok_probe.probe_candidates()
+    results = await ngrok_probe.probe_candidates(candidates=NGROK_ROUTE_CANDIDATES[:3])
     assert [row["key"] for row in results] == ["jp", "ap", "au"]
     assert [row["url"] for row in results] == [
         NGROK_ROUTE_URLS["jp"],
@@ -397,7 +406,7 @@ def test_remote_settings_http_get_put_and_probe(remote_backend, monkeypatch):
     # 本地配置完成后才允许更新线路开关与偏好。
     configure_web_share(owner.app_service.settings.config, entry, "demo.example", "123", save=True)
 
-    invalid = client.put("/api/settings/remote", json={"preferred_route": "eu"})
+    invalid = client.put("/api/settings/remote", json={"preferred_route": "xx"})
     assert invalid.status_code == 422
     assert invalid.json()["error"]["code"] == "invalid_request"
 
