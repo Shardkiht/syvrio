@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { SurfacePresence } from './SurfacePresence';
+import { useIsMobile } from './device';
+import { MobileBottomSheet } from '../app/mobile/MobileBottomSheet';
 import './confirm-popover.css';
 
 export type PopoverPlacement = 'bottom';
@@ -70,10 +72,12 @@ export function ConfirmPopover({
   className?: string;
   children: ReactNode;
 }) {
+  const isMobile = useIsMobile();
   const ref = useRef<HTMLDivElement & HTMLFormElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
 
   useLayoutEffect(() => {
+    if (isMobile) return;
     if (!open) {
       setPosition(null);
       return;
@@ -125,11 +129,11 @@ export function ConfirmPopover({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open, align, children]);
+  }, [open, align, children, isMobile]);
 
   // 点击外部自动收起，Escape 只关闭确认框而不关闭外层弹窗。
   useEffect(() => {
-    if (!open) return;
+    if (isMobile || !open) return;
     function onPointerDown(event: PointerEvent) {
       if (busy) return;
       const target = event.target as Node | null;
@@ -139,7 +143,26 @@ export function ConfirmPopover({
     }
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [open, busy, onDismiss]);
+  }, [open, busy, onDismiss, isMobile]);
+
+  // 移动端复用底部抽屉呈现，桌面端保持原有锚定浮层逻辑不变。
+  if (isMobile) {
+    return (
+      <MobileBottomSheet
+        open={open}
+        onClose={onDismiss}
+        onSubmit={onSubmit}
+        busy={busy}
+        role={role === 'group' ? 'dialog' : role}
+        ariaLabel={ariaLabel}
+        ariaDescribedBy={ariaDescribedBy}
+        testId={testId}
+        className={className ? `m-confirm-sheet ${className}` : 'm-confirm-sheet'}
+      >
+        {children}
+      </MobileBottomSheet>
+    );
+  }
 
   const sharedProps = {
     role,

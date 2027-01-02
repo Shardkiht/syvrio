@@ -1,0 +1,4 @@
+/* 移动端独立样式系统（仅作用于 [data-layout="mobile"] 与 .m-*，绝不污染桌面端）。 */
+@import './mobile-shell.css';
+@import './mobile-drawer.css';
+@import './mobile-pages.css';

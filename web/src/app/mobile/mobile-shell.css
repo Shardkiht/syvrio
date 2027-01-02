@@ -1,0 +1,389 @@
+/* 移动端主壳层：设计令牌、磨砂顶栏、首页 Hero、原生消息阅读排版、
+   MobileComposer 输入底座与底部模型/思考选择器。
+   仅作用于 [data-layout="mobile"] 与 .m-*，绝不污染桌面端 [data-layout="desktop"]。 */
+
+/* ---------- 1. 设计令牌（L0 画布 / L1 卡片 / L2 磨砂 / L3 主 CTA） ---------- */
+[data-layout="mobile"] {
+  --m-canvas: #f3f4f7; --m-surface: #ffffff; --m-surface-2: #eceef2;
+  --m-glass: rgba(255, 255, 255, 0.84); --m-hairline: rgba(15, 23, 42, 0.07);
+  --m-shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --m-shadow-dock: 0 4px 20px rgba(15, 23, 42, 0.08); --m-radius-card: 16px;
+}
+[data-layout="mobile"][data-theme="dark"] {
+  --m-canvas: #0d0f13; --m-surface: #171a21; --m-surface-2: #21252e; --m-glass: rgba(13, 15, 19, 0.84);
+  --m-hairline: rgba(255, 255, 255, 0.08); --m-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --m-shadow-dock: 0 4px 20px rgba(0, 0, 0, 0.42);
+}
+
+/* ---------- 2. 主壳与磨砂吸顶顶栏 ---------- */
+.m-app {
+  display: flex; flex-direction: column; width: 100%; height: var(--app-height, 100%);
+  overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+[data-layout="mobile"] .m-main {
+  position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--m-canvas);
+}
+[data-layout="mobile"] .m-thread {
+  position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+}
+[data-layout="mobile"] .m-topbar {
+  position: sticky; top: 0; z-index: 10; flex: none; display: flex; align-items: center; gap: 4px;
+  min-height: 52px;
+  padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--m-hairline); background: var(--m-glass);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
+}
+[data-layout="mobile"] .m-topbar-button {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px;
+  height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text);
+  transition: background-color var(--control-motion), scale var(--scale-motion);
+}
+[data-layout="mobile"] .m-topbar-button svg { width: 21px; height: 21px; }
+[data-layout="mobile"] .m-topbar-button:enabled:active { background: var(--m-surface-2); scale: 0.94; }
+[data-layout="mobile"] .m-topbar-button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
+[data-layout="mobile"] .m-topbar-sessions { position: relative; }
+[data-layout="mobile"] .m-topbar-new { color: var(--text); }
+[data-layout="mobile"] .m-topbar-new svg { width: 22px; height: 22px; }
+[data-layout="mobile"] .m-topbar-dot {
+  position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 2px var(--m-surface);
+}
+[data-layout="mobile"] .m-topbar-identity {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px;
+  overflow: hidden;
+}
+[data-layout="mobile"] .m-topbar-title {
+  flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--text); font-size: 15.5px;
+  font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; text-align: center;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+[data-layout="mobile"] .m-topbar-identity .session-name {
+  max-width: 100%; min-width: 0; overflow: hidden; font-size: 15.5px; font-weight: 600;
+  letter-spacing: -0.01em;
+}
+[data-layout="mobile"] .m-topbar-identity .session-name-field {
+  min-width: 0; max-width: 100%; font: inherit; text-align: center;
+}
+[data-layout="mobile"] .m-topbar-identity .session-name-width, [data-layout="mobile"] .m-topbar-identity .session-name-field input {
+  padding: 2px 4px; font: inherit;
+}
+[data-layout="mobile"] .m-topbar-memory {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 30px;
+  min-width: 30px; padding: 0 7px; border: 0; border-radius: 999px; background: var(--m-surface-2);
+  color: var(--muted);
+  transition: background-color var(--control-motion), color var(--control-motion), scale var(--scale-motion);
+}
+[data-layout="mobile"] .m-topbar-memory svg { width: 17px; height: 17px; }
+[data-layout="mobile"] .m-topbar-memory:enabled:active { scale: 0.94; }
+[data-layout="mobile"] .m-topbar-memory.has-items {
+  padding: 0 9px 0 7px; background: var(--m-surface); color: var(--text);
+  box-shadow: var(--m-shadow-card);
+}
+[data-layout="mobile"] .m-topbar-memory.has-pending, [data-layout="mobile"] .m-topbar-memory[aria-expanded="true"] {
+  background: var(--accent-soft); color: var(--accent); box-shadow: none;
+}
+[data-layout="mobile"] .m-topbar-memory .session-memory-count {
+  min-width: 16px; height: 16px; padding: 0 3px; background: transparent; color: currentColor;
+  font-size: 11px; font-weight: 600;
+}
+[data-layout="mobile"] .m-banners {
+  flex: none; margin-block-start: 0; display: flex; flex-direction: column;
+}
+[data-layout="mobile"] .m-banners :is(.error-banner, .connection-banner) {
+  padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  border-top: 1px solid var(--m-hairline); border-bottom: 0; font-size: 0.8125rem; line-height: 1.45;
+}
+[data-layout="mobile"] .m-banners .error-banner-actions { gap: 14px; }
+
+/* ---------- 3. 首页 Hero ---------- */
+[data-layout="mobile"] .m-home-hero {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 14px; padding: 20px 24px 16px; overflow: hidden;
+}
+[data-layout="mobile"] .m-home-hero picture { display: block; }
+[data-layout="mobile"] .m-home-hero img { display: block; width: 148px; max-width: 100%; height: auto; }
+[data-layout="mobile"] .m-home-model-slot {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 32px;
+}
+[data-layout="mobile"] .m-home-model-pill {
+  display: inline-flex; align-items: center; justify-content: center; max-width: min(100%, 260px);
+  height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--m-surface);
+  color: var(--muted); box-shadow: var(--m-shadow-card); font-size: 0.8125rem; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  transition: background-color var(--control-motion), color var(--control-motion), scale var(--scale-motion);
+}
+[data-layout="mobile"] .m-home-model-pill:active {
+  background: var(--m-surface-2); color: var(--text); scale: 0.97;
+}
+
+/* 仅在极矮横屏（手机横置 + 软键盘）空间不足时隐藏字标；避免竖屏弹/收键盘时误触发 (orientation: landscape) 或高度阈值导致 logo 抽动。 */
+@container (max-height: 220px) {
+  [data-layout="mobile"] .m-home-hero { gap: 6px; padding-block: 4px; }
+  [data-layout="mobile"] .m-home-hero picture { display: none; }
+}
+
+/* ---------- 4. 原生消息阅读层级 ---------- */
+[data-layout="mobile"] .m-main .thread .messages {
+  flex: 1 1 auto; min-height: 0;
+  padding: 14px max(16px, env(safe-area-inset-right)) 22px max(16px, env(safe-area-inset-left));
+  scrollbar-gutter: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+[data-layout="mobile"] .m-main .turn { width: 100%; max-width: none; margin: 0 0 22px; }
+[data-layout="mobile"] .m-main .turn:last-child { margin-bottom: 0; }
+
+/* 助手消息：全宽无框编辑级排版，直接落在阅读画布上。 */
+[data-layout="mobile"] .m-main .turn.assistant {
+  font-size: 0.96875rem; line-height: 1.65; color: var(--text);
+}
+[data-layout="mobile"] .m-main .turn.assistant .markdown { font-size: inherit; line-height: inherit; }
+[data-layout="mobile"] .m-main .markdown :is(h1, h2) {
+  margin: 1.1em 0 0.45em; font-size: 1.0625rem; line-height: 1.35;
+}
+[data-layout="mobile"] .m-main .markdown h3 { margin: 1em 0 0.4em; font-size: 1rem; line-height: 1.4; }
+[data-layout="mobile"] .m-main .markdown .code-block {
+  border-color: var(--m-hairline); border-radius: 12px; background: var(--m-surface);
+}
+[data-layout="mobile"] .m-main .turn.assistant > .assistant-meta { margin-top: 8px; gap: 8px; }
+[data-layout="mobile"] .m-main .message-time { font-size: 0.75rem; opacity: 0.7; }
+
+/* 用户消息：紧凑右对齐柔和气泡，一眼区分你我。 */
+[data-layout="mobile"] .m-main .turn.user { align-items: flex-end; gap: 4px; }
+[data-layout="mobile"] .m-main .turn.user .bubble {
+  max-width: 82%; padding: 10px 14px; border: 0; border-radius: 20px 20px 6px 20px;
+  background: var(--accent-soft); color: var(--text); font-size: 0.96875rem; line-height: 1.5;
+  box-shadow: none;
+}
+[data-layout="mobile"][data-theme="dark"] .m-main .turn.user .bubble { background: var(--m-surface-2); }
+[data-layout="mobile"] .m-main .turn.user .message-meta { padding-inline-end: 4px; }
+
+/* 思考 / 工具调用折叠条：圆润轻胶囊，40px 触控高度。 */
+[data-layout="mobile"] .m-main .fold { max-width: none; margin: 0 0 10px; }
+[data-layout="mobile"] .m-main :is(.fold-summary, .fold-row) {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%;
+  padding: 8px 14px; border: 0; border-radius: 12px; background: var(--m-surface); color: var(--muted);
+  box-shadow: var(--m-shadow-card); font-size: 0.84375rem; line-height: 1.35;
+}
+[data-layout="mobile"] .m-main .fold-running > :is(.fold-summary, .fold-row) {
+  background: var(--accent-soft); color: var(--text); box-shadow: none;
+}
+[data-layout="mobile"] .m-main .fold-body {
+  margin-top: 6px; padding: 12px 14px; border: 1px solid var(--m-hairline); border-radius: 12px;
+  background: var(--m-surface); color: var(--muted); font-size: 0.875rem; line-height: 1.55;
+}
+
+/* ---------- 5. MobileComposer 底部输入底座 ---------- */
+[data-layout="mobile"] .m-composer-dock {
+  position: relative; z-index: 3; flex: none; margin-top: -14px;
+  padding: 6px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: linear-gradient(to bottom, transparent 0, var(--m-canvas) 20px); pointer-events: none;
+}
+[data-layout="mobile"] .m-composer-dock > * { pointer-events: auto; }
+[data-layout="mobile"] .m-composer-box {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 6px;
+  border: 1px solid var(--m-hairline); border-radius: 24px; background: var(--m-surface);
+  box-shadow: var(--m-shadow-dock); transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+[data-layout="mobile"] .m-composer-box:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  box-shadow: var(--m-shadow-dock), 0 0 0 3px var(--accent-soft);
+}
+[data-layout="mobile"] .m-composer-attachments {
+  display: flex; gap: 8px; margin: 0; padding: 2px 2px 8px; list-style: none; overflow-x: auto;
+  overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+[data-layout="mobile"] .m-composer-attachments::-webkit-scrollbar { display: none; }
+[data-layout="mobile"] .m-composer-attachment {
+  position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px;
+  max-width: 190px; padding: 0 4px 0 10px; border-radius: 12px; background: var(--m-surface-2);
+  color: var(--text); font-size: 0.8125rem;
+}
+[data-layout="mobile"] .m-composer-attachment.is-image {
+  width: 44px; height: 44px; padding: 0; overflow: hidden; background: transparent;
+}
+[data-layout="mobile"] .m-composer-attachment.is-image .draft-image {
+  width: 44px; height: 44px; border: 0; border-radius: 12px;
+}
+[data-layout="mobile"] .m-composer-attachment-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[data-layout="mobile"] .m-composer-attachment-remove {
+  flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--muted);
+}
+[data-layout="mobile"] .m-composer-attachment.is-image .m-composer-attachment-remove {
+  position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; background: var(--m-surface);
+  box-shadow: var(--m-shadow-card);
+}
+[data-layout="mobile"] .m-composer-attachment-remove:disabled { opacity: 0.4; }
+
+/* 16px 输入字号防止 iOS 聚焦放大；最大高度与脚本读取的 max-height 保持一致。 */
+[data-layout="mobile"] .m-composer-input {
+  display: block; width: 100%; min-height: 26px; max-height: 140px; margin: 0; padding: 4px 6px;
+  border: 0; border-radius: 0; outline: none; background: transparent; color: var(--text);
+  font: 400 1rem/1.5 var(--font-sans); resize: none; appearance: none; -webkit-appearance: none;
+  overflow-y: hidden;
+}
+[data-layout="mobile"] .m-composer-input::placeholder { color: var(--muted); opacity: 0.72; }
+[data-layout="mobile"] .m-composer-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 40px;
+  min-height: 40px;
+}
+[data-layout="mobile"] .m-composer-tools {
+  display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden;
+}
+[data-layout="mobile"] .m-composer-attach {
+  flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 50%; background: var(--m-surface-2); color: var(--text);
+  transition: background-color var(--control-motion), scale var(--scale-motion);
+}
+[data-layout="mobile"] .m-composer-attach:not(:disabled):active { scale: 0.92; }
+[data-layout="mobile"] .m-composer-attach:disabled { opacity: 0.4; }
+[data-layout="mobile"] .m-composer-ctx {
+  flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 7px;
+  border-radius: 999px; background: var(--m-surface-2); color: var(--muted); font-size: 0.75rem;
+  font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
+}
+[data-layout="mobile"] .m-composer-ctx[data-compaction] {
+  background: var(--accent-soft); color: var(--accent);
+}
+[data-layout="mobile"] .m-composer-submit-group {
+  flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto;
+}
+[data-layout="mobile"] .m-composer-send, [data-layout="mobile"] .m-composer-stop {
+  flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-contrast);
+  transition: opacity var(--control-motion), background-color var(--control-motion), scale var(--scale-motion);
+}
+[data-layout="mobile"] .m-composer-send:not(:disabled):active { scale: 0.92; }
+[data-layout="mobile"] .m-composer-send:disabled { opacity: 0.38; }
+[data-layout="mobile"] .m-composer-stop { background: var(--text); color: var(--m-surface); }
+[data-layout="mobile"] .m-composer-stop:disabled { opacity: 0.55; }
+[data-layout="mobile"] .m-composer-queue-btn {
+  flex: none; display: inline-flex; align-items: center; height: 32px; max-width: 132px; padding: 0 12px;
+  border: 0; border-radius: 999px; background: var(--m-surface-2); color: var(--text);
+  font-size: 0.8125rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+[data-layout="mobile"] .m-composer-queue-btn:disabled { opacity: 0.45; }
+[data-layout="mobile"] .m-composer-error {
+  margin: 0 2px 6px; padding: 7px 10px; border-radius: 10px; background: var(--danger-soft);
+  color: var(--danger); font-size: 0.8125rem; line-height: 1.4; overflow-wrap: anywhere;
+}
+[data-layout="mobile"] .m-composer-status {
+  margin: 0 2px 4px; padding: 0 4px; color: var(--muted); font-size: 0.8125rem; line-height: 1.4;
+}
+
+/* ComposerControls 的模型 / 思考胶囊：轻透圆胶囊，超窄屏自动截断模型名且不挤压发送按钮。 */
+[data-layout="mobile"] .m-composer-dock .composer-controls { flex: 1 1 auto; min-width: 0; gap: 6px; }
+[data-layout="mobile"] .m-composer-dock .composer-picker { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+[data-layout="mobile"] .m-composer-dock .composer-chip {
+  height: 32px; min-height: 32px; max-width: 100%; padding: 0 10px; border: 0; border-radius: 999px;
+  background: var(--m-surface-2); color: var(--text); box-shadow: none; font-size: 0.8125rem;
+  font-weight: 500; gap: 4px;
+}
+[data-layout="mobile"] .m-composer-dock .composer-chip-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[data-layout="mobile"] .m-composer-dock .composer-chip-chevron { width: 12px; height: 12px; opacity: 0.6; }
+[data-layout="mobile"] .m-composer-dock .composer-think-chip {
+  flex: none; padding: 0 9px; color: var(--muted);
+}
+[data-layout="mobile"] .m-composer-dock .composer-chip-icon { width: 15px; height: 15px; }
+[data-layout="mobile"] .m-composer-dock .composer-chip[aria-expanded="true"] {
+  background: var(--accent-soft); color: var(--accent); box-shadow: none;
+}
+[data-layout="mobile"] .m-composer-dock .composer-chip:disabled { opacity: 0.5; }
+
+/* ---------- 6. 底部抽屉：模型 / 思考选择器 ---------- */
+[data-layout="mobile"] .m-sheet {
+  border: 0; border-top: 1px solid var(--m-hairline); border-radius: 24px 24px 0 0;
+  background: var(--m-surface);
+}
+[data-layout="mobile"] .m-sheet-head { border-bottom-color: var(--m-hairline); }
+[data-layout="mobile"] .m-picker-group { display: flex; flex-direction: column; gap: 2px; }
+[data-layout="mobile"] .m-picker-group + .m-picker-group {
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--m-hairline);
+}
+[data-layout="mobile"] .m-picker-group-label {
+  padding: 4px 10px 6px; color: var(--muted); font-size: 0.75rem; font-weight: 600;
+  letter-spacing: 0.04em;
+}
+[data-layout="mobile"] .m-picker-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  min-height: 48px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent;
+  color: var(--text); font-size: 0.9375rem; font-weight: 500; text-align: left;
+  transition: background-color var(--control-motion), color var(--control-motion);
+}
+[data-layout="mobile"] .m-picker-item + .m-picker-item { margin-top: 2px; }
+[data-layout="mobile"] .m-picker-item:enabled:active { background: var(--m-surface-2); }
+[data-layout="mobile"] .m-picker-item.is-selected { background: var(--accent-soft); color: var(--accent); }
+[data-layout="mobile"] .m-picker-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[data-layout="mobile"] .m-picker-check { flex: none; color: var(--accent); }
+[data-layout="mobile"] .m-picker-more {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px;
+  margin-top: 10px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--m-surface-2);
+  color: var(--text); font-size: 0.9375rem; font-weight: 500;
+}
+[data-layout="mobile"] .m-picker-status {
+  padding: 20px 12px; color: var(--muted); font-size: 0.875rem; text-align: center;
+}
+[data-layout="mobile"] .m-picker-error {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px;
+  padding: 10px 12px; border-radius: 12px; background: var(--danger-soft); color: var(--danger);
+  font-size: 0.8125rem; line-height: 1.45;
+}
+[data-layout="mobile"] .m-picker-retry {
+  flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: var(--m-surface); color: var(--danger); font-size: 0.8125rem; font-weight: 600;
+}
+
+
+/* ---------- 7. 轻快统一的微动效与触屏按压反馈 ---------- */
+@keyframes m-hero-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes m-banner-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes m-chip-in { from { opacity: 0; scale: .9; } to { opacity: 1; scale: 1; } }
+@keyframes m-status-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-layout="mobile"] .m-home-hero { animation: m-hero-in 220ms ease-out both; }
+  [data-layout="mobile"] .m-home-model-pill { animation: m-hero-in 180ms ease-out both; }
+  [data-layout="mobile"] .m-banners > * { animation: m-banner-in 200ms cubic-bezier(.32, .72, 0, 1) both; }
+  [data-layout="mobile"] .m-composer-attachment,
+  [data-layout="mobile"] .m-composer-queue-btn,
+  [data-layout="mobile"] .m-topbar-dot { animation: m-chip-in 190ms cubic-bezier(.34, 1.48, .64, 1) both; }
+  [data-layout="mobile"] .m-composer-error,
+  [data-layout="mobile"] .m-composer-status { animation: m-status-in 160ms ease-out both; }
+
+  [data-layout="mobile"] .m-main :is(.fold-summary, .fold-row) {
+    transition: background-color var(--control-motion), scale var(--scale-motion);
+  }
+  [data-layout="mobile"] .m-main :is(.fold-summary, .fold-row):active { scale: .985; }
+  [data-layout="mobile"] .m-composer-dock .composer-chip {
+    transition: background-color var(--control-motion), color var(--control-motion), scale var(--scale-motion);
+  }
+  [data-layout="mobile"] .m-composer-dock .composer-chip:enabled:active { scale: .95; }
+  [data-layout="mobile"] .m-composer-queue-btn {
+    transition: background-color var(--control-motion), scale var(--scale-motion);
+  }
+  [data-layout="mobile"] .m-composer-queue-btn:enabled:active { scale: .95; }
+  [data-layout="mobile"] .m-picker-item {
+    transition: background-color var(--control-motion), color var(--control-motion), scale var(--scale-motion);
+  }
+  [data-layout="mobile"] .m-picker-item:enabled:active { scale: .985; }
+  [data-layout="mobile"] .m-picker-more {
+    transition: background-color var(--control-motion), color var(--control-motion), scale var(--scale-motion);
+  }
+  [data-layout="mobile"] .m-picker-more:enabled:active { scale: .985; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-app, .m-app *, .m-app *::before, .m-app *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

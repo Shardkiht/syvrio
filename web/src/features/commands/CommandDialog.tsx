@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useIsMobile } from '../../shared/device';
 import { isComposing } from '../../shared/shortcuts';
 
 export function CommandDialog({
@@ -14,6 +15,7 @@ export function CommandDialog({
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) {
+  const isMobile = useIsMobile();
   const dialog = useRef<HTMLDivElement>(null);
   const pressedOnOverlay = useRef(false);
   useEffect(() => {
@@ -29,7 +31,7 @@ export function CommandDialog({
     }
   };
   return (
-    <div className={`overlay ${overlayClass}`} data-testid={testId}
+    <div className={`overlay ${overlayClass}${isMobile ? ' m-dialog-overlay' : ''}`} data-testid={testId}
       onPointerDownCapture={markPress}
       onMouseDownCapture={markPress}
       onPointerUpCapture={markRelease}
@@ -38,7 +40,7 @@ export function CommandDialog({
         if (event.target === event.currentTarget && pressedOnOverlay.current) onClose();
         pressedOnOverlay.current = false;
       }}>
-      <div className={className} style={style} role={role} aria-label={title} aria-modal="true"
+      <div className={`${className}${isMobile ? ' m-dialog-page' : ''}`} style={style} role={role} aria-label={title} aria-modal="true"
         tabIndex={-1} ref={dialog} onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (isComposing(event)) return;
