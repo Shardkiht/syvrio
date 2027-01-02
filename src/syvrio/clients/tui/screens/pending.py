@@ -11,7 +11,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, OptionList, Static, TextArea
-from textual.widgets.option_list import Option
+from textual.widgets.option_list import Option, OptionDoesNotExist
 
 from syvrio.backend.entries.local.contracts import PendingItem
 
@@ -86,7 +86,15 @@ class PendingScreen(ModalScreen):
 
     def open_edit(self, item_id: str, text: str | None) -> None:
         listing = self.query_one(OptionList)
-        listing.highlighted = listing.get_option_index(item_id)
+        try:
+            index = listing.get_option_index(item_id)
+        except OptionDoesNotExist:
+            self._message(
+                "This pending item has already been handled or is no longer available.",
+                error=True,
+            )
+            return
+        listing.highlighted = index
         self.action_edit()
         if text is not None:
             self.query_one(TextArea).load_text(text)

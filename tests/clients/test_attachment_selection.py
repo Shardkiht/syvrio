@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
+import threading
 from io import BytesIO
 
 import pytest
+from textual.widgets import Button, TextArea
 
 from syvrio.backend.entries.http.models import HealthResponse
 from syvrio.backend.infra.persistence.attachment_policy import ATTACHMENT_POLICY
@@ -56,3 +59,56 @@ def test_picker_uses_advertised_limits_after_content_deduplication(tmp_path):
     large.write_bytes(b"12345")
     with pytest.raises(DocumentError, match="per message"):
         screen._select_files([large])
+
+
+class _Pressed:
+    def __init__(self, button: Button) -> None:
+        self.button = button
+
+    def stop(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("mode", ["unmounted", "covered"])
+@pytest.mark.parametrize("fails", [False, True])
+async def test_attachment_picker_ignores_completion_after_screen_replaced(
+    tmp_path, layout_app, monkeypatch, mode, fails
+):
+    from syvrio.clients.tui.widgets import PickScreen
+
+    app = layout_app
+    target = tmp_path / "note.txt"
+    target.write_text("hello")
+    screen = AttachmentScreen(ATTACHMENT_POLICY, ())
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_select(paths):
+        entered.set()
+        assert release.wait(5)
+        if fails:
+            raise OSError("unreadable file")
+        return tuple(paths)
+
+    notices: list[str] = []
+    dismissed: list[object] = []
+    monkeypatch.setattr(screen, "_select_files", slow_select)
+    monkeypatch.setattr(screen, "notify", lambda message, **kwargs: notices.append(message))
+    monkeypatch.setattr(screen, "dismiss", lambda result=None: dismissed.append(result))
+    async with app.run_test() as pilot:
+        app.push_screen(screen)
+        await pilot.pause()
+        screen.query_one(TextArea).load_text(str(target))
+        button = screen.query_one("#attach-selected", Button)
+        task = asyncio.create_task(screen.on_button_pressed(_Pressed(button)))
+        assert await asyncio.to_thread(entered.wait, 5)
+        if mode == "unmounted":
+            await app.pop_screen()
+        else:
+            await app.push_screen(PickScreen("Cover", [("ok", True)], lambda _: None))
+        await pilot.pause()
+        release.set()
+        await task
+        await pilot.pause()
+        assert dismissed == []
+        assert notices == []
+        assert button.disabled is True

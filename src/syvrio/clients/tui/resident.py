@@ -459,6 +459,11 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
         item = self._discardable_delivery()
         if item:
             self._unsent.remove(item)
+            if not any(self._owns_delivery(row) and row.reconnect for row in self._unsent):
+                # 先前未确认的首发已处理，滞留条目不再需要等待会话即可重试或丢弃。
+                for row in self._unsent:
+                    if self._owns_delivery(row) and row.waiting_for_session:
+                        row.waiting_for_session = False
             self._refresh_send_queue()
             self.notify("Message discarded.")
 
@@ -483,7 +488,19 @@ class ResidentChatApp(ResidentCommands, ChatViewMixin, App):
                 item.waiting_for_session = True
                 if item not in self._unsent:
                     self._unsent.append(item)
-                state = await self._request("GET", "/api/chat/queue")
+                try:
+                    state = await self._request("GET", "/api/chat/queue")
+                except Exception:
+                    item.waiting_for_session = False
+                    item.reconnect = True
+                    if item not in self._unsent:
+                        self._unsent.append(item)
+                    self._refresh_send_queue()
+                    self.notify(
+                        "Message retained. Press Ctrl+R to retry, Ctrl+D to discard.",
+                        severity="warning",
+                    )
+                    raise
                 if not state["session_id"]:
                     self.notify("Message queued. Press Ctrl+R to retry the first delivery.")
                     return

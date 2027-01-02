@@ -55,7 +55,11 @@ class AttachmentScreen(ModalScreen[tuple[Path, ...] | None]):
         try:
             batch = await asyncio.to_thread(self._select_files, paths)
         except (ValueError, OSError) as exc:
+            if not self.is_mounted or self.app.screen is not self:
+                return
             self.notify(str(exc), severity="error")
             event.button.disabled = False
+            return
+        if not self.is_mounted or self.app.screen is not self:
             return
         self.dismiss(batch)

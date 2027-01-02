@@ -783,3 +783,151 @@ async def test_update_screen_rediscovers_on_transport_error_and_stops_on_non_tra
         assert "permission denied on status" in str(
             screen.query_one("#update-status", Static).content
         )
+
+
+async def test_blank_session_queue_error_keeps_delivery_discardable(layout_app, monkeypatch):
+    import httpx
+
+    from syvrio.clients.tui.resident import UnsentMessage
+
+    app = layout_app
+    notices: list[str] = []
+    monkeypatch.setattr(app, "notify", lambda message, **kwargs: notices.append(message))
+    async with app.run_test():
+        first = UnsentMessage(
+            "first", app._submission_view, "first", (), attempted=True, reconnect=True
+        )
+        second = UnsentMessage("second", app._submission_view, "second", ())
+        app._unsent.append(first)
+
+        async def fail_queue(method, path, **kwargs):
+            raise httpx.ConnectError("queue unavailable")
+
+        monkeypatch.setattr(app, "_request", fail_queue)
+        with pytest.raises(httpx.ConnectError):
+            await app._send(second, app._version)
+        assert second.reconnect is True
+        assert second.waiting_for_session is False
+        assert second in app._unsent
+        assert any("retained" in message for message in notices)
+        assert app.check_action("discard_delivery", ()) is True
+
+
+async def test_discarding_unconfirmed_first_delivery_releases_waiting_item(layout_app):
+    from syvrio.clients.tui.resident import UnsentMessage
+
+    app = layout_app
+    async with app.run_test() as pilot:
+        first = UnsentMessage(
+            "first", app._submission_view, "first", (), attempted=True, reconnect=True
+        )
+        second = UnsentMessage(
+            "second", app._submission_view, "second", (), waiting_for_session=True
+        )
+        app._unsent.extend([first, second])
+        app._refresh_send_queue()
+        assert app.check_action("discard_delivery", ()) is True
+        app.action_discard_delivery()
+        await pilot.pause()
+        assert app._unsent == [second]
+        assert second.waiting_for_session is False
+        assert app.check_action("discard_delivery", ()) is True
+        app.action_discard_delivery()
+        assert app._unsent == []
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_update_screen_ignores_check_completion_after_unmount(layout_app, monkeypatch, fails):
+    import httpx
+
+    from syvrio.clients.tui.screens.update import UpdateScreen
+
+    app = layout_app
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_request(method, path, **kwargs):
+        if path == "/api/update":
+            entered.set()
+            await release.wait()
+            if fails:
+                raise httpx.ConnectError("screen already closed")
+            return {
+                "latest": "1.0.0",
+                "current": "0.9.0",
+                "available": True,
+                "managed": True,
+                "message": "",
+                "state": "idle",
+                "progress": None,
+            }
+        return {"items": [], "session_id": None, "revision": 0, "waiting": [], "active": None}
+
+    monkeypatch.setattr(app, "_request", slow_request)
+    async with app.run_test() as pilot:
+        screen = UpdateScreen()
+        app.push_screen(screen)
+        await pilot.pause()
+        version = screen.query_one("#update-version", Static)
+        await entered.wait()
+        await app.pop_screen()
+        await pilot.pause()
+        release.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert not screen.is_attached
+        assert str(version.content) == "Checking PyPI…"
+
+
+async def test_update_screen_filters_future_progress_fields_and_fills_missing(
+    layout_app, monkeypatch
+):
+    from textual.widgets import ProgressBar
+
+    from syvrio.clients.tui.screens.update import UpdateScreen
+
+    app = layout_app
+
+    async def fake_request(method, path, **kwargs):
+        if path == "/api/update":
+            return {
+                "latest": "1.0.0",
+                "current": "0.9.0",
+                "available": True,
+                "managed": True,
+                "message": "",
+                "state": "completed",
+                "progress": None,
+            }
+        return {"items": [], "session_id": None, "revision": 0, "waiting": [], "active": None}
+
+    monkeypatch.setattr(app, "_request", fake_request)
+    async with app.run_test() as pilot:
+        screen = UpdateScreen()
+        app.push_screen(screen)
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        screen._show_job(
+            {
+                "state": "running",
+                "message": "Downloading update…",
+                "progress": {
+                    "stage": "downloading",
+                    "message": "Fetching package",
+                    "downloaded": 50,
+                    "total": 100,
+                    "future_field": "ignored",
+                },
+            }
+        )
+        status = str(screen.query_one("#update-status", Static).content)
+        assert "Fetching package" in status and "50 bytes / 100 bytes" in status
+        assert screen.query_one("#update-progress", ProgressBar).progress == 50
+        screen._show_job(
+            {
+                "state": "running",
+                "message": "Preparing update…",
+                "progress": {"downloaded": 25, "total": 100},
+            }
+        )
+        status = str(screen.query_one("#update-status", Static).content)
+        assert "Preparing update…" in status and "25 bytes / 100 bytes" in status
