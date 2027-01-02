@@ -730,7 +730,14 @@ def test_retry_preserves_message_attachments_restores_memory_and_switches_contex
         assert missing.status_code == 404
 
         # 归档会话仍支持 ?archived=true 只读翻看，禁止写切换。
-        assert client.post(f"/api/sessions/{sid}/archive", headers=headers).status_code == 200
+        # 后台标题/沉淀任务仍在运行时归档会被保护性拦截（409），等其结束后再归档。
+        deadline = time.monotonic() + 10
+        while True:
+            archived = client.post(f"/api/sessions/{sid}/archive", headers=headers)
+            if archived.status_code == 200 or time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
+        assert archived.status_code == 200
         arch_ro = client.get(
             f"/api/sessions/{sid}/turns/{root_id}/attempts/{aid2}?archived=true", headers=headers
         )

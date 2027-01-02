@@ -1678,6 +1678,8 @@ async def test_pending_decision_keeps_tui_responsive(
                 widget.value = "/help"
                 await pilot.press("enter")
                 await _wait_until(pilot, lambda: isinstance(app.screen, PickScreen), timeout=5)
+                # 弹窗 push 后需等 compose 完成，标题节点才会挂载。
+                await _wait_until(pilot, lambda: bool(app.screen.query(".pick-title")), timeout=5)
                 assert app.screen.query_one(".pick-title", Static).content == "Commands"
         finally:
             release.set()
