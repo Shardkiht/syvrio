@@ -488,6 +488,41 @@ class ConversationScheduler:
                 self._start_next()
             self._notify_idle()
 
+    def retry(self, session_id: str, message_id: str) -> ConversationTurn:
+        """在不新增用户消息的前提下重生成会话最后一轮的新版本。"""
+        if not session_id or not SESSION_ID_RE.fullmatch(session_id):
+            raise ConversationError(ErrorCode.INVALID_SESSION_ID, ErrorMessage.INVALID_SESSION_ID)
+        with self._lock:
+            self._require_open()
+            self.check_session(session_id, exact=True)
+            if self._operation:
+                raise ConversationError(
+                    ErrorCode.BUSY,
+                    ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
+                )
+            if self.conversation.active_turn:
+                raise ConversationError(
+                    ErrorCode.BUSY,
+                    ErrorMessage.A_REPLY_IS_BEING_GENERATED_STOP_IT_OR_WAIT,
+                )
+            inputs = self.conversation.current.latest_turn_inputs()
+            if not inputs or not any(item.get("id") == message_id for item in inputs):
+                raise ConversationError(
+                    ErrorCode.EDIT_CONFLICT,
+                    ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_THE_LATEST_REFRESH_THE_CONVERSATION,
+                )
+            root_id = str(inputs[0]["id"])
+            root_text = str(inputs[0].get("content") or "")
+            turn = ConversationTurn(
+                session_id,
+                root_text,
+                retry_turn_root=root_id,
+                message_id=root_id,
+            )
+            self._launch(turn)
+            self.registry.remember(turn)
+            return turn
+
     def _launch(self, turn: ConversationTurn) -> None:
         self.registry.remember(turn)
         for extra in turn.merged_turns:
@@ -554,6 +589,11 @@ class ConversationScheduler:
                 turn.session_id,
                 **({"attachments": turn.attachments} if turn.attachments else {}),
                 **({"replace_message_id": turn.edit.message_id} if turn.edit else {}),
+                **(
+                    {"retry_turn_root": turn.retry_turn_root}
+                    if turn.retry_turn_root is not None
+                    else {}
+                ),
                 **({"submission_id": turn.submission_id} if turn.submission_id is not None else {}),
                 **({"extra_inputs": extra_inputs} if extra_inputs else {}),
             )

@@ -364,6 +364,25 @@ export interface HistoryItem {
   /** 错误项携带的错误码与参数，供历史错误行做本地化映射。 */
   code?: string | null;
   params?: Record<string, string | number> | null;
+  /** 多版本重试元信息。 */
+  turn_root?: string;
+  attempt_id?: string;
+  attempt_index?: number | null;
+  attempt_active_index?: number | null;
+  attempt_count?: number | null;
+  attempt_ids?: string[];
+}
+
+export interface TurnAttemptResponse {
+  session_id: string;
+  turn_root: string;
+  attempt_id: string;
+  attempt_index: number;
+  attempt_active_index: number;
+  attempt_count: number;
+  attempt_ids: string[];
+  items: HistoryItem[];
+  history_version?: string;
 }
 
 export interface MessageDraft {

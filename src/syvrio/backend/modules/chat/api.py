@@ -64,6 +64,11 @@ class CancelResponse(BaseModel):
     active_turn_id: int | None = None
 
 
+class RetryRequest(BaseModel):
+    session_id: str
+    message_id: str
+
+
 def register_agent_routes(
     app: FastAPI,
     *,
@@ -368,6 +373,22 @@ def register_agent_routes(
         if outcome == "queued":
             return JSONResponse({"status": "queued"}, status_code=202)
         return Response(status_code=204)
+
+    @app.post("/api/chat/retry", tags=["web"])
+    async def retry(request: Request, body: RetryRequest):
+        selected = channel(request)
+        turn = await asyncio.to_thread(selected.scheduling.retry, body.session_id, body.message_id)
+        if request.query_params.get("receipt") == "1":
+            return JSONResponse(turn.receipt(), status_code=202)
+        return StreamingResponse(
+            selected.stream(turn),
+            media_type="text/event-stream; charset=utf-8",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.post("/api/chat/cancel", response_model=CancelResponse, tags=["web"])
     async def cancel(request: Request, body: CancelRequest):

@@ -32,6 +32,12 @@ export function useSelectionHistory(
     if (cache.current.size > MAX_CACHED_SESSIONS) cache.current.delete(cache.current.keys().next().value!);
     return snapshot.chat;
   }, []);
+  const updateCachedSnapshot = useCallback((sessionId: string, nextChat: ChatState, version?: string) => {
+    const snapshot: Snapshot = { chat: nextChat, version };
+    cache.current.delete(sessionId);
+    cache.current.set(sessionId, snapshot);
+    if (cache.current.size > MAX_CACHED_SESSIONS) cache.current.delete(cache.current.keys().next().value!);
+  }, []);
   /** 用后端历史重建视图，同时从当前状态继承已加载分页与折叠面板展开态，并刷新缓存快照。 */
   const applyHistory = useCallback((data: HistoryResponse, previous: ChatState): ChatState => {
     const next = loadHistory(previous, data);
@@ -163,7 +169,7 @@ export function useSelectionHistory(
   }, [chat, history, applyHistory, setRetry, update, version]);
   selfRef.current = loadSelectionHistory;
 
-  return { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory, reloadHistory, fetchHistorySnapshot, invalidateHistoryRefresh, committedKey, blankDraftId,
+  return { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, updateCachedSnapshot, forget, loadSelectionHistory, reloadHistory, fetchHistorySnapshot, invalidateHistoryRefresh, committedKey, blankDraftId,
     cachedSelection: preview ? Boolean(preview.source) : committedCacheHit.current,
     loadingHistory: preview ? preview.chat.sessionId !== null && !preview.source : reading && history.current !== null };
 }

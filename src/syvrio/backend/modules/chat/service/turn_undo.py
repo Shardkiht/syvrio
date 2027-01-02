@@ -91,3 +91,48 @@ def _undo_locked(
         live = sessions.load(target_session.id)
         target_session.records = live.records
     return "\n\n".join(str(record.get("content") or "") for record in inputs)
+
+
+def prepare_retry_turn(
+    service: MemoryService,
+    sessions: SessionGateway,
+    target_session: Session,
+    expected_message_id: str,
+    new_attempt_id: str,
+) -> list[dict]:
+    """在写锁内准备纯重试：撤回上一版工具记忆副作用并切换至新版本，保留原用户消息与附件。"""
+    with service.work.write():
+        live = sessions.load(target_session.id)
+        inputs = live.latest_turn_inputs()
+        if not inputs or not any(record.get("id") == expected_message_id for record in inputs):
+            raise TurnUndoError(ErrorMessage.ONLY_THE_LATEST_TURN_CAN_BE_UNDONE)
+        root_id = inputs[0]["id"]
+        records = live.active_records()
+        first = records.index(inputs[0])
+        journal = TurnJournal(service.paths, target_session.id, root_id)
+        if not journal.has_effects() and any(
+            record.get("turn_undo_recorded") is True for record in records[first:]
+        ):
+            raise TurnUndoError(
+                ErrorMessage.THIS_TURN_S_UNDO_RECORDS_ARE_MISSING_RESTORE_A_COMPLETE
+            )
+        restored = journal.restore()
+        if restored:
+            service.audit.write(
+                "undo_tool_writes",
+                session=target_session.id,
+                message=root_id,
+                entities=restored,
+            )
+        sessions.append_event_transactionally(
+            target_session,
+            {
+                "type": "select_attempt",
+                "turn_root": root_id,
+                "attempt_id": new_attempt_id,
+                "undo_cleared": True,
+            },
+        )
+        refreshed = sessions.load(target_session.id)
+        target_session.records = refreshed.records
+        return inputs

@@ -8,11 +8,13 @@ import { Collapsible } from '../../shared/Collapsible';
 import { Markdown, MarkdownBody } from '../../shared/Markdown';
 import { splitStreamingText } from '../../shared/markdownBlocks';
 import {
+  AttemptSwitcher,
   MessageActions,
   RetryAction,
   type MessageActionHandler,
   type OpenEditor,
   type RetryTurnHandler,
+  type SwitchTurnAttemptHandler,
 } from './MessageActions';
 import { MessageRail } from './MessageRail';
 import { ArrowUpIcon } from '../../shared/Icons';
@@ -334,23 +336,52 @@ const InfoLine = memo(function InfoLine({
   retryMessageId = null,
   undoing = false,
   onRetry,
+  attemptSessionId = null,
+  attemptCanSelect = false,
+  attemptArchived = false,
+  attemptDisabled = false,
+  switchingAttemptTargetId = null,
+  attemptError = null,
+  onSwitchAttempt,
 }: {
   message: InfoMessage;
   retrySessionId?: string | null;
   retryMessageId?: string | null;
   undoing?: boolean;
   onRetry?: RetryTurnHandler;
+  attemptSessionId?: string | null;
+  attemptCanSelect?: boolean;
+  attemptArchived?: boolean;
+  attemptDisabled?: boolean;
+  switchingAttemptTargetId?: string | null;
+  attemptError?: string | null;
+  onSwitchAttempt?: SwitchTurnAttemptHandler;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   if (!message.folded) {
     const showRetry = Boolean(retrySessionId && retryMessageId && onRetry);
-    if (!showRetry) return <div className="info-line">{t(message.content)}</div>;
+    const showAttempt = Boolean(
+      message.retryable && message.attempt && message.attempt.total > 1 && attemptSessionId && onSwitchAttempt,
+    );
+    if (!showRetry && !showAttempt) return <div className="info-line">{t(message.content)}</div>;
     return (
       <div className="info-line info-line-retryable">
         <div>{t(message.content)}</div>
         <div className="assistant-meta">
-          {retrySessionId && retryMessageId && onRetry && (
+          {showAttempt && attemptSessionId && message.attempt && onSwitchAttempt && (
+            <AttemptSwitcher
+              sessionId={attemptSessionId}
+              attempt={message.attempt}
+              canSelect={attemptCanSelect}
+              archived={attemptArchived}
+              disabled={attemptDisabled}
+              switchingTargetId={switchingAttemptTargetId}
+              error={attemptError}
+              onSwitch={onSwitchAttempt}
+            />
+          )}
+          {showRetry && retrySessionId && retryMessageId && onRetry && (
             <RetryAction
               key={retrySessionId + '/' + retryMessageId}
               sessionId={retrySessionId}
@@ -385,6 +416,13 @@ const AssistantRow = memo(function AssistantRow({
   retryMessageId = null,
   undoing = false,
   onRetry,
+  attemptSessionId = null,
+  attemptCanSelect = false,
+  attemptArchived = false,
+  attemptDisabled = false,
+  switchingAttemptTargetId = null,
+  attemptError = null,
+  onSwitchAttempt,
 }: {
   message: Extract<ChatMessage, { role: 'assistant' }>;
   onToggle: (id: string) => void;
@@ -393,13 +431,23 @@ const AssistantRow = memo(function AssistantRow({
   retryMessageId?: string | null;
   undoing?: boolean;
   onRetry?: RetryTurnHandler;
+  attemptSessionId?: string | null;
+  attemptCanSelect?: boolean;
+  attemptArchived?: boolean;
+  attemptDisabled?: boolean;
+  switchingAttemptTargetId?: string | null;
+  attemptError?: string | null;
+  onSwitchAttempt?: SwitchTurnAttemptHandler;
 }) {
   const t = useT();
   const showPendingPill = message.streaming && message.segments.length === 0;
   const showCompactingPill = message.streaming && compacting && !showPendingPill;
   const showTime = !message.streaming && (message.interrupted || message.segments.some(segment => segment.kind === 'text'));
   const showRetry = !message.streaming && Boolean(retrySessionId && retryMessageId && onRetry);
-  const showMeta = showRetry || (showTime && Boolean(formatMessageTime(message.at)));
+  const showAttempt = !message.streaming && Boolean(
+    message.attempt && message.attempt.total > 1 && attemptSessionId && onSwitchAttempt,
+  );
+  const showMeta = showRetry || showAttempt || (showTime && Boolean(formatMessageTime(message.at)));
   return (
     <div
       className={`turn assistant${message.streaming ? ' assistant-streaming' : ''}`}
@@ -431,6 +479,18 @@ const AssistantRow = memo(function AssistantRow({
       {showMeta && (
         <div className="assistant-meta">
           {showTime && <MessageTime at={message.at} />}
+          {showAttempt && attemptSessionId && message.attempt && onSwitchAttempt && (
+            <AttemptSwitcher
+              sessionId={attemptSessionId}
+              attempt={message.attempt}
+              canSelect={attemptCanSelect}
+              archived={attemptArchived}
+              disabled={attemptDisabled}
+              switchingTargetId={switchingAttemptTargetId}
+              error={attemptError}
+              onSwitch={onSwitchAttempt}
+            />
+          )}
           {showRetry && retrySessionId && retryMessageId && onRetry && (
             <RetryAction
               key={retrySessionId + '/' + retryMessageId}
@@ -446,13 +506,37 @@ const AssistantRow = memo(function AssistantRow({
   );
 });
 
-const EarlierRows = memo(function EarlierRows({ cursor, sessionId, archived }: {
-  cursor: number; sessionId: string; archived: boolean;
+const EarlierRows = memo(function EarlierRows({ cursor, sessionId, archived, busy = false }: {
+  cursor: number; sessionId: string; archived: boolean; busy?: boolean;
 }) {
   return <EarlierHistory cursor={cursor} sessionId={sessionId} archived={archived}>
-    {(message, toggle) => {
+    {(message, toggle, preview) => {
       if (message.role === 'user') return <UserRow key={message.id} message={message} sessionId={sessionId} archived={archived} />;
-      if (message.role === 'assistant') return <AssistantRow key={message.id} message={message} onToggle={toggle} />;
+      if (message.role === 'assistant') {
+        const turnRoot = message.attempt?.turnRoot;
+        const showAttempt = Boolean(turnRoot && message.attempt && message.attempt.total > 1);
+        return <AssistantRow key={message.id} message={message} onToggle={toggle}
+          attemptSessionId={showAttempt ? sessionId : null}
+          attemptCanSelect={false}
+          attemptArchived={archived}
+          attemptDisabled={busy}
+          switchingAttemptTargetId={turnRoot && preview.switchingAttempt?.turnRoot === turnRoot ? preview.switchingAttempt.targetId : null}
+          attemptError={turnRoot ? (preview.attemptErrors[turnRoot] ?? null) : null}
+          onSwitchAttempt={preview.switchAttempt}
+        />;
+      }
+      if (message.retryable && message.attempt && message.attempt.total > 1) {
+        const turnRoot = message.attempt.turnRoot;
+        return <InfoLine key={message.id} message={message}
+          attemptSessionId={sessionId}
+          attemptCanSelect={false}
+          attemptArchived={archived}
+          attemptDisabled={busy}
+          switchingAttemptTargetId={preview.switchingAttempt?.turnRoot === turnRoot ? preview.switchingAttempt.targetId : null}
+          attemptError={preview.attemptErrors[turnRoot] ?? null}
+          onSwitchAttempt={preview.switchAttempt}
+        />;
+      }
       return <InfoLine key={message.id} message={message} />;
     }}
   </EarlierHistory>;
@@ -637,6 +721,10 @@ export function MessageList({
   onMessageAction,
   onEdit,
   onRetry,
+  busy = false,
+  onSwitchAttempt,
+  switchingAttempt = null,
+  attemptErrors,
   inlineEditor,
   undoing = false,
   archived = false,
@@ -654,6 +742,10 @@ export function MessageList({
   onMessageAction?: MessageActionHandler;
   onEdit?: OpenEditor;
   onRetry?: RetryTurnHandler;
+  busy?: boolean;
+  onSwitchAttempt?: SwitchTurnAttemptHandler;
+  switchingAttempt?: { turnRoot: string; targetId: string } | null;
+  attemptErrors?: Record<string, string>;
   inlineEditor?: { messageId: string; content: ReactNode };
   undoing?: boolean;
   archived?: boolean;
@@ -664,6 +756,7 @@ export function MessageList({
   locate?: { sessionId: string; messageId: string; query?: string; nonce: number } | null;
 }) {
   const t = useT();
+  const isBusy = busy || messages.some(message => message.role === 'assistant' && Boolean(message.streaming));
   const latestUser = findLastUserMessage(messages);
   let latestReplyTarget: ChatMessage | null = null;
   if (latestUser) {
@@ -679,6 +772,9 @@ export function MessageList({
       }
     }
   }
+  const latestTurnRoot = latestReplyTarget && (latestReplyTarget.role === 'assistant' || latestReplyTarget.role === 'info')
+    ? latestReplyTarget.attempt?.turnRoot ?? null
+    : null;
   const latestRetryMessageId = !archived && !inlineEditor && latestUser?.savedId && sessionId && onRetry
     ? latestUser.savedId : null;
   const ref = useRef<HTMLDivElement>(null);
@@ -753,7 +849,8 @@ export function MessageList({
         }
       }
     } else {
-      targetEl = content.querySelector<HTMLElement>('.info-line-retryable');
+      const infoNodes = content.querySelectorAll<HTMLElement>('.info-line-retryable');
+      targetEl = infoNodes[infoNodes.length - 1] ?? null;
     }
     if (!targetEl) {
       clearHeld();
@@ -1327,16 +1424,36 @@ export function MessageList({
             }
             if (message.role === 'assistant') {
               const retryId = message === latestReplyTarget ? latestRetryMessageId : null;
+              const turnRoot = message.attempt?.turnRoot;
+              const showAttempt = Boolean(turnRoot && message.attempt && message.attempt.total > 1 && sessionId && onSwitchAttempt);
+              const canSelect = Boolean(showAttempt && !archived && !isBusy && turnRoot === latestTurnRoot);
               return <AssistantRow key={message.id} message={message} onToggle={handleToggle}
                 compacting={Boolean(message.streaming && compaction === 'running')}
-                retrySessionId={retryId ? sessionId : null} retryMessageId={retryId} undoing={undoing} onRetry={onRetry} />;
+                retrySessionId={retryId ? sessionId : null} retryMessageId={retryId} undoing={undoing} onRetry={onRetry}
+                attemptSessionId={showAttempt ? sessionId : null}
+                attemptCanSelect={canSelect}
+                attemptArchived={archived}
+                attemptDisabled={isBusy}
+                switchingAttemptTargetId={turnRoot && switchingAttempt?.turnRoot === turnRoot ? switchingAttempt.targetId : null}
+                attemptError={turnRoot ? (attemptErrors?.[turnRoot] ?? null) : null}
+                onSwitchAttempt={onSwitchAttempt} />;
             }
             if (message.earlierCursor && sessionId) {
-              return <EarlierRows key={message.id} cursor={message.earlierCursor} sessionId={sessionId} archived={archived} />;
+              return <EarlierRows key={message.id} cursor={message.earlierCursor} sessionId={sessionId} archived={archived} busy={isBusy} />;
             }
             const infoRetryId = message === latestReplyTarget ? latestRetryMessageId : null;
+            const infoTurnRoot = message.retryable ? message.attempt?.turnRoot : undefined;
+            const infoShowAttempt = Boolean(infoTurnRoot && message.attempt && message.attempt.total > 1 && sessionId && onSwitchAttempt);
+            const infoCanSelect = Boolean(infoShowAttempt && !archived && !isBusy && infoTurnRoot === latestTurnRoot);
             return <InfoLine key={message.id} message={message}
-              retrySessionId={infoRetryId ? sessionId : null} retryMessageId={infoRetryId} undoing={undoing} onRetry={onRetry} />;
+              retrySessionId={infoRetryId ? sessionId : null} retryMessageId={infoRetryId} undoing={undoing} onRetry={onRetry}
+              attemptSessionId={infoShowAttempt ? sessionId : null}
+              attemptCanSelect={infoCanSelect}
+              attemptArchived={archived}
+              attemptDisabled={isBusy}
+              switchingAttemptTargetId={infoTurnRoot && switchingAttempt?.turnRoot === infoTurnRoot ? switchingAttempt.targetId : null}
+              attemptError={infoTurnRoot ? (attemptErrors?.[infoTurnRoot] ?? null) : null}
+              onSwitchAttempt={onSwitchAttempt} />;
           })}
           {outgoing}
         </div>

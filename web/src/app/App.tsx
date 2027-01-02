@@ -174,6 +174,9 @@ export default function App() {
     undoing,
     actOnLastMessage,
     retryLastTurn,
+    switchTurnAttempt,
+    switchingAttempt,
+    attemptErrors,
     failedEdit,
     discardFailedEdit,
     reviseFailedEdit,
@@ -731,6 +734,10 @@ export default function App() {
                 outgoing={outgoing.map(item => <OutgoingMessage key={item.id} item={item} retry={deliveries.retry} discard={deliveries.discard} />)}
                 undoing={checkingSelection || undoing || Boolean(failedEdit)} onMessageAction={actOnLastMessage} onEdit={openMessageEditor}
                 onRetry={retryLastTurn}
+                busy={chat.busy}
+                onSwitchAttempt={preview ? undefined : switchTurnAttempt}
+                switchingAttempt={preview ? null : switchingAttempt}
+                attemptErrors={preview ? undefined : attemptErrors}
                 inlineEditor={messageEdit?.mode === 'compose' ? { messageId: messageEdit.messageId, content: editor } : undefined} locate={locate} />
             </ErrorBoundary>
             {messageEdit?.mode !== 'compose' && editor}

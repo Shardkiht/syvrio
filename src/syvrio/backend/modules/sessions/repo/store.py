@@ -86,12 +86,17 @@ class SessionStore(SessionQuery):
                 and cached[0].version < version
             ):
                 session = deepcopy(cached[0].session)
-                for kind, at, payload in db.execute(
-                    """SELECT kind,at,payload FROM session_events
+                for kind, at, payload, turn_root, attempt_id in db.execute(
+                    """SELECT kind,at,payload,turn_root,attempt_id FROM session_events
                         WHERE session_id=? AND seq>? ORDER BY seq""",
                     (session_id, cached[1]),
                 ):
-                    session.records.append({**json.loads(payload), "type": kind, "at": at})
+                    item = {**json.loads(payload), "type": kind, "at": at}
+                    if turn_root is not None and (kind != "message" or turn_root != item.get("id")):
+                        item["turn_root"] = turn_root
+                    if attempt_id is not None:
+                        item["attempt_id"] = attempt_id
+                    session.records.append(item)
             else:
                 session = self.load(session_id)
             snapshot = SessionState(session, version, HistoryRevision(session_id, history_version))
@@ -143,12 +148,15 @@ class SessionStore(SessionQuery):
         role = data.pop("role", None)
         at = data.pop("at", data.get("started_at"))
         content = data.pop("content", None)
+        attempt_id = data.pop("attempt_id", None)
+        turn_root = data.get("turn_root")
+        col_turn_root = turn_root or (msg if kind == "message" and role == "user" else None)
         if reason:
             data["reasoning_local"] = True
         tool = (content or "") if kind == "tool" and msg is not None else None
         cur = db.execute(
-            """INSERT INTO session_events(session_id,kind,message_id,role,at,content,payload,reasoning,tool_preview,tool_length)
-               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO session_events(session_id,kind,message_id,role,at,content,payload,reasoning,tool_preview,tool_length,turn_root,attempt_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 key,
                 kind,
@@ -160,6 +168,8 @@ class SessionStore(SessionQuery):
                 encode(reason) if reason else None,
                 tool[:TOOL_PREVIEW_SIZE] if tool is not None else None,
                 len(tool) if tool is not None else None,
+                col_turn_root,
+                attempt_id,
             ),
         )
         if kind in {"message", "assistant"} and content is not None:
@@ -172,6 +182,24 @@ class SessionStore(SessionQuery):
                 AND seq < ?""",
                 (key, key, data.get("message_id"), cur.lastrowid),
             )
+        elif kind == "select_attempt":
+            db.execute(
+                """UPDATE session_events
+                   SET active = CASE WHEN attempt_id = ? THEN 1 ELSE 0 END
+                   WHERE session_id = ? AND turn_root = ?
+                     AND kind IN ('assistant', 'tool', 'turn_failed')
+                     AND seq < ?""",
+                (attempt_id, key, col_turn_root, cur.lastrowid),
+            )
+            if data.get("undo_cleared"):
+                # 重试已撤回先前的工具记忆写入；清除旧版本上的未撤回标记，
+                # 避免后续切回旧版再执行撤销/编辑/重试时误报缺少撤销记录。
+                db.execute(
+                    """UPDATE session_events
+                       SET payload = json_remove(payload, '$.turn_undo_recorded')
+                       WHERE session_id = ? AND turn_root = ? AND kind = 'tool' AND seq < ?""",
+                    (key, col_turn_root, cur.lastrowid),
+                )
         for item in items:
             db.execute(
                 "INSERT INTO attachments(session_id,message_id,id,sha256,name,media_type,size) VALUES(?,?,?,?,?,?,?)",
@@ -226,7 +254,7 @@ class SessionStore(SessionQuery):
             pair = self._first_title_exchange(db, key)
             title = self._saved_title(db, key, pair[1]["id"] if pair else None)
             db.execute("UPDATE sessions SET title=? WHERE id=?", (title, key))
-        elif kind == "undo":
+        elif kind in {"undo", "select_attempt"}:
             projected = self.load(key, include_reasoning=False)
             db.execute(
                 "UPDATE sessions SET title=?,last_message_at=?,messages=?,undistilled=?,tokens=? WHERE id=?",
@@ -312,6 +340,68 @@ class SessionStore(SessionQuery):
                 ErrorCode.INVALID_TITLE, ErrorMessage.ENTER_A_SESSION_TITLE_OF_1_TO_80_CHARACTERS
             )
         self.append(session, {"type": "title", "title": title})
+
+    def select_attempt(self, session: Session | str, turn_root: str, attempt_id: str) -> dict:
+        """切换会话最后一轮的激活版本并持久化生效。"""
+        session_id = session.id if isinstance(session, Session) else session
+        self._validate_session_id(session_id)
+        with transaction(self.paths) as db:
+            row = db.execute("SELECT archived FROM sessions WHERE id=?", (session_id,)).fetchone()
+            if row is None:
+                raise KeyError(session_id)
+            if int(row["archived"]):
+                raise ConversationError(
+                    ErrorCode.EDIT_CONFLICT, ErrorMessage.ARCHIVED_SESSIONS_ARE_READ_ONLY
+                )
+            inputs = self.latest_turn_inputs(session_id)
+            if not inputs or inputs[0]["id"] != turn_root:
+                raise ConversationError(
+                    ErrorCode.EDIT_CONFLICT,
+                    ErrorMessage.THIS_MESSAGE_IS_NO_LONGER_THE_LATEST_REFRESH_THE_CONVERSATION,
+                )
+            attempt_rows = db.execute(
+                """SELECT attempt_id, MAX(active) AS is_active, MIN(seq) AS first_seq
+                   FROM session_events
+                   WHERE session_id=? AND turn_root=? AND attempt_id IS NOT NULL
+                     AND kind IN ('assistant', 'tool', 'turn_failed')
+                   GROUP BY attempt_id
+                   ORDER BY first_seq ASC""",
+                (session_id, turn_root),
+            ).fetchall()
+            ids = [str(r["attempt_id"]) for r in attempt_rows]
+            if attempt_id not in ids:
+                raise KeyError(attempt_id)
+            current_active = next(
+                (str(r["attempt_id"]) for r in attempt_rows if int(r["is_active"])), ids[-1]
+            )
+            if current_active != attempt_id:
+                self._append_events(
+                    db,
+                    session_id,
+                    (
+                        {
+                            "type": "select_attempt",
+                            "turn_root": turn_root,
+                            "attempt_id": attempt_id,
+                        },
+                    ),
+                )
+                if isinstance(session, Session):
+                    self.publish_records(session, self.load(session_id))
+            history_revision = int(
+                db.execute(
+                    "SELECT history_revision FROM sessions WHERE id=?", (session_id,)
+                ).fetchone()[0]
+            )
+        active_index = ids.index(attempt_id) + 1
+        return {
+            "history_revision": history_revision,
+            "ids": ids,
+            "active_id": attempt_id,
+            "index": active_index,
+            "active_index": active_index,
+            "total": len(ids),
+        }
 
     def set_archived(self, session_id, archived):
         with transaction(self.paths) as db:

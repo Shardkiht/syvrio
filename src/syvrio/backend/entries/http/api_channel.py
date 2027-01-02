@@ -50,6 +50,7 @@ from .models import (
     SessionListResponse,
     SwitchSessionResponse,
     ToolCallInfo,
+    TurnAttemptResponse,
 )
 from .turns import stream_frames
 
@@ -468,13 +469,18 @@ class APIChannel:
                 return json.dumps(data, ensure_ascii=False), True
         return content, True
 
-    def project_history(
-        self, session: HistoryWindow, *, current: bool, archived: bool = False
-    ) -> HistoryResponse:
-        visible = session.records
+    def _format_history_items(
+        self,
+        session_id: str,
+        records: list[dict],
+        *,
+        archived: bool = False,
+        attempts_map: dict[str, dict] | None = None,
+        include_inactive_tools: bool = False,
+    ) -> list[HistoryItem]:
         needed_ids = [
             str(record.get("id") or "")
-            for record in visible
+            for record in records
             if record.get("type") == "tool"
             and bool(record.get("ok"))
             and str(record.get("name") or "") in MEMORY_WRITE_TOOLS
@@ -483,13 +489,40 @@ class APIChannel:
             and record["tool_content_length"] > len(str(record.get("content") or ""))
             and record["tool_content_length"] <= MEMORY_WRITE_INLINE_LIMIT
         ]
-        full_contents = (
-            self._sessions.tool_contents(session.id, needed_ids, archived=archived)
-            if needed_ids
-            else {}
-        )
+        if needed_ids:
+            if include_inactive_tools:
+                full_contents = self._sessions.tool_contents(
+                    session_id, needed_ids, archived=archived, include_inactive=True
+                )
+            else:
+                full_contents = self._sessions.tool_contents(
+                    session_id, needed_ids, archived=archived
+                )
+        else:
+            full_contents = {}
+
+        def _attempt_fields(record: dict) -> dict[str, Any]:
+            root = str(record.get("turn_root") or "")
+            aid = str(record.get("attempt_id") or "")
+            fields: dict[str, Any] = {}
+            if root:
+                fields["turn_root"] = root
+            if aid:
+                fields["attempt_id"] = aid
+            info = attempts_map.get(root) if attempts_map and root else None
+            if info:
+                ids = list(info["ids"])
+                active_id = info["active_id"]
+                fields["attempt_ids"] = ids
+                fields["attempt_count"] = len(ids)
+                if aid in ids:
+                    fields["attempt_index"] = ids.index(aid) + 1
+                if active_id in ids:
+                    fields["attempt_active_index"] = ids.index(active_id) + 1
+            return fields
+
         items: list[HistoryItem] = []
-        for record in visible:
+        for record in records:
             role = record.get("type")
             base = {
                 "id": str(record.get("id") or ""),
@@ -526,6 +559,7 @@ class APIChannel:
                         tool_calls=calls,
                         interrupted=bool(record.get("interrupted")),
                         **base,
+                        **_attempt_fields(record),
                     )
                 )
             elif role == "tool":
@@ -544,7 +578,7 @@ class APIChannel:
                     and length <= MEMORY_WRITE_INLINE_LIMIT
                 ):
                     content, inline_commit = self._enrich_memory_write(
-                        session_id=session.id,
+                        session_id=session_id,
                         record_id=base["id"],
                         tool_name=tool_name,
                         content=content,
@@ -564,6 +598,7 @@ class APIChannel:
                         tool_name=tool_name,
                         tool_ok=tool_ok,
                         **base,
+                        **_attempt_fields(record),
                     )
                 )
             elif role == "turn_failed":
@@ -573,12 +608,24 @@ class APIChannel:
                         content=str(record.get("content") or "Request failed."),
                         code=str(record.get("code") or "request_failed"),
                         **base,
+                        **_attempt_fields(record),
                     )
                 )
             elif role == "summary":
                 items.append(
                     HistoryItem(role="summary", content=str(record.get("content") or ""), **base)
                 )
+        return items
+
+    def project_history(
+        self, session: HistoryWindow, *, current: bool, archived: bool = False
+    ) -> HistoryResponse:
+        items = self._format_history_items(
+            session.id,
+            session.records,
+            archived=archived,
+            attempts_map=session.attempts,
+        )
         return HistoryResponse(
             session_id=session.id,
             title=session.title,
@@ -588,6 +635,72 @@ class APIChannel:
             earlier_cursor=session.earlier_cursor,
             current=current,
         )
+
+    def read_turn_attempt(
+        self,
+        session_id: str,
+        turn_root: str,
+        attempt_id: str,
+        *,
+        archived: bool = False,
+    ) -> TurnAttemptResponse:
+        self._validate_session_id(session_id)
+        try:
+            records, meta = self._sessions.read_attempt(
+                session_id,
+                turn_root,
+                attempt_id,
+                archived=archived,
+                tool_preview=TOOL_CONTENT_LIMIT,
+            )
+        except KeyError as exc:
+            raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.NOT_FOUND, 404) from exc
+        attempts_map = {turn_root: {"ids": meta["ids"], "active_id": meta["active_id"]}}
+        items = self._format_history_items(
+            session_id,
+            records,
+            archived=archived,
+            attempts_map=attempts_map,
+            include_inactive_tools=True,
+        )
+        return TurnAttemptResponse(
+            session_id=session_id,
+            turn_root=turn_root,
+            attempt_id=attempt_id,
+            attempt_index=meta["index"],
+            attempt_active_index=meta["active_index"],
+            attempt_count=meta["total"],
+            attempt_ids=list(meta["ids"]),
+            items=items,
+        )
+
+    def select_turn_attempt(
+        self, session_id: str, turn_root: str, attempt_id: str
+    ) -> TurnAttemptResponse:
+        self._validate_session_id(session_id)
+        if self.directory.session_busy(session_id):
+            raise APIError(
+                ErrorCode.BUSY, ErrorMessage.A_REPLY_IS_BEING_GENERATED_STOP_IT_OR_WAIT, 409
+            )
+        bound = self.directory._bound(session_id)
+        target_scheduling = bound.conversation.scheduling if bound is not None else self.scheduling
+        with target_scheduling.operation("select_attempt", require_idle=True):
+            bound = self.directory._bound(session_id)
+            runtime = bound.conversation.runtime if bound is not None else self._runtime
+            live = runtime.session
+            target: Any = live if live is not None and live.id == session_id else session_id
+            try:
+                meta = self._sessions.select_attempt(target, turn_root, attempt_id)
+            except KeyError as exc:
+                raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.NOT_FOUND, 404) from exc
+            except ConversationError as exc:
+                raise APIError.from_conversation(exc) from exc
+            if live is not None and live.id == session_id:
+                runtime.last_plan = None
+                runtime.last_plan_session = None
+            target_scheduling.history_changed()
+        response = self.read_turn_attempt(session_id, turn_root, attempt_id, archived=False)
+        return response.model_copy(update={"history_version": str(meta["history_revision"])})
 
     # 会话生命周期
 
@@ -645,6 +758,7 @@ class APIChannel:
                 ErrorMessage.SESSION_COULD_NOT_BE_DELETED_THE_FILE_WAS_KEPT,
                 500,
             ) from exc
+        self.directory.clear_pending_queue(session_id)
         return DeleteSessionResponse(session_id=session_id)
 
     # 设置与供应商，对应 TUI 的 Ctrl+P

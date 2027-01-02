@@ -24,14 +24,23 @@ def new_message_id() -> str:
     return f"m-{stamp:%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
 
 
+def new_attempt_id() -> str:
+    stamp = utc_now()
+    return f"a-{stamp:%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
+
+
 def validate_record(record: Any) -> None:
     # JSON 语法正确的完整记录仍可能不是有效的会话数据。
     # 不能把它误判为尾部写入中断，也不能强制转换历史数据。
     if not isinstance(record, dict) or not isinstance(record.get("type"), str):
         raise ValueError("Session record must be an object with a string type")
-    for key in ("id", "at", "started_at", "title", "role", "up_to"):
+    for key in ("id", "at", "started_at", "title", "role", "up_to", "turn_root", "attempt_id"):
         if key in record and not isinstance(record[key], str):
             raise ValueError(f"Invalid session field: {key}")
+    if record["type"] == "select_attempt" and (
+        not record.get("turn_root") or not record.get("attempt_id")
+    ):
+        raise ValueError("Invalid select_attempt record")
     if "original_local_date" in record:
         local = record["original_local_date"]
         if not isinstance(local, str) or date.fromisoformat(local).isoformat() != local:

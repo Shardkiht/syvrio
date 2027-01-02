@@ -1,7 +1,7 @@
 import { describeError, describeMessage, ErrorCode } from '../../shared/errors';
 import { tNow } from '../../shared/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, NetworkError, newRequestId, promoteQueuedTurn, removeQueuedTurn, resumeQueuedTurns, submitChat, updateQueuedTurn, type TurnReceipt } from '../../api/client';
+import { api, ApiError, NetworkError, newRequestId, promoteQueuedTurn, removeQueuedTurn, resumeQueuedTurns, retryTurn, submitChat, updateQueuedTurn, type TurnReceipt } from '../../api/client';
 import { useDialogNavigation, type DeleteTarget } from '../commands/useDialogNavigation';
 import { useDeliveries, type Delivery } from './useDeliveries';
 import { useSessionActivity } from '../sessions/useSessionActivity';
@@ -10,10 +10,13 @@ import { useSelectionHistory } from '../sessions/useSelectionHistory';
 import { useTurnStream } from './useTurnStream';
 import {
   addInfo,
+  buildAttemptMessage,
   initialChatState,
   findLastUserMessage,
+  replaceTurnAttempt,
   toggleSegment,
   type ChatState,
+  type ReplyMessage,
 } from './chat';
 import { isCommandLine, panelFor, resultPanelFor, readPanelTitle, panelMatches, type PendingAction, type ReviewPanel, type TopicsPanel } from '../commands/commands';
 import { cachedTopics, saveTopics } from '../commands/topicsCache';
@@ -402,9 +405,21 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
 
   const toggleChat = useCallback((id: string) => update(prev => toggleSegment(prev, id)), [update]);
   const onHistoryRefresh = useCallback(() => setHistoryRevision(value => value + 1), []);
-  const { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, forget, loadSelectionHistory,
+  const { preview, startPreview, finishPreview, togglePreview, switchHistory, remember, updateCachedSnapshot, forget, loadSelectionHistory,
     reloadHistory, fetchHistorySnapshot, invalidateHistoryRefresh, committedKey, blankDraftId, loadingHistory, cachedSelection } =
     useSelectionHistory(chatRef, navigationVersion, navigationHistory, update, onHistoryRefresh, setRetry);
+
+  const [switchingAttempt, setSwitchingAttempt] = useState<{ turnRoot: string; targetId: string } | null>(null);
+  const [attemptErrors, setAttemptErrors] = useState<Record<string, string>>({});
+  const attemptRequests = useRef(new Map<string, { token: number; controller: AbortController }>());
+  const attemptSeq = useRef(0);
+  const clearAttemptState = useCallback(() => {
+    for (const entry of attemptRequests.current.values()) entry.controller.abort();
+    attemptRequests.current.clear();
+    setSwitchingAttempt(null);
+    setAttemptErrors({});
+  }, []);
+  useEffect(() => clearAttemptState, [clearAttemptState]);
 
   const settleCancelledRef = useRef<(sessionId: string) => Promise<{ reloaded: boolean; queueSynced: boolean }>>(
     async () => ({ reloaded: false, queueSynced: false }),
@@ -439,6 +454,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     revision.current = null;
     changeQueue([]);
     clearPendingInserts();
+    clearAttemptState();
     setQueuePaused(false);
     const keepWaitingPanel = commandWaitingForSwitch.current === commandSequence.current;
     setDialog(current => {
@@ -452,7 +468,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const snapshot = confirmed ?? prior;
     update(() => snapshot?.sessionId === sessionId ? snapshot : { ...initialChatState, sessionId });
     if (sessionId !== null && latest && !confirmed) loadSelectionHistory(sessionId);
-  }, [changeQueue, clearPendingInserts, detach, finishPreview, loadSelectionHistory, setDialog, update]);
+  }, [changeQueue, clearAttemptState, clearPendingInserts, detach, finishPreview, loadSelectionHistory, setDialog, update]);
   const onNavigationFailure = useCallback((error: unknown) => {
     finishPreview(false);
     const selected = chatRef.current;
@@ -979,7 +995,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
   }, [discardFailedEdit, failedEdit, latestUser?.savedId, showFailedEdit, undoing]);
 
   const actOnLastMessage = useCallback(async (
-    sessionId: string, messageId: string, replacement?: EditedDraft, options?: { retry?: boolean },
+    sessionId: string, messageId: string, replacement?: EditedDraft,
   ) => {
     if (!replacement) {
       // 消息操作条已通过 ConfirmPopover 确认，这里直接携带确认标记提交撤销。
@@ -1038,34 +1054,11 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       warning = persistEdit({
         sessionId, messageId, draft: { ...draft, receiptUnknown: true }, mode: 'retry', error: pending, warning,
       }).warning;
-      if (!options?.retry && !navigation.current && chatRef.current.sessionId === sessionId) {
+      if (!navigation.current && chatRef.current.sessionId === sessionId) {
         setSendRevision(value => value + 1);
       }
       submittedReceipt = await submitChat({ session_id: sessionId, message: draft.text }, files, messageId, editId);
       discardFailedEdit(sessionId, editId);
-      if (options?.retry && !submittedReceipt.history_only && chatRef.current.sessionId === sessionId) {
-        // 原地同步新回执的 savedId/submissionId 并把旧回复切为流式等待态，让 observe 直接复用同一组节点，消除重复追加与抽动。
-        const receipt = submittedReceipt;
-        update(prev => {
-          const user = findLastUserMessage(prev.messages);
-          const idx = user ? prev.messages.indexOf(user) : -1;
-          if (idx < 0 || !user) return prev;
-          const updatedUser = {
-            ...user,
-            savedId: receipt.message_id ?? user.savedId,
-            submissionId: receipt.submission_id ?? editId,
-          };
-          return {
-            ...prev,
-            busy: true,
-            messages: [
-              ...prev.messages.slice(0, idx),
-              updatedUser,
-              { id: `retry-${receipt.turn_id}`, role: 'assistant', segments: [], streaming: true, interrupted: false },
-            ],
-          };
-        });
-      }
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
       if (draft.files && !code) draft = { ...draft, receiptUnknown: true };
@@ -1083,21 +1076,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       finishEdit();
       if (chatRef.current.sessionId === sessionId) {
         if (!stream.current) {
-          if (options?.retry && submittedReceipt && !submittedReceipt.history_only) {
-            void syncQueue(submittedReceipt).then(() => {
-              // 极端并发下若队列同步未挂上流（例如被排进暂停队列），回退重载历史释放乐观 busy 占位。
-              if (!stream.current && chatRef.current.sessionId === sessionId && chatRef.current.busy) {
-                return reloadHistory(sessionId, 'stream-ended');
-              }
-              return undefined;
-            }).catch(() => {
-              if (!stream.current && chatRef.current.sessionId === sessionId && chatRef.current.busy) {
-                void reloadHistory(sessionId, 'stream-ended');
-              }
-            });
-          } else {
-            void reloadHistory(sessionId).then(() => syncQueue(submittedReceipt)).catch(() => undefined);
-          }
+          void reloadHistory(sessionId).then(() => syncQueue(submittedReceipt)).catch(() => undefined);
         } else {
           void syncQueue(submittedReceipt).catch(() => undefined);
         }
@@ -1105,29 +1084,170 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     }
     // 将失败的草稿保存在原消息行之外，因为其他客户端或本端已受理的请求可能已移除该行。
     return true;
-  }, [beginEdit, checkingSelection, discardFailedEdit, editing, navigation, reloadHistory, runCommand, showFailedEdit, stream, syncQueue, update]);
+  }, [beginEdit, checkingSelection, discardFailedEdit, editing, navigation, reloadHistory, runCommand, showFailedEdit, stream, syncQueue]);
 
-  /** 手动重试最后一轮：复用原子替换接口重发最后一条用户消息（含附件），同时清理旧错误条。 */
+  const retryLastTurnRef = useRef<(targetSessionId?: string, targetMessageId?: string) => Promise<boolean>>(async () => false);
+  const retryInFlight = useRef(false);
+  /** 手动重试最后一轮：走专用 retry 接口保留原用户消息与附件，仅将旧回复替换为流式占位。 */
   const retryLastTurn = useCallback(async (targetSessionId?: string, targetMessageId?: string) => {
     const current = chatRef.current;
-    if (current.busy || !current.sessionId) return false;
+    if (current.busy || retryInFlight.current || !current.sessionId) return false;
     if (targetSessionId && targetSessionId !== current.sessionId) return false;
     const latest = findLastUserMessage(current.messages);
     if (!latest?.savedId) return false;
     if (targetMessageId && targetMessageId !== latest.savedId) return false;
+    const sessionId = current.sessionId;
+    const messageId = latest.savedId;
+    const version = navigationVersion.current;
     errorRetry.current = null;
     setErrorRetryable(false);
     update(prev => (prev.error ? { ...prev, error: null } : prev));
-    return actOnLastMessage(current.sessionId, latest.savedId, {
-      text: latest.content,
-      attachments: (latest.attachments ?? []).map(item => ({
-        id: item.id,
-        message_id: latest.savedId!,
-        name: item.name,
-        media_type: item.media_type,
-      })),
-    }, { retry: true });
-  }, [actOnLastMessage, update]);
+    retryInFlight.current = true;
+    try {
+      if (offlineRecoverySession.current === sessionId) {
+        await api.switchSession(sessionId);
+        offlineRecoverySession.current = null;
+      }
+      const receipt = await retryTurn(sessionId, messageId);
+      if (version !== navigationVersion.current || chatRef.current.sessionId !== sessionId) {
+        return false;
+      }
+      clearAttemptState();
+      if (receipt.history_only) {
+        await reloadHistory(sessionId);
+        return true;
+      }
+      invalidateHistoryRefresh();
+      update(prev => {
+        const saved = prev.messages.findIndex(
+          m => m.role === 'user' && (
+            (receipt.retry_turn_root && m.savedId === receipt.retry_turn_root) ||
+            (receipt.message_id && m.savedId === receipt.message_id) ||
+            m.savedId === messageId
+          ),
+        );
+        if (saved < 0) return prev;
+        let keptEnd = saved;
+        while (keptEnd + 1 < prev.messages.length && prev.messages[keptEnd + 1].role === 'user') {
+          keptEnd += 1;
+        }
+        return {
+          ...prev,
+          busy: true,
+          turnId: null,
+          sessionId: receipt.session_id || sessionId,
+          error: null,
+          messages: [
+            ...prev.messages.slice(0, keptEnd + 1),
+            { id: `retry-${receipt.turn_id}`, role: 'assistant', segments: [], streaming: true, interrupted: false },
+          ],
+        };
+      });
+      if (!stream.current) {
+        void syncQueue(receipt).then(() => {
+          if (!stream.current && chatRef.current.sessionId === sessionId && chatRef.current.busy) {
+            return reloadHistory(sessionId, 'stream-ended');
+          }
+          return undefined;
+        }).catch(() => {
+          if (!stream.current && chatRef.current.sessionId === sessionId && chatRef.current.busy) {
+            void reloadHistory(sessionId, 'stream-ended');
+          }
+        });
+      } else {
+        void syncQueue(receipt).catch(() => undefined);
+      }
+      return true;
+    } catch (error) {
+      if (version === navigationVersion.current && chatRef.current.sessionId === sessionId) {
+        if (error instanceof NetworkError) setOnline(false);
+        setErrorState(describeError(error), () => {
+          void retryLastTurnRef.current(sessionId, messageId);
+        });
+      }
+      return false;
+    } finally {
+      retryInFlight.current = false;
+    }
+  }, [clearAttemptState, invalidateHistoryRefresh, reloadHistory, setErrorState, setOnline, stream, syncQueue, update]);
+  retryLastTurnRef.current = retryLastTurn;
+
+  const switchTurnAttempt = useCallback(async (
+    sessionId: string,
+    turnRoot: string,
+    attemptId: string,
+    mode: 'select' | 'preview',
+    archived = false,
+  ): Promise<boolean> => {
+    if (mode === 'select' && chatRef.current.busy) return false;
+    if (!archived && chatRef.current.sessionId !== sessionId) return false;
+    const version = navigationVersion.current;
+    attemptRequests.current.get(turnRoot)?.controller.abort();
+    const token = ++attemptSeq.current;
+    const controller = new AbortController();
+    attemptRequests.current.set(turnRoot, { token, controller });
+    setSwitchingAttempt({ turnRoot, targetId: attemptId });
+    setAttemptErrors(prev => {
+      if (!(turnRoot in prev)) return prev;
+      const next = { ...prev };
+      delete next[turnRoot];
+      return next;
+    });
+    try {
+      if (mode === 'select' && offlineRecoverySession.current === sessionId) {
+        await api.switchSession(sessionId);
+        offlineRecoverySession.current = null;
+      }
+      const response = mode === 'select'
+        ? await api.selectTurnAttempt(sessionId, turnRoot, attemptId)
+        : await api.readTurnAttempt(sessionId, turnRoot, attemptId, Boolean(archived), controller.signal);
+      const active = attemptRequests.current.get(turnRoot);
+      if (!active || active.token !== token || controller.signal.aborted) return false;
+      if (!archived && (version !== navigationVersion.current || chatRef.current.sessionId !== sessionId)) {
+        return false;
+      }
+      if (mode === 'select' && chatRef.current.busy) return false;
+
+      if (mode === 'select') {
+        invalidateHistoryRefresh();
+        const replacement = buildAttemptMessage(sessionId, response, false, chatRef.current.messages);
+        const next = replaceTurnAttempt(chatRef.current, turnRoot, replacement);
+        update(() => next);
+        updateCachedSnapshot(sessionId, next, response.history_version);
+        onContextRefresh();
+      } else {
+        update(prev => {
+          const existing = prev.messages.find(
+            (message): message is ReplyMessage =>
+              (message.role === 'assistant' || (message.role === 'info' && Boolean(message.retryable)))
+              && message.attempt?.turnRoot === turnRoot,
+          );
+          const replacement = buildAttemptMessage(sessionId, response, Boolean(archived), prev.messages);
+          const nextAttempt = existing?.attempt && replacement.attempt
+            ? {
+                ...replacement.attempt,
+                activeIndex: existing.attempt.activeIndex,
+              }
+            : replacement.attempt;
+          return replaceTurnAttempt(prev, turnRoot, nextAttempt ? { ...replacement, attempt: nextAttempt } : replacement);
+        });
+      }
+      return true;
+    } catch (error) {
+      const active = attemptRequests.current.get(turnRoot);
+      if (!active || active.token !== token || controller.signal.aborted) return false;
+      if (!archived && (version !== navigationVersion.current || chatRef.current.sessionId !== sessionId)) {
+        return false;
+      }
+      setAttemptErrors(prev => ({ ...prev, [turnRoot]: describeError(error) }));
+      return false;
+    } finally {
+      if (attemptRequests.current.get(turnRoot)?.token === token) {
+        attemptRequests.current.delete(turnRoot);
+        setSwitchingAttempt(prev => (prev?.turnRoot === turnRoot ? null : prev));
+      }
+    }
+  }, [invalidateHistoryRefresh, onContextRefresh, update, updateCachedSnapshot]);
 
   const showReceipt = useCallback(async (receipt: TurnReceipt) => {
     if (!chatRef.current.sessionId) {
@@ -1759,6 +1879,9 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     undoing,
     actOnLastMessage,
     retryLastTurn,
+    switchTurnAttempt,
+    switchingAttempt,
+    attemptErrors,
     failedEdit,
     discardFailedEdit,
     reviseFailedEdit,

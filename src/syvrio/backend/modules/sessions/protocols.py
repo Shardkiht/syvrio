@@ -19,6 +19,17 @@ class SessionGateway(Protocol):
 
     def latest_turn_inputs(session_id: str) -> list[dict]: ...
 
+    def read_attempt(
+        session_id: str,
+        turn_root: str,
+        attempt_id: str,
+        *,
+        archived: bool = False,
+        tool_preview: int = 300,
+    ) -> tuple[list[dict], dict]: ...
+
+    def select_attempt(session: Session | str, turn_root: str, attempt_id: str) -> dict: ...
+
     def load_snapshot(session_id) -> Session: ...
 
     def create(): ...
@@ -87,6 +98,17 @@ class SessionRouteChannel(Protocol):
     def tool_result(self, session_id: str, record_id: str, *, archived: bool = False) -> str: ...
 
     def edit_draft(self, session_id: str, message_id: str) -> Any: ...
+
+    def read_turn_attempt(
+        self,
+        session_id: str,
+        turn_root: str,
+        attempt_id: str,
+        *,
+        archived: bool = False,
+    ) -> Any: ...
+
+    def select_turn_attempt(self, session_id: str, turn_root: str, attempt_id: str) -> Any: ...
 
 
 class SessionRouteDirectory(Protocol):

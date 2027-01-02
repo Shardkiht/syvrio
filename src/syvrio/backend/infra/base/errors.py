@@ -29,6 +29,7 @@ class ErrorMessage:
     ARCHIVE_THIS_CONVERSATION_BEFORE_PERMANENTLY_DELETING_IT = (
         "Archive this conversation before permanently deleting it."
     )
+    ARCHIVED_SESSIONS_ARE_READ_ONLY = "Archived sessions are read-only."
     TOPIC_NOT_FOUND = "Topic not found."
     BACKUP_DESTINATION_CONFLICTS_WITH_STATUS = (
         "Cannot specify both a destination directory and --status."

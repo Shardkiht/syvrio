@@ -3,8 +3,9 @@ import { attachmentUrl } from '../../api/client';
 import { ConfirmPopover } from '../../shared/ConfirmPopover';
 import { useT } from '../../shared/i18n';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
+import type { TurnAttemptInfo } from './chat';
 import type { EditedDraft, FailedEdit } from './editRecovery';
-import { EditIcon, RefreshIcon, UndoIcon } from '../../shared/Icons';
+import { ChevronLeftIcon, ChevronRightIcon, EditIcon, RefreshIcon, UndoIcon } from '../../shared/Icons';
 
 export type MessageActionHandler = (
   sessionId: string, messageId: string, replacement?: EditedDraft,
@@ -12,6 +13,120 @@ export type MessageActionHandler = (
 
 export type OpenEditor = (sessionId: string, messageId: string) => void;
 export type RetryTurnHandler = (sessionId: string, messageId: string) => Promise<boolean>;
+export type SwitchTurnAttemptHandler = (
+  sessionId: string,
+  turnRoot: string,
+  attemptId: string,
+  mode: 'select' | 'preview',
+  archived?: boolean,
+) => Promise<boolean>;
+
+export function AttemptSwitcher({
+  sessionId,
+  attempt,
+  canSelect,
+  archived = false,
+  disabled = false,
+  switchingTargetId = null,
+  error = null,
+  onSwitch,
+}: {
+  sessionId: string;
+  attempt: TurnAttemptInfo;
+  canSelect: boolean;
+  archived?: boolean;
+  disabled?: boolean;
+  switchingTargetId?: string | null;
+  error?: string | null;
+  onSwitch: SwitchTurnAttemptHandler;
+}) {
+  const t = useT();
+  const lastTargetRef = useRef<string | null>(null);
+  if (attempt.total <= 1) return null;
+
+  const prevId = attempt.index > 1 ? attempt.ids[attempt.index - 2] : undefined;
+  const nextId = attempt.index < attempt.total ? attempt.ids[attempt.index] : undefined;
+  const activeId = attempt.ids[attempt.activeIndex - 1];
+  const isSwitching = switchingTargetId !== null;
+  const mode: 'select' | 'preview' = canSelect ? 'select' : 'preview';
+  const retryTargetId = lastTargetRef.current ?? activeId ?? prevId ?? nextId ?? null;
+
+  function trigger(targetId: string) {
+    if (disabled || isSwitching) return;
+    lastTargetRef.current = targetId;
+    void onSwitch(sessionId, attempt.turnRoot, targetId, mode, archived);
+  }
+
+  return (
+    <div
+      className="attempt-switcher"
+      data-testid="attempt-switcher"
+      role="group"
+      aria-label={t('Reply versions')}
+      aria-busy={isSwitching || undefined}
+    >
+      <button
+        type="button"
+        className="icon-button attempt-nav-btn"
+        aria-label={t('Previous version')}
+        disabled={disabled || isSwitching || !prevId}
+        onClick={() => prevId && trigger(prevId)}
+      >
+        {isSwitching && switchingTargetId === prevId
+          ? <span className="message-draft-spinner attempt-spinner" aria-hidden="true" />
+          : <ChevronLeftIcon size={14} />}
+      </button>
+      <span className="attempt-counter" data-testid="attempt-counter">
+        {attempt.index} / {attempt.total}
+      </span>
+      <button
+        type="button"
+        className="icon-button attempt-nav-btn"
+        aria-label={t('Next version')}
+        disabled={disabled || isSwitching || !nextId}
+        onClick={() => nextId && trigger(nextId)}
+      >
+        {isSwitching && switchingTargetId === nextId
+          ? <span className="message-draft-spinner attempt-spinner" aria-hidden="true" />
+          : <ChevronRightIcon size={14} />}
+      </button>
+      {!canSelect && attempt.index !== attempt.activeIndex && (
+        <span className="attempt-readonly-hint" data-testid="attempt-readonly-hint">
+          <span>{t('Historical version (view only)')}</span>
+          {activeId && (
+            <button
+              type="button"
+              className="attempt-back-btn"
+              disabled={disabled || isSwitching}
+              onClick={() => trigger(activeId)}
+            >
+              {isSwitching && switchingTargetId === activeId && (
+                <span className="message-draft-spinner attempt-spinner" aria-hidden="true" />
+              )}
+              {t('Back to active ({index})', { index: attempt.activeIndex })}
+            </button>
+          )}
+        </span>
+      )}
+      {error && (
+        <span className="attempt-error" role="alert" data-testid="attempt-error">
+          <span>{error}</span>
+          {retryTargetId && (
+            <button
+              type="button"
+              className="attempt-retry-btn"
+              disabled={disabled || isSwitching}
+              onClick={() => trigger(retryTargetId)}
+            >
+              {t('Retry')}
+            </button>
+          )}
+        </span>
+      )}
+      {isSwitching && <span className="sr-only" role="status">{t('Loading version…')}</span>}
+    </div>
+  );
+}
 
 export function RetryAction({ sessionId, messageId, undoing, onRetry }: {
   sessionId: string;
