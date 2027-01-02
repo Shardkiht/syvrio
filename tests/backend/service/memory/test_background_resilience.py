@@ -6,11 +6,12 @@ from threading import Event
 
 import pytest
 
+from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.memory import BackgroundMemory, Dream, MemoryDraft
 from syvrio.backend.modules.memory.background import distillation as distillation
 from syvrio.backend.modules.memory.background import dream as dream_module
 from syvrio.backend.modules.memory.background.model import failure_message
-from syvrio.backend.modules.memory.repo.jobs import job_key, read_job
+from syvrio.backend.modules.memory.repo.jobs import job_key, read_job, save_job
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 
 pytestmark = pytest.mark.memory
@@ -232,3 +233,68 @@ def test_distillation_clears_stale_failures_pairs_status_and_propagates_storage_
     )
     with pytest.raises(OSError, match="disk full"):
         engine.step(Event())
+
+
+def test_distillation_request_preserves_backoff_and_failure_fields(service):
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+    session = owner.sessions.create()
+    message(owner.sessions, session, "m1", "第一句")
+    owner.request_distillation(session.id)
+    path = job_key(service.paths, "distillation", session.id)
+    save_job(
+        path,
+        {
+            "id": session.id,
+            "through": "m1",
+            "failures": 3,
+            "retry_at": 123456.0,
+            "state": "failed",
+            "error": "TimeoutError",
+            "message": "timeout detail",
+        },
+    )
+    message(owner.sessions, session, "m2", "第二句")
+    owner.request_distillation(session.id)
+    assert read_job(path) == {
+        "id": session.id,
+        "through": "m2",
+        "failures": 3,
+        "retry_at": 123456.0,
+        "state": "failed",
+        "error": "TimeoutError",
+        "message": "timeout detail",
+    }
+
+
+def test_distillation_failure_is_counted_when_new_message_advances_through(service, monkeypatch):
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+    owner.max_job_failures = 2
+    session = owner.sessions.create()
+    message(owner.sessions, session, "m1", "我种薄荷")
+    owner.request_distillation(session.id)
+    path = job_key(service.paths, "distillation", session.id)
+    calls = []
+
+    def fail_after_advance(*_args, **_kwargs):
+        index = len(calls)
+        calls.append(index)
+        message(owner.sessions, session, f"late{index}", f"后续消息{index}")
+        owner.request_distillation(session.id)
+        raise TimeoutError("synthetic transient failure")
+
+    monkeypatch.setattr(distillation, "ask", fail_after_advance)
+    stop = Event()
+    assert owner._run_job("distillation", path, stop) is False
+    first = read_job(path)
+    assert first["through"] == "late0"
+    assert first["failures"] == 1 and first["retry_at"] > 0 and "state" not in first
+    with transaction(service.paths):
+        retrying = read_job(path)
+        retrying["retry_at"] = 0
+        save_job(path, retrying)
+    assert owner._run_job("distillation", path, stop) is False
+    terminal = read_job(path)
+    assert terminal["through"] == "late1"
+    assert terminal["failures"] == 2 and terminal["state"] == "failed" and terminal["retry_at"] == 0
+    assert owner._run_job("distillation", path, stop) is False
+    assert len(calls) == 2

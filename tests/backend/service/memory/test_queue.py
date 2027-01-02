@@ -60,6 +60,7 @@ def test_archived_deletion_commits_or_restores_pending(tmp_path, failed, monkeyp
             delete()
         assert sessions.exists(session.id, archived=True)
         assert queue.get("p-1") is not None
+        assert queue.get("p-1", active_only=True) is None
         assert queue.all() == original
     else:
         assert delete()
@@ -147,6 +148,7 @@ with transaction(s.paths) as db:
     assert subprocess.run([sys.executable, "-c", code, str(tmp_path)]).returncode == 42
     assert sessions.load(session.id, archived=True).user_texts() == ["synthetic"]
     assert queue.get(row.id) is not None
+    assert queue.get(row.id, active_only=True) is None
 
 
 def test_duplicate_only_reads_matching_candidates(tmp_path):
@@ -257,6 +259,7 @@ def test_candidate_related_cascades_on_approve_and_session_removal(service):
 
 
 def test_archived_session_candidates_hidden_from_queue_until_unarchived(tmp_path):
+    from syvrio.backend.modules.memory.repo.store import MemoryStore
     from syvrio.backend.modules.sessions.repo.store import SessionStore
 
     sessions = SessionStore(tmp_path)
@@ -271,12 +274,15 @@ def test_archived_session_candidates_hidden_from_queue_until_unarchived(tmp_path
 
     assert [item.id for item in queue.all()] == ["other"]
     assert queue.count() == 1
+    assert MemoryStore(tmp_path).counts()["pending"] == 1
     page = queue.browse_page()
     assert [item["id"] for item in page["items"]] == ["other"]
     assert page["topics"] == ["preferences"]
     assert queue.get("p-archived") is not None
+    assert queue.get("p-archived", active_only=True) is None
 
     sessions.set_archived(session.id, False)
     assert {item.id for item in queue.all()} == {"p-archived", "other"}
     assert queue.count() == 2
+    assert MemoryStore(tmp_path).counts()["pending"] == 2
     assert {item["id"] for item in queue.browse_page()["items"]} == {"p-archived", "other"}

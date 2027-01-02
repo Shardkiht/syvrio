@@ -131,11 +131,12 @@ class PendingQueue:
                 "topics": topics,
             }
 
-    def get(self, item_id):
+    def get(self, item_id, active_only: bool = False):
         with transaction(self.paths, write=False) as db:
-            row = db.execute(
-                "SELECT * FROM candidates WHERE id=? AND state='pending'", (item_id,)
-            ).fetchone()
+            query = "SELECT * FROM candidates WHERE id=? AND state='pending'"
+            if active_only:
+                query += f" AND {_ACTIVE_SOURCE}"
+            row = db.execute(query, (item_id,)).fetchone()
             return self._single(db, row) if row else None
 
     def add_unique(self, item: PendingItem) -> PendingItem:
@@ -170,7 +171,7 @@ class PendingQueue:
     def add(self, item):
         item = PendingItem.model_validate(item.model_dump())
         with transaction(self.paths) as db:
-            if self.get(item.id) == item:
+            if self.get(item.id, active_only=False) == item:
                 return
             if db.execute("SELECT 1 FROM candidates WHERE id=?", (item.id,)).fetchone():
                 raise ValueError("Duplicate pending id.")

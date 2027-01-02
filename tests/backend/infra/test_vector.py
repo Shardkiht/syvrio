@@ -1253,3 +1253,51 @@ def test_vector_build_waiter_takes_over_when_owner_is_cancelled(tmp_path):
     t2.join(5)
     assert result_a and isinstance(result_a[0], GenerationCancelled)
     assert result_b and len(result_b[0]) > 0
+
+
+def test_warm_incremental_build_ignores_cache_rows_with_mismatched_dimensions(tmp_path):
+    class DimEmbedder(FakeEmbedder):
+        def __init__(self, groups, dim: int):
+            super().__init__(groups)
+            self.dim = dim
+
+        def _vector(self, text: str) -> list[float]:
+            values = super()._vector(text)
+            values.extend([0.0] * (self.dim - len(values)))
+            return values
+
+    store = MemoryStore(tmp_path)
+    original_a = store.append("housing", "在找市区的房子")
+    original_b = store.append("career", "在找后端工作")
+    warm_embedder = DimEmbedder(GROUPS, 3)
+    warm = persisted_vector(store, warm_embedder)
+    assert warm.search("房子", 3)
+
+    store.set_status(original_a.id, "deprecated")
+    store.set_status(original_b.id, "deprecated")
+    reused = store.append("housing", "在找市区的房子")
+    changed = store.append("career", "在找后端工作机会")
+    persisted_vector(store, DimEmbedder(GROUPS, 5)).sync()
+    warm_embedder.passages.clear()
+
+    hits = warm.search("后端", 3)
+
+    assert hits and hits[0].id == changed.id
+    assert warm_embedder.passages == ["在找后端工作机会"]
+    assert warm.degraded is False
+    assert reused.id in {hit.id for hit in warm.search("房子", 3)}
+
+
+def test_vector_assemble_failure_degrades_instead_of_propagating(tmp_path, monkeypatch):
+    store = seeded_store(tmp_path)
+    retriever = persisted_vector(store, FakeEmbedder(GROUPS))
+    assert retriever.search("房子", 3)
+
+    def broken_assemble(plan):
+        raise ValueError("dimension mismatch")
+
+    monkeypatch.setattr(retriever, "_assemble", broken_assemble)
+    store.append("career", "在找后端工作")
+
+    assert retriever.search("后端", 3) == []
+    assert retriever.degraded is True

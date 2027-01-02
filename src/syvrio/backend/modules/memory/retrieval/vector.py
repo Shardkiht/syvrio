@@ -345,7 +345,12 @@ class VectorRetriever:
                 target_dim = (
                     expected_dim
                     if expected_dim is not None
-                    else (cached.shape[1] if cached is not None and kept_rows else None)
+                    else (
+                        cached.shape[1]
+                        if cached is not None
+                        and (kept_rows or any(d in row_by_digest for _, d in fresh))
+                        else None
+                    )
                 )
                 try:
                     loaded = self._load_cache_rows(missing_ids, expected_dim=target_dim)
@@ -443,7 +448,16 @@ class VectorRetriever:
                 with self._index_lock:
                     self._mark_degraded(exc)
                 return None
-        return self._assemble(plan)
+        try:
+            return self._assemble(plan)
+        except GenerationCancelled:
+            raise
+        except Exception as exc:
+            if isinstance(exc, _PROGRAMMING_ERRORS):
+                raise
+            with self._index_lock:
+                self._mark_degraded(exc)
+            return None
 
     def _assemble(self, plan: _BuildPlan):
         ordered = plan.kept + plan.fresh

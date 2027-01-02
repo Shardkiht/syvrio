@@ -338,3 +338,52 @@ def test_session_memories_does_not_mark_topic_move_as_content_revision(service):
         include_topic_moves=True,
     )
     assert tool_prev is not None and tool_prev["topic"] == "general/drinks"
+
+
+def test_update_topic_moves_short_leaf_candidates_without_self_conflict(tmp_path):
+    service = MemoryService(Config(vault=tmp_path / "vault"))
+    entry = service.note("主游戏记录", topic="entertainment/games")
+    pending = service.create_pending(
+        MemoryDraft(text="待审游戏候选", topic="games"), "确认加入？", [entry.id]
+    )
+    assert service.queue.get(pending.id).topic == "games"
+
+    updated = service.update_topic(
+        "entertainment/games",
+        title="游戏与娱乐",
+        description="",
+        category="娱乐",
+    )
+
+    assert updated["topic"] == "娱乐/games"
+    assert service.queue.get(pending.id).topic == "娱乐/games"
+
+
+@pytest.mark.parametrize("created_in_turn", [False, True])
+def test_undo_cleans_new_topic_after_memory_restoration(tmp_path, created_in_turn):
+    from syvrio.backend.modules.memory import TurnJournal
+
+    service = MemoryService(Config(vault=tmp_path / "vault"))
+    session = SessionStore(service.paths).create()
+    journal = TurnJournal(service.paths, session.id, "topic-order")
+    original = None if created_in_turn else service.note("原始事实", topic="general/origin")
+    with journal.capture():
+        if original is None:
+            entry = service.note("原始事实", topic="general/origin")
+        else:
+            entry = service.correct(
+                original.id, MemoryDraft(text="改写事实", topic="general/origin")
+            )
+        moved = service.correct(entry.id, MemoryDraft(text=entry.text, topic="general/topicc"))
+    assert moved.topic == "general/topicc"
+    assert "general/topicc" in {topic.topic for topic in service.store.topics()}
+
+    assert journal.restore() > 0
+
+    assert "general/topicc" not in {topic.topic for topic in service.store.topics()}
+    restored = service.store.find(moved.id)
+    if created_in_turn:
+        assert restored is None
+    else:
+        assert restored is not None
+        assert restored.text == original.text and restored.topic == original.topic

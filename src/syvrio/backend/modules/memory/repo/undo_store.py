@@ -198,7 +198,8 @@ class UndoStore:
     def reversal(self) -> Iterator[UndoBatch]:
         with transaction(self.paths) as db:
             rows = db.execute(
-                "SELECT * FROM undo_effects WHERE session_id=? AND turn_id=? ORDER BY seq DESC",
+                "SELECT * FROM undo_effects WHERE session_id=? AND turn_id=? "
+                "ORDER BY CASE WHEN entity='topics' THEN 1 ELSE 0 END, seq DESC",
                 self.owner,
             )
             effects = [

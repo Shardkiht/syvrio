@@ -177,6 +177,10 @@ def register_memory_routes(
             raise APIError(
                 ErrorCode.CONFIRMATION_REQUIRED, ErrorMessage.CONFIRM_BEFORE_ADDING_A_MEMORY, 409
             )
+        if memory.service.queue.get(item_id, active_only=True) is None:
+            raise APIError(
+                ErrorCode.NOT_FOUND, ErrorMessage.THIS_CANDIDATE_IS_NO_LONGER_PENDING, 404
+            )
         try:
             if body.action == "reject":
                 memory.reject(item_id)

@@ -38,7 +38,10 @@ def request(sessions: SessionGateway, session_id: str, through: str | None) -> N
             previous = sessions.pending_target(session_id, old["through"])
             if previous is not None and previous["seq"] >= target["seq"]:
                 return
-        save_job(path, {"id": session_id, "through": target["message_id"]})
+        job = {"id": session_id, "through": target["message_id"]}
+        if old:
+            job = {**old, **job}
+        save_job(path, job)
 
 
 def _review_batches(references: dict, draft: MemoryDraft, budget: _RequestBudget) -> Iterator[dict]:
