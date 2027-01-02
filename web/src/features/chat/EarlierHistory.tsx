@@ -3,12 +3,20 @@ import { useT } from '../../shared/i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import { initialChatState, loadHistory, toggleSegment, type ChatMessage } from './chat';
+import { useAttemptPreview, type SwitchingAttempt } from './useAttemptPreview';
+import type { SwitchTurnAttemptHandler } from './MessageActions';
+
+export interface EarlierPreviewControls {
+  switchingAttempt: SwitchingAttempt;
+  attemptErrors: Record<string, string>;
+  switchAttempt: SwitchTurnAttemptHandler;
+}
 
 export function EarlierHistory({ sessionId, archived, cursor, children }: {
   sessionId: string;
   archived: boolean;
   cursor: number;
-  children: (message: ChatMessage, toggle: (id: string) => void) => ReactNode;
+  children: (message: ChatMessage, toggle: (id: string) => void, preview: EarlierPreviewControls) => ReactNode;
 }) {
   const t = useT();
   const [before, setBefore] = useState<number | null>(cursor);
@@ -18,6 +26,7 @@ export function EarlierHistory({ sessionId, archived, cursor, children }: {
   const request = useRef<AbortController | null>(null);
   const content = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ row: Element; list: Element; top: number } | null>(null);
+  const preview = useAttemptPreview(sessionId, archived, setHistory);
   useEffect(() => () => request.current?.abort(), []);
   useLayoutEffect(() => {
     const saved = anchor.current;
@@ -61,6 +70,6 @@ export function EarlierHistory({ sessionId, archived, cursor, children }: {
       </button>
       {error && <span role="alert">{error}</span>}
     </div>}
-    <div ref={content}>{history.messages.map(message => children(message, toggle))}</div>
+    <div ref={content}>{history.messages.map(message => children(message, toggle, preview))}</div>
   </div>;
 }

@@ -661,3 +661,83 @@ describe('tool group status', () => {
     expect(screen.queryByText('Done')).toBeNull();
   });
 });
+
+describe('attempt switcher', () => {
+  const multiThread: ChatMessage[] = [
+    { id: 'u1', savedId: 'u1', role: 'user', content: 'old question' },
+    {
+      id: 'a1-v2',
+      role: 'assistant',
+      streaming: false,
+      interrupted: false,
+      segments: [{ kind: 'text', id: 'c1', content: 'old reply v2' }],
+      attempt: {
+        turnRoot: 'u1',
+        attemptId: 'a1-v2',
+        index: 2,
+        activeIndex: 3,
+        total: 3,
+        ids: ['a1-v1', 'a1-v2', 'a1-v3'],
+      },
+    },
+    { id: 'u2', savedId: 'u2', role: 'user', content: 'latest question' },
+    {
+      id: 'a2-v3',
+      role: 'assistant',
+      streaming: false,
+      interrupted: false,
+      segments: [{ kind: 'text', id: 'c2', content: 'latest reply v3' }],
+      attempt: {
+        turnRoot: 'u2',
+        attemptId: 'a2-v3',
+        index: 3,
+        activeIndex: 3,
+        total: 3,
+        ids: ['a2-v1', 'a2-v2', 'a2-v3'],
+      },
+    },
+  ];
+
+  it('renders counters, selects latest turn, previews historical turn with readonly hint, and disables when busy', () => {
+    const onSwitchAttempt = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      <MessageList messages={multiThread} sessionId="s" onToggle={() => {}} onSwitchAttempt={onSwitchAttempt} />,
+    );
+
+    const switchers = screen.getAllByTestId('attempt-switcher');
+    expect(switchers).toHaveLength(2);
+
+    const oldSwitcher = within(switchers[0]);
+    expect(oldSwitcher.getByTestId('attempt-counter').textContent).toBe('2 / 3');
+    expect(oldSwitcher.getByTestId('attempt-readonly-hint').textContent).toContain('Historical version (view only)');
+    fireEvent.click(oldSwitcher.getByRole('button', { name: 'Previous version' }));
+    expect(onSwitchAttempt).toHaveBeenLastCalledWith('s', 'u1', 'a1-v1', 'preview', false);
+    fireEvent.click(oldSwitcher.getByRole('button', { name: 'Back to active (3)' }));
+    expect(onSwitchAttempt).toHaveBeenLastCalledWith('s', 'u1', 'a1-v3', 'preview', false);
+
+    const latestSwitcher = within(switchers[1]);
+    expect(latestSwitcher.getByTestId('attempt-counter').textContent).toBe('3 / 3');
+    expect(latestSwitcher.queryByTestId('attempt-readonly-hint')).toBeNull();
+    expect((latestSwitcher.getByRole('button', { name: 'Next version' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(latestSwitcher.getByRole('button', { name: 'Previous version' }));
+    expect(onSwitchAttempt).toHaveBeenLastCalledWith('s', 'u2', 'a2-v2', 'select', false);
+
+    rerender(
+      <MessageList
+        messages={multiThread}
+        sessionId="s"
+        busy
+        onToggle={() => {}}
+        onSwitchAttempt={onSwitchAttempt}
+        switchingAttempt={{ turnRoot: 'u2', targetId: 'a2-v2' }}
+        attemptErrors={{ u1: 'Network error' }}
+      />,
+    );
+    const updated = screen.getAllByTestId('attempt-switcher');
+    expect(updated[1].getAttribute('aria-busy')).toBe('true');
+    expect(within(updated[1]).getByRole('status').textContent).toBe('Loading version…');
+    expect((within(updated[0]).getByRole('button', { name: 'Previous version' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(updated[1]).getByRole('button', { name: 'Previous version' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(updated[0]).getByTestId('attempt-error').textContent).toContain('Network error');
+  });
+});

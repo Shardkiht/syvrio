@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '../../shared/i18n';
-import type { HistoryResponse, StreamEvent } from '../../types';
-import { addInfo, findLastUserMessage, initialChatState, loadHistory, reduceChat, startTurn, toggleSegment } from './chat';
+import type { HistoryResponse, StreamEvent, TurnAttemptResponse } from '../../types';
+import {
+  addInfo,
+  buildAttemptMessage,
+  findLastUserMessage,
+  initialChatState,
+  loadHistory,
+  reduceChat,
+  replaceTurnAttempt,
+  startTurn,
+  toggleSegment,
+} from './chat';
 
 afterEach(() => setLanguage('en'));
 
@@ -551,5 +561,178 @@ describe('history reload', () => {
     expect(errors[0].id).toBeTruthy();
     expect(errors[1].id).toBeTruthy();
     expect(errors[0].id).not.toBe(errors[1].id);
+  });
+});
+
+describe('turn attempts', () => {
+  it('populates attempt metadata on merged assistant replies and errors only when attempt_count > 1', () => {
+    const state = loadHistory(initialChatState, {
+      session_id: 's-att',
+      title: 'Attempts',
+      has_earlier: false,
+      summary: null,
+      current: true,
+      items: [
+        {
+          id: 'u1', role: 'user', content: 'q1', at: '', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+        {
+          id: 'a1-step1', role: 'assistant', content: 'checking', at: '2026-12-20T01:00:00Z',
+          reasoning: { text: 'think 1', seconds: 1 },
+          tool_calls: [{ id: 'c1', name: 'recall' }], tool_name: null, tool_ok: null, interrupted: false,
+          turn_root: 'u1', attempt_id: 'att-2', attempt_index: 2, attempt_active_index: 2,
+          attempt_count: 3, attempt_ids: ['att-1', 'att-2', 'att-3'],
+        },
+        {
+          id: 't1', role: 'tool', content: 'hit', at: '2026-12-20T01:00:01Z',
+          reasoning: null, tool_calls: [], tool_call_id: 'c1', tool_name: 'recall', tool_ok: true, interrupted: false,
+        },
+        {
+          id: 'a1-step2', role: 'assistant', content: 'final v2', at: '2026-12-20T01:00:02Z',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+          turn_root: 'u1', attempt_id: 'att-2', attempt_index: 2, attempt_active_index: 2,
+          attempt_count: 3, attempt_ids: ['att-1', 'att-2', 'att-3'],
+        },
+        {
+          id: 'u2', role: 'user', content: 'q2', at: '', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+        {
+          id: 'a2', role: 'assistant', content: 'single reply', at: '',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+          turn_root: 'u2', attempt_id: 'single-1', attempt_index: 1, attempt_active_index: 1,
+          attempt_count: 1, attempt_ids: ['single-1'],
+        },
+        {
+          id: 'u3', role: 'user', content: 'q3', at: '', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+        {
+          id: 'e3', role: 'error', content: 'timeout', code: 'llm_timeout', at: '2026-12-20T02:00:00Z',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+          turn_root: 'u3', attempt_id: 'err-2', attempt_index: 2, attempt_active_index: 2,
+          attempt_count: 2, attempt_ids: ['ok-1', 'err-2'],
+        },
+      ],
+    });
+
+    const firstReply = state.messages[1];
+    expect(firstReply).toMatchObject({
+      role: 'assistant',
+      id: 'a1-step2',
+      attempt: {
+        turnRoot: 'u1',
+        attemptId: 'att-2',
+        index: 2,
+        activeIndex: 2,
+        total: 3,
+        ids: ['att-1', 'att-2', 'att-3'],
+      },
+    });
+    const singleReply = state.messages[3];
+    expect(singleReply.role === 'assistant' ? singleReply.attempt : undefined).toBeUndefined();
+    const errorReply = state.messages[5];
+    expect(errorReply).toMatchObject({
+      role: 'info',
+      retryable: true,
+      attempt: {
+        turnRoot: 'u3',
+        attemptId: 'err-2',
+        index: 2,
+        activeIndex: 2,
+        total: 2,
+        ids: ['ok-1', 'err-2'],
+      },
+    });
+  });
+
+  it('builds attempt messages identically to loadHistory and replaces matching turnRoot in place', () => {
+    const base = loadHistory(initialChatState, {
+      session_id: 's-rep',
+      title: 'Replace',
+      has_earlier: false,
+      summary: null,
+      current: true,
+      items: [
+        {
+          id: 'u1', role: 'user', content: 'first', at: '', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+        {
+          id: 'a1-v2', role: 'assistant', content: 'reply v2', at: '2026-12-20T01:00:00Z',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+          turn_root: 'u1', attempt_id: 'a1-v2', attempt_index: 2, attempt_active_index: 2,
+          attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'],
+        },
+        {
+          id: 'u2', role: 'user', content: 'second', at: '', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+        {
+          id: 'a2', role: 'assistant', content: 'later reply', at: '',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+      ],
+    });
+
+    const toolAttempt: TurnAttemptResponse = {
+      session_id: 's-rep',
+      turn_root: 'u1',
+      attempt_id: 'a1-v1',
+      attempt_index: 1,
+      attempt_active_index: 2,
+      attempt_count: 2,
+      attempt_ids: ['a1-v1', 'a1-v2'],
+      items: [
+        {
+          id: 'a1-v1-msg', role: 'assistant', content: 'reply v1', at: '2026-12-20T00:59:00Z',
+          reasoning: { text: 'old thought', seconds: 1.5 },
+          tool_calls: [{ id: 'c1', name: 'recall' }], tool_name: null, tool_ok: null, interrupted: true,
+        },
+        {
+          id: 't1-v1', role: 'tool', content: 'mem', at: '2026-12-20T00:59:00Z',
+          reasoning: null, tool_calls: [], tool_call_id: 'c1', tool_name: 'recall', tool_ok: true, interrupted: false,
+        },
+      ],
+    };
+
+    const replacement = buildAttemptMessage('s-rep', toolAttempt, false, base.messages);
+    expect(replacement).toMatchObject({
+      role: 'assistant',
+      id: 'a1-v1-msg',
+      interrupted: true,
+      attempt: { turnRoot: 'u1', attemptId: 'a1-v1', index: 1, activeIndex: 2, total: 2 },
+      segments: [
+        { kind: 'thinking', text: 'old thought', seconds: 1.5, collapsed: true },
+        { kind: 'tool', name: 'recall', display: 'mem', ok: true },
+        { kind: 'text', content: 'reply v1' },
+      ],
+    });
+
+    const replaced = replaceTurnAttempt(base, 'u1', replacement);
+    expect(replaced.messages).toHaveLength(4);
+    expect(replaced.messages[0]).toBe(base.messages[0]);
+    expect(replaced.messages[1]).toBe(replacement);
+    expect(replaced.messages[2]).toBe(base.messages[2]);
+    expect(replaced.messages[3]).toBe(base.messages[3]);
+
+    const errorReplacement = buildAttemptMessage('s-rep', {
+      ...toolAttempt,
+      attempt_id: 'e1-v1',
+      items: [{
+        id: 'e1-v1', role: 'error', content: 'raw', code: 'llm_rate_limit', at: '',
+        reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+      }],
+    });
+    const replacedWithError = replaceTurnAttempt(replaced, 'u1', errorReplacement);
+    expect(replacedWithError.messages[1]).toMatchObject({
+      role: 'info',
+      retryable: true,
+      content: 'Reply failed: The model provider rate-limited the request. Wait a moment and try again.',
+      attempt: { turnRoot: 'u1', attemptId: 'e1-v1', index: 1, activeIndex: 2, total: 2 },
+    });
+
+    expect(replaceTurnAttempt(base, 'missing', errorReplacement)).toBe(base);
   });
 });

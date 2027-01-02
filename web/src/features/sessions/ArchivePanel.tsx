@@ -1,8 +1,9 @@
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { initialChatState, loadHistory, toggleSegment, type ChatState } from '../chat/chat';
+import { useAttemptPreview } from '../chat/useAttemptPreview';
 import type { SessionInfo } from '../../types';
 import { CommandDialog } from '../commands/CommandUI';
 import { MessageList } from '../chat/MessageList';
@@ -26,6 +27,10 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, fo
   const [more, setMore] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [reloading, setReloading] = useState(false);
+  const updateHistory = useCallback((updater: (prev: ChatState) => ChatState) => {
+    setHistory(prev => (prev ? updater(prev) : prev));
+  }, []);
+  const attemptPreview = useAttemptPreview(selected?.id ?? null, true, updateHistory);
   useEffect(() => {
     let alive = true;
     api.listArchive().then(result => {
@@ -113,7 +118,10 @@ export function ArchivePanel({ onClose, onRestore, onDelete, initialSelected, fo
         </div>
         {(history || !error) && <MessageList archived loading={!history}
           messages={history?.messages ?? initialChatState.messages} sessionId={selected.id}
-          onToggle={id => setHistory(prev => prev && toggleSegment(prev, id))} />}
+          onToggle={id => setHistory(prev => prev && toggleSegment(prev, id))}
+          onSwitchAttempt={attemptPreview.switchAttempt}
+          switchingAttempt={attemptPreview.switchingAttempt}
+          attemptErrors={attemptPreview.attemptErrors} />}
         <footer className="archive-controls">
           <button type="button" disabled={restoring} onClick={() => void restore()}>{t('Restore to chats')}</button>
           <button type="button" disabled={restoring || exporting} onClick={() => void exportMarkdown()}>

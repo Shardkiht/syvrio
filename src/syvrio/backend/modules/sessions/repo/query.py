@@ -82,7 +82,7 @@ class SessionQuery:
             if not session:
                 raise KeyError(session_id)
             body = "e.reasoning" if include_reasoning else "NULL"
-            select = f"SELECT e.kind,e.message_id,e.role,e.at,e.content,e.payload,{body} AS body FROM session_events e"
+            select = f"SELECT e.kind,e.message_id,e.role,e.at,e.content,e.payload,e.turn_root,e.attempt_id,{body} AS body FROM session_events e"
             event_attachments = {}
             for attachment in db.execute(
                 """SELECT a.message_id,a.id,a.name,a.media_type,a.sha256,a.size FROM attachments a WHERE a.session_id=? ORDER BY a.rowid""",
@@ -105,7 +105,8 @@ class SessionQuery:
             if not exists:
                 raise KeyError(session_id)
             tail = db.execute(
-                """SELECT seq, message_id, content, json_extract(payload, '$.turn_root') AS turn_root
+                """SELECT seq, message_id, content,
+                       coalesce(turn_root, json_extract(payload, '$.turn_root')) AS turn_root
                 FROM session_events
                 WHERE session_id=? AND active=1 AND kind='message' AND role='user'
                 ORDER BY seq DESC LIMIT 1""",
@@ -114,24 +115,26 @@ class SessionQuery:
             if tail is None:
                 return []
             root = tail["turn_root"] or tail["message_id"]
-            if not tail["turn_root"]:
+            if not tail["turn_root"] or tail["turn_root"] == tail["message_id"]:
                 selected = [tail]
             else:
                 selected = []
                 matched_root = False
                 for row in db.execute(
-                    """SELECT seq, message_id, content, json_extract(payload, '$.turn_root') AS turn_root
+                    """SELECT seq, message_id, content,
+                           coalesce(turn_root, json_extract(payload, '$.turn_root')) AS turn_root
                     FROM session_events
                     WHERE session_id=? AND active=1 AND kind='message' AND role='user' AND seq<=?
                     ORDER BY seq DESC""",
                     (session_id, tail["seq"]),
                 ):
-                    if row["turn_root"] == root:
-                        selected.append(row)
-                        continue
                     if row["message_id"] == root:
                         selected.append(row)
                         matched_root = True
+                        break
+                    if row["turn_root"] == root:
+                        selected.append(row)
+                        continue
                     break
                 else:
                     matched_root = bool(selected and selected[-1]["message_id"] == root)
@@ -176,6 +179,14 @@ class SessionQuery:
             record["at"] = row["at"]
         if row["content"] is not None:
             record["content"] = row["content"]
+        if (
+            "turn_root" in row.keys()
+            and row["turn_root"] is not None
+            and (row["kind"] != "message" or row["turn_root"] != row["message_id"])
+        ):
+            record["turn_root"] = row["turn_root"]
+        if "attempt_id" in row.keys() and row["attempt_id"] is not None:
+            record["attempt_id"] = row["attempt_id"]
         if row["kind"] == "tool" and "tool_length" in row.keys() and row["tool_length"] is not None:
             record["tool_content_length"] = row["tool_length"]
         if row["body"]:
@@ -215,7 +226,7 @@ class SessionQuery:
                 event_attachments.setdefault(meta.pop("message_id"), []).append(meta)
             rows = db.execute(
                 f"""
-                SELECT e.kind,e.message_id,e.role,e.at,e.payload,e.content,{body} AS body
+                SELECT e.kind,e.message_id,e.role,e.at,e.payload,e.content,e.turn_root,e.attempt_id,{body} AS body
                 FROM session_events e WHERE e.session_id=? AND e.active=1
                 AND e.kind IN ('message','assistant','tool') {start} ORDER BY e.seq
             """,
@@ -236,7 +247,7 @@ class SessionQuery:
     def _first_title_exchange(db: sqlite3.Connection, session_id: str) -> tuple[dict, dict] | None:
         rows = db.execute(
             """SELECT kind AS type, role, message_id AS id, content,
-                json_extract(payload,'$.turn_root') AS turn_root,
+                coalesce(turn_root, json_extract(payload,'$.turn_root')) AS turn_root,
                 json_extract(payload,'$.interrupted') AS interrupted,
                 json_array_length(payload,'$.tool_calls') AS tool_calls
             FROM session_events WHERE session_id=? AND active=1
@@ -314,7 +325,7 @@ class SessionQuery:
                 if tool_preview <= TOOL_PREVIEW_SIZE
                 else "tool_excerpt(e.content)"
             )
-            select = f"""SELECT e.seq,e.kind,e.message_id,e.role,e.at,e.payload,e.reasoning AS body,
+            select = f"""SELECT e.seq,e.kind,e.message_id,e.role,e.at,e.payload,e.turn_root,e.attempt_id,e.reasoning AS body,
                 CASE WHEN {preview} THEN {excerpt} ELSE e.content END AS content,
                 CASE WHEN {preview} THEN coalesce(e.tool_length,tool_length(e.content)) END AS tool_length FROM session_events e
                 WHERE e.session_id=? AND e.active=1
@@ -369,13 +380,117 @@ class SessionQuery:
                 for record in records:
                     if record.get("tool_content_length") is not None:
                         record["content"] = record["content"][:tool_preview]
+            attempts: dict[str, dict] = {}
+            turn_roots = sorted(
+                {
+                    str(r["turn_root"] or r["message_id"])
+                    for r in rows
+                    if r["turn_root"]
+                    or (r["kind"] == "message" and r["role"] == "user" and r["message_id"])
+                }
+            )
+            if turn_roots:
+                placeholders = ",".join("?" for _ in turn_roots)
+                grouped: dict[str, list[tuple[str, int]]] = {}
+                for row in db.execute(
+                    f"""SELECT turn_root, attempt_id, MAX(active) AS is_active, MIN(seq) AS first_seq
+                        FROM session_events
+                        WHERE session_id=? AND turn_root IN ({placeholders})
+                          AND attempt_id IS NOT NULL
+                          AND kind IN ('assistant','tool','turn_failed')
+                        GROUP BY turn_root, attempt_id
+                        ORDER BY first_seq ASC""",
+                    (session_id, *turn_roots),
+                ):
+                    grouped.setdefault(str(row["turn_root"]), []).append(
+                        (str(row["attempt_id"]), int(row["is_active"]))
+                    )
+                for root, entries in grouped.items():
+                    if len(entries) >= 2:
+                        attempt_ids = [aid for aid, _ in entries]
+                        active_id = next((aid for aid, flag in entries if flag), attempt_ids[-1])
+                        attempts[root] = {"ids": attempt_ids, "active_id": active_id}
             return HistoryWindow(
                 session_id,
                 session[0] or "Untitled session",
                 summary[0] if summary else None,
                 records,
                 rows[-1]["seq"] if has_earlier else None,
+                attempts=attempts,
             )
+
+    def read_attempt(
+        self,
+        session_id: str,
+        turn_root: str,
+        attempt_id: str,
+        *,
+        archived: bool = False,
+        tool_preview: int = TOOL_PREVIEW_SIZE,
+    ) -> tuple[list[dict], dict]:
+        """读取指定轮次某一版本的输出记录与版本元数据；已被彻底 undo 的回合不可查。"""
+        self._validate_session_id(session_id)
+        if tool_preview < 0:
+            raise ValueError(ErrorMessage.INVALID_HISTORY_PREVIEW_SIZE)
+        with transaction(self.paths, write=False) as db:
+            if not db.execute(
+                "SELECT 1 FROM sessions WHERE id=? AND archived=?", (session_id, archived)
+            ).fetchone():
+                raise KeyError(session_id)
+            if not db.execute(
+                """SELECT 1 FROM session_events
+                   WHERE session_id=? AND message_id=? AND kind='message'
+                     AND role='user' AND active=1
+                   LIMIT 1""",
+                (session_id, turn_root),
+            ).fetchone():
+                raise KeyError(turn_root)
+            meta_rows = db.execute(
+                """SELECT attempt_id, MAX(active) AS is_active, MIN(seq) AS first_seq
+                   FROM session_events
+                   WHERE session_id=? AND turn_root=? AND attempt_id IS NOT NULL
+                     AND kind IN ('assistant','tool','turn_failed')
+                   GROUP BY attempt_id
+                   ORDER BY first_seq ASC""",
+                (session_id, turn_root),
+            ).fetchall()
+            ids = [str(row["attempt_id"]) for row in meta_rows]
+            if attempt_id not in ids:
+                raise KeyError(attempt_id)
+            active_id = next(
+                (str(row["attempt_id"]) for row in meta_rows if int(row["is_active"])), ids[-1]
+            )
+            db.create_function("tool_excerpt", 1, lambda text: (text or "")[:tool_preview])
+            db.create_function("tool_length", 1, lambda text: len(text or ""))
+            preview = "e.kind='tool' AND e.message_id IS NOT NULL"
+            excerpt = (
+                "coalesce(e.tool_preview,tool_excerpt(e.content))"
+                if tool_preview <= TOOL_PREVIEW_SIZE
+                else "tool_excerpt(e.content)"
+            )
+            rows = db.execute(
+                f"""SELECT e.seq,e.kind,e.message_id,e.role,e.at,e.payload,e.turn_root,e.attempt_id,e.reasoning AS body,
+                    CASE WHEN {preview} THEN {excerpt} ELSE e.content END AS content,
+                    CASE WHEN {preview} THEN coalesce(e.tool_length,tool_length(e.content)) END AS tool_length
+                    FROM session_events e
+                    WHERE e.session_id=? AND e.turn_root=? AND e.attempt_id=?
+                      AND e.kind IN ('assistant','tool','turn_failed')
+                    ORDER BY e.seq ASC""",
+                (session_id, turn_root, attempt_id),
+            ).fetchall()
+            records = [self._record(row, {}) for row in rows]
+            if tool_preview < TOOL_PREVIEW_SIZE:
+                for record in records:
+                    if record.get("tool_content_length") is not None:
+                        record["content"] = record["content"][:tool_preview]
+            meta = {
+                "ids": ids,
+                "active_id": active_id,
+                "index": ids.index(attempt_id) + 1,
+                "active_index": ids.index(active_id) + 1,
+                "total": len(ids),
+            }
+            return records, meta
 
     def export_session(self, session_id: str, *, archived: bool = False) -> dict:
         """只读读取单条会话的全部活跃可见记录（不分页），供 Markdown 导出使用。"""
@@ -425,7 +540,18 @@ class SessionQuery:
         with transaction(self.paths, write=False) as db:
             row = db.execute(
                 """SELECT e.content,e.seq FROM sessions s LEFT JOIN session_events e
-                ON e.session_id=s.id AND e.message_id=? AND e.active=1 AND e.kind='tool'
+                ON e.session_id=s.id AND e.message_id=? AND e.kind='tool'
+                   AND (
+                       e.active=1
+                       OR (
+                           e.turn_root IS NOT NULL
+                           AND EXISTS(
+                               SELECT 1 FROM session_events u
+                               WHERE u.session_id=e.session_id AND u.message_id=e.turn_root
+                                 AND u.kind='message' AND u.role='user' AND u.active=1
+                           )
+                       )
+                   )
                 WHERE s.id=? AND s.archived=?""",
                 (record_id, session_id, archived),
             ).fetchone()
@@ -439,7 +565,18 @@ class SessionQuery:
         with transaction(self.paths, write=False) as db:
             row = db.execute(
                 """SELECT e.content,e.payload,e.seq FROM sessions s LEFT JOIN session_events e
-                ON e.session_id=s.id AND e.message_id=? AND e.active=1 AND e.kind='tool'
+                ON e.session_id=s.id AND e.message_id=? AND e.kind='tool'
+                   AND (
+                       e.active=1
+                       OR (
+                           e.turn_root IS NOT NULL
+                           AND EXISTS(
+                               SELECT 1 FROM session_events u
+                               WHERE u.session_id=e.session_id AND u.message_id=e.turn_root
+                                 AND u.kind='message' AND u.role='user' AND u.active=1
+                           )
+                       )
+                   )
                 WHERE s.id=? AND s.archived=?""",
                 (record_id, session_id, archived),
             ).fetchone()
@@ -455,14 +592,20 @@ class SessionQuery:
             )
 
     def tool_contents(
-        self, session_id: str, record_ids: Sequence[str], *, archived: bool = False
+        self,
+        session_id: str,
+        record_ids: Sequence[str],
+        *,
+        archived: bool = False,
+        include_inactive: bool = False,
     ) -> dict[str, str]:
         if not record_ids:
             return {}
+        active_filter = "" if include_inactive else " AND e.active=1"
         with transaction(self.paths, write=False) as db:
             rows = db.execute(
-                """SELECT e.message_id, e.content FROM sessions s
-                JOIN session_events e ON e.session_id=s.id AND e.active=1 AND e.kind='tool'
+                f"""SELECT e.message_id, e.content FROM sessions s
+                JOIN session_events e ON e.session_id=s.id{active_filter} AND e.kind='tool'
                 WHERE s.id=? AND s.archived=?
                   AND e.message_id IN (SELECT value FROM json_each(?))""",
                 (session_id, archived, json.dumps(list(record_ids))),

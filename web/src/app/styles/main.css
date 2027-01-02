@@ -579,9 +579,92 @@
 .turn.assistant > .assistant-meta,
 .info-line-retryable > .assistant-meta {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: 6px;
+}
+.attempt-switcher {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+}
+.attempt-nav-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+}
+.attempt-nav-btn:focus-visible {
+  color: var(--text);
+}
+@media (hover: hover) {
+  .attempt-nav-btn:hover:enabled {
+    color: var(--text);
+    background: var(--panel-2);
+  }
+}
+.attempt-counter {
+  min-width: 2.25rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  user-select: none;
+}
+.attempt-spinner {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+.attempt-readonly-hint {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: 2px var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.attempt-back-btn,
+.attempt-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.attempt-back-btn:disabled,
+.attempt-retry-btn:disabled {
+  opacity: var(--btn-disabled-opacity);
+  cursor: default;
+}
+.attempt-error {
+  display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-top: 6px;
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
 }
 .assistant-retry {
   width: 30px;
@@ -647,6 +730,11 @@
   .assistant-retry {
     width: 32px;
     height: 32px;
+    touch-action: manipulation;
+  }
+  .attempt-nav-btn {
+    width: 30px;
+    height: 30px;
     touch-action: manipulation;
   }
 }

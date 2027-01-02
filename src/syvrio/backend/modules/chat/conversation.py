@@ -20,6 +20,7 @@ from syvrio.backend.modules.sessions import Session, SessionGateway
 
 from ...infra.llm import ChatModelError, GenerationCancelled
 from ...infra.observability.diagnostics import record_event
+from ...infra.persistence import new_attempt_id
 from ...infra.persistence.attachments import AttachmentBatch
 from ...infra.persistence.errors import ConversationError, SessionProtectedError
 from ...infra.persistence.settings import delete_setting, read_setting, write_setting
@@ -591,10 +592,16 @@ class ConversationUseCases:
         attachments: AttachmentBatch | None = None,
         *,
         replace_message_id: str | None = None,
+        retry_turn_root: str | None = None,
         submission_id: str | None = None,
         extra_inputs: list[ExtraTurnInput] | None = None,
     ) -> TurnResult:
-        bound = {"session_id": session_id, "user_message_id": None}
+        attempt_id = new_attempt_id()
+        bound = {
+            "session_id": session_id,
+            "user_message_id": None,
+            "turn_root": retry_turn_root,
+        }
 
         def on_session(opened: Session) -> None:
             nonlocal session
@@ -606,6 +613,8 @@ class ConversationUseCases:
 
         def on_user_message(message_id: str) -> None:
             bound["user_message_id"] = message_id
+            if bound["turn_root"] is None:
+                bound["turn_root"] = message_id
             self.bind_user_message(message_id)
             if callbacks.on_user_message is not None:
                 callbacks.on_user_message(message_id)
@@ -667,6 +676,8 @@ class ConversationUseCases:
                     if replace_message_id is not None
                     else {}
                 ),
+                **({"retry_turn_root": retry_turn_root} if retry_turn_root is not None else {}),
+                attempt_id=attempt_id,
                 **({"delivery": (submission_id, turn_id)} if submission_id is not None else {}),
                 **({"extra_inputs": extra_inputs} if extra_inputs else {}),
                 on_session=on_session,
@@ -706,12 +717,15 @@ class ConversationUseCases:
         if status == "failed" and session is not None and bound["user_message_id"]:
             try:
                 mid = bound["user_message_id"]
+                root_id = bound["turn_root"] or mid
                 self.sessions.append(
                     session,
                     {
                         "type": "turn_failed",
-                        "id": f"failure-{mid}",
+                        "id": f"failure-{attempt_id}",
                         "message_id": mid,
+                        "turn_root": root_id,
+                        "attempt_id": attempt_id,
                         "content": error or "Request failed.",
                         "code": error_code or "request_failed",
                     },
@@ -923,13 +937,16 @@ class ConversationUseCases:
             allowed, reason = self.delete_guard(session_id)
             if not allowed:
                 raise SessionProtectedError(reason)
-            return self.sessions.delete(
+            deleted = self.sessions.delete(
                 session_id,
                 archived=True,
                 before_delete=lambda: self.runtime.service.queue.remove_for_session(
                     session_id, pending_revision
                 ),
             )
+            if deleted:
+                self.clear_persisted_queue(session_id)
+            return deleted
 
     def session_exists(self, session_id: str) -> bool:
         return self.sessions.exists(session_id)

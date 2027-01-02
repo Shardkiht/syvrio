@@ -29,9 +29,12 @@ CREATE TABLE IF NOT EXISTS session_events (
     payload TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(payload)),
     reasoning TEXT CHECK(reasoning IS NULL OR json_valid(reasoning)),
     content TEXT,
+    turn_root TEXT,
+    attempt_id TEXT,
     UNIQUE(session_id, message_id)
 );
 CREATE INDEX events_by_session ON session_events(session_id,seq);
+CREATE INDEX IF NOT EXISTS events_by_turn ON session_events(session_id, turn_root, seq);
 
 CREATE TABLE IF NOT EXISTS topics (
     name TEXT PRIMARY KEY,

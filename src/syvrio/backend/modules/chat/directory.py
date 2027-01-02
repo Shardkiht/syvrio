@@ -67,6 +67,12 @@ class ConversationDirectory[C: ConversationOwner]:
         if lines:
             channel.conversation.restore_session_queue(session_id, lines)
 
+    def clear_pending_queue(self, session_id: str) -> None:
+        """移除指定会话在目录内存和磁盘中的排队记录。"""
+        with self._lock:
+            self._pending_queues.pop(session_id, None)
+        self.owner.conversation.clear_persisted_queue(session_id)
+
     def close(self) -> tuple[C, ...]:
         with self._lock:
             self._closed = True

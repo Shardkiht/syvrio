@@ -30,6 +30,7 @@ from ....infra.config import (
 )
 from ....infra.llm.catalog import effective_context_window
 from ....infra.observability.latency import track_turn
+from ....infra.persistence import new_attempt_id
 from ....infra.persistence.attachments import AttachmentBatch
 from ....infra.security.secrets import redact_secrets
 from .context import ContextManager, estimate_tool_tokens
@@ -232,6 +233,8 @@ class AgentRuntime:
         turn_settings: TurnSettings | None = None,
         attachments: AttachmentBatch | None = None,
         replace_message_id: str | None = None,
+        retry_turn_root: str | None = None,
+        attempt_id: str | None = None,
         delivery: tuple[str, int] | None = None,
         extra_inputs: list[ExtraTurnInput] | None = None,
         on_session: Callable[[Session], None] | None = None,
@@ -252,9 +255,14 @@ class AgentRuntime:
         self.session——切换会话不影响进行中的请求；否则使用当前会话。
         """
         text = redact_secrets(text.strip())
-        if not text and not (attachments and attachments.files):
+        if retry_turn_root is None and not text and not (attachments and attachments.files):
             raise ValueError(ErrorMessage.MESSAGE_CANNOT_BE_EMPTY)
         settings = turn_settings or self.turn_settings()
+        attempt_id = attempt_id or new_attempt_id()
+        turn_meta: dict[str, str | None] = {
+            "turn_root": retry_turn_root,
+            "attempt_id": attempt_id,
+        }
         with self.service.work.write():
             if session is None:
                 session = self.ensure_session()
@@ -281,6 +289,9 @@ class AgentRuntime:
                     attachments,
                     settings=settings,
                     replace_message_id=replace_message_id,
+                    retry_turn_root=retry_turn_root,
+                    attempt_id=attempt_id,
+                    turn_meta=turn_meta,
                     delivery=delivery,
                     extra_inputs=extra_inputs,
                 )
@@ -295,6 +306,8 @@ class AgentRuntime:
                 ),
                 on_thinking,
                 interrupted=True,
+                turn_root=turn_meta.get("turn_root"),
+                attempt_id=turn_meta.get("attempt_id"),
             )
             raise
         finally:

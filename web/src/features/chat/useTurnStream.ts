@@ -126,19 +126,46 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
         const saved = prev.messages.findIndex(
           m => m.role === 'user' && (
             (receipt.message_id && m.savedId === receipt.message_id) ||
+            (receipt.retry_turn_root && m.savedId === receipt.retry_turn_root) ||
             (receipt.submission_id && m.submissionId === receipt.submission_id)
           ),
         );
-        const existingLive = saved >= 0 ? prev.messages[saved + 1] : undefined;
+        let keptEnd = saved;
+        if (saved >= 0) {
+          while (keptEnd + 1 < prev.messages.length && prev.messages[keptEnd + 1].role === 'user') {
+            keptEnd += 1;
+          }
+        }
+        const existingLive = saved >= 0 ? prev.messages[keptEnd + 1] : undefined;
         if (
           !receipt.merged?.length &&
           saved >= 0 &&
           existingLive?.role === 'assistant' &&
           existingLive.streaming &&
           existingLive.segments.length === 0 &&
-          prev.messages.length === saved + 2
+          prev.messages.length === keptEnd + 2
         ) {
           return { ...prev, busy: true, turnId: null, sessionId: receipt.session_id, error: null };
+        }
+        if (
+          !receipt.merged?.length &&
+          saved >= 0 &&
+          (Boolean(receipt.retry_turn_root) || (
+            Boolean(receipt.message_id) && prev.messages[saved].role === 'user' && prev.messages[saved].savedId === receipt.message_id
+          ))
+        ) {
+          // 纯重试或已落库用户消息续接时保留原用户消息（含附件）与同轮插话不动，仅将旧回复替换为流式占位。
+          return {
+            ...prev,
+            busy: true,
+            turnId: null,
+            sessionId: receipt.session_id,
+            error: null,
+            messages: [
+              ...prev.messages.slice(0, keptEnd + 1),
+              { id: `retry-${receipt.turn_id}`, role: 'assistant', segments: [], streaming: true, interrupted: false },
+            ],
+          };
         }
         const baseline = saved < 0 ? prev : { ...prev, messages: prev.messages.slice(0, saved) };
         return startTurn(

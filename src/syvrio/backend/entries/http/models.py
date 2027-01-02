@@ -255,6 +255,28 @@ class HistoryItem(BaseModel):
     tool_ok: bool | None = None
     interrupted: bool = False
     code: str = ""
+    turn_root: str = ""
+    attempt_id: str = ""
+    attempt_index: int | None = None
+    attempt_active_index: int | None = None
+    attempt_count: int | None = None
+    attempt_ids: list[str] = Field(default_factory=list)
+
+
+class TurnAttemptResponse(BaseModel):
+    session_id: str
+    turn_root: str
+    attempt_id: str
+    attempt_index: int
+    attempt_active_index: int
+    attempt_count: int
+    attempt_ids: list[str]
+    items: list[HistoryItem]
+    history_version: str = ""
+
+
+class SelectAttemptRequest(BaseModel):
+    attempt_id: str = Field(min_length=1, max_length=128)
 
 
 class DraftAttachment(BaseModel):

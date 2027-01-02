@@ -1,6 +1,15 @@
-import type { HistoryItem, HistoryResponse, StreamEvent } from '../../types';
+import type { HistoryItem, HistoryResponse, StreamEvent, TurnAttemptResponse } from '../../types';
 import { tNow } from '../../shared/i18n';
 import { describeMessage } from '../../shared/errors';
+
+export interface TurnAttemptInfo {
+  turnRoot: string;
+  attemptId: string;
+  index: number;
+  activeIndex: number;
+  total: number;
+  ids: string[];
+}
 
 /** 有序片段保留思考、工具、结果、再次思考及回答的顺序。 */
 export type Segment =
@@ -39,8 +48,19 @@ export type ChatMessage =
       streaming: boolean;
       interrupted: boolean;
       at?: string;
+      attempt?: TurnAttemptInfo;
     }
-  | { id: string; role: 'info'; content: string; at?: string; earlierCursor?: number; folded?: boolean; title?: string; retryable?: boolean };
+  | {
+      id: string;
+      role: 'info';
+      content: string;
+      at?: string;
+      earlierCursor?: number;
+      folded?: boolean;
+      title?: string;
+      retryable?: boolean;
+      attempt?: TurnAttemptInfo;
+    };
 
 export function findLastUserMessage(messages: readonly ChatMessage[]) {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -449,11 +469,32 @@ export function addInfo(state: ChatState, content: string): ChatState {
   };
 }
 
-export function loadHistory(state: ChatState, history: HistoryResponse, archived = false): ChatState {
-  const oldMessages = state.messages;
+function attemptFromItem(item?: HistoryItem): TurnAttemptInfo | undefined {
+  if (!item?.attempt_count || item.attempt_count <= 1 || !item.turn_root || !item.attempt_id) {
+    return undefined;
+  }
+  const index = item.attempt_index ?? item.attempt_active_index ?? 1;
+  const activeIndex = item.attempt_active_index ?? index;
+  const ids = item.attempt_ids?.length ? item.attempt_ids : [item.attempt_id];
+  return {
+    turnRoot: item.turn_root,
+    attemptId: item.attempt_id,
+    index,
+    activeIndex,
+    total: item.attempt_count,
+    ids,
+  };
+}
+
+function parseHistoryItems(
+  sessionId: string,
+  items: readonly HistoryItem[],
+  archived = false,
+  previousMessages: readonly ChatMessage[] = [],
+): ChatMessage[] {
   /** 重载历史时按消息 id + 片段 id 继承已有展开态，避免用户展开过的面板被全部收起。 */
   const inheritedExpanded = (messageId: string, segmentId: string): boolean => {
-    const old = oldMessages.find(item => item.id === messageId);
+    const old = previousMessages.find(item => item.id === messageId);
     if (!old || old.role !== 'assistant') return false;
     const segment = old.segments.find(item => item.id === segmentId);
     if (!segment || (segment.kind !== 'thinking' && segment.kind !== 'tool')) return false;
@@ -467,25 +508,13 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
       display, ok,
       expanded: inheritedExpanded(messageId, key),
       detail: row?.tool_content_truncated && row.id && row.tool_content_length
-        ? { sessionId: history.session_id, recordId: row.id, length: row.tool_content_length, archived }
+        ? { sessionId, recordId: row.id, length: row.tool_content_length, archived }
         : undefined,
     };
   };
   const messages: ChatMessage[] = [];
-  if (history.earlier_cursor != null) {
-    messages.push({ id: `info:earlier:${history.session_id}`, role: 'info', content: '', earlierCursor: history.earlier_cursor });
-  }
-  if (history.summary) {
-    messages.push({
-      id: `summary:${history.session_id}`,
-      role: 'info',
-      content: history.summary,
-      folded: true,
-      title: 'Summarized context',
-    });
-  }
-  for (let index = 0; index < history.items.length; index += 1) {
-    const item = history.items[index];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
     if (item.role === 'user') {
       messages.push({ id: item.id || nextId('u'), savedId: item.id, role: 'user', content: item.content, at: item.at, attachments: item.attachments });
     } else if (item.role === 'assistant') {
@@ -493,12 +522,12 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
       // 合并为同一条助手消息，与流式生成时的单气泡展示一致，避免同回合出现多个时间戳。
       const steps: Array<{ assistant: HistoryItem; tools: HistoryItem[] }> = [];
       let cursor = index;
-      while (cursor < history.items.length && history.items[cursor].role === 'assistant') {
-        const assistant = history.items[cursor];
+      while (cursor < items.length && items[cursor].role === 'assistant') {
+        const assistant = items[cursor];
         const results: HistoryItem[] = [];
         let look = cursor + 1;
-        while (look < history.items.length && history.items[look].role === 'tool') {
-          results.push(history.items[look]);
+        while (look < items.length && items[look].role === 'tool') {
+          results.push(items[look]);
           look += 1;
         }
         steps.push({ assistant, tools: results });
@@ -512,8 +541,12 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
       let interrupted = false;
       const lastStep = steps[steps.length - 1].assistant;
       const messageId = lastStep.id || item.id || nextId('a');
+      let attempt = attemptFromItem(lastStep);
       steps.forEach((step, stepIndex) => {
         const { assistant, tools: results } = step;
+        if (!attempt) {
+          attempt = attemptFromItem(assistant) ?? results.map(attemptFromItem).find(Boolean);
+        }
         if (assistant.id) mergedIds.push(assistant.id);
         if (assistant.at) lastAt = assistant.at;
         interrupted = assistant.interrupted;
@@ -576,16 +609,30 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
         streaming: false,
         interrupted,
         at: lastAt || lastStep.at || item.at,
+        ...(attempt ? { attempt } : {}),
       });
     } else if (item.role === 'error') {
       const reason = describeMessage(item.content, item.code, item.params);
-      messages.push({ id: item.id || nextId('e'), role: 'info', content: tNow('Reply failed: {error}', { error: reason }), retryable: true, at: item.at });
+      const attempt = attemptFromItem(item);
+      messages.push({
+        id: item.id || nextId('e'),
+        role: 'info',
+        content: tNow('Reply failed: {error}', { error: reason }),
+        retryable: true,
+        at: item.at,
+        ...(attempt ? { attempt } : {}),
+      });
     } else if (item.role === 'tool') {
       const messageId = item.id || nextId('a');
+      const attempt = attemptFromItem(item);
       messages.push({
-        id: messageId, role: 'assistant',
+        id: messageId,
+        role: 'assistant',
         segments: [toolSegment(item.id || `tool:${messageId}`, item.tool_name || 'tool', messageId, item)],
-        streaming: false, interrupted: false, at: item.at,
+        streaming: false,
+        interrupted: false,
+        at: item.at,
+        ...(attempt ? { attempt } : {}),
       });
     } else {
       messages.push({
@@ -598,6 +645,111 @@ export function loadHistory(state: ChatState, history: HistoryResponse, archived
       });
     }
   }
+  return messages;
+}
+
+export type ReplyMessage = Extract<ChatMessage, { role: 'assistant' | 'info' }>;
+
+export function buildAttemptMessage(
+  sessionId: string,
+  response: TurnAttemptResponse,
+  archived = false,
+  previousMessages: readonly ChatMessage[] = [],
+): ReplyMessage {
+  const attempt: TurnAttemptInfo = {
+    turnRoot: response.turn_root,
+    attemptId: response.attempt_id,
+    index: response.attempt_index,
+    activeIndex: response.attempt_active_index,
+    total: response.attempt_count,
+    ids: response.attempt_ids?.length ? response.attempt_ids : [response.attempt_id],
+  };
+  const parsed = parseHistoryItems(sessionId, response.items, archived, previousMessages)
+    .filter((message): message is Extract<ChatMessage, { role: 'assistant' }> | Extract<ChatMessage, { role: 'info' }> =>
+      message.role === 'assistant' || (message.role === 'info' && Boolean(message.retryable)));
+
+  if (parsed.length === 1) {
+    return { ...parsed[0], attempt };
+  }
+  if (parsed.length > 1) {
+    const firstAssistant = parsed.find((item): item is Extract<ChatMessage, { role: 'assistant' }> => item.role === 'assistant');
+    if (firstAssistant) {
+      const segments: Segment[] = [];
+      const mergedIds: string[] = [];
+      let lastAt = firstAssistant.at;
+      let interrupted = firstAssistant.interrupted;
+      for (const part of parsed) {
+        if (part.role === 'assistant') {
+          segments.push(...part.segments);
+          if (part.mergedIds?.length) mergedIds.push(...part.mergedIds);
+          else if (part.id) mergedIds.push(part.id);
+          if (part.at) lastAt = part.at;
+          interrupted = part.interrupted;
+        } else {
+          segments.push({ kind: 'event', id: part.id, text: part.content });
+          if (part.at) lastAt = part.at;
+        }
+      }
+      const lastPart = parsed[parsed.length - 1];
+      return {
+        id: lastPart.id || firstAssistant.id,
+        ...(mergedIds.length > 1 ? { mergedIds } : {}),
+        role: 'assistant',
+        segments,
+        streaming: false,
+        interrupted,
+        at: lastAt,
+        attempt,
+      };
+    }
+    return { ...parsed[parsed.length - 1], attempt };
+  }
+  return {
+    id: response.attempt_id || nextId('a'),
+    role: 'assistant',
+    segments: [],
+    streaming: false,
+    interrupted: false,
+    attempt,
+  };
+}
+
+export function replaceTurnAttempt(
+  state: ChatState,
+  turnRoot: string,
+  replacement: ChatMessage,
+): ChatState {
+  let replaced = false;
+  const messages = state.messages.map((message) => {
+    if (
+      !replaced
+      && (message.role === 'assistant' || (message.role === 'info' && Boolean(message.retryable)))
+      && message.attempt?.turnRoot === turnRoot
+    ) {
+      replaced = true;
+      return replacement;
+    }
+    return message;
+  });
+  if (!replaced) return state;
+  return { ...state, messages };
+}
+
+export function loadHistory(state: ChatState, history: HistoryResponse, archived = false): ChatState {
+  const messages: ChatMessage[] = [];
+  if (history.earlier_cursor != null) {
+    messages.push({ id: `info:earlier:${history.session_id}`, role: 'info', content: '', earlierCursor: history.earlier_cursor });
+  }
+  if (history.summary) {
+    messages.push({
+      id: `summary:${history.session_id}`,
+      role: 'info',
+      content: history.summary,
+      folded: true,
+      title: 'Summarized context',
+    });
+  }
+  messages.push(...parseHistoryItems(history.session_id, history.items, archived, state.messages));
   return {
     ...state,
     messages,

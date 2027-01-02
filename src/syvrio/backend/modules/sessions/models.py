@@ -27,8 +27,44 @@ class Session:
     records: list[dict] = field(default_factory=list)
 
     def active_records(self, *, include_failures: bool = False) -> list[dict]:
-        """按 undo 事件投影有效会话；撤销同时令其后的摘要失效。"""
+        """按 undo 与 select_attempt 事件投影有效会话；撤销同时令其后的摘要失效。"""
         active: list[dict] = []
+        active_attempt: dict[str, str] = {}
+        seen_attempts: dict[str, set[str]] = {}
+        buckets: dict[tuple[str, str], list[dict]] = {}
+
+        def _visible_output(item: dict) -> bool:
+            kind = item.get("type")
+            return kind in ("assistant", "tool") or (include_failures and kind == "turn_failed")
+
+        def _remove_turn_outputs(root: str) -> None:
+            active[:] = [
+                item
+                for item in active
+                if not (
+                    item.get("turn_root") == root
+                    and item.get("attempt_id")
+                    and item.get("type") in ("assistant", "tool", "turn_failed")
+                )
+            ]
+
+        def _turn_insert_pos(root: str) -> int | None:
+            pos: int | None = None
+            for idx, item in enumerate(active):
+                if (
+                    item.get("type") == "message"
+                    and item.get("role") == "user"
+                    and (item.get("id") == root or item.get("turn_root") == root)
+                ):
+                    pos = idx + 1
+            return pos
+
+        def _clear_turn_state(root: str) -> None:
+            seen = seen_attempts.pop(root, ())
+            for aid in seen:
+                buckets.pop((root, aid), None)
+            active_attempt.pop(root, None)
+
         for record in self.records:
             record_type = record.get("type")
             if record_type == "undo":
@@ -44,10 +80,51 @@ class Session:
                     None,
                 )
                 if target is not None:
+                    removed_roots: set[str] = set()
+                    for item in active[target:]:
+                        if item.get("turn_root"):
+                            removed_roots.add(str(item["turn_root"]))
+                        if (
+                            item.get("type") == "message"
+                            and item.get("role") == "user"
+                            and item.get("id")
+                        ):
+                            removed_roots.add(str(item["id"]))
                     del active[target:]
-            elif record_type in ("message", "assistant", "tool", "summary") or (
-                include_failures and record_type == "turn_failed"
-            ):
+                    for root in removed_roots:
+                        _clear_turn_state(root)
+            elif record_type == "select_attempt":
+                root = record.get("turn_root")
+                aid = record.get("attempt_id")
+                if isinstance(root, str) and root and isinstance(aid, str) and aid:
+                    active_attempt[root] = aid
+                    seen_attempts.setdefault(root, set()).add(aid)
+                    _remove_turn_outputs(root)
+                    pos = _turn_insert_pos(root)
+                    if pos is not None:
+                        selected_items = [
+                            item for item in buckets.get((root, aid), ()) if _visible_output(item)
+                        ]
+                        if selected_items:
+                            active[pos:pos] = selected_items
+            elif record_type in ("assistant", "tool", "turn_failed"):
+                root = record.get("turn_root")
+                aid = record.get("attempt_id")
+                if isinstance(root, str) and root and isinstance(aid, str) and aid:
+                    seen = seen_attempts.setdefault(root, set())
+                    is_new_attempt = aid not in seen
+                    seen.add(aid)
+                    buckets.setdefault((root, aid), []).append(record)
+                    if root not in active_attempt or (
+                        is_new_attempt and active_attempt[root] != aid
+                    ):
+                        active_attempt[root] = aid
+                        _remove_turn_outputs(root)
+                    if active_attempt.get(root) == aid and _visible_output(record):
+                        active.append(record)
+                elif record_type in ("assistant", "tool") or include_failures:
+                    active.append(record)
+            elif record_type in ("message", "summary"):
                 active.append(record)
         return active
 
@@ -62,7 +139,9 @@ class Session:
             return []
         index = len(users) - 1
         root = users[index].get("turn_root") or users[index]["id"]
-        while index > 0 and users[index].get("turn_root") == root:
+        while (
+            index > 0 and users[index].get("id") != root and users[index].get("turn_root") == root
+        ):
             index -= 1
         return users[index:] if users[index].get("id") == root else []
 
@@ -190,6 +269,7 @@ class HistoryWindow:
     summary: str | None
     records: list[dict]
     earlier_cursor: int | None
+    attempts: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -211,7 +291,7 @@ def first_title_exchange(records: Iterable[dict]) -> tuple[dict, dict] | None:
     for item in records:
         kind = item.get("type")
         if kind == "message" and item.get("role") == "user":
-            if not item.get("turn_root"):
+            if not item.get("turn_root") or item.get("turn_root") == item.get("id"):
                 if user and answer:
                     return user, answer
                 user = item

@@ -55,6 +55,7 @@ class ConversationTurn:
         edit: MessageEdit | None = None,
         submission_id: str | None = None,
         edit_conflict: str | None = None,
+        retry_turn_root: str | None = None,
     ) -> None:
         self.session_id = session_id
         self.line = line
@@ -69,6 +70,7 @@ class ConversationTurn:
         self.edit = edit
         self.submission_id = submission_id
         self.edit_conflict = edit_conflict
+        self.retry_turn_root = retry_turn_root
         self.merged_turns: list[ConversationTurn] = []
         self._closed = False
         self._lock = threading.Lock()
@@ -123,6 +125,7 @@ class ConversationTurn:
             "session_id": self.session_id,
             "text": self.line,
             "message_id": self.message_id,
+            **({"retry_turn_root": self.retry_turn_root} if self.retry_turn_root else {}),
             **({"submission_id": self.submission_id} if self.submission_id else {}),
             **({"has_attachments": True} if self.attachments else {}),
             **(

@@ -49,6 +49,7 @@ import type {
   StreamEvent,
   SwitchSessionResponse,
   TopicsResponse,
+  TurnAttemptResponse,
   UpdateCheck,
   UpdateStatus,
 } from '../types';
@@ -551,6 +552,37 @@ export const api = {
     return version ? { ...data, history_version: version } : data;
   },
 
+  readTurnAttempt: (
+    sessionId: string,
+    turnRoot: string,
+    attemptId: string,
+    archived = false,
+    signal?: AbortSignal,
+  ) =>
+    jsonRequest<TurnAttemptResponse>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnRoot)}/attempts/${encodeURIComponent(attemptId)}${archived ? '?archived=true' : ''}`,
+      { signal, cache: 'no-store' },
+    ),
+
+  selectTurnAttempt: async (
+    sessionId: string,
+    turnRoot: string,
+    attemptId: string,
+  ): Promise<TurnAttemptResponse> => {
+    const response = await fetchChecked(
+      `/api/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnRoot)}/attempt`,
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ attempt_id: attemptId }),
+      },
+    );
+    if (!response.ok) throw await readError(response);
+    const data: TurnAttemptResponse = await consumeBody(response, r => r.json());
+    const version = response.headers?.get('X-Syvrio-History-Version');
+    return !data.history_version && version ? { ...data, history_version: version } : data;
+  },
+
   insertMessage: async (turnId: number, sessionId: string | null, message: string): Promise<'inserted' | 'queued'> => {
     const response = await fetchChecked('/api/chat/insert', {
       method: 'POST',
@@ -648,6 +680,7 @@ export interface TurnReceipt {
   session_id: string;
   text: string;
   message_id?: string | null;
+  retry_turn_root?: string | null;
   has_attachments?: boolean;
   merged?: MergedTurnReceipt[];
 }
@@ -682,6 +715,20 @@ export async function submitChat(body: ChatRequest, files: readonly File[] = [],
     method: 'POST', headers: { ...(form ? {} : jsonHeaders), ...(editId ? { 'X-Syvrio-Edit': editId } : {}) },
     body: form ?? JSON.stringify(body),
   }, form || replace || editId ? LONG_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS);
+  if (!response.ok) throw await readError(response);
+  try {
+    return await consumeBody(response, r => r.json());
+  } catch {
+    throw new NetworkError('The delivery receipt was interrupted.');
+  }
+}
+
+export async function retryTurn(sessionId: string, messageId: string): Promise<TurnReceipt> {
+  const response = await fetchChecked('/api/chat/retry?receipt=1', {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ session_id: sessionId, message_id: messageId }),
+  }, DEFAULT_REQUEST_TIMEOUT_MS);
   if (!response.ok) throw await readError(response);
   try {
     return await consumeBody(response, r => r.json());

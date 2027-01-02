@@ -99,6 +99,28 @@ class HistoryItem(BaseModel):
     tool_ok: bool | None = None
     interrupted: bool = False
     code: str = ""
+    turn_root: str = ""
+    attempt_id: str = ""
+    attempt_index: int | None = None
+    attempt_active_index: int | None = None
+    attempt_count: int | None = None
+    attempt_ids: list[str] = Field(default_factory=list)
+
+
+class TurnAttemptResponse(BaseModel):
+    session_id: str
+    turn_root: str
+    attempt_id: str
+    attempt_index: int
+    attempt_active_index: int
+    attempt_count: int
+    attempt_ids: list[str]
+    items: list[HistoryItem]
+    history_version: str = ""
+
+
+class SelectAttemptRequest(BaseModel):
+    attempt_id: str = Field(min_length=1, max_length=128)
 
 
 class DraftAttachment(BaseModel):
@@ -324,6 +346,44 @@ def register_sessions_routes(
     def tool_result(request: Request, session_id: str, record_id: str, archived: bool = False):
         content = channel(request).tool_result(session_id, record_id, archived=archived)
         return {"content": content}
+
+    @app.get(
+        "/api/sessions/{session_id}/turns/{turn_root}/attempts/{attempt_id}",
+        response_model=TurnAttemptResponse,
+        tags=["web"],
+    )
+    async def read_turn_attempt(
+        request: Request,
+        session_id: str,
+        turn_root: str,
+        attempt_id: str,
+        archived: bool = False,
+    ):
+        return await asyncio.to_thread(
+            channel(request).read_turn_attempt,
+            session_id,
+            turn_root,
+            attempt_id,
+            archived=archived,
+        )
+
+    @app.post(
+        "/api/sessions/{session_id}/turns/{turn_root}/attempt",
+        response_model=TurnAttemptResponse,
+        tags=["web"],
+    )
+    async def select_turn_attempt(
+        request: Request,
+        session_id: str,
+        turn_root: str,
+        body: SelectAttemptRequest,
+    ):
+        return await asyncio.to_thread(
+            channel(request).select_turn_attempt,
+            session_id,
+            turn_root,
+            body.attempt_id,
+        )
 
     @app.get(
         "/api/sessions/{session_id}/messages/{message_id}/draft",

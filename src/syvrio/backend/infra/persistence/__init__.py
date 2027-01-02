@@ -7,6 +7,7 @@ from typing import Any
 
 _EXPORTS = {
     "Session": ".model",
+    "new_attempt_id": ".model",
     "new_message_id": ".model",
     "now_iso": ".model",
     "record_label": ".model",

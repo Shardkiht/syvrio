@@ -15,7 +15,7 @@ from syvrio.backend.infra.base.errors import ErrorMessage
 from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled, LiteLLMChatModel
 from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall, Usage
 from syvrio.backend.infra.llm.protocols import ChatModel
-from syvrio.backend.infra.persistence import new_message_id
+from syvrio.backend.infra.persistence import new_attempt_id, new_message_id
 from syvrio.backend.modules.chat.models import (
     AgentReply,
     CompactionPhase,
@@ -47,6 +47,7 @@ from .tools import (
     build_tools,
     cancelled_tool,
 )
+from .turn_undo import prepare_retry_turn
 
 if TYPE_CHECKING:
     from .runtime import AgentRuntime, TurnSettings
@@ -121,6 +122,8 @@ def append_assistant(
     on_thinking: Callable[[ThinkingUpdate], None] | None = None,
     *,
     interrupted: bool = False,
+    turn_root: str | None = None,
+    attempt_id: str | None = None,
 ) -> dict:
     record = {
         "type": "assistant",
@@ -131,6 +134,10 @@ def append_assistant(
             for call in turn.tool_calls
         ],
     }
+    if turn_root:
+        record["turn_root"] = turn_root
+    if attempt_id:
+        record["attempt_id"] = attempt_id
     if interrupted:
         record["interrupted"] = True
     if turn.reasoning_content or turn.reasoning_fragments:
@@ -233,11 +240,17 @@ def run_turn(
     *,
     settings: TurnSettings,
     replace_message_id: str | None = None,
+    retry_turn_root: str | None = None,
+    attempt_id: str | None = None,
+    turn_meta: dict[str, str | None] | None = None,
     delivery: tuple[str, int] | None = None,
     extra_inputs: list[ExtraTurnInput] | None = None,
 ) -> AgentReply:
     model, context, recall_queries = settings.model, settings.context, settings.recall_queries
     config = context.config
+    attempt_id = attempt_id or new_attempt_id()
+    if turn_meta is not None:
+        turn_meta["attempt_id"] = attempt_id
 
     def progress(phase: str) -> None:
         if cancel is not None and cancel.is_set():
@@ -247,84 +260,44 @@ def run_turn(
         if cancel is not None and cancel.is_set():
             raise GenerationCancelled(ErrorMessage.STOPPED_BY_USER)
 
-    message_id = new_message_id()
-    journal = TurnJournal(runtime.service.paths, session.id, message_id)
-    record = {"type": "message", "id": message_id, "role": "user", "content": text}
-    if attachments:
-        record["attachments"] = [asdict(item) for item in attachments.files]
-    with attachments.sending(runtime.service.paths) if attachments else nullcontext():
-        with runtime.service.work.write():
-            if replace_message_id is not None:
-                runtime.undo(session, expected_latest=replace_message_id, replacement=record)
-            elif delivery is not None:
-                runtime.sessions.append_delivery(session, record, *delivery)
-            else:
-                runtime.sessions.append(session, record)
-    if on_user_message is not None:
-        # 立即上报本条用户消息 ID；生成期间 /undo 用它精确撤销当前回合。
-        on_user_message(message_id)
-
     additional_inputs: list[dict] = []
     additional_plain: dict[int, str] = {}
-    recall_parts: list[str] = [text] if text else []
     extra_paths: list = []
     has_extra_attachments = False
-    if extra_inputs:
-        for extra in extra_inputs:
-            extra_text = redact_secrets(extra.text.strip())
-            extra_att: AttachmentBatch | None = extra.attachments
-            if not extra_text and not (extra_att and extra_att.files):
-                continue
-            extra_id = new_message_id()
-            extra_record: dict = {
-                "type": "message",
-                "id": extra_id,
-                "turn_root": message_id,
-                "role": "user",
-                "content": extra_text,
-            }
+
+    if retry_turn_root is not None:
+        inputs = prepare_retry_turn(
+            runtime.service, runtime.sessions, session, retry_turn_root, attempt_id
+        )
+        message_id = str(inputs[0]["id"])
+        text = str(inputs[0].get("content") or "")
+        root_files = inputs[0].get("attachments") or []
+        attachments = (
+            AttachmentBatch.restore(runtime.service.paths.attachments_dir, root_files)
+            if root_files
+            else None
+        )
+        journal = TurnJournal(runtime.service.paths, session.id, message_id)
+        if turn_meta is not None:
+            turn_meta["turn_root"] = message_id
+        if on_user_message is not None:
+            on_user_message(message_id)
+        recall_parts = [text] if text else []
+        for extra in inputs[1:]:
+            extra_text = str(extra.get("content") or "")
+            extra_files = extra.get("attachments") or []
+            extra_att = (
+                AttachmentBatch.restore(runtime.service.paths.attachments_dir, extra_files)
+                if extra_files
+                else None
+            )
             if extra_att:
                 has_extra_attachments = True
-                extra_record["attachments"] = [asdict(item) for item in extra_att.files]
-            with extra_att.sending(runtime.service.paths) if extra_att else nullcontext():
-                with runtime.service.work.write():
-                    if extra.delivery is not None:
-                        runtime.sessions.append_delivery(session, extra_record, *extra.delivery)
-                    else:
-                        runtime.sessions.append(session, extra_record)
-            if extra.on_saved is not None:
-                extra.on_saved(extra_id)
-            if on_inserted is not None:
-                insert_kwargs: dict[str, object] = {}
-                if extra_att and extra_att.files:
-                    insert_kwargs["attachments"] = [
-                        MessageAttachment.model_validate(item, from_attributes=True)
-                        for item in extra_att.files
-                    ]
-                if extra.delivery is not None:
-                    insert_kwargs["submission_id"] = extra.delivery[0]
-                if insert_kwargs:
-                    try:
-                        on_inserted(extra_id, extra_text, **insert_kwargs)  # type: ignore[call-arg]
-                    except TypeError:
-                        if "attachments" in insert_kwargs:
-                            try:
-                                on_inserted(
-                                    extra_id,
-                                    extra_text,
-                                    attachments=insert_kwargs["attachments"],  # type: ignore[call-arg]
-                                )
-                            except TypeError:
-                                on_inserted(extra_id, extra_text)
-                        else:
-                            on_inserted(extra_id, extra_text)
-                else:
-                    on_inserted(extra_id, extra_text)
-            extra_at = next(
+            extra_at = extra.get("at") or next(
                 (
                     item.get("at")
                     for item in reversed(session.records)
-                    if item.get("id") == extra_id and item.get("at")
+                    if item.get("id") == extra["id"] and item.get("at")
                 ),
                 None,
             )
@@ -341,6 +314,104 @@ def run_turn(
                 extra_paths.extend(extra_att.documents())
             elif runtime.allow_local_paths and extra_text:
                 extra_paths.extend(document_paths(extra_text))
+    else:
+        message_id = new_message_id()
+        if turn_meta is not None:
+            turn_meta["turn_root"] = message_id
+        journal = TurnJournal(runtime.service.paths, session.id, message_id)
+        record = {
+            "type": "message",
+            "id": message_id,
+            "turn_root": message_id,
+            "role": "user",
+            "content": text,
+        }
+        if attachments:
+            record["attachments"] = [asdict(item) for item in attachments.files]
+        with attachments.sending(runtime.service.paths) if attachments else nullcontext():
+            with runtime.service.work.write():
+                if replace_message_id is not None:
+                    runtime.undo(session, expected_latest=replace_message_id, replacement=record)
+                elif delivery is not None:
+                    runtime.sessions.append_delivery(session, record, *delivery)
+                else:
+                    runtime.sessions.append(session, record)
+        if on_user_message is not None:
+            # 立即上报本条用户消息 ID；生成期间 /undo 用它精确撤销当前回合。
+            on_user_message(message_id)
+        recall_parts = [text] if text else []
+        if extra_inputs:
+            for extra in extra_inputs:
+                extra_text = redact_secrets(extra.text.strip())
+                extra_att: AttachmentBatch | None = extra.attachments
+                if not extra_text and not (extra_att and extra_att.files):
+                    continue
+                extra_id = new_message_id()
+                extra_record: dict = {
+                    "type": "message",
+                    "id": extra_id,
+                    "turn_root": message_id,
+                    "role": "user",
+                    "content": extra_text,
+                }
+                if extra_att:
+                    has_extra_attachments = True
+                    extra_record["attachments"] = [asdict(item) for item in extra_att.files]
+                with extra_att.sending(runtime.service.paths) if extra_att else nullcontext():
+                    with runtime.service.work.write():
+                        if extra.delivery is not None:
+                            runtime.sessions.append_delivery(session, extra_record, *extra.delivery)
+                        else:
+                            runtime.sessions.append(session, extra_record)
+                if extra.on_saved is not None:
+                    extra.on_saved(extra_id)
+                if on_inserted is not None:
+                    insert_kwargs: dict[str, object] = {}
+                    if extra_att and extra_att.files:
+                        insert_kwargs["attachments"] = [
+                            MessageAttachment.model_validate(item, from_attributes=True)
+                            for item in extra_att.files
+                        ]
+                    if extra.delivery is not None:
+                        insert_kwargs["submission_id"] = extra.delivery[0]
+                    if insert_kwargs:
+                        try:
+                            on_inserted(extra_id, extra_text, **insert_kwargs)  # type: ignore[call-arg]
+                        except TypeError:
+                            if "attachments" in insert_kwargs:
+                                try:
+                                    on_inserted(
+                                        extra_id,
+                                        extra_text,
+                                        attachments=insert_kwargs["attachments"],  # type: ignore[call-arg]
+                                    )
+                                except TypeError:
+                                    on_inserted(extra_id, extra_text)
+                            else:
+                                on_inserted(extra_id, extra_text)
+                    else:
+                        on_inserted(extra_id, extra_text)
+                extra_at = next(
+                    (
+                        item.get("at")
+                        for item in reversed(session.records)
+                        if item.get("id") == extra_id and item.get("at")
+                    ),
+                    None,
+                )
+                extra_plain = format_user_content(extra_text, extra_at)
+                extra_content = format_user_content(
+                    extra_att.model_content(extra_text) if extra_att else extra_text, extra_at
+                )
+                additional_inputs.append({"role": "user", "content": extra_content})
+                if isinstance(extra_content, list):
+                    additional_plain[id(extra_content)] = extra_plain
+                if extra_text:
+                    recall_parts.append(extra_text)
+                if extra_att:
+                    extra_paths.extend(extra_att.documents())
+                elif runtime.allow_local_paths and extra_text:
+                    extra_paths.extend(document_paths(extra_text))
 
     progress("Preparing context")
     recall_events: list[str] = []
@@ -521,6 +592,8 @@ def run_turn(
                         ),
                         on_thinking,
                         interrupted=True,
+                        turn_root=message_id,
+                        attempt_id=attempt_id,
                     )
                 raise
             record_llm_usage(
@@ -625,7 +698,14 @@ def run_turn(
             turn = request_model(tools.schemas())
         usage.add(turn.usage)
         steps += 1
-        record = append_assistant(runtime.sessions, session, turn, on_thinking)
+        record = append_assistant(
+            runtime.sessions,
+            session,
+            turn,
+            on_thinking,
+            turn_root=message_id,
+            attempt_id=attempt_id,
+        )
         plan.messages.append(_message_from_record(record))
         if not turn.tool_calls:
             if apply_insertion():
@@ -648,6 +728,8 @@ def run_turn(
                     {
                         "type": "tool",
                         "id": new_message_id(),
+                        "turn_root": message_id,
+                        "attempt_id": attempt_id,
                         "tool_call_id": call.id,
                         "name": call.name,
                         "ok": outcome.ok,
@@ -679,7 +761,14 @@ def run_turn(
         turn = request_model([])
         usage.add(turn.usage)
         steps += 1
-        append_assistant(runtime.sessions, session, turn, on_thinking)
+        append_assistant(
+            runtime.sessions,
+            session,
+            turn,
+            on_thinking,
+            turn_root=message_id,
+            attempt_id=attempt_id,
+        )
         final = turn.content
         if needs_wrap_up:
             emit("Tool-step limit reached; forced wrap-up")
