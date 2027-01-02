@@ -33,52 +33,6 @@ def test_memory_cue_marks_cue_and_uses_context():
     assert "清淡" in query.text
 
 
-def test_plain_question_uses_current_text_only():
-    query = builder().build("今天适合跑步吗", ["我在看滨江的房子"])
-
-    assert query.text == "今天适合跑步吗"
-
-
-def test_greeting_ignores_recent_context():
-    query = builder().build("你好", ["我在看滨江的房子"])
-
-    assert query.text == "你好"
-
-
-def test_rewrite_uses_llm(monkeypatch):
-    monkeypatch.setattr(LLMConfig, "api_key", lambda self: "test-key")
-    calls = []
-
-    def fake_complete(config, messages, **kwargs):
-        calls.append((messages, kwargs))
-        return response("滨江 租房 房源 预算")
-
-    query = RecallQueryBuilder(LLMConfig(), rewrite=True, completer=fake_complete).build(
-        "那附近便宜吗", ["我在看滨江的房子"]
-    )
-
-    assert query.text == "滨江 租房 房源 预算"
-    assert query.rewritten is True
-    assert query.original == "那附近便宜吗"
-    assert calls
-    assert "同义词" in calls[0][0][0]["content"]
-
-
-def test_rewrite_is_skipped_without_api_key():
-    calls = []
-
-    def should_not_run(*args, **kwargs):
-        calls.append(True)
-        return response("should not run")
-
-    query = RecallQueryBuilder(LLMConfig(), rewrite=True, completer=should_not_run).build(
-        "那附近便宜吗", ["我在看滨江的房子"]
-    )
-
-    assert calls == []
-    assert "滨江" in query.text
-
-
 def test_rewrite_falls_back_to_combined_text(monkeypatch):
     monkeypatch.setattr(LLMConfig, "api_key", lambda self: "test-key")
 

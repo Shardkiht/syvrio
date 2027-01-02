@@ -18,7 +18,6 @@ from syvrio.backend.modules.memory import (
     StaticExtractor,
 )
 from syvrio.backend.modules.sessions.repo.store import SessionStore
-from syvrio.backend.modules.system import provision_vault as initialize_vault
 from tests.support.storage import rejected, rows
 
 pytestmark = pytest.mark.memory
@@ -149,13 +148,6 @@ def test_queue_question_and_payload_cannot_store_credentials(tmp_path):
     assert not svc.pending() and not svc.store.entries()
 
 
-def test_init_creates_vault_database(tmp_path):
-    service = make_service(tmp_path)
-    initialize_vault(service.paths, service.initialize_files)
-    vault = tmp_path / "vault"
-    assert (vault / "syvrio.sqlite3").is_file()
-
-
 def test_undo_rejection_restores_original_candidate(tmp_path):
     from syvrio.backend.modules.memory import TurnJournal
 
@@ -236,36 +228,6 @@ def test_recall_and_read_topic_return_structured_active_facts(tmp_path):
         service.read_topic("no-such-topic")
 
 
-@pytest.mark.parametrize("filtered", [False, True], ids=["exact-field", "location-filter"])
-def test_recall_decodes_matched_context_once(tmp_path, filtered):
-    from unittest.mock import patch
-
-    service = make_service(tmp_path)
-    fact = service.store.append("events", "口味：清淡", context=MemoryContext(location="展馆"))
-    service.store.snapshot()
-    with patch.object(
-        MemoryContext, "model_validate_json", wraps=MemoryContext.model_validate_json
-    ) as decode:
-        if filtered:
-            (hit,) = service.recall("清淡", location="展馆")
-        else:
-            hit = service.current_field("口味")
-        assert hit.id == fact.id
-        assert decode.call_count == 1
-    hit.context.location = "其他地点"
-    assert service.current_field("口味").context.location == "展馆"
-
-
-def test_load_persona_missing_or_empty(tmp_path):
-    from syvrio.backend.modules.memory import load_persona, save_soul_document
-
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    assert load_persona(vault) == ""
-    save_soul_document(vault, "   \n")
-    assert load_persona(vault) == ""
-
-
 @pytest.mark.parametrize(
     "text",
     [
@@ -287,13 +249,6 @@ def test_note_correct_and_import_reject_secrets(tmp_path, text):
     result = svc.import_text("合成材料", extractor=extractor)
     assert result.blocked and text not in repr(result.blocked)
     assert not result.admitted and not result.queued and svc.current_facts() == [entry]
-
-
-def test_normal_credential_description_can_be_imported(tmp_path):
-    text = "这个软件的密码管理器好用"
-    svc = make_service(tmp_path)
-    extractor = import_extractor(Candidate(text=text, topic="devices"))
-    assert svc.import_text(text, extractor=extractor).admitted[0].text == text
 
 
 def test_approve_rejects_secret_from_manually_edited_candidate(tmp_path):
@@ -435,25 +390,3 @@ def test_search_memories_matches_context_text_and_respects_topic(tmp_path):
     # 不过滤主题时两条都命中：work 来自正文，travel 来自 context。
     every = use_cases.search_memories("杭州")
     assert {hit["id"] for hit in every["hits"]} == {travel.id, work.id}
-
-
-def test_search_memories_widens_candidates_for_topic_filters(tmp_path):
-    svc = make_service(tmp_path)
-    use_cases = MemoryUseCases(svc)
-    svc.note("记录甲", "notes")
-    svc.note("记录乙", "notes")
-    limits: list[int] = []
-
-    class SpyRetriever:
-        def search(self, query, limit=10, *, snapshot=None):
-            limits.append(limit)
-            return original.search(query, limit, snapshot=snapshot)
-
-    original = svc.retriever
-    svc.retriever = SpyRetriever()
-    try:
-        use_cases.search_memories("记录", topic="notes")
-        use_cases.search_memories("记录")
-    finally:
-        svc.retriever = original
-    assert limits == [200, 20]

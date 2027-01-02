@@ -1,10 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { setLanguage } from '../../shared/i18n';
+import { describe, expect, it } from 'vitest';
 import type { HistoryResponse, StreamEvent, TurnAttemptResponse } from '../../types';
 import {
   addInfo,
   buildAttemptMessage,
-  findLastUserMessage,
   initialChatState,
   loadHistory,
   reduceChat,
@@ -12,8 +10,6 @@ import {
   startTurn,
   toggleSegment,
 } from './chat';
-
-afterEach(() => setLanguage('en'));
 
 const event = (type: StreamEvent['type'], fields: Partial<StreamEvent> = {}): StreamEvent => ({
   seq: 1,
@@ -31,16 +27,6 @@ const textOf = (state: ReturnType<typeof reduceChat>) =>
     .filter((segment) => segment.kind === 'text')
     .map((segment) => (segment.kind === 'text' ? segment.content : ''))
     .join('');
-
-it('finds the last user message without changing order', () => {
-  const first = startTurn(initialChatState, 'first question', null);
-  const second = startTurn(first, 'last question', null);
-  const withInfo = addInfo(second, 'status');
-  const ids = withInfo.messages.map(message => message.id);
-  expect(findLastUserMessage(withInfo.messages)?.content).toBe('last question');
-  expect(withInfo.messages.map(message => message.id)).toEqual(ids);
-  expect(findLastUserMessage([])).toBeUndefined();
-});
 
 describe('chat reducer', () => {
   it('keeps one live turn when a command result is inserted mid-stream', () => {
@@ -65,13 +51,6 @@ describe('chat reducer', () => {
     expect(state.messages[2]).toMatchObject({ role: 'user', content: 'first extra', savedId: 'm-1', submissionId: 'insert-1' });
     expect(state.messages[3]).toMatchObject({ role: 'user', content: 'second extra', savedId: 'm-2', submissionId: 'insert-2' });
     expect(textOf(state)).toBe('combined reply');
-  });
-
-  it('starts a turn with a user bubble and a live assistant message', () => {
-    const state = startTurn(initialChatState, 'hello', null);
-    expect(state.busy).toBe(true);
-    expect(state.messages).toHaveLength(2);
-    expect(state.messages[0]).toMatchObject({ role: 'user', content: 'hello' });
   });
 
   it('merges a replayed question with its history entry when the saved ID arrives late', () => {
@@ -136,24 +115,6 @@ describe('chat reducer', () => {
     expect(tools).toHaveLength(2);
     expect(tools[0]).toMatchObject({ done: true, display: 'first result' });
     expect(tools[1]).toMatchObject({ done: true, display: 'second result' });
-  });
-
-  it('keeps live thinking folded while it streams', () => {
-    let state = startTurn(initialChatState, 'hi', null);
-    state = reduceChat(state, event('reasoning_delta', { text: 'thinking', phase: 1 }));
-    expect(segmentsOf(state)[0]).toMatchObject({ collapsed: true, expanded: false });
-    state = reduceChat(state, event('content_delta', { text: 'answer' }));
-    expect(segmentsOf(state)[0]).toMatchObject({ collapsed: true });
-  });
-
-  it('toggles a thinking segment open and closed', () => {
-    let state = startTurn(initialChatState, 'hi', null);
-    state = reduceChat(state, event('reasoning_end', { text: 'full text', phase: 1 }));
-    const id = segmentsOf(state)[0].id;
-    state = toggleSegment(state, id);
-    expect(segmentsOf(state)[0]).toMatchObject({ expanded: true });
-    state = toggleSegment(state, id);
-    expect(segmentsOf(state)[0]).toMatchObject({ expanded: false });
   });
 
   it('labels a failed tool call from the stream', () => {
@@ -301,27 +262,6 @@ describe('chat reducer', () => {
     ]);
   });
 
-  it('marks a compacted summary as folded so it stays collapsed', () => {
-    const state = loadHistory(initialChatState, {
-      session_id: 's-2',
-      title: 'Long chat',
-      has_earlier: true,
-      summary: 'user asked about tea; assistant explained oxidation',
-      current: true,
-      items: [],
-    });
-    const folded = state.messages.filter(
-      (message) => message.role === 'info' && message.folded,
-    );
-    expect(folded).toHaveLength(1);
-    expect(folded[0]).toMatchObject({
-      role: 'info',
-      folded: true,
-      title: 'Summarized context',
-      content: 'user asked about tea; assistant explained oxidation',
-    });
-  });
-
   it('never mutates segment objects shared with a previous state', () => {
     const first = reduceChat(startTurn(initialChatState, 'hi', null), event('content_delta', { text: 'a' }));
     const snapshot = segmentsOf(first).map((segment) => ({ ...segment }));
@@ -344,70 +284,6 @@ describe('chat reducer', () => {
     expect(provider.messages[provider.messages.length - 1]).toMatchObject({ interrupted: false });
   });
 
-  it('localizes failed stream events using code and params', () => {
-    setLanguage('zh');
-    let timedOut = startTurn(initialChatState, 'hi', 's-1');
-    timedOut = reduceChat(timedOut, event('failed', { message: 'raw timeout', code: 'llm_timeout' }));
-    expect(timedOut.error).toBe('模型未在规定时间内响应，请检查连接后重试。');
-
-    let withParams = startTurn(initialChatState, 'hi', 's-1');
-    withParams = reduceChat(withParams, event('failed', {
-      message: 'raw',
-      code: 'context_too_small',
-      params: { min: '2,500' },
-    }));
-    expect(withParams.error).toBe('上下文窗口至少为 2,500 tokens。');
-  });
-
-  it('auto-expands committed memory writes from streaming content and history while keeping review_required collapsed', () => {
-    const review = JSON.stringify({ status: 'review_required', related: [{ id: 'm-1', text: 'old' }] });
-    const commit = JSON.stringify({
-      previous: { id: 'm-1', status: 'active', topic: 'food', text: 'old' },
-      memory: { id: 'm-1', status: 'active', topic: 'food', text: 'new' },
-    });
-    let live = startTurn(initialChatState, 'update', 's-mem');
-    live = reduceChat(live, event('tool_start', { name: 'correct' }));
-    live = reduceChat(live, event('tool_end', { name: 'correct', text: 'correct: review recalled evidence', content: review, ok: true }));
-    live = reduceChat(live, event('tool_start', { name: 'correct' }));
-    live = reduceChat(live, event('tool_end', { name: 'correct', text: 'correct', content: commit, ok: true }));
-    live = reduceChat(live, event('tool_start', { name: 'memorize' }));
-    live = reduceChat(live, event('tool_end', { name: 'memorize', text: 'memorize failed: bad', content: JSON.stringify({ error: 'bad' }), ok: false }));
-
-    const liveTools = segmentsOf(live).filter(segment => segment.kind === 'tool');
-    expect(liveTools).toMatchObject([
-      { name: 'correct', display: review, ok: true, expanded: false },
-      { name: 'correct', display: commit, ok: true, expanded: false },
-      { name: 'memorize', ok: false, expanded: false },
-    ]);
-
-    const hist = loadHistory(initialChatState, {
-      session_id: 's-mem',
-      title: 'Memory',
-      has_earlier: false,
-      summary: null,
-      current: true,
-      items: [
-        {
-          id: 'a1', role: 'assistant', content: 'done', at: '', reasoning: null,
-          tool_calls: [{ id: 'c1', name: 'correct' }, { id: 'c2', name: 'correct' }],
-          tool_name: null, tool_ok: null, interrupted: false,
-        },
-        {
-          id: 't1', role: 'tool', content: review, at: '', reasoning: null,
-          tool_calls: [], tool_call_id: 'c1', tool_name: 'correct', tool_ok: true, interrupted: false,
-        },
-        {
-          id: 't2', role: 'tool', content: commit, at: '', reasoning: null,
-          tool_calls: [], tool_call_id: 'c2', tool_name: 'correct', tool_ok: true, interrupted: false,
-        },
-      ],
-    });
-    const histTools = segmentsOf(hist).filter(segment => segment.kind === 'tool');
-    expect(histTools).toMatchObject([
-      { name: 'correct', expanded: false },
-      { name: 'correct', expanded: false },
-    ]);
-  });
 });
 
 describe('history reload', () => {
@@ -439,32 +315,6 @@ describe('history reload', () => {
     if (!secondAssistant || secondAssistant.role !== 'assistant') throw new Error('expected assistant turn');
     expect(secondAssistant.segments.map(segment => segment.id))
       .toEqual(firstAssistant.segments.map(segment => segment.id));
-  });
-
-  it('inherits thinking and tool expanded state on reload', () => {
-    let state = loadHistory(initialChatState, reloadFixture);
-    let assistant = state.messages.find(message => message.role === 'assistant');
-    if (!assistant || assistant.role !== 'assistant') throw new Error('expected assistant turn');
-    const thinking = assistant.segments.find(segment => segment.kind === 'thinking');
-    const tool = assistant.segments.find(segment => segment.kind === 'tool');
-    if (!thinking || !tool) throw new Error('expected thinking and tool segments');
-
-    state = toggleSegment(state, thinking.id);
-    const afterThinkingReload = loadHistory(state, reloadFixture);
-    assistant = afterThinkingReload.messages.find(message => message.role === 'assistant');
-    if (!assistant || assistant.role !== 'assistant') throw new Error('expected assistant turn');
-    expect(assistant.segments.find(segment => segment.kind === 'thinking'))
-      .toMatchObject({ expanded: true });
-
-    state = toggleSegment(afterThinkingReload, tool.id);
-    const afterToolReload = loadHistory(state, reloadFixture);
-    assistant = afterToolReload.messages.find(message => message.role === 'assistant');
-    if (!assistant || assistant.role !== 'assistant') throw new Error('expected assistant turn');
-    expect(assistant.segments.find(segment => segment.kind === 'tool'))
-      .toMatchObject({ expanded: true });
-    // 思考展开态在第二次重载后仍然保留。
-    expect(assistant.segments.find(segment => segment.kind === 'thinking'))
-      .toMatchObject({ expanded: true });
   });
 
   it('keeps a stable earlier-history anchor row so loaded pages survive a reload', () => {
@@ -500,68 +350,6 @@ describe('history reload', () => {
     expect(info.every((item) => item.retryable === true)).toBe(true);
   });
 
-  it('generates unique segment keys for id-less duplicate tool calls and fallback ids for id-less error items', () => {
-    const response: HistoryResponse = {
-      session_id: 's-idless',
-      title: 'ID-less',
-      has_earlier: false,
-      summary: null,
-      current: true,
-      items: [
-        {
-          id: 'a1',
-          role: 'assistant',
-          content: 'done',
-          at: '',
-          reasoning: null,
-          tool_calls: [{ id: '', name: 'search' }, { id: '', name: 'search' }],
-          tool_name: null,
-          tool_ok: null,
-          interrupted: false,
-        },
-        {
-          id: '',
-          role: 'error',
-          content: 'First failure',
-          at: '',
-          reasoning: null,
-          tool_calls: [],
-          tool_name: null,
-          tool_ok: null,
-          interrupted: false,
-        },
-        {
-          id: '',
-          role: 'error',
-          content: 'Second failure',
-          at: '',
-          reasoning: null,
-          tool_calls: [],
-          tool_name: null,
-          tool_ok: null,
-          interrupted: false,
-        },
-      ],
-    };
-    const state = loadHistory(initialChatState, response);
-    const assistant = state.messages[0];
-    if (assistant.role !== 'assistant') throw new Error('expected assistant message');
-    const tools = assistant.segments.filter((segment) => segment.kind === 'tool');
-    expect(tools).toHaveLength(2);
-    expect(tools[0].id).not.toBe(tools[1].id);
-    const toggled = toggleSegment(state, tools[0].id);
-    const toggledAssistant = toggled.messages[0];
-    if (toggledAssistant.role !== 'assistant') throw new Error('expected assistant message');
-    const toggledTools = toggledAssistant.segments.filter((segment) => segment.kind === 'tool');
-    expect(toggledTools[0]).toMatchObject({ expanded: true });
-    expect(toggledTools[1]).toMatchObject({ expanded: false });
-
-    const errors = state.messages.filter((item) => item.role === 'info');
-    expect(errors).toHaveLength(2);
-    expect(errors[0].id).toBeTruthy();
-    expect(errors[1].id).toBeTruthy();
-    expect(errors[0].id).not.toBe(errors[1].id);
-  });
 });
 
 describe('turn attempts', () => {

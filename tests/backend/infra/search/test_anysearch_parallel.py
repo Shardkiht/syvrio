@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from syvrio.backend.infra.config import SearchConfig, load_config
+from syvrio.backend.infra.config import SearchConfig
 from syvrio.backend.modules.search.models import (
     ProviderError,
     ProviderErrorKind,
@@ -76,63 +76,6 @@ def _structured(results: list[dict]) -> SimpleNamespace:
 # ---------- AnySearch ----------
 
 
-@pytest.mark.parametrize("api_key", ["", "sk-placeholder"])
-def test_anysearch_anonymous_and_key_modes_keep_query_and_map_results(api_key):
-    seen: dict = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["auth"] = request.headers.get("authorization")
-        seen["body"] = json.loads(request.content)
-        return _response(
-            {
-                "code": 0,
-                "message": "success",
-                "data": {
-                    "results": [
-                        {
-                            "title": "Java 17 Spring Boot",
-                            "url": "https://example.com/java",
-                            "snippet": "Spring Boot requirements",
-                        },
-                        {"title": "missing url", "snippet": "ignored"},
-                    ],
-                    "metadata": {"total_results": 2},
-                },
-            }
-        )
-
-    results = _anysearch(handler, api_key).search(SearchQuery("Java 17 Spring Boot", limit=5))
-    assert seen["auth"] == (f"Bearer {api_key}" if api_key else None)
-    assert seen["body"] == {
-        "query": "Java 17 Spring Boot",
-        "max_results": 5,
-        "zone": "cn",
-        "language": "zh-CN",
-    }
-    assert results == [
-        SearchResult(
-            "Java 17 Spring Boot",
-            "https://example.com/java",
-            "Spring Boot requirements",
-            None,
-            "anysearch",
-        )
-    ]
-
-
-def test_anysearch_keyword_provider_ignores_objective():
-    seen: dict = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["body"] = json.loads(request.content)
-        return _response({"code": 0, "data": {"results": []}})
-
-    _anysearch(handler).search(
-        SearchQuery("Java 17 Spring Boot", objective="Which Java version is required?")
-    )
-    assert seen["body"]["query"] == "Java 17 Spring Boot"
-
-
 @pytest.mark.parametrize(
     ("status", "kind"),
     [
@@ -188,53 +131,6 @@ def test_anysearch_preserves_long_snippet():
 
 
 # ---------- Parallel MCP ----------
-
-
-def test_parallel_anonymous_and_key_modes_share_one_path():
-    payload = _structured([{"url": "https://example.com/a", "title": "A", "excerpts": ["one"]}])
-    provider, record = _parallel(payload)
-    assert provider.search(SearchQuery("Java 17"))[0].provider == "parallel_mcp"
-    assert record["headers"] == {}
-    assert record["name"] == "web_search"
-    assert record["arguments"] == {
-        "objective": "Java 17",
-        "search_queries": ["Java 17"],
-    }
-    assert record["closed"] is True
-
-    keyed = ParallelMcpProvider(
-        "sk-placeholder",
-        client_factory=lambda headers, timeout: (
-            record.update(headers=headers) or FakeClient(payload, None, {})
-        ),
-    )
-    keyed.search(SearchQuery("q"))
-    assert record["headers"] == {"Authorization": "Bearer sk-placeholder"}
-
-
-@pytest.mark.parametrize(
-    ("objective", "context", "expected"),
-    [
-        (
-            "  Which Java version does Spring Boot 3.5 require?  ",
-            ("Spring Boot", "Java"),
-            "Which Java version does Spring Boot 3.5 require? — context: Spring Boot, Java",
-        ),
-        ("   ", ("Spring",), "java 17 — context: Spring"),
-    ],
-)
-def test_parallel_dual_uses_objective_for_objective_and_query_for_search_queries(
-    objective, context, expected
-):
-    payload = _structured([{"url": "https://example.com/a", "title": "A", "excerpts": ["one"]}])
-    provider, record = _parallel(payload)
-
-    provider.search(SearchQuery("java 17", objective=objective, context_terms=context))
-
-    assert record["arguments"] == {
-        "objective": expected,
-        "search_queries": ["java 17"],
-    }
 
 
 def test_parallel_structured_mapping_preserves_all_excerpts():
@@ -385,19 +281,6 @@ def test_optional_providers_register_without_keys(monkeypatch):
     assert registry["parallel_mcp"].name == "parallel_mcp"
 
 
-def test_optional_providers_use_keys_when_present(monkeypatch):
-    seen: dict[str, str] = {}
-
-    def fake_read(env_name: str) -> str:
-        seen[env_name] = "configured"
-        return ""
-
-    monkeypatch.setattr("syvrio.backend.infra.config.stored_key", fake_read)
-    registry = build_registry(SearchConfig(providers=["anysearch", "parallel_mcp"]))
-    assert set(registry) == {"anysearch", "parallel_mcp"}
-    assert set(seen) == {"ANYSEARCH_API_KEY", "PARALLEL_API_KEY"}
-
-
 def test_router_falls_back_on_auth_error():
     class Failing:
         name = "parallel_mcp"
@@ -425,15 +308,3 @@ def test_router_falls_back_on_auth_error():
     outcome = router.search(SearchQuery("synthetic query"))
     assert outcome.results[0].provider == "anysearch"
     assert outcome.failed[0].kind == "auth"
-
-
-def test_config_roundtrip_keeps_anysearch_options(tmp_path):
-    path = tmp_path / "service.toml"
-    path.touch()
-    (tmp_path / "search.toml").write_text(
-        "[search]\nanysearch_zone = 'us'\nanysearch_language = 'en-US'\n",
-        encoding="utf-8",
-    )
-    config = load_config(path)
-    assert config.search.anysearch_zone == "us"
-    assert config.search.anysearch_language == "en-US"

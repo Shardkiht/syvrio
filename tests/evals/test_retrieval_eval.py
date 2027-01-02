@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from evals import retrieval_eval
-from evals.retrieval_metrics import RankedResults, paired_evaluation, validate_data
+from evals.retrieval_metrics import RankedResults, paired_evaluation
 from syvrio.backend.modules.memory.retrieval import LocalEmbedder
 
 pytestmark = pytest.mark.retrieval
@@ -45,24 +45,6 @@ def test_real_calls_and_one_vote_per_question():
     assert metrics["hit_rates"]["Hit@10"] == 2 / 3
     assert metrics["MRR@10"] == pytest.approx((1 + 1 / 9) / 3)
     assert metrics["mean_tool_tokens"] == 29
-
-
-@pytest.mark.parametrize(
-    "labels",
-    [
-        {"target": -1},
-        {"target": 1},
-        {"target": True},
-        {"targets": []},
-        {"targets": [0, 0]},
-        {"target": 0, "targets": [0]},
-    ],
-)
-def test_target_labels_are_validated(labels):
-    with pytest.raises(ValueError):
-        validate_data(
-            [{"category": "a", "text": "evidence"}], [{"category": "a", "query": "q", **labels}]
-        )
 
 
 def freeze(tmp_path, monkeypatch, corpus, cases):

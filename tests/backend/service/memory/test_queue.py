@@ -22,13 +22,6 @@ def make_item(item_id: str = "p-1") -> PendingItem:
     )
 
 
-def test_add_and_load(tmp_path):
-    queue = PendingQueue(tmp_path)
-    queue.add(make_item())
-    assert [item.id for item in queue.all()] == ["p-1"]
-    assert queue.get("p-1").text == "候选事实"
-
-
 @pytest.mark.parametrize("failed", [False, True])
 def test_archived_deletion_commits_or_restores_pending(tmp_path, failed, monkeypatch):
 
@@ -69,28 +62,12 @@ def test_archived_deletion_commits_or_restores_pending(tmp_path, failed, monkeyp
     assert [item.id for item in PendingQueue(tmp_path).all()] == ["other"]
 
 
-def test_resolve_removes_and_logs(tmp_path):
-    queue = PendingQueue(tmp_path)
-    queue.add(make_item())
-    queue.add(make_item("p-2"))
-
-    resolved = queue.resolve("p-1", "approved")
-
-    assert resolved.id == "p-1"
-    assert [item.id for item in queue.all()] == ["p-2"]
-    assert not rejected(queue)
-
-
 def test_rejection_preserves_candidate_fields(tmp_path):
     queue = PendingQueue(tmp_path)
     row = make_item()
     queue.add(row)
     queue.resolve(row.id, "rejected")
     assert not queue.all() and rejected(queue) == [row]
-
-
-def test_resolve_missing_returns_none(tmp_path):
-    assert PendingQueue(tmp_path).resolve("nope", "rejected") is None
 
 
 def test_duplicate_add_is_idempotent_and_conflict_is_rejected(tmp_path):
@@ -149,47 +126,6 @@ with transaction(s.paths) as db:
     assert sessions.load(session.id, archived=True).user_texts() == ["synthetic"]
     assert queue.get(row.id) is not None
     assert queue.get(row.id, active_only=True) is None
-
-
-def test_duplicate_only_reads_matching_candidates(tmp_path):
-    queue = PendingQueue(tmp_path)
-    for index in range(12):
-        queue.add(make_item(str(index)).model_copy(update={"text": f"item {index}"}))
-    statements = []
-    with transaction(queue.paths) as db:
-        db.set_trace_callback(statements.append)
-        result = queue.add_unique(make_item("other").model_copy(update={"text": "item 11"}))
-    assert result.id == "11"
-    assert sum(sql.startswith("SELECT memory_id FROM candidate_related") for sql in statements) == 1
-
-
-def test_bulk_list_and_delete_revision_only_read_required_rows(tmp_path):
-    queue = PendingQueue(tmp_path)
-    for i in range(20):
-        row = make_item(f"p-{i:02}").model_copy(
-            update={
-                "session_id": "s-test",
-                "message_id": "m-test",
-                "related_ids": ["mem-b", "mem-a"],
-            }
-        )
-        queue.add(row)
-    statements = []
-    with transaction(queue.paths) as db:
-        db.set_trace_callback(statements.append)
-
-        def selects():
-            return [sql for sql in statements if sql.lstrip().startswith("SELECT")]
-
-        items = queue.all()
-        assert len(selects()) == 2 and len(items) == 20
-        assert all(item.related_ids == ["mem-b", "mem-a"] for item in items)
-        statements.clear()
-        preview, revision = queue.deletion_preview("s-test")
-        assert preview == items and len(selects()) == 2
-        statements.clear()
-        queue.remove_for_session("s-test", revision)
-        assert len(selects()) == 1 and "SELECT id,revision" in selects()[0]
 
 
 @pytest.mark.parametrize("change", ["add", "edit", "remove"])

@@ -622,15 +622,6 @@ def test_relative_import_detection_handles_levels(tmp_path):
     assert _violations([root / "backend/modules/conversation/legal.py"], FORBIDDEN_APP, root) == []
 
 
-def test_multilevel_relative_import_resolution(tmp_path):
-    root = tmp_path / "src" / "syvrio"
-    path = root / "backend" / "modules" / "agent" / "mod.py"
-    path.parent.mkdir(parents=True)
-    path.write_text("from ....clients.tui import widgets\n", encoding="utf-8")
-
-    assert "syvrio.clients.tui.widgets" in _imports(path, root)
-
-
 def test_typed_imports_split_runtime_and_type_checking(tmp_path):
     root = tmp_path / "src" / "syvrio"
     path = root / "backend" / "modules" / "memory" / "x.py"

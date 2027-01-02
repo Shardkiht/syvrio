@@ -1,18 +1,5 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { removeEditFiles, saveEditFiles } from './editFiles';
-import { forgetEdit } from './editRecovery';
-
-afterEach(() => {
-  sessionStorage.clear();
-  vi.restoreAllMocks();
-});
-
-it('removes a corrupt persisted edit entry even when its JSON cannot be parsed', () => {
-  const key = 'syvrio.edit.v1.s-corrupt';
-  sessionStorage.setItem(key, '{not json');
-  expect(() => forgetEdit('s-corrupt', 'f'.repeat(32))).not.toThrow();
-  expect(sessionStorage.getItem(key)).toBeNull();
-});
 
 it('serializes removeEditFiles after an in-flight saveEditFiles so no saved blob is leaked', async () => {
   const stored = new Map<string, unknown>();

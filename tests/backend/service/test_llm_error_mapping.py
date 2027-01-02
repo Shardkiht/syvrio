@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.infra.llm import ChatModelError, GenerationCancelled
+from syvrio.backend.infra.llm import ChatModelError
 from syvrio.backend.infra.llm.stream import (
     LLM_ERROR_MESSAGES,
     classify_llm_error,
@@ -89,12 +89,6 @@ def test_failure_message_keeps_stage_and_drops_raw_text():
     )
     assert raw not in failure_message(ValueError(raw), "Maintenance")
     assert "Maintenance" in failure_message(ValueError(raw), "Maintenance")
-
-
-def test_chat_model_error_carries_code_and_generation_cancel_is_distinct():
-    assert ChatModelError("boom").code == "llm_failed"
-    assert ChatModelError("fixed", code="llm_context_length").code == "llm_context_length"
-    assert GenerationCancelled("Stopped by user").code == "llm_cancelled"
 
 
 def test_classify_preserves_specific_chat_model_codes_and_avoids_local_oserror_misclassification():

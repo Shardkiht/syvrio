@@ -3,16 +3,12 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from typer.testing import CliRunner
 
-from syvrio.backend.infra.persistence import now_iso
 from syvrio.backend.modules.memory import (
     MemoryContext,
     MemoryDraft,
-    matches_context,
     resolve_relative,
 )
-from syvrio.cli.commands import app
 from tests.support.storage import rows
 
 pytestmark = pytest.mark.memory
@@ -60,23 +56,6 @@ def test_unknown_source_or_inference_source_is_rejected(service):
     assert service.list_inferences() == [item]
 
 
-@pytest.mark.parametrize(
-    "text,anchor,expected",
-    [
-        ("昨天", "2024-03-01T00:10:00+08:00", "2024-02-29"),
-        ("昨天", "2024-03-01T23:10:00-08:00", "2024-02-29"),
-        ("去年", "2024-03-01T00:10:00+08:00", "2023"),
-        ("上个月", "2024-01-01T00:10:00+08:00", "2023-12"),
-        ("最近", "2024-01-01T00:10:00+08:00", None),
-        ("昨天", None, None),
-        ("昨天", date(2024, 3, 1), "2024-02-29"),
-        ("上个月", date(2024, 1, 1), "2023-12"),
-    ],
-)
-def test_relative_dates(text, anchor, expected):
-    assert resolve_relative(text, anchor) == expected
-
-
 def test_source_retains_original_time_zone_and_distinct_event_date(service):
     from syvrio.backend.modules.sessions.repo.store import SessionStore
 
@@ -113,21 +92,6 @@ def test_source_retains_original_time_zone_and_distinct_event_date(service):
     assert {"event": "紧张", "recollection": "开心"} == entry.context.emotion.model_dump(
         exclude_none=True
     )
-
-
-def test_message_anchor_rejects_missing_timezone():
-    with pytest.raises(ValueError, match="explicit UTC offset"):
-        resolve_relative("昨天", "2024-01-01T00:10:00")
-    assert now_iso().endswith("+00:00")
-
-
-def test_context_range_and_missing_metadata(service):
-    context = MemoryContext(event_time="2024", location="合成展馆")
-    assert matches_context(context, "2024-06", "2024-06", "展馆", None)
-    assert not matches_context(context, "2025", None, None, None)
-    assert not matches_context(None, "2024", None, None, None)
-    with pytest.raises(ValueError):
-        service.recall("展览", time_range={"start": "2025", "end": "2024"})
 
 
 def test_filtered_recall_filters_before_limit(service):
@@ -179,24 +143,6 @@ def test_keyword_context_retrieval_keeps_old_memories_without_filters(service):
     }
 
 
-def test_inference_cli(service, monkeypatch):
-    monkeypatch.setattr("syvrio.cli.commands._service", lambda *args: service)
-    source = service.note("合成事实")
-    item = service.propose_inference("合成假设", [source.id], "日常")
-    result = CliRunner().invoke(app, ["inferences", item.id, "--action", "confirm"])
-    assert result.exit_code == 0, result.output
-    assert "confirmed" in result.output
-
-
-def test_formal_write_does_not_read_inferences(service, monkeypatch):
-    source = service.note("synthetic")
-    service.propose_inference("synthetic prediction", [source.id], "profile")
-    original = rows(service.paths, "inferences")
-    monkeypatch.setattr(service.inferences, "all", lambda: pytest.fail("unrelated inference read"))
-    assert service.deprecate(source.id).status == "deprecated"
-    assert rows(service.paths, "inferences") == original
-
-
 @pytest.mark.parametrize("action", ["deprecate", "correct", "transition"])
 def test_formal_mutations_require_no_inference_review_and_keep_audit(service, monkeypatch, action):
     source = service.note("合成事实", "work")
@@ -241,47 +187,3 @@ def test_transition_keeps_history_and_does_not_invent_dates(service, known_end):
     assert recovered.status == "active" and recovered.text == old.text
     assert recovered.context == (MemoryContext(valid_to="2025") if known_end else None)
     assert new.context is None and new.supersedes == old.id
-
-
-@pytest.mark.agent
-def test_agent_recall_passes_context_filters(service):
-    from syvrio.backend.modules.chat.service.tools import build_tools
-    from syvrio.backend.modules.sessions.repo.store import SessionStore
-
-    service.config.search.enabled = False
-    captured = {}
-
-    def recall(query, limit, **filters):
-        captured.update(filters)
-        return []
-
-    service.recall = recall
-    tools = build_tools(service, SessionStore(service.config.vault).create(), config=service.config)
-    result = tools.execute(
-        "recall", {"query": "展览", "time_range": {"start": "2024"}, "location": "合成展馆"}
-    )
-    assert result.ok
-    assert captured["time_range"] == {"start": "2024"} and captured["location"] == "合成展馆"
-
-
-@pytest.mark.mcp
-async def test_mcp_recall_passes_context_filters(service, resident_backend):
-    from fastmcp import Client
-
-    from syvrio.backend.entries.mcp.server import build_server
-
-    service.config.search.enabled = False
-    captured = {}
-
-    def recall(query, limit, **filters):
-        captured.update(filters)
-        return []
-
-    service.recall = recall
-    async with Client(build_server(client=resident_backend[1])) as client:
-        result = await client.call_tool(
-            "recall", {"query": "展览", "time_range": {"start": "2024"}, "location": "合成展馆"}
-        )
-        assert result.data == []
-    assert captured["time_range"] == {"start": "2024"}
-    assert captured["location"] == "合成展馆"

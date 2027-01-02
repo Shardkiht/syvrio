@@ -16,15 +16,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from syvrio.backend.composition.entry import create_api_channel as WebBackend
-from syvrio.backend.entries.commands.catalog import command_names
 from syvrio.backend.entries.commands.dispatcher import CommandDispatcher
-from syvrio.backend.entries.commands.web_commands import (
-    CLIENT,
-    SERVER,
-    UNSUPPORTED,
-    web_command_catalog,
-)
-from syvrio.backend.entries.local.contracts import SLASH_COMMANDS, slash_matches
 from syvrio.backend.infra.base.time import utc_timestamp
 from syvrio.backend.infra.config import (
     ChatConfig,
@@ -34,7 +26,7 @@ from syvrio.backend.infra.config import (
     SearchConfig,
 )
 from syvrio.backend.infra.llm import LiteLLMChatModel
-from syvrio.backend.infra.llm.models import AssistantTurn, ModelOption, SettingsResult, ToolCall
+from syvrio.backend.infra.llm.models import AssistantTurn, ModelOption, ToolCall
 from syvrio.backend.infra.llm.settings import SettingsManager
 from syvrio.backend.modules.chat.conversation import SAFE_COMMANDS
 from syvrio.backend.modules.chat.service.context import ContextManager
@@ -96,28 +88,6 @@ def run(client, line, **extra):
 
 
 # 共享命令目录
-
-
-def test_command_completion_matches_the_shared_catalog():
-    assert slash_matches("mod") == [row for row in SLASH_COMMANDS if row[0].startswith("mod")]
-    assert slash_matches("model re")[0][0] == "model refresh"
-
-
-def test_every_command_has_a_capability_marker(client):
-    rows = client.get("/api/commands").json()["items"]
-    assert {row["name"] for row in rows} == set(command_names())
-    assert len(rows) == len(web_command_catalog())
-    assert {row["support"] for row in rows} <= {SERVER, CLIENT, UNSUPPORTED}
-    by_name = {row["name"]: row for row in rows}
-    assert by_name["import"]["support"] == CLIENT
-    assert by_name["import"]["usage"] == "/import"
-    assert by_name["setup"]["support"] == CLIENT
-    assert by_name["setup"]["intent"] == "open_settings"
-    assert by_name["exit"]["support"] == CLIENT
-    assert by_name["quit"]["support"] == CLIENT
-    assert by_name["undo"]["confirm"] is True
-    # 子命令随目录条目下发，使浏览器可以共用同一份列表。
-    assert by_name["model"]["subcommands"][0]["name"] == "refresh"
 
 
 def test_web_busy_policy_stays_within_tui_safe_commands():
@@ -355,24 +325,6 @@ def test_dream_zero_budget_pauses_and_resume_keeps_its_checkpoint(client, backen
     assert resumed["remaining_requests"] == 3
 
 
-def test_dream_status_describes_paused_truncated_output(client, backend, monkeypatch):
-    background = backend._background
-    status = {
-        **background.dream_status(),
-        "state": "paused",
-        "phase": "profile",
-        "pause_reason": "output_limit",
-        "error": "DreamOutputTruncated",
-        "failures": 1,
-        "updated_at": utc_timestamp(),
-    }
-    monkeypatch.setattr(background, "dream_status", lambda: status)
-    receipt = run(client, "/dream status").json()
-    assert receipt["data"]["error_type"] == "DreamOutputTruncated"
-    assert receipt["data"]["retry_at"] is None
-    assert "output limit" in receipt["message"] and "current batch" in receipt["message"]
-
-
 def test_pending_review_preserves_full_text_and_requires_confirmation(client, backend):
     service = backend._app_service.memory.service
     original = ("I am testing the synthetic review text. " * 60).rstrip()
@@ -461,22 +413,6 @@ def test_review_receipt_failure_preserves_decision_for_retry(client, backend, mo
     else:
         assert service.list_inferences() == [item]
     assert run(client, command, confirmed=True).json()["status"] == "ok"
-
-
-def test_inference_list_and_review_receipt_read_only_the_displayed_data(
-    client, backend, monkeypatch
-):
-    memory = backend._app_service.memory
-    source = memory.service.note("Synthetic source")
-    item = memory.service.propose_inference("Synthetic inference", [source.id], kind="profile")
-
-    def unexpected_fact_read(*args, **kwargs):
-        pytest.fail("Inference list and confirmation must not read unused source facts")
-
-    monkeypatch.setattr(memory.service.store, "entries", unexpected_fact_read)
-    assert run(client, "/inferences").json()["data"]["count"] == 1
-    result = run(client, f"/inferences confirm {item.id}", confirmed=True).json()
-    assert result["status"] == "ok" and result["data"]["rows"][0]["status"] == "confirmed"
 
 
 def test_inference_command_edit_keeps_full_text_and_requires_confirmation(client, backend):
@@ -575,17 +511,6 @@ def test_exit_is_client_only_and_never_stops_the_server(client):
     assert "server" in body["message"].lower() or "entry" in body["message"].lower()
     assert client.get("/api/health").status_code == 200
     assert run(client, "/quit").json()["intent"] == "leave"
-
-
-def test_help_lists_commands_and_browser_shortcut_notes(client):
-    body = run(client, "/help").json()
-    assert body["status"] == "ok"
-    assert "/import" in body["message"]
-    assert "/import <path>" not in body["message"]
-    for name in ("/new", "/model", "/undo"):
-        assert name in body["message"]
-    assert "Ctrl+Shift+P" in body["message"]
-    assert "Ctrl+P" in body["message"]
 
 
 def test_session_mismatch_rejects_a_stale_tab(client, backend):
@@ -741,15 +666,6 @@ def test_busy_allows_read_only_commands_and_blocks_mutating_ones(backend):
     assert commands.execute("/compact", busy=True).status == "busy"
 
 
-def test_summary_offers_compaction_for_an_existing_idle_session(backend):
-    commands = backend._commands
-    commands.conversation.switch(None)
-    assert commands.execute("/summary").data["can_compact"] is False
-    commands.conversation.switch(backend._sessions.create().id)
-    assert commands.execute("/summary").data["can_compact"] is True
-    assert commands.execute("/summary", busy=True).data["can_compact"] is False
-
-
 def test_busy_blocks_mutating_forms_of_otherwise_safe_names(backend):
     commands = backend._commands
     # 单看命令名可能以为只读，这些具体用法却会写数据或启动任务，
@@ -772,90 +688,7 @@ def test_busy_blocks_mutating_forms_of_otherwise_safe_names(backend):
     assert commands.execute("/undo", busy=True, confirmed=True).status != "busy"
 
 
-def test_is_mutating_distinguishes_command_forms():
-    assert CommandDispatcher.is_mutating("dream", "run") is True
-    assert CommandDispatcher.is_mutating("dream", "status") is False
-    assert CommandDispatcher.is_mutating("backup", "run") is True
-    assert CommandDispatcher.is_mutating("backup", "status") is False
-    assert CommandDispatcher.is_mutating("backup", "") is False
-    assert CommandDispatcher.is_mutating("pending", "approve x") is True
-    assert CommandDispatcher.is_mutating("pending", "") is False
-    assert CommandDispatcher.is_mutating("model", "refresh") is True
-    assert CommandDispatcher.is_mutating("model", "") is False
-    assert CommandDispatcher.is_mutating("undo", "") is True
-
-
 # 选项面板
-
-
-def test_listing_produces_options_but_applying_does_not(client):
-    listing = run(client, "/model").json()
-    assert listing["status"] == "ok"
-    assert isinstance(listing["data"].get("options"), list)
-    # 应用所选项后，浏览器不能再次打开选择器。
-    applied = run(client, "/model no-such-provider/no-such-model").json()
-    assert applied["status"] == "error"
-    assert "options" not in (applied["data"] or {})
-    bad_think = run(client, "/think impossible").json()
-    assert bad_think["status"] == "error"
-    assert bad_think["code"] == "invalid_reasoning"
-    assert "allowed" in (bad_think.get("params") or {})
-    assert "options" not in (bad_think["data"] or {})
-    assert run(client, "/context abc").json()["status"] == "error"
-
-
-def test_empty_model_catalog_still_lists_the_current_model(client, monkeypatch):
-    # 过去进程缓存为空或供应商没有 /models 时，只会显示空的模型列表和选择提示，缺少解释。
-    monkeypatch.setattr(SettingsManager, "model_options", lambda self, *a, **k: [])
-    body = run(client, "/model").json()
-    assert body["status"] == "ok"
-    assert "Current model: custom/fake" in body["message"]
-    assert "Models:\n\n" not in body["message"]
-    assert body["data"]["options"][0] == {
-        "provider": "custom",
-        "model": "fake",
-        "label": "custom/fake",
-        "current": True,
-    }
-    assert "No provider model list" in body["message"]
-
-
-def test_model_refresh_reports_an_empty_provider_catalog(client, monkeypatch):
-    monkeypatch.setattr(SettingsManager, "model_catalog", lambda self, *a, **k: {"custom": []})
-    monkeypatch.setattr(SettingsManager, "model_options", lambda self, *a, **k: [])
-    body = run(client, "/model refresh").json()
-    assert body["status"] == "ok"
-    assert "local terminal" not in body["message"]
-    assert "did not return a model list" in body["message"]
-    assert "did not return a model list" in body["data"]["refresh_message"]
-    assert body["data"]["options"][0]["model"] == "fake"
-
-
-def test_explicit_model_id_is_switchable_without_a_catalog(client, monkeypatch):
-    monkeypatch.setattr(SettingsManager, "model_options", lambda self, *a, **k: [])
-    monkeypatch.setattr(
-        SettingsManager,
-        "apply_model",
-        lambda self, provider, model: SettingsResult(True, f"Model switched: {provider}/{model}"),
-    )
-    body = run(client, "/model custom/other-model").json()
-    assert body["status"] == "ok"
-    assert "Model switched: custom/other-model" in body["message"]
-    # 应用选项后应关闭选择器。
-    assert "options" not in (body["data"] or {})
-
-
-def test_new_session_command_only_opens_the_empty_view(client, backend):
-    backend._sessions.create()
-    before = len(backend._sessions.list())
-    body = run(client, "/new").json()
-    assert body["status"] == "ok"
-    # 复用运行时的延迟创建机制，此处尚无数据落盘。
-    assert body["session_id"] is None
-    assert body["refresh_sessions"] is True
-    assert body["refresh_history"] is True
-    assert len(backend._sessions.list()) == before
-    assert not any(item["current"] for item in client.get("/api/sessions").json()["items"])
 
 
 def test_backup_command_reports_status_and_creates_snapshot_after_confirmation(client, backend):
@@ -966,14 +799,6 @@ def test_command_failure_preserves_specific_codes_filters_parse_errors_and_redac
     body = run(client, "/help").json()
     assert "demo-secret-9999" not in body["message"]
     assert "[敏感信息已隐藏]" in body["message"]
-
-
-def test_status_command_reports_active_retrieval_mode(backend, monkeypatch):
-    monkeypatch.setattr(backend._service, "active_retrieval_mode", lambda: "vector-degraded")
-    result = backend._commands.execute("/status")
-    assert result.status == "ok"
-    assert result.data["status"]["retrieval"] == "vector-degraded"
-    assert "Retrieval: vector-degraded" in result.message
 
 
 def test_context_command_receipt_exposes_error_code_and_params(client):

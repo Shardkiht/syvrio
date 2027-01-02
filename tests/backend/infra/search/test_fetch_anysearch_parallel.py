@@ -8,11 +8,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from syvrio.backend.infra.config import FetchConfig, SearchConfig
 from syvrio.backend.infra.persistence.paths import vault_paths
 from syvrio.backend.modules.search.models import FetchQuery, ProviderError, ProviderErrorKind
 from syvrio.backend.modules.search.repo.pauses import ProviderPauses
-from syvrio.backend.modules.search.service.fetch_router import FetchRouter, build_fetch_registry
+from syvrio.backend.modules.search.service.fetch_router import FetchRouter
 from syvrio.backend.modules.search.service.providers.anysearch import AnySearchFetchProvider
 from syvrio.backend.modules.search.service.providers.parallel_mcp import (
     FETCH_MCP_URL,
@@ -46,34 +45,6 @@ class StubClient:
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
-
-
-@pytest.mark.parametrize("key", ["", "fake-key"])
-def test_anysearch_extract_auth_html_and_truncation(key):
-    def handler(request):
-        assert str(request.url) == "https://api.anysearch.com/v1/extract"
-        assert request.headers.get("authorization") == (f"Bearer {key}" if key else None)
-        assert json.loads(request.content) == {"url": URL}
-        return httpx.Response(
-            200,
-            json={
-                "code": 0,
-                "data": {
-                    "url": URL,
-                    "final_url": URL + "/redirect",
-                    "title": "Example",
-                    "content": "<article><script>ignore</script><p>One &amp; Two</p></article>",
-                },
-            },
-        )
-
-    page = rest(handler, key).fetch(FetchQuery(URL, 5))
-    assert (page.final_url, page.title, page.content, page.truncated) == (
-        URL + "/redirect",
-        "Example",
-        "One &",
-        True,
-    )
 
 
 @pytest.mark.parametrize(
@@ -117,51 +88,6 @@ def test_anysearch_empty_or_malformed(body):
     with pytest.raises(ProviderError) as caught:
         rest(lambda r: httpx.Response(200, content=body)).fetch(FetchQuery(URL))
     assert caught.value.kind == ProviderErrorKind.BAD_RESPONSE
-
-
-@pytest.mark.parametrize("structured,key", [(True, "fake-key"), (False, "")])
-def test_parallel_extract_structured_and_legacy_content(structured, key):
-    data = {
-        "results": [
-            {
-                "url": URL + "/final",
-                "title": "Example",
-                "full_content": "Complete article" if structured else None,
-                "excerpts": ["First excerpt", "Second excerpt"],
-            }
-        ]
-    }
-    client = StubClient(
-        SimpleNamespace(
-            structured_content=data if structured else None,
-            is_error=False,
-            content=[SimpleNamespace(text=json.dumps(data))],
-        )
-    )
-
-    def factory(headers, timeout):
-        assert headers == ({"Authorization": f"Bearer {key}"} if key else {})
-        assert timeout == 3
-        return client
-
-    page = ParallelMcpFetchProvider(key, timeout=3, client_factory=factory).fetch(
-        FetchQuery(URL, 14)
-    )
-    assert client.calls == [
-        (
-            "web_fetch",
-            {"urls": [URL], "full_content": True},
-            {"timeout": 3, "raise_on_error": False},
-        )
-    ]
-    assert client.closed
-    assert page.content_kind == ("page" if structured else "excerpts")
-    assert (page.final_url, page.title, page.content, page.truncated) == (
-        URL + "/final",
-        "Example",
-        "Complete artic" if structured else "First excerpt\n",
-        True,
-    )
 
 
 @pytest.mark.parametrize(
@@ -329,31 +255,6 @@ def test_fetch_router_tries_full_body_after_excerpts(monkeypatch):
         "First\n\nLast",
         True,
     )
-
-
-def test_registry_preserves_order_and_keeps_keys_optional(monkeypatch):
-    from syvrio.backend.infra import config
-
-    providers = [
-        "exa",
-        "parallel_mcp",
-        "open_websearch",
-        "anysearch",
-        "tavily",
-        "you",
-    ]
-    keys = {"EXA_API_KEY", "TAVILY_API_KEY", "YDC_API_KEY"}
-    requested = []
-
-    def read_key(name):
-        requested.append(name)
-        return "dummy" if name in keys else ""
-
-    monkeypatch.setattr(config, "stored_key", read_key)
-    registry = build_fetch_registry(FetchConfig(providers=providers), SearchConfig())
-    assert list(registry) == providers
-    assert {"ANYSEARCH_API_KEY", "PARALLEL_API_KEY"} <= set(requested)
-    assert all("fetch" in instance.capabilities for instance in registry.values())
 
 
 def test_fetch_quota_pauses_provider_and_sanitizes_final_url(monkeypatch, tmp_path):

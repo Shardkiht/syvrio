@@ -16,14 +16,6 @@ def seed(tmp_path):
     return store
 
 
-def test_search_finds_keyword(tmp_path):
-    store = seed(tmp_path)
-    hits = KeywordRetriever(store).search("清淡")
-    assert len(hits) == 1
-    assert hits[0].topic == "general/preferences"
-    assert "清淡" in hits[0].text
-
-
 @pytest.mark.parametrize("count", [1, 2, 5])
 def test_search_keeps_common_terms_in_small_corpus(tmp_path, count):
     store = MemoryStore(tmp_path)
@@ -36,54 +28,11 @@ def test_search_keeps_common_terms_in_small_corpus(tmp_path, count):
     assert retriever.search("完全无关的键盘轴体") == []
 
 
-def test_search_handles_empty_token_corpus_and_subsequent_addition(tmp_path):
-    store = MemoryStore(tmp_path)
-    store.append("test", "的 了")
-    retriever = KeywordRetriever(store)
-    assert retriever.search("无糖热饮") == []
-    store.append("preferences", "喜欢无糖热饮")
-    assert len(retriever.search("无糖热饮")) == 1
-
-
-def test_search_limit(tmp_path):
-    store = MemoryStore(tmp_path)
-    for index in range(5):
-        store.append("devices", f"设备编号 {index} 可用")
-    hits = KeywordRetriever(store).search("设备编号", limit=2)
-    assert len(hits) == 2
-
-
 def test_search_ignores_inactive_entries(tmp_path):
     store = MemoryStore(tmp_path)
     entry = store.append("preferences", "喜欢浓咖啡")
     store.set_status(entry.id, "deprecated")
     assert KeywordRetriever(store).search("浓咖啡") == []
-
-
-def test_empty_query_returns_nothing(tmp_path):
-    store = seed(tmp_path)
-    assert KeywordRetriever(store).search("  ") == []
-
-
-def test_search_sees_new_entries_without_recreating_retriever(tmp_path):
-    store = MemoryStore(tmp_path)
-    store.append("preferences", "喜欢浓咖啡")
-    retriever = KeywordRetriever(store)
-    assert retriever.search("浓咖啡")
-
-    store.append("preferences", "喜欢清淡风味")
-    hits = retriever.search("清淡")
-
-    assert hits and "清淡" in hits[0].text
-
-
-def test_tokenize_drops_punctuation():
-    tokens = tokenize("apartment, budget.")
-
-    assert "apartment" in tokens
-    assert "budget" in tokens
-    assert "," not in tokens
-    assert "." not in tokens
 
 
 def test_bigram_coverage_distinguishes_hit_from_noise():

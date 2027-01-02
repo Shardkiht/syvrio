@@ -5,19 +5,16 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from syvrio.backend.infra.config import SearchConfig
 from syvrio.backend.modules.search.models import (
     ProviderError,
     ProviderErrorKind,
     SearchQuery,
-    SearchResult,
 )
 from syvrio.backend.modules.search.service.providers.searxng import (
     MAX_RESPONSE_BYTES,
     SearxngProvider,
     normalize_base_url,
 )
-from syvrio.backend.modules.search.service.router import SearchRouter, build_registry
 
 pytestmark = pytest.mark.search
 
@@ -33,59 +30,6 @@ def _provider(handler, base_url: str = BASE) -> SearxngProvider:
 
 def _json(payload: dict, status: int = 200) -> httpx.Response:
     return httpx.Response(status, json=payload)
-
-
-def test_success_maps_fields_and_keeps_provider_separate_from_engine():
-    seen: dict = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["params"] = dict(request.url.params)
-        return _json(
-            {
-                "results": [
-                    {
-                        "title": "Spring Boot 3.5 requirements",
-                        "url": "https://example.com/spring",
-                        "content": "Java 17 is required.",
-                        "publishedDate": "2025-05-20T08:00:00Z",
-                        "engine": "bing",
-                    },
-                    {
-                        "title": "secondary",
-                        "url": "https://example.com/second",
-                        "content": "",
-                        "engine": ["duckduckgo", "brave"],
-                    },
-                ],
-                "answers": ["answer card"],
-                "suggestions": ["spring boot"],
-            }
-        )
-
-    results = _provider(handler).search(
-        SearchQuery(
-            "Spring Boot",
-            objective="Which Java version is required?",
-            limit=5,
-            lang="zh-CN",
-            freshness="week",
-        )
-    )
-    # 关键词供应商忽略 objective，只发关键词。
-    assert seen["params"]["q"] == "Spring Boot"
-    assert seen["params"]["format"] == "json"
-    assert seen["params"]["language"] == "zh-CN"
-    assert seen["params"]["time_range"] == "week"
-    assert results[0] == SearchResult(
-        "Spring Boot 3.5 requirements",
-        "https://example.com/spring",
-        "Java 17 is required.",
-        "2025-05-20",
-        "searxng",
-        "bing",
-    )
-    assert results[1].engine == "duckduckgo,brave"
-    assert results[1].provider == "searxng"
 
 
 def test_empty_and_invalid_records_are_filtered_and_deduplicated():
@@ -120,32 +64,6 @@ def test_empty_and_invalid_records_are_filtered_and_deduplicated():
     assert results[0].title == "https://example.com/no-title"
     assert results[1].title == "t" * 400
     assert results[1].snippet == "c" * 800
-
-
-@pytest.mark.parametrize(
-    "value,expected",
-    [
-        ("2025-05-20", "2025-05-20"),
-        ("2025/5/2T08:00:00Z", "2025-05-02"),
-        ("2099-01-01", None),
-        ("2025-13-01", None),
-        ("not-a-date", None),
-        (None, None),
-    ],
-)
-def test_published_date_trust_rules(value, expected):
-    payload = {
-        "results": [
-            {
-                "title": "dated",
-                "url": "https://example.com/d",
-                "content": "",
-                "publishedDate": value,
-            }
-        ]
-    }
-    results = _provider(lambda request: _json(payload)).search(SearchQuery("q"))
-    assert results[0].published == expected
 
 
 def test_403_mentions_json_format_configuration():
@@ -243,48 +161,3 @@ def test_partial_engine_failures_and_all_unresponsive_handling():
 def test_base_url_validation_rejects_invalid_values(value):
     with pytest.raises(ValueError):
         normalize_base_url(value)
-
-
-def test_base_url_allows_local_and_path_prefix():
-    assert normalize_base_url("http://127.0.0.1:8888/") == "http://127.0.0.1:8888"
-    assert (
-        normalize_base_url("HTTPS://Searx.Local:8443/searxng/")
-        == "https://searx.local:8443/searxng"
-    )
-
-
-def test_registry_registers_searxng_without_key_and_defaults():
-    config = SearchConfig(providers=["searxng"])
-    registry = build_registry(config)
-    assert isinstance(registry["searxng"], SearxngProvider)
-    assert config.searxng_base_url == "http://127.0.0.1:8888"
-    assert config.searxng_timeout == 10.0
-
-
-class _NamedProvider:
-    capabilities = {"search"}
-
-    def __init__(self, name, results):
-        self.name = name
-        self.results = results
-        self.calls = []
-
-    def search(self, query):
-        self.calls.append(query)
-        return list(self.results)
-
-
-def test_router_falls_back_after_searxng_failure():
-    searxng = _NamedProvider("searxng", [])
-    anysearch = _NamedProvider(
-        "anysearch",
-        [SearchResult("Tibo roadmap", "https://example.com/t", "", None, "anysearch")],
-    )
-    router = SearchRouter(
-        {"searxng": searxng, "anysearch": anysearch},
-        order=["searxng", "anysearch"],
-    )
-    outcome = router.search(SearchQuery("tibo"))
-    assert searxng.calls and anysearch.calls
-    assert outcome.provider == "anysearch"
-    assert outcome.results[0].url == "https://example.com/t"

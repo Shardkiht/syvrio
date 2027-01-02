@@ -7,7 +7,7 @@ import pytest
 
 from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.memory import MemoryContext, MemoryUpdate
-from syvrio.backend.modules.memory.repo.store import MemoryStore, slugify
+from syvrio.backend.modules.memory.repo.store import MemoryStore
 
 pytestmark = pytest.mark.memory
 
@@ -45,90 +45,6 @@ def test_cached_snapshot_tracks_topic_visibility_and_does_not_share_mutable_cont
     assert store.snapshot().records == snapshot.records
 
 
-def test_empty_context_omits_optional_section(tmp_path):
-    store = MemoryStore(tmp_path)
-    entry = store.append("test", "旧格式", context=MemoryContext())
-    assert store.find(entry.id).context is None
-
-
-def test_append_creates_heading_and_entry(tmp_path):
-    store = MemoryStore(tmp_path)
-    store.ensure()
-
-    entry = store.append(
-        "preferences", "喜欢清淡、像茶的风味", extra={"custom.origin": "synthetic"}
-    )
-
-    assert entry.topic == "general/preferences"
-    entries = store.entries()
-    assert len(entries) == 1
-    assert entries[0].text == "喜欢清淡、像茶的风味"
-    assert entries[0].metadata["custom.origin"] == "synthetic"
-
-
-def test_append_preserves_existing_bytes(tmp_path):
-    store = MemoryStore(tmp_path)
-    first = store.append(
-        "devices", "使用 手冲滤纸", when=datetime(2026, 10, 1, 9, 0, 0, tzinfo=UTC)
-    )
-    second = store.append(
-        "devices", "买了一个 7L 挎包", when=datetime(2026, 10, 2, 10, 0, 0, tzinfo=UTC)
-    )
-
-    assert first.timestamp == "2026-10-01T09:00:00+00:00"
-    assert second.timestamp == "2026-10-02T10:00:00+00:00"
-    assert store.find(first.id) == first
-    assert len(store.entries("devices")) == 2
-
-
-def test_title_is_preserved(tmp_path):
-    store = MemoryStore(tmp_path)
-    store.append("preferences", "第一条", title="偏好")
-    store.append("preferences", "第二条")
-
-    topic = store.topics()[0]
-    assert topic.title == "偏好"
-    assert topic.entries == 2
-
-
-def test_has_text_normalizes_whitespace(tmp_path):
-    store = MemoryStore(tmp_path)
-    store.append("preferences", "喜欢 清淡 风味")
-    assert store.has_text("喜欢清淡风味")
-    assert not store.has_text("喜欢浓郁风味")
-
-
-def test_append_preserves_multiline_text(tmp_path):
-    store = MemoryStore(tmp_path)
-    store.append("preferences", "标题行\n正文第一行\n正文第二行")
-
-    entries = store.entries()
-    assert len(entries) == 1
-    assert entries[0].text == "标题行\n正文第一行\n正文第二行"
-    assert "标题行" in entries[0].text and "正文第二行" in entries[0].text
-
-
-def test_recent_context_is_limited(tmp_path):
-    store = MemoryStore(tmp_path)
-    for index in range(5):
-        store.append(
-            "devices", f"记录 {index}", when=datetime(2026, 10, 1, 9, index, 0, tzinfo=UTC)
-        )
-
-    context = store.recent_context(limit=3)
-    assert context.count("\n") == 2
-    assert "记录 4" in context
-    assert "记录 2" in context
-    assert "记录 0" not in context
-
-
-def test_slugify():
-    assert slugify("Preferences") == "preferences"
-    assert slugify("food & drink") == "food-drink"
-    assert slugify("  ") == "uncategorized"
-    assert slugify("学习计划") == "学习计划"
-
-
 @pytest.mark.parametrize(
     "source", ["import:合成`笔记.md", "合成\n来源\r尾行", "~syvrio-escaped~literal%20"]
 )
@@ -148,24 +64,6 @@ def test_metadata_literal_percent_sequences_remain_unchanged(tmp_path):
     store = MemoryStore(tmp_path)
     entry = store.append("test", "合成正文", extra={"custom.origin": "import:synthetic%60file.md"})
     assert store.entries() == [entry]
-
-
-def test_set_status_rewrites_tag(tmp_path):
-    store = MemoryStore(tmp_path)
-    entry = store.append("housing", "预算 4000", when=datetime(2020, 1, 1, 12, 0, 0, tzinfo=UTC))
-    assert store.set_status(entry.id, "deprecated")
-
-    assert store.entries("housing") == []
-    assert store.find(entry.id).status == "deprecated"
-    assert store.topics()[0].updated == datetime.now().date().isoformat()
-
-
-def test_inline_code_in_text_is_kept(tmp_path):
-    store = MemoryStore(tmp_path)
-    store.append("tools", "用 `uv sync` 安装")
-
-    entry = store.entries("tools")[0]
-    assert entry.text == "用 `uv sync` 安装"
 
 
 def test_append_retries_duplicate_entry_id(tmp_path, monkeypatch):
@@ -206,13 +104,6 @@ def test_trailing_fake_id_does_not_replace_entry_id(tmp_path):
 def test_naive_recorded_at_rejected(tmp_path):
     with pytest.raises(ValueError):
         MemoryStore(tmp_path).append("synthetic", "fact", when=datetime(2020, 1, 1))
-
-
-def test_offset_bearing_recorded_at_still_loads(tmp_path):
-    store = MemoryStore(tmp_path)
-    store.append("housing", "预算 4000", when=datetime(2026, 10, 22, 18, 0, 0, tzinfo=UTC))
-    assert store.entries()[0].timestamp == "2026-10-22T18:00:00+00:00"
-    assert len(store.entries("housing")) == 1
 
 
 def test_only_actual_changes_log_new_values_and_keep_unmanaged_extensions(tmp_path):

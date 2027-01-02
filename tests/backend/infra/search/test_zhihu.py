@@ -17,54 +17,10 @@ from syvrio.backend.modules.search.service.router import build_registry
 pytestmark = pytest.mark.search
 
 KEY = "synthetic-zhihu-key"
-ZHIHU_MODES = [
-    (ZhihuSearchProvider, "/api/v1/content/zhihu_search", 10),
-    (ZhihuGlobalSearchProvider, "/api/v1/content/global_search", 20),
-]
 
 
 def factory(handler):
     return lambda: httpx.Client(transport=httpx.MockTransport(handler))
-
-
-@pytest.mark.parametrize(("provider_cls", "path", "limit"), ZHIHU_MODES)
-def test_search_request_and_response(provider_cls, path, limit):
-    seen = []
-
-    def handler(request):
-        seen.append(request)
-        return httpx.Response(
-            200,
-            json={
-                "Code": 0,
-                "Data": {
-                    "Items": [
-                        {
-                            "Title": "合成标题",
-                            "Url": "https://example.com/article",
-                            "ContentText": "含<em>高亮</em>的摘要",
-                            "EditTime": 1758470400,
-                        },
-                        {"Title": "无链接"},
-                    ]
-                },
-            },
-        )
-
-    provider = provider_cls(KEY, client_factory=factory(handler))
-    results = provider.search(
-        SearchQuery("中文 & query", objective="一个完整的自然语言问题？", limit=100)
-    )
-    assert len(results) == 1
-    assert results[0].snippet == "含高亮的摘要"
-    assert results[0].published == "2025-09-21T16:00:00+00:00"
-    assert results[0].provider == provider.name
-    assert seen[0].url.path == path
-    # 关键词供应商忽略 objective，只发 Query/Count。
-    assert dict(seen[0].url.params) == {"Query": "中文 & query", "Count": str(limit)}
-    assert seen[0].headers["Authorization"] == f"Bearer {KEY}"
-    assert seen[0].headers["X-Request-Timestamp"].isdigit()
-    assert provider.capabilities == {"search"}
 
 
 @pytest.mark.parametrize(

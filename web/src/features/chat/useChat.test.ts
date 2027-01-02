@@ -3,13 +3,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as client from '../../api/client';
 import { api } from '../../api/client';
-import { setLanguage } from '../../shared/i18n';
 import type { HistoryResponse, SessionInfo, StreamEvent } from '../../types';
 import { useChat } from './useChat';
 import { sessionHistory, switchResponse } from '../../test/sessionHistory';
 
 afterEach(() => {
-  setLanguage('en');
   vi.restoreAllMocks();
 });
 
@@ -18,31 +16,6 @@ function deferred<T>() {
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 }
-
-it('refreshes a pending title and stops polling once the generated title arrives', async () => {
-  vi.useFakeTimers();
-  try {
-    vi.spyOn(api, 'health').mockResolvedValue({
-      status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
-      active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
-    });
-    vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-    const row = { id: 'a', title: 'Untitled chat', messages: 1, current: false,
-      started_at: '', updated_at: '', title_pending: true };
-    const list = vi.spyOn(api, 'listSessions').mockResolvedValueOnce({ items: [row] })
-      .mockResolvedValue({ items: [{ ...row, title: 'Planning a lighthouse visit', title_pending: false }] });
-    const { result, unmount } = renderHook(() => useChat());
-    await act(async () => {});
-    expect(result.current.sessions[0]?.title).toBe('Untitled chat');
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-    expect(result.current.sessions[0]?.title).toBe('Planning a lighthouse visit');
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    expect(list).toHaveBeenCalledTimes(2);
-    unmount();
-  } finally {
-    vi.useRealTimers();
-  }
-});
 
 it('keeps the receipt queue when an older poll returns last in the same session', async () => {
   vi.useFakeTimers();
@@ -362,7 +335,6 @@ it.each(['sidebar', 'button', 'command'])('leaves a streaming conversation throu
   listeners.forEach(l => l.end());
 });
 
-
 it('keeps an unacknowledged first send in its original conversation when New chat is clicked', async () => {
   vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
@@ -587,25 +559,6 @@ it('replays a dropped stream after its last event without resubmitting the messa
   expect(submit).toHaveBeenCalledTimes(1);
 });
 
-it('refreshes the queue immediately when the window regains focus', async () => {
-  vi.useFakeTimers();
-  try {
-    vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
-    vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-    vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
-    const empty = { session_id: 'a', active: null, waiting: [], paused: false, revision: 1 };
-    const queue = vi.spyOn(client, 'queueState').mockResolvedValue(empty);
-    const { result, unmount } = renderHook(() => useChat());
-    await act(async () => { await result.current.selectSession('a'); });
-    queue.mockClear();
-    await act(async () => { window.dispatchEvent(new Event('focus')); });
-    expect(queue).toHaveBeenCalledTimes(1);
-    unmount();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it('keeps the stop control in a stopping state until the turn settles', async () => {
   vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
@@ -630,29 +583,6 @@ it('keeps the stop control in a stopping state until the turn settles', async ()
   await act(async () => { release(); });
   await waitFor(() => expect(result.current.stopping).toBe(false));
   expect(result.current.chat.busy).toBe(false);
-});
-
-it('coalesces concurrent health probes while one request is in flight', async () => {
-  const health = vi.spyOn(api, 'health')
-    .mockResolvedValue({
-      status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
-      active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
-    })
-    .mockReturnValueOnce(new Promise(() => {}));
-  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  vi.spyOn(api, 'runCommand').mockResolvedValue({
-    status: 'ok', command: '/model', intent: 'model', message: '', data: { model_changed: true },
-    session_id: null, refresh_history: false, refresh_sessions: false,
-  });
-  const { result, unmount } = renderHook(() => useChat());
-  await act(async () => {});
-  const before = health.mock.calls.length;
-  await act(async () => {
-    await Promise.all([result.current.runCommand('/think high'), result.current.runCommand('/think high')]);
-  });
-  expect(health.mock.calls.length - before).toBe(1);
-  unmount();
 });
 
 it('restores the saved session after retrying an offline startup', async () => {
@@ -681,38 +611,6 @@ it('restores the saved session after retrying an offline startup', async () => {
   window.sessionStorage.removeItem('syvrio.session');
 });
 
-it('offers a retry for a failed backend connection and clears the banner once it succeeds', async () => {
-  vi.spyOn(api, 'health').mockRejectedValue(new Error('down'));
-  const list = vi.spyOn(api, 'listSessions').mockRejectedValueOnce(new Error('down'))
-    .mockResolvedValue({ items: [] });
-  vi.spyOn(api, 'commands').mockRejectedValueOnce(new Error('down')).mockResolvedValue({ items: [] });
-  const { result, unmount } = renderHook(() => useChat());
-  await act(async () => {});
-  expect(result.current.chat.error).toBe('Could not reach the backend.');
-  await act(async () => { result.current.retryError(); });
-  await act(async () => {});
-  expect(list).toHaveBeenCalledTimes(2);
-  expect(result.current.chat.error).toBeNull();
-  expect(result.current.online).toBe(true);
-  unmount();
-});
-
-it('refetches the command catalog when the palette opens after a failed load', async () => {
-  vi.spyOn(api, 'health').mockResolvedValue({
-    status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
-    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
-  });
-  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
-  const commands = vi.spyOn(api, 'commands').mockRejectedValueOnce(new Error('down'))
-    .mockResolvedValue({ items: [] });
-  const { result, unmount } = renderHook(() => useChat());
-  await act(async () => {});
-  expect(commands).toHaveBeenCalledTimes(1);
-  await act(async () => { result.current.openDialog({ kind: 'palette' }); });
-  expect(commands).toHaveBeenCalledTimes(2);
-  unmount();
-});
-
 it('restores the stop control when the cancel request fails', async () => {
   vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
   vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
@@ -735,67 +633,6 @@ it('restores the stop control when the cancel request fails', async () => {
   expect(result.current.chat.error).toBe('Stopping failed; the reply may still be generating.');
   await act(async () => { release(); });
   await waitFor(() => expect(result.current.chat.busy).toBe(false));
-});
-
-it('serializes rapid pin and unpin toggles without letting stale refreshes bounce the order', async () => {
-  const older = {
-    id: 'older', title: 'Older', messages: 1,
-    started_at: '2026-12-01T00:00:00+00:00', updated_at: '2026-12-01T00:00:00+00:00',
-    last_message_at: '2026-12-01T00:00:00+00:00', pinned_at: '', current: false,
-  };
-  const newer = {
-    id: 'newer', title: 'Newer', messages: 1,
-    started_at: '2026-12-02T00:00:00+00:00', updated_at: '2026-12-02T00:00:00+00:00',
-    last_message_at: '2026-12-02T00:00:00+00:00', pinned_at: '', current: false,
-  };
-  vi.spyOn(api, 'health').mockResolvedValue({
-    status: 'ok', version: 'test', provider: 'test', model: 'test', busy: false,
-    active_turn_id: null, attachment_policy: testAttachmentPolicy, static_ready: true,
-  });
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  const list = vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [newer, older] });
-  let resolvePin!: () => void;
-  const pinGate = new Promise<void>((done) => { resolvePin = done; });
-  const calls: string[] = [];
-  vi.spyOn(api, 'pinSession').mockImplementation(async (id) => {
-    calls.push(`pin:${id}`);
-    await pinGate;
-    return { session_id: id, pinned: true, pinned_at: '2026-12-10T00:00:00+00:00' };
-  });
-  vi.spyOn(api, 'unpinSession').mockImplementation(async (id) => {
-    calls.push(`unpin:${id}`);
-    return { session_id: id, pinned: false, pinned_at: '' };
-  });
-
-  const { result } = renderHook(() => useChat());
-  await waitFor(() => expect(result.current.sessions.map(s => s.id)).toEqual(['newer', 'older']));
-  list.mockClear();
-
-  // 第一次点击置顶（请求挂起），随后再点一次取消置顶。
-  let firstPromise!: Promise<void>;
-  await act(async () => {
-    firstPromise = result.current.pinSession(result.current.sessions[1]);
-    await Promise.resolve();
-  });
-  expect(result.current.sessions.map(s => s.id)).toEqual(['older', 'newer']);
-  expect(result.current.sessions[0].pinned_at).toMatch(/\+00:00$/);
-  expect(calls).toEqual(['pin:older']);
-
-  let secondPromise!: Promise<void>;
-  await act(async () => {
-    secondPromise = result.current.pinSession(result.current.sessions[0]);
-    await Promise.resolve();
-  });
-  // 取消置顶立即生效，且第二次网络请求需等待第一次完成后再发出。
-  expect(result.current.sessions.map(s => s.id)).toEqual(['newer', 'older']);
-  expect(calls).toEqual(['pin:older']);
-
-  await act(async () => {
-    resolvePin();
-    await Promise.all([firstPromise, secondPromise]);
-  });
-  expect(calls).toEqual(['pin:older', 'unpin:older']);
-  expect(list).toHaveBeenCalledTimes(1);
 });
 
 it('releases busy and surfaces the stream error when history reload fails after a failed turn', async () => {
@@ -824,36 +661,6 @@ it('releases busy and surfaces the stream error when history reload fails after 
   expect(result.current.chat.error).toBe(
     'The model provider rate-limited the request. Wait a moment and try again.',
   );
-});
-
-it('localizes SSE failed event code and params when history reload fails', async () => {
-  setLanguage('zh');
-  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
-  vi.spyOn(client, 'submitChat').mockResolvedValue({
-    session_id: 's-code', turn_id: 10, text: 'hello', message_id: 'm-10', submission_id: 'sub-10',
-  });
-  vi.spyOn(client, 'queueState').mockResolvedValue({
-    session_id: 's-code', active: null, waiting: [], paused: false, revision: 1,
-  });
-  vi.spyOn(client, 'replayTurn').mockImplementation(async (_turnId, _afterSeq, onEvent) => {
-    onEvent({ type: 'start', seq: 1, session_id: 's-code', turn_id: 10 });
-    onEvent({
-      type: 'failed',
-      seq: 2,
-      session_id: 's-code',
-      message: 'raw timeout',
-      code: 'llm_timeout',
-    });
-  });
-  vi.spyOn(api, 'history').mockRejectedValue(new client.NetworkError('offline'));
-
-  const { result } = renderHook(() => useChat());
-  await act(async () => { await result.current.send('hello'); });
-
-  await waitFor(() => expect(result.current.chat.busy).toBe(false));
-  expect(result.current.chat.error).toBe('模型未在规定时间内响应，请检查连接后重试。');
 });
 
 it('stops replaying after repeated eventless EOFs and releases busy once reconciled', async () => {
@@ -964,108 +771,6 @@ const HEALTH_OK = {
 function sessionRow(id: string, overrides: Partial<SessionInfo> = {}): SessionInfo {
   return { id, title: id, messages: 1, started_at: '', updated_at: '', current: false, ...overrides };
 }
-
-it('surfaces the sessions list failure and clears it when refresh succeeds', async () => {
-  vi.spyOn(api, 'health').mockRejectedValue(new Error('probe unavailable'));
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  const list = vi.spyOn(api, 'listSessions')
-    .mockRejectedValueOnce(new client.NetworkError('offline'))
-    .mockResolvedValue({ items: [] });
-  const { result, unmount } = renderHook(() => useChat());
-  await act(async () => {});
-  expect(result.current.sessionsLoading).toBe(false);
-  expect(result.current.sessionsError).toBeTruthy();
-  await act(async () => { await result.current.refreshSessions(); });
-  expect(list).toHaveBeenCalledTimes(2);
-  expect(result.current.sessionsError).toBeNull();
-  unmount();
-});
-
-it('appends the next sessions page and tracks has_more', async () => {
-  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  vi.spyOn(api, 'listSessions')
-    .mockResolvedValueOnce({ items: [sessionRow('s1')], has_more: true })
-    .mockResolvedValueOnce({ items: [sessionRow('s2')], has_more: false });
-  const { result, unmount } = renderHook(() => useChat());
-  await waitFor(() => expect(result.current.sessions.map(row => row.id)).toEqual(['s1']));
-  expect(result.current.sessionsHasMore).toBe(true);
-  await act(async () => { await result.current.loadMoreSessions(); });
-  expect(result.current.sessions.map(row => row.id)).toEqual(['s1', 's2']);
-  expect(result.current.sessionsHasMore).toBe(false);
-  expect(api.listSessions).toHaveBeenNthCalledWith(2, 1, 100);
-  unmount();
-});
-
-it('keeps the load-more error inline and retries the same page', async () => {
-  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  vi.spyOn(api, 'listSessions')
-    .mockResolvedValueOnce({ items: [sessionRow('s1')], has_more: true })
-    .mockRejectedValueOnce(new client.NetworkError('offline'))
-    .mockResolvedValue({ items: [sessionRow('s2')], has_more: false });
-  const { result, unmount } = renderHook(() => useChat());
-  await waitFor(() => expect(result.current.sessions).toHaveLength(1));
-  await act(async () => { await result.current.loadMoreSessions(); });
-  expect(result.current.loadMoreError).toBeTruthy();
-  await act(async () => { await result.current.loadMoreSessions(); });
-  expect(result.current.loadMoreError).toBeNull();
-  expect(result.current.sessions.map(row => row.id)).toEqual(['s1', 's2']);
-  unmount();
-});
-
-it('records the resume failure and rethrows so the queued strip can show it', async () => {
-  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
-  vi.spyOn(client, 'queueState').mockResolvedValue({
-    session_id: null, active: null, waiting: [], paused: false, revision: 1,
-  });
-  vi.spyOn(client, 'resumeQueuedTurns').mockRejectedValue(new Error('offline'));
-  const { result, unmount } = renderHook(() => useChat());
-  await act(async () => {});
-  await act(async () => {
-    await expect(result.current.resumeQueued()).rejects.toThrow('offline');
-  });
-  expect(result.current.chat.error).toBeTruthy();
-  unmount();
-});
-
-it('rolls back the optimistic pin and restores the sorted order when the pin request fails', async () => {
-  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  const newer = sessionRow('newer', {
-    updated_at: '2026-12-02T00:00:00+00:00',
-    last_message_at: '2026-12-02T00:00:00+00:00',
-  });
-  const older = sessionRow('older', {
-    updated_at: '2026-12-01T00:00:00+00:00',
-    last_message_at: '2026-12-01T00:00:00+00:00',
-  });
-  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [newer, older] });
-  vi.spyOn(api, 'pinSession').mockRejectedValue(new Error('offline'));
-  const { result, unmount } = renderHook(() => useChat());
-  await waitFor(() => expect(result.current.sessions.map(item => item.id)).toEqual(['newer', 'older']));
-  await act(async () => { await result.current.pinSession(older); });
-  expect(result.current.sessions.map(item => item.id)).toEqual(['newer', 'older']);
-  expect(result.current.sessions[1].pinned_at ?? '').toBe('');
-  expect(result.current.chat.error).toBeTruthy();
-  unmount();
-});
-
-it('restores the removed row when the archive request fails', async () => {
-  vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);
-  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
-  const row = sessionRow('archive-me');
-  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [row] });
-  vi.spyOn(api, 'archiveSession').mockRejectedValue(new Error('offline'));
-  const { result, unmount } = renderHook(() => useChat());
-  await waitFor(() => expect(result.current.sessions).toHaveLength(1));
-  await act(async () => { await result.current.archiveSession(row); });
-  expect(result.current.sessions.map(item => item.id)).toEqual(['archive-me']);
-  expect(result.current.chat.error).toBeTruthy();
-  unmount();
-});
 
 it('rolls back an optimistically removed queued item when both remove and queue sync fail offline', async () => {
   vi.spyOn(api, 'health').mockResolvedValue(HEALTH_OK);

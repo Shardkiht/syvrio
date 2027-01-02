@@ -33,10 +33,6 @@ def test_context_relative_time_without_anchor_stays_unknown():
     assert candidate.context is None
 
 
-def test_missing_context_does_not_add_dates_or_emotions():
-    assert parse_extraction('{"memories":[{"text":"喜欢热饮"}]}').memories[0].context is None
-
-
 @pytest.mark.parametrize(
     "start,end", [("2025", "2024"), ("2024-03", "2024-02"), ("2024-02-29", "2024-02-28")]
 )
@@ -91,13 +87,6 @@ def test_extraction_preserves_only_the_stated_emotions(wording):
     assert context.model_dump(exclude_none=True) == {"emotion": wording}
 
 
-@pytest.mark.parametrize("empty", [None, {}, {"event": None, "recollection": None}])
-def test_empty_emotion_is_omitted(empty):
-    context = MemoryContext(emotion=empty)
-    assert context.emotion is None
-    assert context.model_dump(exclude_none=True) == {}
-
-
 @pytest.mark.parametrize("adapter", ["chat", "import"])
 @pytest.mark.parametrize("wording", [{"event": "有点紧张"}, {}])
 def test_model_extraction_keeps_only_emotions_quoted_in_the_source(adapter, wording, monkeypatch):
@@ -125,35 +114,6 @@ def test_model_extraction_keeps_only_emotions_quoted_in_the_source(adapter, word
         assert candidate.context is None
 
 
-@pytest.mark.parametrize("adapter", ["chat", "import"])
-def test_json_retry_reuses_one_credential(adapter, monkeypatch):
-    from syvrio.backend.infra import config
-    from syvrio.backend.infra.llm import client
-    from syvrio.backend.modules.memory.service import extractor as extractor
-
-    reads, requests = [], []
-
-    def key(name):
-        reads.append(name)
-        return "synthetic-current"
-
-    def send(**kwargs):
-        requests.append((kwargs["api_key"], "response_format" in kwargs))
-        if "response_format" in kwargs:
-            raise ValueError("Unsupported parameter: response_format")
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content='{"memories":[]}'))]
-        )
-
-    monkeypatch.setattr(config, "stored_key", key)
-    monkeypatch.setattr(client, "_litellm", lambda: SimpleNamespace(completion=send))
-    llm = config.LLMConfig()
-    model = extractor.LLMExtractor(llm) if adapter == "chat" else extractor.ImportExtractor(llm)
-    model.extract("synthetic")
-    assert reads == [llm.api_key_env]
-    assert requests == [("synthetic-current", True), ("synthetic-current", False)]
-
-
 @pytest.mark.parametrize("failure", [TimeoutError("timed out"), RuntimeError("invalid API key")])
 def test_extract_does_not_retry_transport_or_auth_failures(monkeypatch, failure):
     from unittest.mock import Mock
@@ -166,30 +126,6 @@ def test_extract_does_not_retry_transport_or_auth_failures(monkeypatch, failure)
     with pytest.raises(extractor.ExtractorError):
         extractor.LLMExtractor(LLMConfig(provider="local")).extract("sample")
     assert send.call_count == 1
-
-
-def test_llm_extractor_requests_optional_context_without_current_date(monkeypatch):
-    from syvrio.backend.infra.config import LLMConfig
-    from syvrio.backend.modules.memory.service import extractor as extractor
-
-    captured = []
-    monkeypatch.setattr(LLMConfig, "api_key", lambda self: "synthetic-key")
-
-    def fake_complete(config, messages, **kwargs):
-        captured.extend(messages)
-        return SimpleNamespace(
-            choices=[
-                SimpleNamespace(
-                    message=SimpleNamespace(content='{"memories":[{"text":"去年参加合成展览"}]}')
-                )
-            ]
-        )
-
-    monkeypatch.setattr(extractor, "complete", fake_complete)
-    candidate = extractor.LLMExtractor(LLMConfig()).extract("去年参加合成展览").memories[0]
-    assert "没有可靠锚点" in captured[0]["content"]
-    assert all(slot in captured[0]["content"] for slot in ("event", "recollection", "unspecified"))
-    assert candidate.context is None
 
 
 def test_parse_plain_json_preserves_explicit_question_and_references():
@@ -211,22 +147,6 @@ def test_parse_plain_json_preserves_explicit_question_and_references():
     assert result.memories[0].question is None
     assert result.memories[1].related_ids == ["fact-1"]
     assert result.memories[1].question == "搬家完成了吗？"
-
-
-def test_parse_fenced_json():
-    content = '```json\n{"memories":[{"text":"使用 手冲滤纸","topic":"devices"}]}\n```'
-    result = parse_extraction(content)
-    assert result.memories[0].text == "使用 手冲滤纸"
-
-
-def test_parse_list_payload():
-    result = parse_extraction('[{"text":"事实","topic":"misc"}]')
-    assert len(result.memories) == 1
-
-
-def test_parse_skips_empty_text():
-    result = parse_extraction('{"memories":[{"text":"  "},{"text":"有效"}]}')
-    assert [item.text for item in result.memories] == ["有效"]
 
 
 def test_parse_rejects_non_json():

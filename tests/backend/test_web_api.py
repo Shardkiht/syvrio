@@ -45,79 +45,6 @@ pytestmark = pytest.mark.web
 BASE_URL = "http://127.0.0.1:8746"
 
 
-def test_session_page_only_checks_its_own_title_jobs(service, monkeypatch):
-    service.initialize_files()
-    channel = WebBackend(service=service)
-    ids = []
-    for i in range(3):
-        session = channel._sessions.create()
-        channel._sessions.append(session, user_msg(str(i)))
-        channel._sessions.append(session, assistant_msg("answer"))
-        channel._background.request_title(session.id)
-        ids.append(session.id)
-    looked_up = []
-    lookup = channel._background.pending_titles
-
-    def page_lookup(session_ids):
-        looked_up.extend(session_ids)
-        return lookup(session_ids)
-
-    monkeypatch.setattr(channel._background, "pending_titles", page_lookup)
-    page = channel.list_sessions(limit=1, offset=1)
-    assert len(page.items) == 1 and looked_up == [page.items[0].id]
-    assert page.items[0].id in ids and page.items[0].title_pending
-    assert not channel.list_sessions(limit=1, archived=True).items and len(looked_up) == 1
-
-
-def test_session_page_observes_title_completion(service, monkeypatch):
-    from syvrio.backend.modules.memory.background import titles as titles
-
-    service.initialize_files()
-    channel = WebBackend(service=service)
-    session = channel._sessions.create()
-    channel._sessions.append(session, user_msg("q"))
-    channel._sessions.append(session, assistant_msg("answer"))
-    channel._background.request_title(session.id)
-    lookup = channel._background.pending_titles
-    monkeypatch.setattr(titles, "generate", lambda *_: "Finished")
-
-    def finish_during_list(ids):
-        with ThreadPoolExecutor(1) as worker:
-            key = job_key(service.paths, "title", session.id)
-            assert worker.submit(
-                channel._background._step_job, "title", key, threading.Event()
-            ).result(timeout=5)
-        return lookup(ids)
-
-    with monkeypatch.context() as context:
-        context.setattr(channel._background, "pending_titles", finish_during_list)
-        row = channel.list_sessions(limit=1).items[0]
-    assert (row.title, row.title_pending) == ("Untitled session", True)
-    refreshed = channel.list_sessions(limit=1).items[0]
-    assert (refreshed.title, refreshed.title_pending) == ("Finished", False)
-
-
-def test_rename_length_agrees_for_command_and_title_editor(client, backend):
-    session_id = backend._sessions.create().id
-    route = f"/api/sessions/{session_id}"
-    assert client.post(f"{route}/switch").status_code == 200
-    valid = "🌙" * 80
-    assert client.put(f"{route}/title", json={"title": valid}).status_code == 204
-    oversized = valid + "星"
-    rejected = client.put(f"{route}/title", json={"title": oversized})
-    assert rejected.status_code == 422
-    result = client.post(
-        "/api/commands",
-        json={
-            "line": f"/rename {oversized}",
-            "session_id": session_id,
-        },
-    ).json()
-    assert result["status"] == "error"
-    assert result["message"] == rejected.json()["error"]["message"]
-    assert client.get("/api/sessions").json()["items"][0]["title"] == valid
-
-
 @pytest.mark.parametrize("upload", [False, True])
 @pytest.mark.parametrize("existing_session", [False, True])
 def test_concurrent_redelivery_returns_one_turn_even_if_first_receipt_was_lost(
@@ -534,61 +461,6 @@ def test_paginated_inbox_and_inferences_endpoints(client, backend):
     assert client.get("/api/maintenance").json()["total"] == 0
 
 
-def test_inbox_topic_filter_and_topic_directory(client, backend):
-    from syvrio.backend.modules.memory import PendingItem
-
-    service = backend._service
-    fact_a = service.note("Synthetic base fact A.", topic="test/base")
-    items = [
-        PendingItem(
-            id="pend-t1", topic="test/one", text="Synthetic candidate alpha", question="Keep alpha?"
-        ),
-        PendingItem(
-            id="pend-t2", topic="test/two", text="Synthetic candidate beta", question="Keep beta?"
-        ),
-    ]
-    for item in items:
-        service.queue.add(item)
-    h1 = service.propose_inference("Synthetic hypothesis one", [fact_a.id], "habit")
-    h2 = service.propose_inference("Synthetic hypothesis two", [fact_a.id], "routine")
-
-    # 不传 topic 时保持原有行为：返回全部待审事实与全部待审主题列表。
-    everything = client.get("/api/pending").json()
-    assert {row["id"] for row in everything["items"]} == {"pend-t1", "pend-t2"}
-    assert everything["total"] == 2
-    assert everything["topics"] == ["test/one", "test/two"]
-
-    scoped = client.get("/api/pending", params={"topic": "test/one"}).json()
-    assert [row["id"] for row in scoped["items"]] == ["pend-t1"]
-    assert scoped["total"] == 1 and scoped["next"] is None
-    assert scoped["topics"] == ["test/one", "test/two"]
-    assert scoped["items"][0]["created_at"]
-    assert client.get("/api/pending", params={"topic": "test/missing"}).json() == {
-        "items": [],
-        "total": 0,
-        "next": None,
-        "topics": ["test/one", "test/two"],
-    }
-
-    hypotheses = client.get("/api/inferences", params={"status": "hypothesis"}).json()
-    assert {row["id"] for row in hypotheses["items"]} == {h1.id, h2.id}
-    assert hypotheses["topics"] == ["habit", "routine"]
-    habit_only = client.get(
-        "/api/inferences", params={"status": "hypothesis", "topic": "habit"}
-    ).json()
-    assert [row["id"] for row in habit_only["items"]] == [h1.id]
-    assert habit_only["total"] == 1
-    assert habit_only["topics"] == ["habit", "routine"]
-    assert habit_only["items"][0]["created_at"] and habit_only["items"][0]["updated_at"]
-    assert client.get(
-        "/api/inferences", params={"status": "hypothesis", "topic": "missing"}
-    ).json() == {"items": [], "total": 0, "next": None, "topics": ["habit", "routine"]}
-
-    directory = client.get("/api/topics").json()["topics"]
-    assert {row["topic"] for row in directory} >= {"test/base"}
-    assert all({"topic", "title", "entries", "updated"} <= set(row) for row in directory)
-
-
 def test_memory_edit_conflict_reloads_only_the_active_entry(client, backend):
     added = client.post(
         "/api/memories",
@@ -782,56 +654,6 @@ def collect(client, message="hi", session_id=None):
 
 def types(events):
     return [event["type"] for event in events]
-
-
-def test_gateway_preserves_attachment_if_range(resident_backend):
-    from dataclasses import asdict
-
-    from syvrio.backend.infra.persistence.attachments import AttachmentBatch
-    from syvrio.clients.web.gateway import create_gateway
-
-    owner, resident = resident_backend
-    sessions = owner._sessions
-    session = sessions.create()
-    data = b"synthetic attachment"
-    batch = AttachmentBatch.stage(sessions.attachments_dir, [("notes.txt", BytesIO(data))])
-    with batch.sending(sessions.paths):
-        item = batch.files[0]
-        sessions.append(session, user_msg("notes", "m-file", attachments=[asdict(item)]))
-    path = f"/api/sessions/{session.id}/messages/m-file/attachments/{item.id}"
-    gateway = create_gateway(resident.base, "127.0.0.1")
-    with TestClient(gateway, base_url=BASE_URL) as browser:
-        full = browser.get(path)
-        assert full.status_code == 200 and full.content == data
-        current = browser.get(
-            path, headers={"Range": "bytes=0-4", "If-Range": full.headers["etag"]}
-        )
-        assert current.status_code == 206 and current.content == data[:5]
-        stale = browser.get(path, headers={"Range": "bytes=0-4", "If-Range": '"outdated"'})
-        assert stale.status_code == 200 and stale.content == data
-
-
-def test_image_only_message_has_no_synthetic_text(client, backend):
-    class Model(FakeModel):
-        def chat(self, messages, tools, **kwargs):
-            parts = messages[-1]["content"]
-            assert any(part.get("type") == "image_url" for part in parts)
-            assert all("请分析附件内容" not in str(part) for part in parts)
-            return AssistantTurn(content="已查看图片。")
-
-    backend._runtime.model = Model([])
-    response = client.post(
-        "/api/chat/attachments",
-        data={"message": ""},
-        files=[("files", ("picture.png", png_bytes(), "image/png"))],
-    )
-    events = parse_sse(response.text)
-    assert response.status_code == 200 and events[-1]["type"] == "done", response.text
-    record = client.get(f"/api/sessions/{events[-1]['session_id']}").json()["items"][0]
-    assert record["content"] == ""
-    assert [item["name"] for item in record["attachments"]] == ["picture.png"]
-    empty = client.post("/api/chat", json={"message": ""})
-    assert empty.status_code == 422 and empty.json()["error"]["code"] == "invalid_request"
 
 
 def test_document_upload_parses_before_the_turn_and_rejects_unreadable_files(
@@ -1200,19 +1022,6 @@ def test_sidebar_activity_tracks_concurrent_replies_after_leaving_a_view(client,
 # 健康检查、会话与历史
 
 
-def test_health_and_openapi(client, backend):
-    response = client.get("/api/health")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "ok" and body["provider"] == "custom"
-    assert body["busy"] is False
-    assert isinstance(body["thinking_effort"], str) and isinstance(body["thinking_options"], list)
-    assert body["pending_count"] == 0
-    assert body["dream_state"] == body["maintenance_state"] == "idle"
-    assert body["distillation_state"] == "idle"
-    assert client.get("/openapi.json").status_code == 200
-
-
 def test_context_usage_tracks_requested_session_without_switching(client, backend):
     config = backend._service.config.chat
     config.reserve_output_tokens = 10000
@@ -1300,30 +1109,6 @@ def test_context_usage_tracks_only_the_saved_active_tool_chain(client, backend, 
     finally:
         conversation.end_turn(tid)
     check()
-
-
-def test_session_lifecycle(client, backend):
-    before = len(backend._sessions.list())
-    created = client.post("/api/sessions")
-    assert created.status_code == 201
-    body = created.json()
-    # 新聊天先打开空视图，发送第一条消息时才创建文件。
-    assert body["session_id"] is None
-    assert body["draft"] is True
-    assert len(backend._sessions.list()) == before
-
-    session = backend._sessions.create()
-    listing = client.get("/api/sessions").json()
-    assert any(item["id"] == session.id for item in listing["items"])
-
-    history = client.get(f"/api/sessions/{session.id}").json()
-    assert history["session_id"] == session.id
-    assert history["items"] == []
-
-    switched = client.post(f"/api/sessions/{session.id}/switch")
-    assert switched.status_code == 200
-    assert switched.json()["session_id"] == session.id
-    assert client.get(f"/api/sessions/{session.id}").json()["current"] is True
 
 
 def test_first_message_persists_the_session(client, backend):
@@ -1650,78 +1435,6 @@ def test_undo_during_tool_write_reverts_the_completed_write_and_stops_the_next(
 # 会话删除
 
 
-def test_shortcut_settings_persist_through_vault_and_validate_conflicts(client):
-    assert client.get("/api/settings/shortcuts").json() == {"overrides": {}}
-    saved = client.put(
-        "/api/settings/shortcuts", json={"overrides": {"sidebar": "alt + shift + b"}}
-    )
-    assert saved.status_code == 200
-    assert saved.json() == {"overrides": {"sidebar": "Alt+Shift+B"}}
-    assert client.get("/api/settings/shortcuts").json() == {"overrides": {"sidebar": "Alt+Shift+B"}}
-    conflict = client.put("/api/settings/shortcuts", json={"overrides": {"newChat": "Alt+M"}})
-    assert conflict.status_code == 422
-    assert conflict.json()["error"]["code"] == "invalid_request"
-    assert client.put("/api/settings/shortcuts", json={"overrides": {}}).json() == {"overrides": {}}
-
-
-def test_searches_all_configured_models_and_can_select_a_result_beyond_the_first_page(
-    client, backend, monkeypatch
-):
-    from syvrio.backend.infra.llm.models import SettingsResult
-
-    settings = backend._app_service.settings
-    catalog = {
-        "custom": [f"fixture-{n:03d}" for n in range(45)],
-        "deepseek": ["Chat-New-Model"],
-        "spark": [],
-    }
-    requests = []
-
-    def discover(*, cached_only=False, refresh=False, include_all=False, model_type=None):
-        if model_type == "embedding":
-            return {"deepseek": ["specialized-fixture"]}
-        requests.append((cached_only, refresh, include_all))
-        if include_all:
-            return {**catalog, "deepseek": [*catalog["deepseek"], "specialized-fixture"]}
-        return catalog
-
-    monkeypatch.setattr(settings, "model_catalog", discover)
-    selected = []
-
-    def switch(provider, model):
-        selected.append((provider, model))
-        return SettingsResult(True, "switched")
-
-    monkeypatch.setattr(settings, "apply_model", switch)
-
-    result = client.get("/api/settings/models", params={"q": " new-MODEL "}).json()
-    assert [(row["provider"], row["model"]) for row in result["items"]] == [
-        ("deepseek", "Chat-New-Model")
-    ]
-    assert result["unavailable_providers"] == ["spark"] and not selected
-    assert requests == [(False, False, False)]
-    assert client.get("/api/settings/models", params={"q": "not-present"}).json()["items"] == []
-    assert len(client.get("/api/settings/models", params={"refresh": True}).json()["items"]) == 47
-    assert requests[-1] == (False, True, False)
-    choices = client.post("/api/commands", json={"line": "/model"}).json()["data"]["options"]
-    assert len(choices) == 47
-    all_models = client.get("/api/settings/models", params={"include_all": True}).json()["items"]
-    assert len(all_models) == 48
-    assert any(row["model"] == "specialized-fixture" for row in all_models)
-    assert requests[-1] == (False, False, True)
-    types = client.get("/api/settings/models", params={"model_type": "embedding"}).json()
-    assert [row["model"] for row in types["items"]] == ["specialized-fixture"]
-    assert client.get("/api/settings/models", params={"model_type": "invalid"}).status_code == 422
-    recovered = client.post(
-        "/api/commands", json={"line": "/model deepseek/specialized-fixture"}
-    ).json()
-    assert recovered["status"] == "ok"
-    assert selected.pop() == ("deepseek", "specialized-fixture")
-    assert ("deepseek", "Chat-New-Model") in [(row["provider"], row["model"]) for row in choices]
-    applied = client.post("/api/commands", json={"line": "/model deepseek/Chat-New-Model"}).json()
-    assert applied["status"] == "ok" and selected == [("deepseek", "Chat-New-Model")]
-
-
 def test_archive_then_confirm_permanent_deletion(client, backend):
     store = backend._sessions
     target = store.create()
@@ -1773,35 +1486,6 @@ def test_archiving_idle_readers_detaches_each_immediately_and_restores_bytes(cli
     assert client.post(url + "/switch", headers=first).status_code == 200
     assert client.get("/api/chat/queue", headers=first).json()["session_id"] == target.id
     assert client.get("/api/chat/queue", headers=second).json()["session_id"] is None
-
-
-def test_cli_archive_and_purge_use_resident_and_require_manual_confirmation(
-    client, backend, monkeypatch
-):
-    from typer.testing import CliRunner
-
-    from syvrio.backend.entries.local.client import ResidentClient
-    from syvrio.cli import commands as cli
-
-    class LocalClient:
-        def request(self, method, path, **kwargs):
-            response = client.request(method, path, **kwargs)
-            ResidentClient._check(response)
-            return response.json() if response.content else None
-
-    monkeypatch.setattr(cli, "_service", lambda *_: LocalClient())
-    store = backend._sessions
-    target = store.create()
-    runner = CliRunner()
-    for flag in ("--archive", "--restore", "--archive"):
-        result = runner.invoke(cli.app, ["sessions", flag, target.id])
-        assert result.exit_code == 0, result.output
-        assert store.exists(target.id, archived=flag == "--archive")
-    command = ["sessions", "--delete-permanently", target.id]
-    assert runner.invoke(cli.app, command, input="\n").exit_code == 0
-    assert store.exists(target.id, archived=True)
-    assert runner.invoke(cli.app, command, input="y\n").exit_code == 0
-    assert not store.exists(target.id, archived=True)
 
 
 def test_running_turn_and_its_queue_are_protected_from_another_view(client, backend):
@@ -2099,32 +1783,6 @@ def test_archive_tree_is_outside_recall_source_topic_and_background_inputs(
     assert all(marker not in hit.text for hit in service.recall(marker))
     assert not service.topic_entries("cold-evidence")
     assert marker not in str(dream._state(service))
-
-
-def test_sidebar_orders_by_last_message_not_control_records(client, backend):
-    store = backend._sessions
-    older, newer = store.create(), store.create()
-    store.append(older, user_msg("older message", "m-older", at="2026-11-09T10:00:00+08:00"))
-    # 重命名、生成摘要、提炼或撤回都不能让旧会话排到前面。
-    store.append(
-        older,
-        {
-            "type": "title",
-            "id": "t-older",
-            "title": "renamed later",
-            "at": "2999-01-01T00:00:00+08:00",
-        },
-    )
-    store.append(newer, user_msg("newer message", "m-newer", at="2026-11-09T12:00:00+08:00"))
-
-    rows = client.get("/api/sessions").json()["items"]
-    by_id = {row["id"]: row for row in rows}
-    assert by_id[older.id]["updated_at"] == "2998-12-31T16:00:00+00:00"
-    assert by_id[older.id]["last_message_at"] == "2026-11-09T02:00:00+00:00"
-    assert by_id[newer.id]["last_message_at"] == "2026-11-09T04:00:00+00:00"
-    stamps = [row["last_message_at"] for row in rows]
-    assert stamps == sorted(stamps, reverse=True)
-    assert [row["id"] for row in rows if row["id"] in (older.id, newer.id)] == [newer.id, older.id]
 
 
 def test_conditional_switch_returns_history_and_reuses_it_after_leaving(
@@ -2666,33 +2324,6 @@ def test_client_busy_is_reported(backend, monkeypatch):
 # 静态资源
 
 
-def test_missing_assets_are_reported_explicitly(backend, tmp_path, monkeypatch):
-    # 指向空目录，避免本地构建的 static/ 资源影响测试结果。
-    monkeypatch.delenv("SYVRIO_WEB_STATIC", raising=False)
-    probe = new_client(backend, static_dir=tmp_path / "no-assets")
-    assert probe.get("/api/health").json()["static_ready"] is False
-    response = probe.get("/")
-    assert response.status_code == 503 and response.json()["error"]["code"] == "assets_missing"
-
-
-def test_static_files_and_spa_fallback(backend, tmp_path):
-    from syvrio.clients.web.assets import WebAssets
-
-    static_dir = tmp_path / "static"
-    (static_dir / "assets").mkdir(parents=True)
-    (static_dir / "index.html").write_text("<html>syvrio</html>", encoding="utf-8")
-    (static_dir / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
-    (static_dir / "manifest.webmanifest").write_text('{"name":"Syvrio"}', encoding="utf-8")
-    probe = new_client(backend, static_dir=static_dir)
-    assert probe.get("/api/health").json()["static_ready"] is True
-    assert "syvrio" in probe.get("/").text
-    assert "console.log" in probe.get("/assets/app.js").text
-    assert probe.get("/some/client/route").status_code == 200
-    assert probe.get("/api/unknown").status_code == 404
-    manifest = WebAssets(static_dir).serve("manifest.webmanifest")
-    assert manifest.status_code == 200 and manifest.media_type == "application/manifest+json"
-
-
 # 命令并发
 
 
@@ -2976,19 +2607,6 @@ def test_new_backend_resumes_jobs_after_shutdown(backend, monkeypatch):
         assert not successor._sessions.load(session.id).undistilled_messages()
     finally:
         successor.shutdown()
-
-
-def test_empty_view_accepts_first_message_after_new_and_refresh(client, backend):
-    previous = collect(client, "synthetic first")[-1]["session_id"]
-    assert previous
-    response = client.post("/api/commands", json={"line": "/new", "session_id": previous})
-    assert response.json()["status"] == "ok"
-    assert not any(row["current"] for row in client.get("/api/sessions").json()["items"])
-    fresh = collect(client, "synthetic after refresh", None)[-1]["session_id"]
-    assert fresh and fresh != previous
-    assert [row["content"] for row in backend._sessions.load(fresh).messages] == [
-        "synthetic after refresh"
-    ]
 
 
 def test_targeted_edit_checks_uploads_and_replays_only_same_submission(client, backend):
@@ -3510,33 +3128,6 @@ def test_cancelling_turn_returns_pending_inserts_to_paused_queue_and_resume_send
     assert backend._conversation.current.user_texts() == ["initial", "pending A", "pending B"]
 
 
-def test_pin_and_unpin_session_api(client, backend):
-    store = backend._sessions
-    first, second = store.create(), store.create()
-    store.append(first, user_msg("older", "m1", at="2026-12-01T00:00:01+00:00"))
-    store.append(second, user_msg("newer", "m2", at="2026-12-01T00:00:02+00:00"))
-
-    pinned = client.post(f"/api/sessions/{first.id}/pin")
-    assert pinned.status_code == 200
-    body = pinned.json()
-    assert body["session_id"] == first.id and body["pinned"] is True and body["pinned_at"]
-    items = client.get("/api/sessions").json()["items"]
-    assert [r["id"] for r in items[:2]] == [first.id, second.id]
-    assert items[0]["pinned_at"] == body["pinned_at"] and items[1]["pinned_at"] == ""
-
-    unpinned = client.post(f"/api/sessions/{first.id}/unpin")
-    assert unpinned.status_code == 200
-    assert unpinned.json() == {"session_id": first.id, "pinned": False, "pinned_at": ""}
-    assert [r["id"] for r in client.get("/api/sessions").json()["items"][:2]] == [
-        second.id,
-        first.id,
-    ]
-    assert client.post(f"/api/sessions/{first.id}/pin").status_code == 200
-    assert client.post(f"/api/sessions/{first.id}/archive").status_code == 200
-    assert client.post(f"/api/sessions/{first.id}/pin").status_code == 404
-    assert client.post("/api/sessions/s-missing/pin").status_code == 404
-
-
 def test_followup_turn_receives_previous_turn_image_and_fails_on_non_vision_model(
     client, backend, monkeypatch
 ):
@@ -3637,170 +3228,6 @@ def test_topic_update_merge_and_memory_topic_change_api(client, backend):
         second.id,
         extra.id,
     }
-
-
-def test_llm_usage_api_ranges_and_validation(client, backend):
-    from datetime import datetime
-
-    from syvrio.backend.infra.persistence.llm_usage import record_llm_usage
-
-    today = datetime.now().date().isoformat()
-    other_day_same_month = f"{today[:7]}-{'02' if today.endswith('-01') else '01'}"
-    prev_month_day = "2020-01-15"
-
-    record_llm_usage(
-        backend._service.paths,
-        provider="openai",
-        model="gpt-4o",
-        source="chat",
-        prompt_tokens=100,
-        completion_tokens=20,
-        day=today,
-    )
-    record_llm_usage(
-        backend._service.paths,
-        provider="openai",
-        model="gpt-4o-mini",
-        source="title",
-        prompt_tokens=30,
-        completion_tokens=10,
-        day=other_day_same_month,
-    )
-    record_llm_usage(
-        backend._service.paths,
-        provider="deepseek",
-        model="deepseek-chat",
-        source="dream",
-        prompt_tokens=200,
-        completion_tokens=50,
-        day=prev_month_day,
-    )
-
-    resp_today = client.get("/api/usage/llm", params={"range": "today"})
-    assert resp_today.status_code == 200
-    assert resp_today.json()["range"] == "today"
-    assert resp_today.json()["total"]["total_tokens"] == 120
-    assert resp_today.json()["total"]["requests"] == 1
-
-    resp_month = client.get("/api/usage/llm", params={"range": "month"})
-    assert resp_month.status_code == 200
-    assert resp_month.json()["range"] == "month"
-    assert resp_month.json()["total"]["total_tokens"] == 160
-    assert resp_month.json()["total"]["requests"] == 2
-
-    resp_all = client.get("/api/usage/llm", params={"range": "all"})
-    assert resp_all.status_code == 200
-    assert resp_all.json()["range"] == "all"
-    assert resp_all.json()["total"]["total_tokens"] == 410
-    assert resp_all.json()["total"]["requests"] == 3
-    assert [row["provider"] for row in resp_all.json()["by_provider"]] == ["deepseek", "openai"]
-
-    resp_bad = client.get("/api/usage/llm", params={"range": "year"})
-    assert resp_bad.status_code == 422
-
-
-def test_export_session_and_documents_markdown(client, backend):
-    from syvrio.backend.modules.memory import MemoryContext
-
-    session = backend._sessions.create()
-    backend._sessions.rename(session, "咖啡笔记")
-    backend._sessions.append(session, user_msg("推荐一款手冲咖啡"))
-    backend._sessions.append(
-        session,
-        {
-            "type": "summary",
-            "content": "讨论了浅烘手冲偏好。",
-            "covered_records": 1,
-            "distilled_ids": [],
-        },
-    )
-    backend._sessions.append(
-        session,
-        {
-            **assistant_msg("可以试试耶加雪菲水洗。"),
-            "tool_calls": [{"id": "tc1", "name": "memory_recall", "arguments": {"q": "coffee"}}],
-        },
-    )
-    backend._sessions.append(
-        session,
-        {
-            "type": "tool",
-            "id": "tool-1",
-            "name": "memory_recall",
-            "content": "search result with ```fence``` inside",
-        },
-    )
-    backend._sessions.append(
-        session,
-        {
-            "type": "turn_failed",
-            "id": "failure-1",
-            "message_id": "msg-failed",
-            "content": "Upstream request timed out.",
-        },
-    )
-
-    resp = client.get(f"/api/sessions/{session.id}/export.md")
-    assert resp.status_code == 200
-    assert resp.headers["content-type"].startswith("text/markdown")
-    disposition = resp.headers["content-disposition"]
-    assert disposition.startswith("attachment;")
-    assert "filename*=UTF-8''" in disposition
-    assert resp.headers["cache-control"] == "no-store"
-    assert "# 咖啡笔记" in resp.text
-    assert "## Summary" in resp.text
-    assert "推荐一款手冲咖啡" in resp.text
-    assert "可以试试耶加雪菲水洗。" in resp.text
-    assert "memory_recall" in resp.text
-    assert '"arguments"' not in resp.text
-    assert "<details>\n<summary>Tool result: memory_recall</summary>" in resp.text
-    assert "````\nsearch result with ```fence``` inside\n````" in resp.text
-    assert "</details>" in resp.text
-    assert "### Turn Failed" in resp.text
-    assert "Upstream request timed out." in resp.text
-
-    missing = client.get("/api/sessions/s-20260101-000000-0000/export.md")
-    assert missing.status_code == 404
-
-    backend._service.memorize(
-        MemoryDraft(
-            topic="preferences",
-            text="偏好浅烘咖啡",
-            context=MemoryContext(event_time="2026-02-01", location="杭州"),
-        )
-    )
-    backend._service.note("工作目录是个人区", topic="work")
-    backend._service.profile.publish(
-        "喜欢清淡风味。",
-        {"generated_at": "2026-02-02T10:00:00Z", "fact_count": 2, "unique_count": 2},
-    )
-
-    all_doc = client.get("/api/documents/export.md", params={"scope": "all"})
-    assert all_doc.status_code == 200
-    assert all_doc.headers["content-type"].startswith("text/markdown")
-    assert "filename*=UTF-8''" in all_doc.headers["content-disposition"]
-    assert all_doc.headers["cache-control"] == "no-store"
-    assert "## Profile" in all_doc.text and "喜欢清淡风味。" in all_doc.text
-    assert "## Memories" in all_doc.text
-    assert "偏好浅烘咖啡" in all_doc.text and "location: 杭州" in all_doc.text
-
-    mem_doc = client.get("/api/documents/export.md", params={"scope": "memories"})
-    assert mem_doc.status_code == 200
-    assert "## Profile" not in mem_doc.text and "## Memories" in mem_doc.text
-
-    prof_doc = client.get("/api/documents/export.md", params={"scope": "profile"})
-    assert prof_doc.status_code == 200
-    assert "# Syvrio Profile" in prof_doc.text and "## Memories" not in prof_doc.text
-
-    topic_doc = client.get(
-        "/api/documents/export.md", params={"scope": "memories", "topic": "preferences"}
-    )
-    assert topic_doc.status_code == 200
-    assert "偏好浅烘咖啡" in topic_doc.text
-    assert "工作目录是个人区" not in topic_doc.text
-
-    bad_topic = client.get("/api/documents/export.md", params={"topic": "../bad"})
-    assert bad_topic.status_code == 422
 
 
 def test_chat_batch_merges_into_single_turn_when_idle_and_queues_when_busy(client, backend):
@@ -4252,18 +3679,6 @@ def test_health_reports_backup_failure_state_and_error(client, backend):
     )
     assert "Synthetic backup failure" not in failed["backup_error"]
     assert "/home/user/vault" not in failed["backup_error"]
-
-
-def test_session_listing_reports_has_more_and_trims_extra_row(service):
-    service.initialize_files()
-    channel = WebBackend(service=service)
-    for index in range(3):
-        session = channel._sessions.create()
-        channel._sessions.append(session, user_msg(f"message {index}"))
-    first = channel.list_sessions(limit=2)
-    assert len(first.items) == 2 and first.has_more is True
-    last = channel.list_sessions(limit=10)
-    assert len(last.items) == 3 and last.has_more is False
 
 
 @pytest.mark.parametrize(

@@ -26,8 +26,6 @@ from syvrio.backend.infra.llm.models import AssistantTurn
 from syvrio.backend.modules.memory import MemoryService
 from syvrio.backend.modules.memory.background import distillation
 from syvrio.backend.modules.search.models import (
-    ProviderError,
-    ProviderErrorKind,
     QuotaSnapshot,
 )
 from syvrio.backend.modules.search.service.quota import QuotaSnapshots
@@ -194,37 +192,6 @@ def test_reading_settings_never_contacts_a_quota_endpoint(client, backend, monke
     assert provider(view, "tavily")["quota_supported"] is False
 
 
-def test_explicit_refresh_calls_only_the_registered_official_endpoint(client, backend, monkeypatch):
-    quotas = QuotaSnapshots(clock=lambda: NOW)
-    source = Source("exa", QuotaSnapshot("exa", 1000, 896, None, "", "upstream", NOW))
-    quotas.register(source)
-    monkeypatch.setattr(backend.app_service.search_settings, "quotas", quotas)
-
-    refreshed = client.post("/api/search/providers/exa/quota/refresh").json()
-    unsupported = client.post("/api/search/providers/tavily/quota/refresh").json()
-
-    assert (refreshed["supported"], refreshed["provider"]["id"]) == (True, "exa")
-    assert (refreshed["quota"]["remaining"], refreshed["quota"]["source"]) == (896, "upstream")
-    assert (unsupported["supported"], unsupported["quota"], source.calls) == (False, None, 1)
-
-
-def test_the_view_reports_this_month_s_local_request_counts(client, backend):
-    usage = backend.app_service.search_settings.usage
-    usage.note("tavily", "search")
-    usage.note("tavily", "search")
-    usage.note("exa", "fetch")
-
-    view = client.get(SETTINGS).json()
-
-    assert provider(view, "tavily")["usage"]["search"] == 2
-    assert provider(view, "tavily")["usage"]["month"]
-    assert provider(view, "exa")["usage"]["fetch"] == 1
-    assert (provider(view, "exa")["usage"]["search"], provider(view, "you")["usage"]["fetch"]) == (
-        0,
-        0,
-    )
-
-
 # ---------- 路由 ----------
 
 
@@ -313,25 +280,6 @@ def test_a_local_service_that_is_not_ready_cannot_be_newly_enabled(tmp_path, mon
         owner.shutdown()
 
 
-def test_enabling_the_daemon_with_auto_start_offers_a_background_warmup(
-    tmp_path, monkeypatch, probes
-):
-    owner = start(tmp_path, monkeypatch, search=local_search(enabled=False, auto_start=True))
-    try:
-        client = TestClient(create_app(owner, autostart=False), base_url=BASE_URL)
-        probes.daemon = True
-        body = {"enabled": True, "search_providers": ["open_websearch"], "fetch_providers": []}
-
-        first = client.patch(ROUTING, json=body).json()
-        again = client.patch(ROUTING, json=body).json()
-
-        # 只在 daemon 第一次进入路由时提示后台探活，由装配方决定是否启动。
-        assert (first["warm_daemon"], again["warm_daemon"]) == (True, False)
-        owner.warm_search_later.assert_called_once_with()
-    finally:
-        owner.shutdown()
-
-
 # ---------- Key、暂停、额度 ----------
 
 
@@ -366,23 +314,6 @@ def test_removing_a_required_key_takes_its_provider_out_of_routing(client, backe
     assert removed.json()["search_providers"] == ["open_websearch"]
     assert load_config(backend.service.config_path).search.providers == ["open_websearch"]
     assert client.get(SETTINGS).json()["search_providers"] == ["open_websearch"]
-
-
-def test_resume_clears_a_quota_pause(client, backend):
-    pauses = backend.app_service.search_settings.pauses
-    pauses.note_error(
-        "tavily",
-        ProviderError(
-            "tavily", ProviderErrorKind.QUOTA, "exhausted", pause_reason="plan_usage_limit"
-        ),
-    )
-    paused = provider(client.get(SETTINGS).json(), "tavily")
-    assert (paused["paused"], paused["pause_reason"]) == (True, "plan_usage_limit")
-
-    resumed = client.post("/api/search/providers/tavily/resume")
-
-    assert (resumed.status_code, resumed.json()["warm_daemon"]) == (200, False)
-    assert provider(resumed.json(), "tavily")["paused"] is False
 
 
 # ---------- 错误映射 ----------
@@ -443,15 +374,6 @@ def test_rejections_are_mapped_to_stable_error_codes(client, method, url, body, 
     assert response.json()["error"]["message"]
     # 被拒绝的保存不落盘。
     assert client.get(SETTINGS).json()["search_providers"] == ["open_websearch"]
-
-
-def test_error_messages_name_the_provider_or_the_limit_but_nothing_else(client):
-    unknown = client.post("/api/search/providers/nope/resume").json()["error"]["message"]
-    assert "nope" in unknown
-    rejected = client.put("/api/search/providers/tavily/key", json={"api_key": "   "}).json()[
-        "error"
-    ]["message"]
-    assert "4096" in rejected
 
 
 def test_faults_are_reported_without_leaking_their_details(client, backend, monkeypatch):

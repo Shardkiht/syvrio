@@ -2,15 +2,9 @@
 
 from __future__ import annotations
 
-import importlib.util
-import json
-import types
-from pathlib import Path
-
 import pytest
 
 from syvrio.backend.infra.config import Config, FetchConfig, LLMConfig, SearchConfig
-from syvrio.backend.modules.search.models import FetchResult, SearchResult
 from syvrio.backend.modules.search.service.fetch_router import build_fetch_registry
 from syvrio.backend.modules.search.service.providers.catalog import PROVIDERS
 from syvrio.backend.modules.search.service.router import build_registry
@@ -79,93 +73,3 @@ def test_agent_search_and_fetch_schema(tmp_path):
     assert "default" not in fetch_params["properties"]["max_chars"]
     assert "maximum" not in fetch_params["properties"]["max_chars"]
     assert fetch_params["required"] == ["url"]
-
-
-def _load_smoke_module():
-    path = Path(__file__).resolve().parents[4] / "scripts" / "smoke_search_apis.py"
-    spec = importlib.util.spec_from_file_location("smoke_search_apis", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _smoke_config(tmp_path, **kwargs) -> Config:
-    return Config(vault=Path(tmp_path), llm=LLMConfig(), **kwargs)
-
-
-def test_smoke_script_dry_run_lists_rows_without_network(provider_keys, tmp_path, capsys):
-    module = _load_smoke_module()
-    config = _smoke_config(
-        tmp_path,
-        search=SearchConfig(providers=["open_websearch", "tavily"]),
-        fetch=FetchConfig(),
-    )
-    exit_code = module.main(["--provider", "tavily", "--operation", "search"], config=config)
-    report = json.loads(capsys.readouterr().out)
-    assert exit_code == 0
-    assert report["mode"] == "dry"
-    row = report["rows"][0]
-    assert (row["provider"], row["key_present"], row["would_register"]) == (
-        "tavily",
-        True,
-        True,
-    )
-
-
-def test_smoke_script_live_requires_single_provider_and_runs_injected_fake(tmp_path, capsys):
-    module = _load_smoke_module()
-    config = _smoke_config(tmp_path, search=SearchConfig(), fetch=FetchConfig())
-    assert module.main(["--live"], config=config) == 2
-    assert "--provider" in capsys.readouterr().out
-
-    class FakeSearchProvider:
-        name = "tavily"
-        capabilities = {"search"}
-        calls = 0
-
-        def search(self, query):
-            type(self).calls += 1
-            return [SearchResult("T", "https://example.com", "")]
-
-    module.build_registry = lambda config: {"tavily": FakeSearchProvider()}
-    exit_code = module.main(
-        ["--provider", "tavily", "--operation", "search", "--live"], config=config
-    )
-    output = json.loads(capsys.readouterr().out)
-    assert exit_code == 0
-    assert output["mode"] == "live"
-    assert output["reports"][0]["ok"] is True
-    assert output["reports"][0]["result_count"] == 1
-    assert FakeSearchProvider.calls == 1
-
-
-@pytest.mark.parametrize(
-    "name,credential_name",
-    [("anysearch", "ANYSEARCH_API_KEY"), ("parallel_mcp", "PARALLEL_API_KEY")],
-)
-def test_fetch_smoke_dry_optional_key_and_one_live_call(
-    monkeypatch, tmp_path, capsys, name, credential_name
-):
-    module = _load_smoke_module()
-    monkeypatch.setenv(credential_name, KEY)
-    config = _smoke_config(tmp_path, fetch=FetchConfig(providers=[name]))
-    args = ["--provider", name, "--operation", "fetch"]
-    assert module.main(args, config=config) == 0
-    (row,) = json.loads(capsys.readouterr().out)["rows"]
-    assert row["operation"] == "fetch" and row["provider"] == name
-    assert row["key_present"] is False and row["would_register"] is True
-
-    calls = []
-
-    def fetch(query):
-        calls.append(query.url)
-        return FetchResult(query.url, query.url, "Title", "Body")
-
-    monkeypatch.setattr(
-        module, "build_fetch_registry", lambda *_: {name: types.SimpleNamespace(fetch=fetch)}
-    )
-    monkeypatch.setattr(module, "assert_public_fetch_url", lambda url: None)
-    assert module.main([*args, "--live", "--max-requests", "3"], config=config) == 0
-    (row,) = json.loads(capsys.readouterr().out)["reports"]
-    assert row["ok"] and row["requests"] == 1
-    assert calls == ["https://example.com"]

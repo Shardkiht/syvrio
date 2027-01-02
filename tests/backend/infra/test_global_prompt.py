@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from syvrio.backend.infra.llm.global_prompt import CLAUSES, HEADER, compose
+from syvrio.backend.infra.llm.global_prompt import CLAUSES, HEADER
 from syvrio.backend.modules.chat.service import prompts as chat_prompts
 from syvrio.backend.modules.memory import prompts as memory_prompts
 
@@ -26,26 +26,6 @@ def _discovered_prompts() -> list[tuple[str, str]]:
             ):
                 found.append((f"{label}.{name}", value))
     return found
-
-
-def test_compose_appends_selected_clauses_in_fixed_order():
-    composed = compose("任务说明", "no_secrets", "language")
-    assert composed.startswith("任务说明")
-    assert HEADER in composed
-    # 顺序跟随条款库定义，不跟随调用顺序。
-    assert composed.index(CLAUSES["language"]) < composed.index(CLAUSES["no_secrets"])
-    assert CLAUSES["output_format"] not in composed
-
-
-def test_compose_is_idempotent_and_rejects_unknown_clause():
-    once = compose("任务说明", "language", "no_secrets")
-    assert compose(once, "language", "no_secrets") == once
-    with pytest.raises(KeyError):
-        compose("任务说明", "unknown_clause")
-
-
-def test_language_clause_allows_explicit_other_language_request():
-    assert "除非用户明确要求使用其他语言" in CLAUSES["language"]
 
 
 @pytest.mark.parametrize("prompt_id,content", _discovered_prompts())

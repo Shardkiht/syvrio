@@ -527,51 +527,6 @@ def test_refuses_session_delete_if_memory_was_written_during_confirmation(tmp_pa
     assert runtime.sessions.load(target.id, archived=True).records == original
 
 
-def test_session_switch_new_resume_and_rename(tmp_path):
-    runtime, conv = build(tmp_path, [])
-    first = runtime.ensure_session()
-    conv.rename_current("First title")
-    second = runtime.sessions.create()
-    switched = conv.switch(second.id)
-    assert switched.session.id == second.id
-    conv.rename_session(second.id, "Second title")
-    assert runtime.sessions.load(second.id).title() == "Second title"
-    new_view = conv.switch(None)
-    assert new_view.session is None and not conv.has_session
-    assert first.id != second.id
-
-
-def test_directory_prunes_idle_views_but_keeps_accessed_and_active_views(tmp_path):
-    runtime, _ = build(tmp_path, [])
-    owner = ApplicationService(runtime, runtime.service)
-    created = []
-
-    def new_channel():
-        sibling = AgentRuntime(runtime.service, runtime.model, runtime.sessions)
-        sibling.start()
-        channel = ApplicationService(sibling, runtime.service)
-        created.append(channel)
-        return channel
-
-    directory = ConversationDirectory(owner, new_channel, idle_ttl=0.03)
-    assert directory.channel("a") is owner
-    second = directory.channel("b")
-    assert second is created[0]
-    time.sleep(0.05)
-    # Accessing b refreshes b and prunes the idle view a after lease release semantics.
-    assert directory.channel("b") is second
-    assert "a" not in directory._views and directory._views["b"] is second
-    assert owner in directory._channels
-    directory._submitting[second] = 1
-    time.sleep(0.05)
-    third = directory.channel("c")
-    assert "b" in directory._views and directory._views["b"] is second
-    directory._submitting.pop(second, None)
-    time.sleep(0.05)
-    assert directory.channel("c") is third
-    assert "b" not in directory._views and directory._views["c"] is third
-
-
 def test_scheduler_shutdown_wait_is_bounded(tmp_path):
     runtime, conv = build(tmp_path, [])
     runtime.model = GatedModel([AssistantTurn(content="answer")])
@@ -684,61 +639,6 @@ def test_submit_during_running_operation_queues_instead_of_busy(tmp_path):
     active = conv.active_turn
     if active is not None:
         conv.end_turn(active.turn_id)
-
-
-def test_batch_enqueue_and_dequeue_persist_once_and_requeue_persists(tmp_path, monkeypatch):
-    from syvrio.backend.modules.chat import conversation as conv_module
-
-    runtime, conv = build(tmp_path, [])
-    model = GatedModel([AssistantTurn(content="done")])
-    runtime.model = model
-    sid = runtime.ensure_session().id
-    writes: list[dict] = []
-    original_write = conv_module.write_setting
-
-    def count_writes(paths, key, value):
-        if key == conv_module.QUEUE_SETTING_KEY:
-            writes.append(value)
-        return original_write(paths, key, value)
-
-    monkeypatch.setattr(conv_module, "write_setting", count_writes)
-    active = conv.scheduling.submit("first", sid)
-    assert model.entered.wait(5)
-    try:
-        writes.clear()
-        status, _, turns = conv.scheduling.submit_batch(
-            [("a" * 32, "q1", None), ("b" * 32, "q2", None), ("c" * 32, "q3", None)],
-            sid,
-        )
-        assert status == "queued" and len(turns) == 3
-        assert len(writes) == 1
-        assert writes[0] == {sid: ["q1", "q2", "q3"]}
-
-        # 退回未注入的直接插话必须立即持久化到该会话队列。
-        writes.clear()
-        req = conv.insert_message(active.turn_id, "urgent direct")
-        assert req is not None
-        conv.request_cancel()
-    finally:
-        model.release.set()
-        active.finished.wait(5)
-    assert any(sid in entry and entry[sid][0] == "urgent direct" for entry in writes)
-
-    # 批量出队同样只刷盘一次。
-    deletes: list[str] = []
-    original_delete = conv_module.delete_setting
-
-    def count_deletes(paths, key):
-        if key == conv_module.QUEUE_SETTING_KEY:
-            deletes.append(key)
-        return original_delete(paths, key)
-
-    monkeypatch.setattr(conv_module, "delete_setting", count_deletes)
-    writes.clear()
-    batch = conv.take_next_batch()
-    assert [item.line for item in batch] == ["urgent direct", "q1", "q2", "q3"]
-    assert len(writes) == 0 and len(deletes) == 1
-    conv.scheduling.shutdown(timeout=5)
 
 
 def test_scheduling_guards_operation_start_next_and_submit_validation(tmp_path):

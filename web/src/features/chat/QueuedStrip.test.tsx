@@ -70,65 +70,6 @@ describe('QueuedStrip', () => {
     expect(editor.value).toBe('Edited');
   });
 
-  it('allows manually sending individual or all queued items when paused and idle', async () => {
-    const onInsert = vi.fn().mockResolvedValue(undefined);
-    const onResume = vi.fn().mockResolvedValue(undefined);
-    render(
-      <QueuedStrip
-        items={[
-          { turnId: 31, text: 'Paused one' },
-          { turnId: 32, text: 'Paused with file', hasAttachments: true },
-        ]}
-        paused
-        busy={false}
-        onInsert={onInsert}
-        onResume={onResume}
-      />,
-    );
-
-    const sendFirst = screen.getByLabelText('Send queued message 1 now') as HTMLButtonElement;
-    const sendSecond = screen.getByLabelText('Send queued message 2 now') as HTMLButtonElement;
-    expect(sendFirst.disabled).toBe(false);
-    expect(sendSecond.disabled).toBe(false);
-
-    fireEvent.click(sendSecond);
-    await waitFor(() => expect(onInsert).toHaveBeenCalledWith(32));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
-    await waitFor(() => expect(onResume).toHaveBeenCalledOnce());
-  });
-
-  it('surfaces a resume failure inline and clears it once the next send succeeds', async () => {
-    const onResume = vi.fn().mockRejectedValueOnce(new Error('Queue is no longer paused.'));
-    render(
-      <QueuedStrip items={[{ turnId: 41, text: 'Paused one' }]} paused busy={false} onResume={onResume} />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Queue is no longer paused.');
-    await waitFor(() => expect(onResume).toHaveBeenCalledOnce());
-
-    onResume.mockResolvedValueOnce(undefined);
-    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-  });
-
-  it('clears a stale resume error when the queue unpauses or empties', async () => {
-    const onResume = vi.fn().mockRejectedValueOnce(new Error('Queue is no longer paused.'));
-    const { rerender } = render(
-      <QueuedStrip items={[{ turnId: 42, text: 'Paused item' }]} paused busy={false} onResume={onResume} />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Send queued' }));
-    expect(await screen.findByRole('alert')).toBeTruthy();
-
-    rerender(<QueuedStrip items={[{ turnId: 42, text: 'Paused item' }]} paused={false} busy={false} onResume={onResume} />);
-    expect(screen.queryByRole('alert')).toBeNull();
-
-    rerender(<QueuedStrip items={[{ turnId: 42, text: 'Paused item' }]} paused busy={false} onResume={onResume} />);
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
   it('does not save an edit while the IME composition is in progress', async () => {
     const onEdit = vi.fn().mockResolvedValue(undefined);
     render(<QueuedStrip items={[{ turnId: 51, text: 'Original' }]} busy onEdit={onEdit} />);

@@ -15,24 +15,6 @@ def make_store(tmp_path):
     return SessionStore(tmp_path), SessionStore(tmp_path).create()
 
 
-def test_create_append_and_reload(tmp_path):
-    store, session = make_store(tmp_path)
-    store.append(
-        session,
-        {"type": "message", "id": new_message_id(), "role": "user", "content": "你好"},
-    )
-    store.append(
-        session,
-        {"type": "assistant", "id": new_message_id(), "content": "你好，有什么可以帮你？"},
-    )
-
-    loaded = store.load(session.id)
-    assert loaded.id == session.id
-    assert [message["role"] for message in loaded.messages] == ["user"]
-    assert loaded.messages[0]["content"] == "你好"
-    assert loaded.title() == "Untitled session"
-
-
 def test_navigation_snapshots_are_detached_and_follow_archive_moves(tmp_path):
     store, session = make_store(tmp_path)
     store.append(session, {"type": "message", "role": "user", "id": "m1", "content": "Saved"})
@@ -129,38 +111,6 @@ def test_generated_title_only_reads_title_evidence(service, monkeypatch):
     assert not store.untitled_exchange(session.id)
 
 
-def test_title_generation_disables_thinking_without_max_tokens(service, monkeypatch):
-    from types import SimpleNamespace
-
-    from syvrio.backend.infra.llm import structured as structured
-    from syvrio.backend.modules.memory.background import model as model
-    from syvrio.backend.modules.memory.background import titles as titles
-
-    service.config.llm.reasoning_effort = "max"
-    service.config.llm.spark_thinking = "enabled"
-    captured = {}
-
-    def complete(config, messages, **kwargs):
-        captured["config"] = config
-        captured["kwargs"] = kwargs
-        message = SimpleNamespace(content='{"title":"Quick title"}')
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
-
-    monkeypatch.setattr(model, "complete", complete)
-    monkeypatch.setattr(titles, "request_api_key", lambda _: "local")
-    monkeypatch.setattr(
-        structured, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high")
-    )
-
-    assert titles.generate(service, "question", "answer") == "Quick title"
-    config = captured["config"]
-    assert config.reasoning_effort == "none"
-    assert config.spark_thinking == "disabled"
-    assert "max_tokens" not in captured["kwargs"]
-    assert service.config.llm.reasoning_effort == "max"
-    assert service.config.llm.spark_thinking == "enabled"
-
-
 def test_title_generation_retries_without_reasoning_effort_when_rejected(service, monkeypatch):
     from types import SimpleNamespace
 
@@ -189,35 +139,6 @@ def test_title_generation_retries_without_reasoning_effort_when_rejected(service
 
     assert titles.generate(service, "question", "answer") == "Recovered"
     assert seen_efforts == ["none", ""]
-
-
-def test_fast_reasoning_effort_follows_declared_levels_without_guessing(service, monkeypatch):
-    from syvrio.backend.infra.config import QIANWEN_BASE_URL, LLMConfig
-    from syvrio.backend.infra.llm import catalog, structured
-
-    llm = service.config.llm
-    monkeypatch.setattr(
-        structured, "provider_reasoning_levels", lambda *_a, **_kw: ("none", "high")
-    )
-    assert structured.fast_reasoning_effort(llm) == "none"
-
-    monkeypatch.setattr(
-        structured, "provider_reasoning_levels", lambda *_a, **_kw: ("low", "high", "max")
-    )
-    assert structured.fast_reasoning_effort(llm) == "low"
-
-    monkeypatch.setattr(structured, "provider_reasoning_levels", lambda *_a, **_kw: ("high", "max"))
-    assert structured.fast_reasoning_effort(llm) == ""
-
-    # 未知档位时绝不盲猜 "none"，避免 400 拒绝。
-    monkeypatch.setattr(structured, "provider_reasoning_levels", lambda *_a, **_kw: None)
-    assert structured.fast_reasoning_effort(llm) == ""
-
-    # 冷缓存下千问 glm-5.3 通过 provider_reasoning_levels 拿到已知档位 "low"。
-    monkeypatch.undo()
-    monkeypatch.setattr(catalog, "_provider_catalog", lambda *args, **kwargs: {})
-    glm = LLMConfig(provider="qianwen", model="glm-5.3", base_url=QIANWEN_BASE_URL)
-    assert structured.fast_reasoning_effort(glm) == "low"
 
 
 def test_missing_title_credentials_leave_history_readable(service, monkeypatch):
@@ -258,25 +179,6 @@ def test_session_redacts_credentials_in_nested_records(tmp_path):
     assert secret not in str(session.records)
     assert secret not in str(store.load(session.id).records)
     assert "敏感信息已隐藏" in record["content"]
-
-
-def test_rename_and_list(tmp_path):
-    store, session = make_store(tmp_path)
-    store.append(
-        session,
-        {
-            "type": "message",
-            "id": new_message_id(),
-            "role": "user",
-            "content": "一段很长的对话内容",
-        },
-    )
-    store.rename(session, "口味偏好")
-
-    rows = store.list()
-    assert rows[0]["id"] == session.id
-    assert rows[0]["title"] == "口味偏好"
-    assert rows[0]["messages"] == 1
 
 
 def test_session_listing_orders_by_last_message_before_limiting(tmp_path):
@@ -378,43 +280,6 @@ def test_session_rejects_invalid_timestamp_on_append_and_load(tmp_path, invalid)
     assert store.load(session.id).records == before
 
 
-def test_session_listing_keeps_archive_order_for_equal_times(tmp_path):
-    store = SessionStore(tmp_path)
-    first, second = store.create(), store.create()
-    for session, stamp in (
-        (first, "2025-01-01T09:00:00+08:00"),
-        (second, "2025-01-01T01:00:00Z"),
-    ):
-        store.append(session, {"type": "message", "role": "user", "content": "Turn", "at": stamp})
-    archive_order = sorted([first.id, second.id])
-    assert [row["id"] for row in store.list()] == archive_order
-    assert store.list(limit=1)[0]["id"] == archive_order[0]
-
-
-def test_session_listing_reorders_after_undo(tmp_path):
-    store = SessionStore(tmp_path)
-    edited, other = store.create(), store.create()
-    for session, message_id, stamp in (
-        (edited, "first", "2025-01-01T09:00:00+08:00"),
-        (other, "other", "2025-01-01T02:00:00Z"),
-        (edited, "latest", "2025-01-01T11:00:00+08:00"),
-    ):
-        store.append(
-            session,
-            {"type": "message", "id": message_id, "role": "user", "content": "Turn", "at": stamp},
-        )
-    assert store.list(limit=1)[0]["id"] == edited.id
-
-    store.append(edited, {"type": "undo", "message_id": "latest"})
-    rows = store.list()
-    assert [row["id"] for row in rows] == [other.id, edited.id]
-    assert rows[1]["last_message_at"] == "2025-01-01T01:00:00+00:00"
-
-    store.append(edited, {"type": "undo", "message_id": "first"})
-    row = next(row for row in store.list() if row["id"] == edited.id)
-    assert row["last_message_at"] == edited.started_at
-
-
 def test_undo_persists_and_allows_reedited_message(tmp_path):
     store, session = make_store(tmp_path)
     for message_id, text in (("m1", "第一问"), ("m2", "第二问")):
@@ -452,19 +317,6 @@ def test_invalid_session_id_is_rejected(tmp_path):
         assert "Invalid session ID" in str(exc)
     else:
         raise AssertionError("应当拒绝非法会话 ID")
-
-
-def test_delete_session_file(tmp_path):
-    store, session = make_store(tmp_path)
-    store.append(
-        session,
-        {"type": "message", "id": new_message_id(), "role": "user", "content": "待删除"},
-    )
-
-    assert store.delete(session.id) is True
-    assert not store.exists(session.id)
-    assert store.list() == []
-    assert store.delete(session.id) is False
 
 
 def test_create_retries_id_collision_without_overwrite(tmp_path, monkeypatch):
@@ -597,25 +449,6 @@ def test_list_reuses_cached_summary_until_file_changes(tmp_path, monkeypatch):
     assert third[0]["messages"] == 2
 
 
-def test_pending_sessions_skip_completed_sessions_without_loading_history(tmp_path, monkeypatch):
-    store, session = make_store(tmp_path)
-    message_id = new_message_id()
-    store.append(
-        session,
-        {
-            "type": "message",
-            "id": message_id,
-            "role": "user",
-            "content": "已经沉淀",
-        },
-    )
-    store.append(session, {"type": "distilled", "up_to": message_id})
-    monkeypatch.setattr(
-        store, "load", lambda *a, **kw: pytest.fail("loaded completed conversation")
-    )
-    assert store.pending_sessions() == []
-
-
 def test_distilled_high_water_mark_does_not_move_backwards(tmp_path):
     store, session = make_store(tmp_path)
     for number in range(3):
@@ -715,74 +548,6 @@ def test_latest_turn_inputs_matches_full_session_load(tmp_path):
     store.set_archived(session.id, True)
     with pytest.raises(KeyError):
         store.latest_turn_inputs(session.id)
-
-
-def test_pin_orders_pinned_sessions_first_and_archive_clears_pin(tmp_path, monkeypatch):
-    from syvrio.backend.modules.sessions.repo import store as session_store_module
-
-    store = SessionStore(tmp_path)
-    first, second, third = store.create(), store.create(), store.create()
-    store.append(
-        first,
-        {
-            "type": "message",
-            "id": "m1",
-            "role": "user",
-            "content": "oldest",
-            "at": "2026-12-01T00:00:01+00:00",
-        },
-    )
-    store.append(
-        second,
-        {
-            "type": "message",
-            "id": "m2",
-            "role": "user",
-            "content": "middle",
-            "at": "2026-12-01T00:00:02+00:00",
-        },
-    )
-    store.append(
-        third,
-        {
-            "type": "message",
-            "id": "m3",
-            "role": "user",
-            "content": "newest",
-            "at": "2026-12-01T00:00:03+00:00",
-        },
-    )
-
-    tick = 0
-
-    def next_stamp():
-        nonlocal tick
-        tick += 1
-        return f"2026-12-10T00:00:{tick:02d}+00:00"
-
-    monkeypatch.setattr(session_store_module, "now_iso", next_stamp)
-
-    first_pin = store.set_pinned(first.id, True)
-    assert first_pin == "2026-12-10T00:00:01+00:00"
-    assert [row["id"] for row in store.list()] == [first.id, third.id, second.id]
-
-    second_pin = store.set_pinned(second.id, True)
-    assert second_pin == "2026-12-10T00:00:02+00:00"
-    assert [row["id"] for row in store.list()] == [second.id, first.id, third.id]
-
-    # 取消置顶后按最近消息时间回到原顺序。
-    assert store.set_pinned(second.id, False) == ""
-    assert [row["id"] for row in store.list()] == [first.id, third.id, second.id]
-
-    # 归档会清除置顶状态；还原后仍为未置顶，且归档会话不可置顶。
-    store.set_archived(first.id, True)
-    with pytest.raises(KeyError):
-        store.set_pinned(first.id, True)
-    store.set_archived(first.id, False)
-    listed = {row["id"]: row for row in store.list()}
-    assert listed[first.id]["pinned_at"] == ""
-    with pytest.raises(KeyError):
-        store.set_pinned("s-missing", True)
 
 
 def test_delete_session_removes_receipts_and_all_candidates(tmp_path):

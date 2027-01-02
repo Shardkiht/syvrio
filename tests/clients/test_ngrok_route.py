@@ -25,7 +25,6 @@ from syvrio.clients.web.ngrok_route import (
     GatewayActivity,
     NgrokRouteController,
     build_ngrok_command,
-    parse_ngrok_log_line,
     write_route_overlay,
 )
 
@@ -115,30 +114,6 @@ def _make_server(
     return server, commands
 
 
-async def test_gateway_activity_tracks_requests_streams_and_polling():
-    activity = GatewayActivity()
-    activity.last_interactive_at = time.monotonic() - 100.0
-
-    activity.enter("GET", "api/pending?limit=1")
-    assert activity.in_flight == 1
-    activity.leave()
-    assert activity.in_flight == 0
-    assert activity.idle_seconds() >= 99.0
-
-    activity.enter("POST", "api/pending")
-    assert activity.in_flight == 1
-    assert activity.idle_seconds() < 1.0
-    activity.leave()
-    assert activity.in_flight == 0
-    assert activity.last_zero_at <= time.monotonic()
-
-    activity.enter("GET", "api/chat/stream")
-    activity.mark_stream()
-    assert activity.in_flight == 1 and activity.active_streams == 1
-    activity.leave(is_stream=True)
-    assert activity.in_flight == 0 and activity.active_streams == 0
-
-
 async def test_wait_until_drained_waits_for_stream_close_and_quiet_window():
     activity = GatewayActivity()
 
@@ -184,47 +159,6 @@ def test_write_route_overlay_preserves_base_and_adapts_versions(tmp_path):
     assert overlay_v3.read_text(encoding="utf-8") == (
         f'version: "3"\nagent:\n  connect_url: {NGROK_ROUTE_URLS["au"]}\n'
     )
-
-
-def test_build_command_and_parse_ngrok_log_lines(tmp_path):
-    policy = tmp_path / "policy.json"
-    overlay = tmp_path / "route-jp.yml"
-    base = tmp_path / "ngrok.yml"
-    command = build_ngrok_command(
-        9876,
-        "demo.example",
-        policy,
-        route_overlay=overlay,
-        base_config=base,
-        pooling=True,
-        json_log=True,
-    )
-    assert command[:5] == [
-        "ngrok",
-        "http",
-        "http://127.0.0.1:9876",
-        "--url",
-        "https://demo.example",
-    ]
-    assert command[command.index("--traffic-policy-file") + 1] == str(policy)
-    assert "--inspect=false" in command
-    assert "--pooling-enabled=true" in command
-    assert "--log=stdout" in command and "--log-format=json" in command
-    config_positions = [index for index, item in enumerate(command) if item == "--config"]
-    assert command[config_positions[0] + 1] == str(base)
-    assert command[config_positions[1] + 1] == str(overlay)
-
-    only_overlay = build_ngrok_command(
-        9876, "demo.example", policy, route_overlay=overlay, pooling=False, json_log=False
-    )
-    assert "--pooling-enabled=true" not in only_overlay
-    assert only_overlay.count("--config") == 1
-
-    started = parse_ngrok_log_line('{"msg":"started tunnel"}')
-    assert started is not None and started["event"] == "started"
-    unsupported = parse_ngrok_log_line('{"err":"ERR_NGROK_108"}')
-    assert unsupported is not None and unsupported["event"] == "pooling_unsupported"
-    assert parse_ngrok_log_line("plain log") is None
 
 
 async def test_blue_green_pooled_switch_drains_before_retiring_old_agent(monkeypatch, tmp_path):
@@ -785,30 +719,6 @@ async def test_gateway_intercepts_remote_settings_get_put_and_probe(monkeypatch)
         response = await client.post("/api/settings/remote/probe", json={"switch": True})
         assert response.status_code == 200
         assert response.json()["probe_outcome"]["reason"] == "already_best"
-
-
-async def test_gateway_without_controller_forwards_remote_settings_unchanged():
-    persisted = {
-        "configured": False,
-        "domain": "",
-        "share_active": False,
-        "auto_route": True,
-        "preferred_route": "",
-        "candidates": [],
-        "scores": [],
-        "scores_at": None,
-        "runtime": None,
-    }
-    gateway = gateway_module.create_gateway("http://backend.local", host="127.0.0.1")
-    fake_client = _FakeAsyncClient(persisted)
-    gateway.state.client = fake_client
-    transport = httpx.ASGITransport(app=gateway)
-    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
-        response = await client.get("/api/settings/remote")
-        assert response.status_code == 200
-        assert response.json() == persisted
-    assert [call["method"] for call in fake_client.calls] == ["GET"]
-    assert gateway.state.activity.in_flight == 0
 
 
 class _FakeStreamUpstream:

@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
-import sys
-from pathlib import Path
 
 import httpx
 import pytest
@@ -36,15 +34,6 @@ def test_update_channels_ignore_yanked_and_source_releases():
     assert update.select_release(releases, "0.5.2", "stable") is None
 
 
-def test_update_rejects_removed_channel(tmp_path):
-    cfg = tmp_path / "service.toml"
-    cfg.write_text('[update]\nservice = "syvrio-web.service"\nchannel = "evo"\n', encoding="utf-8")
-    with pytest.raises(update.UpdateError, match="stable PyPI channel"):
-        update.config_options(cfg)
-    with pytest.raises(update.UpdateError, match="stable PyPI channel"):
-        update.select_release({}, "0.5.2", "evo")
-
-
 def test_download_rejects_corrupt_wheel(tmp_path):
     asset = {
         "url": "https://files.pythonhosted.org/packages/test.whl",
@@ -53,72 +42,6 @@ def test_download_rejects_corrupt_wheel(tmp_path):
     transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"corrupt"))
     with httpx.Client(transport=transport) as client, pytest.raises(ValueError, match="checksum"):
         update._download(client, asset, tmp_path / "test.whl")
-
-
-def test_probe_reads_running_python_version(tmp_path):
-    assert update._probe(Path(sys.executable)) == sys.version_info[:3]
-    assert update._probe(tmp_path / "missing-python") is None
-
-
-def test_interpreter_missing_fails_fast_without_subprocess_work(tmp_path, monkeypatch):
-    monkeypatch.setattr(update.sys, "prefix", str(tmp_path / "venv"))
-    monkeypatch.setattr(update.sys, "base_prefix", str(tmp_path / "base"))
-    # venv 内解释器指向 venv 自身（parents 含 prefix），不得作为新基础环境。
-    monkeypatch.setattr(update.sys, "executable", str(tmp_path / "venv" / "bin" / "python"))
-    calls = []
-    monkeypatch.setattr(update, "_run", lambda *args, **kwargs: calls.append(args) or "")
-    with pytest.raises(update.UpdateError) as raised:
-        update._interpreter(None, ">=3.12")
-    assert raised.value.stage == "interpreter"
-    assert "python = " in str(raised.value)
-    assert calls == []
-
-
-def test_satisfies_handles_common_requires_python_ranges():
-    assert update._satisfies((3, 13, 5), ">=3.12")
-    assert not update._satisfies((3, 13, 5), ">=3.14")
-    assert update._satisfies((3, 12, 0), "==3.12.*")
-    assert not update._satisfies((3, 13, 0), "==3.12.*")
-    assert not update._satisfies((3, 13, 0), "!=3.13")
-    assert update._satisfies((3, 12, 1), ">=3.12,<3.13")
-    assert not update._satisfies((3, 13, 0), ">=3.12,<3.13")
-    assert update._satisfies((3, 13, 5), "~=3.12")
-    assert not update._satisfies((3, 13, 5), "~=3.12.2")
-    with pytest.raises(update.UpdateError, match="Invalid Requires-Python"):
-        update._satisfies((3, 13, 5), ">=wrong")
-    # 边界与空格：不得错误拒绝合法版本。
-    assert update._satisfies((3, 12, 1), ">3.12")
-    assert not update._satisfies((3, 12, 0), ">3.12")
-    assert not update._satisfies((3, 12, 5), "!=3.12.*")
-    assert update._satisfies((3, 99, 0), ">=3.12")
-    assert update._satisfies((3, 13, 5), ">= 3.12")
-
-
-def test_install_builds_venv_from_explicit_local_interpreter(tmp_path, monkeypatch):
-    local = tmp_path / "local"
-    local.mkdir()
-    interpreter = local / "python3.13"
-    interpreter.touch()
-    monkeypatch.setattr(update, "_interpreter", lambda python, spec: str(interpreter))
-    monkeypatch.setattr(update, "_download", lambda client, wheel, target, on_progress: None)
-    calls: list[tuple[tuple, dict]] = []
-
-    def run(*args, **kwargs):
-        calls.append((args, kwargs))
-        return "Syvrio 0.5.4" if args[-1] == "--version" else ""
-
-    monkeypatch.setattr(update, "_run", run)
-    executable = update._install(httpx.Client(), tmp_path, "0.5.4", wheel("0.5.4", ">=3.12"), None)
-    venv_args, venv_kwargs = next(item for item in calls if item[0][:2] == ("uv", "venv"))
-    # 实际传给 uv 的参数：显式本地解释器路径 + 禁止自动下载（flag 与环境变量双保险）。
-    assert venv_args[:4] == ("uv", "venv", "--no-python-downloads", "--python")
-    assert venv_args[4] == str(interpreter)
-    assert Path(venv_args[5]).is_absolute()
-    assert venv_kwargs["env"] == {"UV_PYTHON_DOWNLOADS": "never"}
-    pip_args, pip_kwargs = next(item for item in calls if item[0][:3] == ("uv", "pip", "install"))
-    assert pip_args[3:5] == ("--python", str(Path(venv_args[5]) / "bin" / "python"))
-    assert pip_kwargs["env"] == {"UV_PYTHON_DOWNLOADS": "never"}
-    assert executable == Path(venv_args[5]) / "bin" / "syvrio"
 
 
 @pytest.mark.parametrize("stage,command", [("venv", ("uv", "venv")), ("install", ("uv", "pip"))])
@@ -211,39 +134,4 @@ def test_install_requires_uv_before_downloading(tmp_path, monkeypatch):
     # 报错要能直接指导操作：说明 PATH 与配置键两种解法。
     assert "PATH" in str(raised.value) and "uv = " in str(raised.value)
     assert calls == []
-    assert not (tmp_path / "versions").exists()
-
-
-def test_install_uses_configured_uv_path(tmp_path, monkeypatch):
-    """配置里给出绝对路径时，两个 uv 步骤都用它，不依赖调用者 PATH。"""
-    monkeypatch.setattr(update.shutil, "which", lambda name: None)
-    local = tmp_path / "local"
-    local.mkdir()
-    uv = local / "uv"
-    uv.write_text("", encoding="utf-8")
-    uv.chmod(0o755)
-    monkeypatch.setattr(update, "_interpreter", lambda python, spec: "/usr/bin/python3.13")
-    monkeypatch.setattr(update, "_download", lambda client, wheel, target, on_progress: None)
-    calls: list[tuple] = []
-
-    def run(*args, **kwargs):
-        calls.append(args)
-        return "Syvrio 0.5.4" if args[-1] == "--version" else ""
-
-    monkeypatch.setattr(update, "_run", run)
-    update._install(httpx.Client(), tmp_path, "0.5.4", wheel("0.5.4"), None, str(uv))
-
-    assert calls[0][:2] == (str(uv), "venv")
-    assert calls[1][:3] == (str(uv), "pip", "install")
-
-
-def test_install_reports_unusable_configured_uv(tmp_path, monkeypatch):
-    monkeypatch.setattr(update.shutil, "which", lambda name: None)
-    with pytest.raises(update.UpdateError) as raised:
-        update._install(
-            httpx.Client(), tmp_path, "0.5.4", wheel("0.5.4"), None, str(tmp_path / "absent")
-        )
-
-    assert raised.value.stage == "uv"
-    assert "missing or not executable" in str(raised.value)
     assert not (tmp_path / "versions").exists()

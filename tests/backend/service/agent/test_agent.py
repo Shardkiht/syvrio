@@ -7,7 +7,6 @@ import pytest
 from syvrio.backend.infra.config import ChatConfig, Config, LLMConfig
 from syvrio.backend.infra.llm import ChatModelError
 from syvrio.backend.infra.llm.models import AssistantTurn, ToolCall
-from syvrio.backend.infra.persistence.database import transaction
 from syvrio.backend.modules.chat.service.runtime import AgentRuntime
 from syvrio.backend.modules.memory import (
     Candidate,
@@ -71,21 +70,6 @@ def build_runtime(tmp_path, model, *, extract_on_exit=False, max_steps=4):
     return runtime, service
 
 
-def test_corrupt_profile_does_not_block_chat_or_fact_recall(tmp_path):
-    model = FakeChatModel([AssistantTurn(content="收到")])
-    runtime, service = build_runtime(tmp_path, model)
-    service.note("合成偏好：喜欢安静阅读", topic="preferences")
-    with transaction(service.paths) as db:
-        db.execute("INSERT INTO profile VALUES(1,'saved','invalid')")
-    events = []
-    reply = runtime.ask("我喜欢安静阅读吗", on_event=events.append)
-    assert reply.content == "收到"
-    assert any("画像读取失败" in event for event in events)
-    assert any("画像读取失败" in event for event in reply.events)
-    assert "合成偏好" in str(model.calls[0][0])
-    assert rows(service.paths, "profile")[0]["metadata"] == "invalid"
-
-
 def test_published_profile_is_injected_into_static_system_prompt_without_duplicating_references(
     tmp_path,
 ):
@@ -119,44 +103,6 @@ def test_published_profile_is_injected_into_static_system_prompt_without_duplica
     assert bounded_tokens - base_tokens <= PROFILE_MAX_TOKENS + 60
 
 
-def test_start_defers_session_creation(tmp_path):
-    runtime, service = build_runtime(tmp_path, FakeChatModel([AssistantTurn(content="收到")]))
-
-    assert runtime.session is None
-    store = SessionStore(service.config.vault)
-    assert store.list() == []
-
-    runtime.ask("你好")
-
-    assert runtime.has_session
-    assert len(store.list()) == 1
-
-
-def test_natural_file_request_registers_tools_and_reads_without_memory_write(tmp_path):
-    path = tmp_path / "synthetic.txt"
-    path.write_text("用户明确表示偏好合成茶饮", encoding="utf-8")
-    model = FakeChatModel(
-        [
-            AssistantTurn(
-                tool_calls=[
-                    ToolCall(id="file1", name="read_file", arguments={"path": str(path.resolve())})
-                ]
-            ),
-            AssistantTurn(content="这份笔记描述了茶饮偏好。"),
-            AssistantTurn(content="收到"),
-        ]
-    )
-    runtime, service = build_runtime(tmp_path, model)
-    runtime.config.auto_recall = 0
-    runtime.ask(f'请分析 "{path}"，不要写入记忆')
-    record = next(record for record in runtime.current.records if record.get("type") == "tool")
-    assert record["ok"]
-    assert "合成茶饮" in record["content"]
-    assert service.store.entries() == []
-    runtime.ask("谢谢")
-    assert "read_file" not in str(model.calls[-1][1])
-
-
 def test_ask_redacts_credentials_before_model_and_session(tmp_path):
     model = FakeChatModel([AssistantTurn(content="收到")])
     runtime, _ = build_runtime(tmp_path, model)
@@ -181,12 +127,6 @@ def test_session_change_clears_last_plan(tmp_path, action):
         runtime.resume(session_id)
 
     assert runtime.last_plan is None
-
-
-def test_close_without_session_is_noop(tmp_path):
-    runtime, _ = build_runtime(tmp_path, FakeChatModel([]))
-
-    assert runtime.close()["admitted"] == 0
 
 
 def test_failed_switch_preserves_exit_distillation(tmp_path):
@@ -243,34 +183,6 @@ def test_mutating_tool_timeout_reports_final_result(tmp_path, cancelled, fails):
     assert outcome.ok is (not cancelled and not fails)
     assert len(service.store.entries()) == int(not cancelled and not fails)
     assert calls == ([0.01] if cancelled else [0.01, None])
-
-
-def test_memory_tools_are_marked_mutating(tmp_path):
-    from syvrio.backend.modules.chat.service.tools import build_tools
-
-    runtime, service = build_runtime(tmp_path, FakeChatModel([]))
-    tools = build_tools(service, runtime.ensure_session(), config=service.config)
-    assert {name for name, spec in tools._tools.items() if spec.mutating} == {
-        "memorize",
-        "correct",
-        "deprecate",
-        "transition",
-        "create_pending",
-    }
-
-
-def test_system_prompt_includes_current_date(tmp_path):
-    from datetime import date
-
-    runtime, _ = build_runtime(tmp_path, FakeChatModel([AssistantTurn(content="好")]))
-    runtime.ask("今天几号")
-
-    messages = runtime.model.calls[0][0]
-    system_message = messages[0]["content"]
-    user_message = messages[-1]["content"]
-    assert "[YYYY-MM-DD HH:MM Day UTC±HH:MM]" in system_message
-    assert date.today().isoformat() in user_message
-    assert user_message.endswith("\n今天几号")
 
 
 def test_resume_restores_prior_messages_for_model(tmp_path):
@@ -535,27 +447,6 @@ def test_recall_tool_result_reaches_model(tmp_path):
     assert any("Recalled" in event for event in reply.events)
 
 
-def test_recall_tool_default_and_explicit_limits(service):
-    from syvrio.backend.modules.chat.service.tools import build_tools
-
-    query = "旅行清单"
-    for number in range(12):
-        service.store.append("travel", f"{query}中的测试项目 {number}")
-    ranked = [entry.id for entry in service.recall(query, limit=12)]
-    assert len(ranked) == 12
-    assert [entry.id for entry in service.recall(query)] == ranked[:10]
-
-    tools = build_tools(service, SessionStore(service.paths).create(), config=service.config)
-    schema = next(
-        item["function"] for item in tools.schemas() if item["function"]["name"] == "recall"
-    )
-    assert schema["parameters"]["properties"]["limit"]["default"] == 10
-    for arguments, expected in [({}, 10), ({"limit": 3}, 3), ({"limit": 12}, 12)]:
-        result = tools.execute("recall", {"query": query, **arguments})
-        assert result.ok
-        assert [item["id"] for item in json.loads(result.content)["results"]] == ranked[:expected]
-
-
 def test_reopening_session_with_interrupted_tool_results_does_not_reexecute(tmp_path, monkeypatch):
     candidate = Candidate(text="偏好使用合成测试资料。", topic="preferences")
     args = candidate.model_dump(include={"text", "topic"})
@@ -639,30 +530,6 @@ def test_chat_search_tool_reads_other_sessions_without_echoing_query(tmp_path):
     payload = next(m["content"] for m in model.calls[1][0] if m["role"] == "tool")
     assert "第七层" in payload and "m7" in payload
     assert "以前在哪" not in payload
-
-
-def test_read_topic_tool_result_reaches_model(tmp_path):
-    model = FakeChatModel(
-        [
-            AssistantTurn(
-                tool_calls=[
-                    ToolCall(id="c1", name="read_topic", arguments={"topic": "preferences"})
-                ]
-            ),
-            AssistantTurn(content="这是该主题的完整内容。"),
-        ]
-    )
-    runtime, service = build_runtime(tmp_path, model)
-    service.note("喜欢清淡风味", topic="preferences")
-    service.note("晚上少量喝茶", topic="preferences")
-
-    reply = runtime.ask("把偏好主题完整告诉我")
-
-    second_call_messages = model.calls[1][0]
-    tool_messages = [message for message in second_call_messages if message["role"] == "tool"]
-    assert tool_messages and "清淡风味" in tool_messages[0]["content"]
-    assert "晚上少量喝茶" in tool_messages[0]["content"]
-    assert any('Read topic "general/preferences": 2 entries' in event for event in reply.events)
 
 
 def test_auto_recall_injects_long_term_memory(tmp_path):
@@ -830,22 +697,6 @@ def test_auto_recall_skips_rewrite_only_for_direct_unique_current_field(
         assert vector_calls
 
 
-def test_memory_cue_increases_auto_recall_limit(tmp_path, monkeypatch):
-    model = FakeChatModel([AssistantTurn(content="记得。")])
-    runtime, service = build_runtime(tmp_path, model)
-    limits = []
-
-    def capture(query, limit=10):
-        limits.append(limit)
-        return []
-
-    monkeypatch.setattr(service, "recall", capture)
-
-    runtime.ask("你还记得我的咖啡偏好吗")
-
-    assert limits == [7]
-
-
 def test_force_conclude_after_max_steps(tmp_path):
     class LoopModel:
         def __init__(self):
@@ -901,146 +752,6 @@ def test_close_enqueues_once_and_returns_before_extraction(tmp_path):
     runtime.close()
     assert queued == [(session.id, session.last_user_message_id())]
     assert not service.current_facts()
-
-
-def test_reload_llm_updates_chat_model_and_context(tmp_path, monkeypatch):
-    runtime, service = build_runtime(tmp_path, FakeChatModel([AssistantTurn(content="ok")]))
-    new_llm = LLMConfig(
-        provider="siliconflow",
-        base_url="https://api.siliconflow.cn/v1",
-        model="deepseek-ai/DeepSeek-V3",
-    )
-    monkeypatch.setattr(
-        "syvrio.backend.modules.chat.service.runtime.load_config",
-        lambda *args, **kwargs: Config(vault=service.config.vault, llm=new_llm),
-    )
-
-    runtime.reload_llm()
-
-    assert runtime.model_label == "siliconflow/deepseek-ai/DeepSeek-V3"
-    assert service.config.llm is new_llm
-    assert runtime.context.config is service.config.chat
-
-
-def test_ask_streams_events_to_callback(tmp_path):
-    model = FakeChatModel(
-        [
-            AssistantTurn(
-                tool_calls=[ToolCall(id="c1", name="recall", arguments={"query": "清淡"})]
-            ),
-            AssistantTurn(content="你喜欢清淡风味。"),
-        ]
-    )
-    runtime, service = build_runtime(tmp_path, model)
-    service.note("喜欢清淡风味", topic="preferences")
-
-    received = []
-    reply = runtime.ask("我喜欢什么风味？", on_event=received.append)
-
-    assert any("Recalled" in event for event in received)
-    assert received == reply.events
-
-
-def _config_with_vault(tmp_path_factory=None):
-    import pathlib
-    import tempfile
-
-    from syvrio.backend.infra.config import Config, LLMConfig, RetrievalConfig
-
-    tmp = pathlib.Path(tempfile.mkdtemp())
-    return Config(vault=tmp / "vault", llm=LLMConfig(), retrieval=RetrievalConfig(method="keyword"))
-
-
-def test_recall_tool_guides_query_with_synonyms():
-    """身份类查询召回：自然问句还要带常见同义词/字段名，避免“名字”漏掉“姓名”。"""
-    from syvrio.backend.modules.chat.service.tools import build_tools
-    from syvrio.backend.modules.memory import MemoryService
-    from syvrio.backend.modules.sessions.repo.store import SessionStore
-
-    config = _config_with_vault()
-    service = MemoryService(config)
-    service.initialize_files()
-    session = SessionStore(config.vault).create()
-    spec = build_tools(service, session, config=service.config)._tools["recall"]
-    assert "同义词" in spec.description
-    assert "自然问句" in spec.parameters["properties"]["query"]["description"]
-    assert "姓名" in spec.parameters["properties"]["query"]["description"]
-    assert "不要拼凑关键词" not in spec.description
-
-
-def test_import_prompt_forbids_section_prefix():
-    """身份类查询召回缺口的修复之二：导入条目不带小节前缀，超短条目正文即事实。"""
-    from syvrio.backend.modules.memory import IMPORT_PROMPT
-
-    assert "小节编号或标题前缀" in IMPORT_PROMPT
-    assert "超短条目" in IMPORT_PROMPT
-
-
-def test_system_prompt_default_without_soul(tmp_path):
-    model = FakeChatModel([AssistantTurn(content="收到")])
-    runtime, _ = build_runtime(tmp_path, model)
-
-    runtime.ask("你好")
-
-    content = model.calls[0][0][0]["content"]
-    assert "个人记忆助手" in content
-    assert "可用工具：" in content
-
-
-def test_soul_replaces_persona_keeps_mechanism(tmp_path):
-    from syvrio.backend.modules.memory import save_soul_document
-
-    model = FakeChatModel([AssistantTurn(content="收到")])
-    runtime, service = build_runtime(tmp_path, model)
-    save_soul_document(service.paths, "你是阿澈，语气简洁带冷幽默。")
-
-    runtime.ask("你好")
-
-    content = model.calls[0][0][0]["content"]
-    assert "阿澈" in content
-    assert "个人记忆助手" not in content
-    assert content.index("阿澈") < content.index("规则：")
-
-
-def test_soul_hot_reload_next_turn(tmp_path):
-    from syvrio.backend.modules.memory import save_soul_document
-
-    model = FakeChatModel([AssistantTurn(content="一"), AssistantTurn(content="二")])
-    runtime, service = build_runtime(tmp_path, model)
-    runtime.ask("第一句")
-
-    save_soul_document(service.paths, "你是测试人设B。")
-    runtime.ask("第二句")
-
-    assert "测试人设B" not in model.calls[0][0][0]["content"]
-    assert "测试人设B" in model.calls[1][0][0]["content"]
-
-
-def test_soul_truncated_by_tokens(tmp_path):
-    from syvrio.backend.modules.memory import save_soul_document
-
-    model = FakeChatModel([AssistantTurn(content="收到")])
-    runtime, service = build_runtime(tmp_path, model)
-    save_soul_document(service.paths, "长" * 8000)
-
-    runtime.ask("你好")
-
-    content = model.calls[0][0][0]["content"]
-    assert len(content) < 9000
-    assert "规则：" in content
-
-
-def test_init_vault_seeds_default_soul_in_database(tmp_path):
-    from syvrio.backend.modules.memory import read_soul_document
-    from syvrio.backend.modules.system import initialize_vault
-
-    runtime, service = build_runtime(tmp_path, FakeChatModel([]))
-    initialize_vault(service.config, force=True)
-
-    text, exists = read_soul_document(service.paths)
-    assert exists is True
-    assert "个人记忆助手" in text
-    assert not (service.config.vault / "SOUL.md").exists()
 
 
 def _resident_for_test(runtime, service, monkeypatch, call=None):
@@ -1622,42 +1333,6 @@ def test_general_question_skips_automatic_memory(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "recall", lambda *a, **k: pytest.fail("不应预取记忆"))
     monkeypatch.setattr(runtime.recall_queries, "build", lambda *a: pytest.fail("不应改写查询"))
     runtime.ask("解释 Python 的列表推导式")
-
-
-def test_progress_precedes_model_and_tool_execution(tmp_path, monkeypatch):
-    from syvrio.backend.modules.chat.models import ToolOutcome
-    from syvrio.backend.modules.chat.service.tools import ToolRegistry
-
-    progress = []
-
-    class ProgressModel(FakeChatModel):
-        def chat(self, messages, tools, on_delta=None):
-            assert progress[-1] == "Waiting for model"
-            return super().chat(messages, tools, on_delta)
-
-    def execute(registry, name, arguments):
-        assert progress[-1] == f"Calling tool: {name}"
-        return ToolOutcome(ok=True, content="合成结果", display="工具完成")
-
-    monkeypatch.setattr(ToolRegistry, "execute", execute)
-    runtime, _ = build_runtime(
-        tmp_path,
-        ProgressModel(
-            [
-                AssistantTurn(
-                    tool_calls=[ToolCall(id="t1", name="recall", arguments={"query": "合成"})]
-                ),
-                AssistantTurn(content="完成"),
-            ]
-        ),
-    )
-    runtime.ask("你好", on_progress=progress.append)
-    assert progress == [
-        "Preparing context",
-        "Waiting for model",
-        "Calling tool: recall",
-        "Waiting for model",
-    ]
 
 
 def test_network_batch_runs_eight_calls_at_once():

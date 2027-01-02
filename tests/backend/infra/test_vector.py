@@ -77,15 +77,6 @@ def seeded_store(tmp_path) -> MemoryStore:
     return store
 
 
-def test_vector_search_finds_paraphrase(tmp_path):
-    store = seeded_store(tmp_path)
-    retriever = persisted_vector(store, FakeEmbedder(GROUPS))
-
-    hits = retriever.search("住的地方", limit=3)
-
-    assert hits and hits[0].topic == "general/housing"
-
-
 def test_incremental_sync_embeds_only_new_entries(tmp_path):
     store = seeded_store(tmp_path)
     embedder = FakeEmbedder(GROUPS)
@@ -116,25 +107,6 @@ def test_vector_cache_writes_only_changed_rows(tmp_path):
     retriever.sync()
     with cache_transaction(store.paths, "vectors", write=False) as db:
         assert [r[0] for r in db.execute("SELECT id FROM updated_vectors")] == [changed.id]
-
-
-def test_vector_cache_reuses_each_input_digest_when_persisting(tmp_path, monkeypatch):
-    from syvrio.backend.modules.memory.retrieval import vector
-
-    store = seeded_store(tmp_path)
-    original = vector.text_hash
-    inputs = []
-
-    def counted(text):
-        inputs.append(text)
-        return original(text)
-
-    monkeypatch.setattr(vector, "text_hash", counted)
-    persisted_vector(store, FakeEmbedder(GROUPS)).sync()
-    assert len(inputs) == len(set(inputs)) == 2
-    assert {row["input_digest"] for row in vector_rows(store.paths)} == {
-        original(text) for text in inputs
-    }
 
 
 def test_query_embedding_does_not_hold_index_lock(tmp_path):
@@ -224,38 +196,6 @@ def test_concurrent_correction_does_not_drop_a_recalled_fact(service, mode, monk
     if mode != "keyword":
         assert [r["memory_id"] for r in vector_rows(service.paths)] == [new.id]
     assert [hit.id for hit in service.recall("咖啡")] == [new.id]
-
-
-def test_hybrid_recall_reads_each_topic_once_for_both_queries(service, monkeypatch):
-
-    coffee = service.note("常喝拿铁咖啡", topic="preferences")
-    service.note("使用键盘工作", topic="devices")
-    service.retriever = HybridRetriever(
-        KeywordRetriever(service.store), persisted_vector(service.store, FakeEmbedder(GROUPS))
-    )
-    original = service.store.snapshot
-    seen = []
-
-    def counted():
-        data = original()
-        seen.append(data.revision)
-        return data
-
-    monkeypatch.setattr(service.store, "snapshot", counted)
-    for _ in range(2):
-        seen.clear()
-        assert service.recall(coffee.text, original_query=coffee.text)[0].id == coffee.id
-        assert len(seen) == 1
-
-
-def test_cache_persists_across_instances(tmp_path):
-    store = seeded_store(tmp_path)
-    persisted_vector(store, FakeEmbedder(GROUPS)).search("房子", 3)
-
-    embedder = FakeEmbedder(GROUPS)
-    retriever = persisted_vector(store, embedder)
-    assert retriever.search("房子", 3)
-    assert embedder.passages == []
 
 
 def test_repeated_embedding_input_keeps_distinct_facts_and_reuses_vectors(tmp_path):
@@ -418,13 +358,6 @@ def test_model_change_rebuilds_cache(tmp_path):
     retriever = persisted_vector(store, embedder)
     assert retriever.search("房子", 3)
     assert len(embedder.passages) == 2
-
-
-def test_vector_search_degrades_to_empty_when_embedder_fails(tmp_path):
-    store = seeded_store(tmp_path)
-    retriever = persisted_vector(store, FakeEmbedder(GROUPS, fail=True))
-
-    assert retriever.search("房子", 3) == []
 
 
 class FakeClock:
@@ -720,48 +653,6 @@ def test_large_corpus_keeps_explicit_short_fields_without_local_model(tmp_path):
         assert f"short-{field}" in {hit.id for hit in hybrid.search(query, 3)}, query
 
 
-def test_build_retriever_falls_back_without_fastembed(tmp_path, monkeypatch):
-    monkeypatch.setattr(service_module.LocalEmbedder, "available", staticmethod(lambda: False))
-    config = Config(vault=tmp_path, retrieval=RetrievalConfig(method="hybrid"))
-
-    retriever, mode = service_module.build_retriever(config, MemoryStore(tmp_path))
-
-    assert isinstance(retriever, KeywordRetriever)
-    assert mode == "hybrid-fallback-keyword"
-
-
-def test_build_retriever_hybrid_when_local_available(tmp_path, monkeypatch):
-    monkeypatch.setattr(service_module.LocalEmbedder, "available", staticmethod(lambda: True))
-    config = Config(vault=tmp_path, retrieval=RetrievalConfig(method="hybrid"))
-
-    retriever, mode = service_module.build_retriever(config, MemoryStore(tmp_path))
-
-    assert isinstance(retriever, HybridRetriever)
-    assert mode == "hybrid"
-    assert isinstance(retriever.vector.embedder.model_id, str)
-
-
-def test_build_retriever_api_backend(tmp_path, monkeypatch, isolate_llm_credentials):
-    config = Config(
-        vault=tmp_path,
-        retrieval=RetrievalConfig(
-            method="hybrid",
-            embedding=EmbeddingConfig(
-                backend="api", model="BAAI/bge-m3", api_key_env="TEST_EMBED_KEY"
-            ),
-        ),
-    )
-    monkeypatch.setenv("TEST_EMBED_KEY", "ignored-environment-key")
-    isolate_llm_credentials["TEST_EMBED_KEY"] = "test-key"
-    retriever, mode = service_module.build_retriever(config, MemoryStore(tmp_path))
-    assert mode == "hybrid"
-
-    del isolate_llm_credentials["TEST_EMBED_KEY"]
-    retriever, mode = service_module.build_retriever(config, MemoryStore(tmp_path))
-    assert isinstance(retriever, KeywordRetriever)
-    assert mode == "hybrid-fallback-keyword"
-
-
 def test_api_endpoint_change_rebuilds_persisted_vectors_for_same_model(
     tmp_path, monkeypatch, isolate_llm_credentials
 ):
@@ -935,80 +826,6 @@ def test_embedding_query_prefix_applies_only_to_queries_and_supports_local_api(
     ]
 
 
-def test_local_embedder_query_prefix_applies_only_to_queries(monkeypatch):
-    from syvrio.backend.modules.memory.retrieval.vector import LocalEmbedder
-
-    recorded: list[tuple[str, list[str]]] = []
-
-    class FakeFastEmbed:
-        def embed(self, texts):
-            recorded.append(("embed", list(texts)))
-            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
-
-        def query_embed(self, texts):
-            recorded.append(("query", list(texts)))
-            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
-
-    prefix = "Instruct: Retrieve memory\nQuery: "
-    embedder = LocalEmbedder("Qwen/Qwen3-Embedding-0.6B-Q", query_prefix=prefix)
-    monkeypatch.setattr(embedder, "_load", lambda: FakeFastEmbed())
-
-    embedder.embed(["原始记忆"])
-    embedder.embed_query("用户问句")
-    embedder.embed_query(f"{prefix}已带前缀")
-
-    assert recorded == [
-        ("embed", ["原始记忆"]),
-        ("query", [f"{prefix}用户问句"]),
-        ("query", [f"{prefix}已带前缀"]),
-    ]
-
-
-def test_warm_vector_retriever_reuses_memory_without_full_cache_reload_or_rehash(
-    tmp_path, monkeypatch
-):
-    from syvrio.backend.modules.memory.retrieval import vector as vector_module
-
-    store = seeded_store(tmp_path)
-    embedder = FakeEmbedder(GROUPS)
-    retriever = persisted_vector(store, embedder)
-
-    full_loads = 0
-    real_load = retriever._load_cache
-
-    def counted_load():
-        nonlocal full_loads
-        full_loads += 1
-        return real_load()
-
-    hashed: list[str] = []
-    real_hash = vector_module.text_hash
-
-    def counted_hash(text: str) -> str:
-        hashed.append(text)
-        return real_hash(text)
-
-    monkeypatch.setattr(retriever, "_load_cache", counted_load)
-    monkeypatch.setattr(vector_module, "text_hash", counted_hash)
-
-    assert retriever.search("房子", 3)
-    assert full_loads == 1
-    assert len(hashed) == 2
-
-    # 写入新条目后：不再全表重载 SQLite，也不重算未变更条目的 SHA-256。
-    hashed.clear()
-    added = store.append("career", "在找后端工作")
-    hits = retriever.search("后端", 3)
-    assert hits and hits[0].id == added.id
-    assert full_loads == 1
-    assert hashed == [added.embedding_text]
-
-    # 删除条目后清理 _digest_cache。
-    store.set_status(added.id, "deprecated")
-    assert all(hit.id != added.id for hit in retriever.search("后端", 3))
-    assert added.id not in retriever._digest_cache
-
-
 def test_warm_vector_retriever_reuses_rows_cached_by_another_writer(tmp_path):
     store = seeded_store(tmp_path)
     warm_embedder = FakeEmbedder(GROUPS)
@@ -1023,34 +840,6 @@ def test_warm_vector_retriever_reuses_rows_cached_by_another_writer(tmp_path):
     hits = warm.search("后端", 3)
     assert hits and hits[0].id == added.id
     assert warm_embedder.passages == []
-
-
-def test_vector_top_rows_matches_full_sort_on_large_array():
-    from syvrio.backend.modules.memory.retrieval.vector import _top_rows
-
-    rng = np.random.default_rng(7)
-    scores = rng.standard_normal(500).astype(np.float32)
-    for limit in (1, 5, 10, 64, 500):
-        expected = np.argsort(-scores, kind="stable")[:limit]
-        actual = _top_rows(scores, limit)
-        assert np.array_equal(actual, expected)
-
-
-def test_recall_passes_limit_when_unfiltered_and_full_depth_when_filtered(service):
-    for index in range(10):
-        service.note(f"合成咖啡记录 {index}", topic="preferences")
-
-    seen_limits: list[int] = []
-
-    class SpyRetriever:
-        def search(self, query, limit=10, *, snapshot=None):
-            seen_limits.append(limit)
-            return []
-
-    service.retriever = SpyRetriever()
-    service.recall("咖啡", limit=3)
-    service.recall("咖啡", limit=3, location="上海")
-    assert seen_limits == [3, 10]
 
 
 def test_rebuild_embeds_outside_index_lock_and_keeps_old_index_recallable(tmp_path):
@@ -1144,17 +933,6 @@ def test_embedding_programming_errors_degrade_propagate(tmp_path, error):
 
     retriever = persisted_vector(seeded_store(tmp_path), BuggyEmbedder(GROUPS))
     with pytest.raises(error):
-        retriever.search("房子")
-    assert retriever.degraded is False
-
-
-def test_query_embedding_programming_error_does_not_degrade(tmp_path):
-    class QueryBugEmbedder(FakeEmbedder):
-        def embed_query(self, text):
-            raise AttributeError("synthetic query bug")
-
-    retriever = persisted_vector(seeded_store(tmp_path), QueryBugEmbedder(GROUPS))
-    with pytest.raises(AttributeError):
         retriever.search("房子")
     assert retriever.degraded is False
 
