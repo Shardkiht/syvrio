@@ -60,3 +60,10 @@ def test_load_ignores_corrupted_or_conflicting_stored_entries(tmp_path):
         {"sidebar": "Ctrl+P", "newChat": "Alt+M", "model": "Alt+K", "unknown": "Alt+U"},
     )
     assert load_shortcuts(paths) == {"model": "Alt+K"}
+
+
+def test_load_accepts_swapped_shortcuts_that_are_valid_as_a_whole(tmp_path):
+    paths = SyvrioPaths(tmp_path / "vault", tmp_path / "runtime")
+    saved = save_shortcuts(paths, {"palette": "Alt+N", "newChat": "Alt+P"})
+    assert saved == {"palette": "Alt+N", "newChat": "Alt+P"}
+    assert load_shortcuts(paths) == {"palette": "Alt+N", "newChat": "Alt+P"}

@@ -134,7 +134,10 @@ def initialize_configured_vault(
 
 
 def verify_local_attachments(
-    vault: Path, *, remote_verify: Callable[[tuple[str, str]], tuple[int, list[str]]]
+    vault: Path,
+    *,
+    remote_verify: Callable[[tuple[str, str]], tuple[int, list[str]]],
+    config_path: Path | None = None,
 ) -> tuple[int, list[str]]:
     from syvrio.backend.modules.sessions import open_session_query
 
@@ -148,7 +151,7 @@ def verify_local_attachments(
     try:
         lock.acquire(0)
     except LockTimeout:
-        paths = client_paths(None)
+        paths = client_paths(config_path)
         endpoint = discover(paths) if paths.vault_dir == vault.resolve() else None
         if endpoint is None:
             raise MaintenanceError(

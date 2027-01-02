@@ -10,6 +10,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -136,10 +137,42 @@ def ensure_hosts_mapping(
     )
 
 
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    """优先用同目录临时文件原子替换；权限不足或跨设备时回退为直接写盘。"""
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=target.parent, prefix=f".{target.name}.", delete=False
+        ) as handle:
+            temp_path = Path(handle.name)
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.chmod(temp_path, target.stat().st_mode & 0o777)
+        except OSError:
+            pass
+        os.replace(temp_path, target)
+        temp_path = None
+    except OSError:
+        if temp_path is not None:
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+        target.write_bytes(data)
+    finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def remove_hosts_mapping(
     domain: str, ip: str = LOOPBACK, *, path: Path | None = None
 ) -> HostsResult:
-    """移除匹配的 ip domain 行，包括相同的手工条目，其余内容原样保留。"""
+    """移除匹配的 ip domain 映射；同行其他主机名保留，其余内容原样保留。"""
     domain = normalize_domain(domain)
     target = path or hosts_path()
     try:
@@ -153,9 +186,30 @@ def remove_hosts_mapping(
     removed = False
     for line in lines:
         text = line.decode("utf-8", errors="replace")
-        active = text.split("#", 1)[0].strip().split()
+        newline = ""
+        body = text
+        if body.endswith("\r\n"):
+            newline, body = "\r\n", body[:-2]
+        elif body.endswith(("\n", "\r")):
+            newline, body = body[-1], body[:-1]
+        if "#" in body:
+            code, comment = body.split("#", 1)
+            comment_part = f"#{comment}"
+        else:
+            code, comment_part = body, ""
+        active = code.strip().split()
         if len(active) >= 2 and active[0] == ip and domain in active[1:]:
             removed = True
+            remaining = [name for name in active[1:] if name != domain]
+            if remaining:
+                leading = code[: len(code) - len(code.lstrip())]
+                trailing = code[len(code.rstrip()) :]
+                separator = "\t" if "\t" in code else " "
+                rewritten = (
+                    f"{leading}{ip}{separator}{separator.join(remaining)}{trailing}"
+                    f"{comment_part}{newline}"
+                )
+                kept.append(rewritten.encode("utf-8"))
             continue
         kept.append(line)
     if not removed:
@@ -163,7 +217,7 @@ def remove_hosts_mapping(
     backup = target.with_name(target.name + ".syvrio-backup")
     try:
         backup.write_bytes(data)
-        target.write_bytes(b"".join(kept))
+        _atomic_write_bytes(target, b"".join(kept))
     except PermissionError:
         return HostsResult(
             domain,

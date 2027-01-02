@@ -672,3 +672,24 @@ def test_export_session_and_documents_cli(tmp_path):
     saved = out_file.read_text(encoding="utf-8")
     assert "## Memories" in saved
     assert "偏好浅烘咖啡" in saved
+
+
+def test_verify_attachments_forwards_explicit_config(tmp_path, monkeypatch):
+    import syvrio.backend.modules.system as maintenance_module
+
+    captured = {}
+
+    def fake_verify(vault, *, remote_verify, config_path=None):
+        captured["vault"] = vault
+        captured["config_path"] = config_path
+        return 1, []
+
+    monkeypatch.setattr(maintenance_module, "verify_local_attachments", fake_verify)
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    config = tmp_path / "service.toml"
+    config.write_text(f'vault = "{vault.as_posix()}"\n', encoding="utf-8")
+    result = invoke(["verify-attachments", "--vault", str(vault), "--config", str(config)])
+    assert result.exit_code == 0, result.output
+    assert captured["vault"] == vault
+    assert captured["config_path"] == config.resolve()
