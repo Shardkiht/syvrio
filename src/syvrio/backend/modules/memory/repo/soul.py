@@ -14,7 +14,7 @@ from ....infra.persistence.database import DatabaseError, database_path, transac
 # 新 Vault 的默认人设和聊天缺省人设使用同一份文本。
 DEFAULT_PERSONA = "你是用户的个人记忆助手，运行在本地终端，拥有跨会话的长期记忆。"
 
-SOUL_MAX_TOKENS = 2000
+SOUL_MAX_TOKENS = 10_000
 
 
 def _to_paths(location: SyvrioPaths | Path) -> SyvrioPaths:

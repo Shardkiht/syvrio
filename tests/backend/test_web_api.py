@@ -625,7 +625,7 @@ def test_soul_document_api_requires_confirmation_and_hot_reloads(client, backend
         )
     assert "你是克制的本地研究助手" in backend._runtime._system_prompt()
 
-    long_text = "测试人设 " * 1500
+    long_text = "测试人设 " * 4000
     over = client.put("/api/soul", json={"text": long_text, "confirmed": True})
     assert over.status_code == 200
     assert over.json()["tokens"] > SOUL_MAX_TOKENS
