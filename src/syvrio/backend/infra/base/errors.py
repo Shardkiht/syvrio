@@ -141,6 +141,9 @@ class ErrorMessage:
         "File admission requires the original chat message."
     )
     HAS_AN_INVALID_PORT = "{} has an invalid port."
+    EXTRACTED_DOCUMENT_TEXT_EXCEEDS_THE_SUPPORTED_SIZE_LIMIT = (
+        "Extracted document text exceeds the supported size limit."
+    )
     HOSTNAME_COULD_NOT_BE_RESOLVED = "{} hostname could not be resolved: {}"
     HTTP = "HTTP {}"
     HTTP_401_THE_INSTANCE_REQUIRES_AUTHENTICATION_ONLY_UNAUTHENTICATED_ACCESS_IS = (
@@ -190,6 +193,10 @@ class ErrorMessage:
     MEMORY_NOT_FOUND = "Memory not found."
     MESSAGE_CANNOT_BE_EMPTY = "Message cannot be empty."
     MUST_INCLUDE_A_HOSTNAME = "{} must include a hostname."
+    MUST_NOT_CONTAIN_A_USERNAME_OR_PASSWORD = "{} must not contain a username or password."
+    MUST_NOT_CONTAIN_BACKSLASHES_WHITESPACE_OR_CONTROL_CHARACTERS = (
+        "{} must not contain backslashes, whitespace, or control characters."
+    )
     MUST_NOT_TARGET_A_PRIVATE_OR_LOCAL_ADDRESS = "{} must not target a private or local address."
     MUST_NOT_TARGET_THE_LOCAL_HOST = "{} must not target the local host."
     MUST_USE_HTTP_OR_HTTPS = "{} must use http or https."
@@ -240,6 +247,8 @@ class ErrorMessage:
     REOPEN_THE_ORIGINAL_CONVERSATION_TO_RECOVER_THIS_MESSAGE = (
         "Reopen the original conversation to recover this message."
     )
+    REQUESTS_MUST_USE_APPLICATION_JSON = "Requests must use application/json."
+    REQUEST_BODY_IS_TOO_LARGE = "Request body is too large."
     RESOLVES_TO_A_NON_PUBLIC_ADDRESS_THE_FETCH_WAS_REJECTED = (
         "{} resolves to a non-public address; the fetch was rejected."
     )

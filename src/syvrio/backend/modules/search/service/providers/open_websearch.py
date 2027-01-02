@@ -28,9 +28,72 @@ from syvrio.backend.modules.search.service.base import truncate_fetch_content
 from .catalog import OPEN_WEBSEARCH as NAME
 from .catalog import uses_websearch_daemon
 
+OPEN_WEBSEARCH_VERSION = "2.2.0"
+OPEN_WEBSEARCH_PACKAGE = f"open-websearch@{OPEN_WEBSEARCH_VERSION}"
+
+_ENV_PASSTHROUGH = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "LANG",
+        "TZ",
+        "NODE_ENV",
+        "NODE_OPTIONS",
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
+        "OPEN_WEBSEARCH_QUIET_STARTUP",
+        "FAKE_IP_CIDRS",
+        "MODE",
+        "SystemRoot",
+        "COMSPEC",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "USERPROFILE",
+        "PATHEXT",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+    }
+)
+_ENV_PASSTHROUGH_PREFIXES = ("LC_", "NPM_")
+_ENV_SENSITIVE_MARKERS = ("API_KEY", "SECRET", "TOKEN", "PASSWORD", "CREDENTIAL")
+
+
+def _is_sensitive_env(name: str) -> bool:
+    upper = name.upper()
+    return upper.startswith("SYVRIO_") or any(marker in upper for marker in _ENV_SENSITIVE_MARKERS)
+
+
+def subprocess_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """构造 open-websearch 子进程环境：只透传 Node/npx/代理所需的无害变量。"""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if not _is_sensitive_env(name)
+        and (name in _ENV_PASSTHROUGH or name.startswith(_ENV_PASSTHROUGH_PREFIXES))
+    }
+    if extra:
+        env.update(extra)
+    return env
+
+
 DAEMON_HINT = (
     "未连接到 open-websearch daemon；请先运行 "
-    "`npx open-websearch@latest serve`（或 `open-websearch serve`）。"
+    f"`npx {OPEN_WEBSEARCH_PACKAGE} serve`（或 `open-websearch serve`）。"
 )
 MAX_DAEMON_LIMIT = 50
 # 抓取服务的 HTTP 接口允许 1,000 至 200,000 个字符，省略参数时默认 30,000 个。
@@ -54,7 +117,7 @@ ClientFactory = Callable[[], httpx.Client]
 
 def npx_command(
     command: str = "npx",
-    args: tuple[str, ...] = ("-y", "open-websearch@latest"),
+    args: tuple[str, ...] = ("-y", OPEN_WEBSEARCH_PACKAGE),
 ) -> list[str]:
     """解析 npx 路径；Windows 下 .cmd/.bat 通过 cmd /c 启动。"""
     resolved = shutil.which(command) or shutil.which(f"{command}.cmd")
@@ -300,7 +363,7 @@ class McpStdioTransport:
         self,
         timeout: float = 10.0,
         command: str = "npx",
-        args: tuple[str, ...] = ("-y", "open-websearch@latest"),
+        args: tuple[str, ...] = ("-y", OPEN_WEBSEARCH_PACKAGE),
         engines: list[str] | tuple[str, ...] | None = None,
     ):
         self.timeout = timeout
@@ -316,8 +379,7 @@ class McpStdioTransport:
         timeout: float | None = None,
     ) -> tuple[list[dict], list[dict]]:
         command = self._command_line()
-        env = os.environ.copy()
-        env["MODE"] = "stdio"
+        env = subprocess_env({"MODE": "stdio"})
         env.setdefault("OPEN_WEBSEARCH_QUIET_STARTUP", "true")
         arguments = {"query": query, "limit": max(1, min(limit, MAX_DAEMON_LIMIT))}
         selected = list(engines) if engines else self.engines
@@ -496,7 +558,7 @@ class OpenWebSearchProvider:
         transport: str = "http",
         client_factory: ClientFactory | None = None,
         mcp_command: str = "npx",
-        mcp_args: tuple[str, ...] = ("-y", "open-websearch@latest"),
+        mcp_args: tuple[str, ...] = ("-y", OPEN_WEBSEARCH_PACKAGE),
         engines: list[str] | tuple[str, ...] | None = None,
         fetch_timeout: float = 45.0,
     ):

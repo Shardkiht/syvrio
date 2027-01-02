@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import tempfile
 import time
@@ -16,11 +17,26 @@ from syvrio.backend.modules.search.models import ProviderError, ProviderErrorKin
 from syvrio.backend.modules.search.service.base import DEFAULT_FAKE_IP_CIDRS, DEFAULT_FAKE_IPV4
 
 from .providers.catalog import OPEN_WEBSEARCH, uses_websearch_daemon
-from .providers.open_websearch import launcher_available, npx_command
+from .providers.open_websearch import (
+    OPEN_WEBSEARCH_PACKAGE,
+    launcher_available,
+    npx_command,
+    subprocess_env,
+)
 
 START_TIMEOUT = 20.0
 HEALTH_TIMEOUT = 1.5
-DEFAULT_LOG = Path(tempfile.gettempdir()) / "syvrio-open-websearch.log"
+
+
+def _default_log_path() -> Path:
+    if os.name == "nt":
+        return Path(tempfile.gettempdir()) / "syvrio-open-websearch.log"
+    return (
+        Path(tempfile.gettempdir()) / f"syvrio-open-websearch-{os.getuid()}" / "open-websearch.log"
+    )
+
+
+DEFAULT_LOG = _default_log_path()
 
 
 def daemon_health(base_url: str, timeout: float = HEALTH_TIMEOUT) -> bool:
@@ -74,7 +90,7 @@ def ensure_daemon(
         command = (
             npx_command(installed, ())
             if installed
-            else npx_command("npx", ("-y", "open-websearch@latest"))
+            else npx_command("npx", ("-y", OPEN_WEBSEARCH_PACKAGE))
         ) + [
             "serve",
             "--port",
@@ -120,8 +136,39 @@ def _daemon_fake_ip_cidrs() -> str:
     return DEFAULT_FAKE_IP_CIDRS
 
 
+def _prepare_log_dir(log_path: Path) -> None:
+    parent = log_path.parent
+    if os.name == "nt":
+        parent.mkdir(parents=True, exist_ok=True)
+        return
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(parent, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+            raise OSError(f"日志目录不安全：{parent}")
+    finally:
+        os.close(fd)
+    os.chmod(parent, 0o700)
+
+
+def _open_log_file(log_path: Path):
+    if os.name == "nt":
+        return open(log_path, "ab")
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(log_path, flags, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise OSError(f"日志文件不安全：{log_path}")
+    except OSError:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, "ab")
+
+
 def _spawn_daemon(command: list[str], log_path: Path) -> None:
-    log_path.parent.mkdir(parents=True, exist_ok=True)
     kwargs: dict = {}
     if os.name == "nt":
         # CREATE_NO_WINDOW 让 npx/cmd 不创建控制台窗口；syvrio 退出后进程仍独立常驻。
@@ -137,9 +184,14 @@ def _spawn_daemon(command: list[str], log_path: Path) -> None:
         kwargs["start_new_session"] = True
 
     try:
-        env = {**os.environ, "OPEN_WEBSEARCH_QUIET_STARTUP": "true"}
-        env["FAKE_IP_CIDRS"] = _daemon_fake_ip_cidrs()
-        with open(log_path, "ab") as log:
+        _prepare_log_dir(log_path)
+        env = subprocess_env(
+            {
+                "OPEN_WEBSEARCH_QUIET_STARTUP": "true",
+                "FAKE_IP_CIDRS": _daemon_fake_ip_cidrs(),
+            }
+        )
+        with _open_log_file(log_path) as log:
             subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,

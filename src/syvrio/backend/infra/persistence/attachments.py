@@ -147,7 +147,8 @@ class AttachmentBatch:
                     try:
                         with Image.open(path) as img:
                             if (
-                                img.format.lower() != IMAGE_TYPES[suffix]
+                                not img.format
+                                or img.format.lower() != IMAGE_TYPES[suffix]
                                 or img.width * img.height > 40_000_000
                             ):
                                 raise DocumentError("Image format or dimensions are unsupported.")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -27,6 +28,7 @@ DOCUMENT_SUFFIXES = frozenset(
 )
 SUPPORTED_SUFFIXES = TEXT_SUFFIXES | DOCUMENT_SUFFIXES
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
+MAX_EXTRACTED_CHARS = 5_000_000
 
 
 class DocumentError(SyvrioError, ValueError):
@@ -76,13 +78,18 @@ def read_document(path: Path, *, content: bytes | None = None, filename: str | N
                 # 上传文件名仅提供扩展名；转换器永远只打开这次上传的本地副本。
                 with TemporaryDirectory() as folder:
                     copy = Path(folder) / ("document" + suffix)
-                    copy.write_bytes(path.read_bytes() if content is None else content)
+                    if content is None:
+                        shutil.copyfile(path, copy)
+                    else:
+                        copy.write_bytes(content)
                     text = converter.convert(str(copy)).text_content
     except DocumentError:
         raise
     except Exception as exc:
         # 不回显解析器异常里的文档片段或内部路径。
         raise DocumentError(ErrorMessage.COULD_NOT_READ_OR_PARSE_THE_FILE_CHECK_THAT_IT) from exc
+    if len(text) > MAX_EXTRACTED_CHARS:
+        raise DocumentError(ErrorMessage.EXTRACTED_DOCUMENT_TEXT_EXCEEDS_THE_SUPPORTED_SIZE_LIMIT)
     if not text.strip():
         raise DocumentError(
             ErrorMessage.NO_TEXT_EXTRACTED_SCANNED_DOCUMENTS_OR_IMAGES_NEED_OCR_BEFORE
