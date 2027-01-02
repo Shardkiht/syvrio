@@ -1846,6 +1846,37 @@ async def test_pending_interactive_edit_approves_only_final_text(
         assert any("edit applied" in message for message in notifications)
 
 
+async def test_pending_direct_edit_of_handled_item_stays_in_list(service, resident_backend):
+    from textual.widgets import OptionList, TextArea
+
+    from syvrio.backend.modules.memory import MemoryDraft
+    from syvrio.clients.tui.screens.pending import PendingScreen
+
+    _, client = resident_backend
+    app = ResidentChatApp(client)
+    item = service.create_pending(
+        MemoryDraft(text="Still pending", topic="preferences"), "Keep it?", []
+    )
+    actions: list[tuple[str, str, str | None]] = []
+    async with app.run_test() as pilot:
+        screen = PendingScreen(
+            [item],
+            lambda *args: actions.append(args),
+            edit_id="already-handled",
+            edit_text="draft",
+        )
+        app.push_screen(screen)
+        await pilot.pause()
+        assert app.screen is screen
+        assert not screen._editing
+        assert screen.query_one(OptionList).highlighted == 0
+        assert not screen.query_one(TextArea).display
+        message = screen.query_one("#pending-message", Static)
+        assert message.display
+        assert "no longer available" in str(message.content)
+        assert actions == []
+
+
 # ---------- 会话视图、Markdown 与附件 ----------
 
 

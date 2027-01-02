@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import fields
 
 import httpx
 from textual.app import ComposeResult
@@ -38,13 +39,22 @@ class UpdateScreen(ModalScreen):
         self.query_one("#update-close", Button).focus()
         self.run_worker(self._check())
 
+    @property
+    def _active(self) -> bool:
+        # Textual 的 is_mounted 在弹窗从 screen stack 移除后仍可能保持为真，需同时检查挂载链。
+        return self.is_mounted and self.is_attached
+
     async def _check(self) -> None:
         try:
             result = await self.app._request("GET", "/api/update")
         except Exception as exc:
+            if not self._active:
+                return
             self.query_one("#update-version", Static).update(f"Release check failed: {exc}")
             # 即使无法访问 PyPI，仍可查看本地安装结果。
             await self._watch()
+            return
+        if not self._active:
             return
         self._latest = result["latest"]
         self.query_one("#update-version", Static).update(
@@ -91,19 +101,19 @@ class UpdateScreen(ModalScreen):
             )
         except httpx.TransportError:
             # 服务器可能已启动任务，此处只读取回执。
-            if self.is_mounted:
+            if self._active:
                 self.query_one("#update-status", Static).update("Checking installation status…")
                 self.run_worker(self._watch())
             return
         except Exception as exc:
-            if self.is_mounted:
+            if self._active:
                 self.query_one("#update-progress", ProgressBar).display = False
                 self.query_one("#update-status", Static).update(
                     f"{exc}\nReopen /update to check the installation status."
                 )
                 return
             raise
-        if self.is_mounted:
+        if self._active:
             self._show_job(result)
             self.run_worker(self._watch())
 
@@ -113,7 +123,15 @@ class UpdateScreen(ModalScreen):
         message = result["message"] or "No active update. Reopen /update to check again."
         progress = result.get("progress")
         if meter.display:
-            event = UpdateProgress(**progress) if progress else UpdateProgress("waiting", message)
+            known = {field.name for field in fields(UpdateProgress)}
+            values = {
+                key: value
+                for key, value in (progress.items() if isinstance(progress, dict) else ())
+                if key in known
+            }
+            values.setdefault("stage", "waiting")
+            values.setdefault("message", message)
+            event = UpdateProgress(**values)
             message = update_progress_text(event)
             meter.update(total=event.total, progress=event.downloaded or 0)
         self.query_one("#update-status", Static).update(message)
@@ -122,11 +140,11 @@ class UpdateScreen(ModalScreen):
         # 更新过程中旧服务会停止、新服务再拉起；仅对传输/连接中断重试并重新发现端点，
         # 非传输错误直接反馈并结束等待。
         reconnects = 0
-        while self.is_mounted:
+        while self._active:
             try:
                 result = await self.app._request("GET", "/api/update/status")
             except (httpx.TransportError, OSError):
-                if not self.is_mounted:
+                if not self._active:
                     return
                 reconnects += 1
                 if reconnects > 10:
@@ -147,14 +165,14 @@ class UpdateScreen(ModalScreen):
                 await asyncio.sleep(2)
                 continue
             except Exception as exc:
-                if not self.is_mounted:
+                if not self._active:
                     return
                 self.query_one("#update-progress", ProgressBar).display = False
                 self.query_one("#update-status", Static).update(
                     f"{exc}\nReopen /update to check the installation status."
                 )
                 return
-            if not self.is_mounted:
+            if not self._active:
                 return
             reconnects = 0
             self._show_job(result)
