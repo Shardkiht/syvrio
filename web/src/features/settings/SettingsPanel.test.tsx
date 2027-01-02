@@ -175,6 +175,18 @@ describe('settings panel', () => {
     expect(screen.queryByTestId('model-other-specialized')).toBeNull();
   });
 
+  it('keeps the model type menu open when a blur has no related target', async () => {
+    installFetch();
+    render(<SettingsPanel health={HEALTH} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    fireEvent.click(screen.getByRole('button', { name: 'Model type' }));
+    const option = screen.getByRole('menuitemradio', { name: 'All types' });
+    fireEvent.blur(option, { relatedTarget: null });
+    expect(screen.getByRole('menu')).toBeTruthy();
+    fireEvent.blur(option, { relatedTarget: document.body });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('lists models and switches through /model during a reply', async () => {
     const lines = installFetch();
     const onChanged = vi.fn();
@@ -644,6 +656,35 @@ describe('settings panel', () => {
     fireEvent.keyDown(newChatCapture, { key: 'm', altKey: true });
     expect(await screen.findByText('Alt+M is already used by model choices.')).toBeTruthy();
     expect(onShortcutsChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('records macOS Option combinations by physical key and ignores IME composition', async () => {
+    installFetch();
+    const onShortcutsChange = vi.fn();
+    render(
+      <SettingsPanel
+        health={HEALTH}
+        theme="auto"
+        onTheme={() => {}}
+        onClose={() => {}}
+        onChanged={() => {}}
+        shortcutOverrides={{}}
+        onShortcutsChange={onShortcutsChange}
+      />,
+    );
+    await screen.findByTestId('model-deepseek-deepseek-pro');
+    fireEvent.click(screen.getByRole('button', { name: 'Shortcuts' }));
+    const paletteRow = within(screen.getByText('Open the command palette').closest('.settings-key-row') as HTMLElement);
+    fireEvent.click(paletteRow.getByRole('button', { name: 'Change' }));
+    const capture = screen.getByRole('button', { name: 'Press a shortcut for Open the command palette' });
+    fireEvent.keyDown(capture, { key: 'π', code: 'KeyP', altKey: true, keyCode: 229 });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onShortcutsChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(capture, { key: 'π', code: 'KeyP', altKey: true });
+    const dialog = screen.getByRole('alertdialog', { name: 'Set shortcut for Open the command palette to Alt+P?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(onShortcutsChange).toHaveBeenCalledWith({ palette: 'Alt+P' }));
   });
 
   it('confirms shortcut resets before saving defaults', async () => {

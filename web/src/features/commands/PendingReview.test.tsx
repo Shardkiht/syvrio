@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../api/client';
 import { PendingReview } from './PendingReview';
 import type { ReviewPanel } from './commands';
 
@@ -197,5 +198,98 @@ describe('PendingReview card stream', () => {
     expect(onEditingChange).toHaveBeenLastCalledWith(true);
     unmount();
     expect(onEditingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the close button disabled while editing or confirming', () => {
+    const onClose = vi.fn();
+    const onResolve = vi.fn().mockResolvedValue(undefined);
+    render(<PendingReview panel={factsPanel([facts[0]])} onRetry={vi.fn()} onResolve={onResolve} onClose={onClose} />);
+    const close = screen.getByRole<HTMLButtonElement>('button', { name: 'Close pending review' });
+    expect(close.disabled).toBe(false);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(close.disabled).toBe(true);
+    fireEvent.click(close);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
+    expect(close.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(close.disabled).toBe(true);
+    fireEvent.click(close);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('ignores repeated approve and reject shortcuts while a card is leaving', async () => {
+    vi.useFakeTimers();
+    try {
+      const onResolve = vi.fn().mockResolvedValue(undefined);
+      render(<PendingReview panel={factsPanel([facts[0]])} onRetry={vi.fn()} onResolve={onResolve} onClose={vi.fn()} />);
+      const body = screen.getByRole('button', { name: 'Edit' });
+      body.focus();
+      fireEvent.keyDown(body, { key: 'c' });
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      expect(onResolve).toHaveBeenCalledTimes(1);
+
+      fireEvent.keyDown(body, { key: 'c' });
+      fireEvent.keyDown(body, { key: 'r' });
+      await act(async () => { await Promise.resolve(); });
+      expect(onResolve).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('consumes Escape inside an embedded busy reviewer so the parent cannot close', async () => {
+    let accept!: () => void;
+    const pending = new Promise<void>(resolve => { accept = resolve; });
+    const onResolve = vi.fn(() => pending);
+    const parentKeyDown = vi.fn();
+    render(
+      <div onKeyDown={parentKeyDown}>
+        <PendingReview panel={factsPanel([facts[0]])} embedded onRetry={vi.fn()} onResolve={onResolve} onClose={vi.fn()} />
+      </div>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(onResolve).toHaveBeenCalledWith('approve', 'f-1', undefined);
+    const notCancelled = fireEvent.keyDown(screen.getByRole('button', { name: 'Edit' }), { key: 'Escape' });
+    expect(notCancelled).toBe(false);
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    await act(async () => { accept(); await pending; });
+  });
+
+  it('blocks closing the inbox while the inferences tab is busy', async () => {
+    const onClose = vi.fn();
+    let accept!: (value: { status: string; id: string; status_after: string }) => void;
+    const resolve = new Promise<{ status: string; id: string; status_after: string }>(done => { accept = done; });
+    vi.spyOn(api, 'inferencesPage').mockResolvedValue({
+      items: [{
+        id: 'i-1', status: 'hypothesis', text: 'Likes quiet mornings', topic: 'profile',
+        created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+      }],
+      total: 1, next: null, topics: [],
+    });
+    const resolveInference = vi.spyOn(api, 'resolveInference').mockReturnValue(resolve);
+    render(
+      <PendingReview panel={factsPanel()} initialTab="inferences" onRetry={vi.fn()} onResolve={vi.fn()} onClose={onClose} />,
+    );
+    expect(await screen.findByText('Likes quiet mornings')).toBeTruthy();
+    const close = screen.getByRole<HTMLButtonElement>('button', { name: 'Close pending review' });
+    expect(close.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm inference' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(resolveInference).toHaveBeenCalled());
+    await waitFor(() => expect(close.disabled).toBe(true));
+    fireEvent.click(close);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Inbox' }), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      accept({ status: 'ok', id: 'i-1', status_after: 'confirmed' });
+      await resolve;
+    });
   });
 });

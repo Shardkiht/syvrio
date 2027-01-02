@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import type { MaintenancePage } from '../../types';
+import { MaintenanceReview } from './MaintenanceReview';
 import { PendingReview } from './PendingReview';
 
 const fact = { id:'a', revision:1, text:'Travels by bus', topic:'travel', recorded_at:'2026-10-01T10:00:00Z',
@@ -85,4 +86,45 @@ it('drops a stale Load more page after a refresh changes the cursor', async () =
   });
   expect(screen.queryByText('Stale second page suggestion')).toBeNull();
   expect(screen.getByText('Fresh refreshed suggestion')).toBeTruthy();
+});
+
+it('reports accurate remaining totals when two suggestions resolve before the list rerenders', async () => {
+  const two: MaintenancePage = {
+    job: { state: 'completed', cursor: 8 },
+    next: null,
+    total: 2,
+    items: [
+      { ...page.items[0], id: 42, reason: 'First suggestion' },
+      { ...page.items[0], id: 43, reason: 'Second suggestion' },
+    ],
+  };
+  vi.spyOn(api, 'maintenance').mockResolvedValue(two);
+  let finishFirst!: () => void;
+  let finishSecond!: () => void;
+  const first = new Promise<void>(resolve => { finishFirst = resolve; });
+  const second = new Promise<void>(resolve => { finishSecond = resolve; });
+  const apply = vi.spyOn(api, 'reviewMaintenance')
+    .mockReturnValueOnce(first.then(() => ({ state: 'applied' })))
+    .mockReturnValueOnce(second.then(() => ({ state: 'applied' })));
+  const onCountChange = vi.fn();
+  render(<MaintenanceReview embedded onClose={vi.fn()} onCountChange={onCountChange} />);
+  expect(await screen.findByText('First suggestion')).toBeTruthy();
+  const cards = screen.getAllByRole('article');
+  expect(cards).toHaveLength(2);
+
+  fireEvent.click(within(cards[0]).getByRole('button', { name: 'Ignore' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(cards[1]).getByRole('button', { name: 'Ignore' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  await waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
+  expect(onCountChange).toHaveBeenLastCalledWith(2);
+
+  await act(async () => {
+    finishFirst();
+    finishSecond();
+    await Promise.all([first, second]);
+    await Promise.resolve();
+  });
+  expect(onCountChange.mock.calls.map(call => call[0])).toEqual([2, 1, 0]);
+  expect(screen.getByText('No maintenance suggestions on this page.')).toBeTruthy();
 });

@@ -88,11 +88,19 @@ export function useDeliveries(
         if (!latest) return;
         item = latest;
         // 前一条首发取得会话 ID 后，后续新请求才绑定它；同空白会话随新消息一并重试的旧条目也同步绑定。
-        if (item.sessionId === null && currentSession() !== null
-            && (fresh || item.displaySessionId === currentSession())) {
-          item = { ...item, sessionId: currentSession() };
-          update(item);
-        } else if ((item.displaySessionId ?? item.sessionId) !== currentSession()) {
+        const current = currentSession();
+        if (item.sessionId === null) {
+          if (current !== null && (fresh || item.displaySessionId === current)) {
+            item = { ...item, sessionId: current };
+            update(item);
+          } else if (item.displaySessionId && current === null) {
+            // 空白会话首条消息刚拿到 session_id，即使 accepted 回调尚未更新当前会话，后续同会话消息也直接绑定重试。
+            item = { ...item, sessionId: item.displaySessionId };
+            update(item);
+          } else if ((item.displaySessionId ?? item.sessionId) !== current) {
+            throw new Error(tNow('Return to this conversation to retry delivery.'));
+          }
+        } else if ((item.displaySessionId ?? item.sessionId) !== current) {
           throw new Error(tNow('Return to this conversation to retry delivery.'));
         }
         await backup;
@@ -130,12 +138,16 @@ export function useDeliveries(
   }, [accepted, currentSession, discard, failed, publish, trackDelivery]);
 
   const retry = useCallback(async (item: Delivery, options?: { optimisticQueue?: boolean }) => {
-    if ((item.displaySessionId ?? item.sessionId) === currentSession()) {
-      const next = options?.optimisticQueue === undefined
-        ? item
-        : { ...item, optimisticQueue: options.optimisticQueue };
-      await deliver(next, false, scheduleRetry);
-    }
+    const latest = pending.current.find(row => row.id === item.id);
+    if (!latest) return;
+    const current = currentSession();
+    const owner = latest.displaySessionId ?? latest.sessionId;
+    const belongs = current === null ? latest.sessionId === null : owner === current;
+    if (!belongs) return;
+    const next = options?.optimisticQueue === undefined
+      ? latest
+      : { ...latest, optimisticQueue: options.optimisticQueue };
+    await deliver(next, false, scheduleRetry);
   }, [currentSession, deliver, scheduleRetry]);
 
   useEffect(() => {
@@ -159,8 +171,9 @@ export function useDeliveries(
     for (const id of ids) active.current.add(id);
     let presenting = false;
     const stopAll = () => { for (const stop of stopTrackers) stop?.(); };
+    const excluded = new Set<string>();
     const patchBatch = (updater: (row: Delivery) => Delivery) => {
-      publish(pending.current.map(row => (idSet.has(row.id) ? updater(row) : row)));
+      publish(pending.current.map(row => (idSet.has(row.id) && !excluded.has(row.id) ? updater(row) : row)));
     };
     const batchById = new Map(batch.map(entry => [entry.id, entry]));
     publish([
@@ -187,11 +200,17 @@ export function useDeliveries(
         if (!currentRows.length) return;
         const currentSid = currentSession();
         const boundRows = currentRows.map(row => {
-          if (row.sessionId === null && currentSid !== null
-              && (row.id === freshItem.id || row.displaySessionId === currentSid)) {
-            return { ...row, sessionId: currentSid };
-          }
-          if ((row.displaySessionId ?? row.sessionId) !== currentSid) {
+          if (row.sessionId === null) {
+            if (currentSid !== null && (row.id === freshItem.id || row.displaySessionId === currentSid)) {
+              return { ...row, sessionId: currentSid };
+            }
+            if (row.displaySessionId && currentSid === null) {
+              return { ...row, sessionId: row.displaySessionId };
+            }
+            if ((row.displaySessionId ?? row.sessionId) !== currentSid) {
+              throw new Error(tNow('Return to this conversation to retry delivery.'));
+            }
+          } else if ((row.displaySessionId ?? row.sessionId) !== currentSid) {
             throw new Error(tNow('Return to this conversation to retry delivery.'));
           }
           return row;
@@ -202,11 +221,28 @@ export function useDeliveries(
           patchBatch(row => byId.get(row.id) ?? row);
         }
         await backup;
-        const payload = await Promise.all(boundRows.map(async row => ({
-          message: row.text,
-          submission_id: row.id,
-          files: row.files ?? (row.attachments.length ? await readEditFiles(row.id, row.attachments) : []),
-        })));
+        const missing: { id: string; error: string }[] = [];
+        const resolved = await Promise.all(boundRows.map(async row => {
+          try {
+            const files = row.files ?? (row.attachments.length ? await readEditFiles(row.id, row.attachments) : []);
+            return { message: row.text, submission_id: row.id, files };
+          } catch (error) {
+            if (row.id === freshItem.id) throw error;
+            excluded.add(row.id);
+            missing.push({ id: row.id, error: describeError(error) });
+            return null;
+          }
+        }));
+        if (missing.length) {
+          const errors = new Map(missing.map(entry => [entry.id, entry.error]));
+          publish(pending.current.map(row => (
+            errors.has(row.id) ? { ...row, error: errors.get(row.id), reconnect: false } : row
+          )));
+        }
+        const payload = resolved.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+        if (!payload.length) return;
+        const submittedIds = payload.map(entry => entry.submission_id);
+        const submittedSet = new Set(submittedIds);
         const request = () => submitChatBatch(targetSession, payload);
         let batchReceipt: BatchTurnReceipt;
         try {
@@ -217,7 +253,7 @@ export function useDeliveries(
           if (!ids.some(id => pending.current.some(row => row.id === id))) return;
           batchReceipt = await request();
         }
-        const liveIds = ids.filter(id => pending.current.some(row => row.id === id));
+        const liveIds = submittedIds.filter(id => pending.current.some(row => row.id === id));
         if (!liveIds.length) return;
         const sid = currentSession();
         const resolvedSession = batchReceipt.session_id;
@@ -231,7 +267,7 @@ export function useDeliveries(
             .map(receipt => [receipt.submission_id!, receipt]),
         );
         publish(pending.current.map(row => {
-          if (idSet.has(row.id)) {
+          if (submittedSet.has(row.id)) {
             const receipt = receiptBySub.get(row.id) ?? batchReceipt.active ?? batchReceipt.receipts[0];
             return {
               ...row,

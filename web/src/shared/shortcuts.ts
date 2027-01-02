@@ -172,13 +172,12 @@ export function shortcutConflict(overrides: ShortcutOverrides, action: CustomSho
 /** 把键盘事件转换成规范组合键；只按修饰键或不支持的键返回 null。 */
 export function comboFromEvent(event: ShortcutKeyEvent): string | null {
   if (isComposing(event)) return null;
-  if (['control', 'alt', 'shift', 'meta', 'escape'].includes(event.key.toLowerCase())) return null;
   const ctrl = event.ctrlKey || event.metaKey;
   const alt = event.altKey;
   if (!ctrl && !alt) return null;
-  let key = event.key;
-  if (/^[a-z0-9]$/i.test(key) || /^f([1-9]|1[0-2])$/i.test(key)) key = key.toUpperCase();
-  else return null;
+  const raw = eventKeyName(event);
+  if (!raw || raw === 'Escape') return null;
+  const key = raw.toUpperCase();
   const modifiers: string[] = [];
   if (ctrl) modifiers.push('Ctrl');
   if (alt) modifiers.push('Alt');
@@ -187,8 +186,21 @@ export function comboFromEvent(event: ShortcutKeyEvent): string | null {
   return normalizeCombo(modifiers.join('+'));
 }
 
+/** 解析事件对应的可绑定键名；macOS 上 Option+字母会产出非 ASCII 字符，此时回退到物理键位 code。 */
+function eventKeyName(event: ShortcutKeyEvent): string | null {
+  if (/^[a-z0-9]$/i.test(event.key) || /^f([1-9]|1[0-2])$/i.test(event.key) || event.key === 'Escape') {
+    return event.key;
+  }
+  if (event.altKey && typeof event.code === 'string') {
+    const match = /^Key([A-Za-z])$/.exec(event.code) ?? /^Digit([0-9])$/.exec(event.code);
+    if (match) return match[1];
+  }
+  return null;
+}
+
 export interface ShortcutKeyEvent {
   key: string;
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   shiftKey: boolean;
@@ -214,7 +226,8 @@ export function isComposing(event: ComposableEvent): boolean {
 
 export function matchShortcut(event: ShortcutKeyEvent, overrides: ShortcutOverrides = {}): ShortcutAction | null {
   if (isComposing(event)) return null;
-  const key = event.key.toLowerCase();
+  const key = eventKeyName(event)?.toLowerCase();
+  if (!key) return null;
   const ctrl = event.ctrlKey || event.metaKey;
   for (const binding of effectiveBindings(overrides)) {
     if (binding.key !== key) continue;

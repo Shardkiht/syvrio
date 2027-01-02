@@ -171,6 +171,44 @@ describe('search settings section', () => {
     expect(ids).not.toContain('search-card-zhihu_global');
   });
 
+  it('opens the shared credential card for a non-representative provider and enables the requested one after save', async () => {
+    const shared = 'ZHIHU_ACCESS_SECRET';
+    const base = settings();
+    const zhihu: SearchProviderInfo = {
+      ...provider('tavily'), id: 'zhihu', label: 'Zhihu', credential_name: shared,
+      key_required: true, quota_supported: true, quota: quotaOf('zhihu'),
+    };
+    const zhihuGlobal: SearchProviderInfo = {
+      ...provider('tavily'), id: 'zhihu_global', label: 'Zhihu Global', credential_name: shared, key_required: true,
+    };
+    const savedZhihu = keyed('tavily', {
+      id: 'zhihu', label: 'Zhihu', credential_name: shared, key_required: true,
+      quota_supported: true, quota: quotaOf('zhihu'),
+    });
+    const savedGlobal = keyed('tavily', {
+      id: 'zhihu_global', label: 'Zhihu Global', credential_name: shared, key_required: true,
+    });
+    vi.spyOn(api, 'searchSettings').mockResolvedValue({ ...base, providers: [...base.providers, zhihu, zhihuGlobal] });
+    vi.spyOn(api, 'refreshSearchQuota').mockResolvedValue({ supported: true, quota: quotaOf('zhihu'), provider: savedZhihu });
+    const put = vi.spyOn(api, 'setSearchProviderKey').mockResolvedValue(updateOf({
+      ...base, providers: [...base.providers, savedZhihu, savedGlobal],
+    }));
+    const { scope } = await openSection();
+
+    fireEvent.click(within(row(scope, 'zhihu_global')).getByRole('switch', { name: 'Enable Zhihu Global' }));
+    const form = await screen.findByTestId('search-key-form');
+    expect(selectedTab()).toBe('search-tab-quota');
+    expect(card('zhihu').contains(form)).toBe(true);
+    expect(within(card('zhihu')).getByText(/Zhihu Global needs an API key first/)).toBeTruthy();
+
+    fireEvent.change(form.querySelector('input')!, { target: { value: '  synthetic-zhihu-value  ' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(put).toHaveBeenCalledWith('zhihu', 'synthetic-zhihu-value'));
+    await waitFor(() => expect(selectedTab()).toBe('search-tab-routing'));
+    expect(rows(scope).slice(0, 3)).toEqual(['open_websearch', 'exa', 'zhihu_global']);
+    expect(within(row(scope, 'zhihu_global')).getByRole('switch').getAttribute('aria-checked')).toBe('true');
+  });
+
   it('supports arrow-key tab switching and caches settings when mounted hidden', async () => {
     const read = vi.spyOn(api, 'searchSettings').mockResolvedValue(settings());
     const { rerender } = render(<SearchSection active={false} />);

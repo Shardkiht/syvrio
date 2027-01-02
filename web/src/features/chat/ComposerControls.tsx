@@ -255,7 +255,7 @@ export function ComposerControls({
       ref={root}
       className="composer-controls"
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpenMenu(null);
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpenMenu(null);
       }}
     >
       <div className="composer-picker">

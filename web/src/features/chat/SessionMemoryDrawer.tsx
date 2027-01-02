@@ -514,6 +514,18 @@ export function SessionMemoryDrawer({
       .then(result => {
         if (controller.signal.aborted) return;
         setData(result);
+        setEditingKey(current => {
+          if (!current) return current;
+          if (current.startsWith('pending:')) {
+            const id = current.slice('pending:'.length);
+            return result.pending.some(item => item.id === id) ? current : null;
+          }
+          if (current.startsWith('memory:')) {
+            const id = current.slice('memory:'.length);
+            return result.memories.some(item => item.id === id) ? current : null;
+          }
+          return null;
+        });
         onChangedRef.current(result);
       })
       .catch(cause => {

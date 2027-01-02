@@ -79,6 +79,12 @@ export function RemoteSection({ active }: { active: boolean }) {
   const [reloadToken, setReloadToken] = useState(0);
   const requestRef = useRef(0);
   const pollInFlight = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!active) return;
@@ -115,8 +121,11 @@ export function RemoteSection({ active }: { active: boolean }) {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'hidden' || pollInFlight.current) return;
       pollInFlight.current = true;
+      const requestId = requestRef.current;
       void api.remoteSettings()
-        .then((next) => { if (!cancelled) setData(next); })
+        .then((next) => {
+          if (!cancelled && mounted.current && requestId === requestRef.current) setData(next);
+        })
         .catch(() => {
           // 轮询失败保留上一份状态，用户可手动测速或重试加载查看错误。
         })
@@ -135,16 +144,22 @@ export function RemoteSection({ active }: { active: boolean }) {
     done: string | ((result: RemoteSettingsResponse) => ActionFeedback),
   ) {
     if (pending !== null) return;
+    // 写操作开始即让在途的加载/轮询结果失效，避免旧的 GET 回包覆盖稍后的新状态。
+    requestRef.current += 1;
+    setLoading(false);
     setPending(kind);
     setFeedback({ kind: 'pending', message: pendingMessage });
     try {
       const result = await work();
+      if (!mounted.current) return;
+      requestRef.current += 1;
+      setLoading(false);
       setData(result);
       setFeedback(typeof done === 'function' ? done(result) : { kind: 'success', message: done });
     } catch (failure) {
-      setFeedback({ kind: 'error', message: describeError(failure) });
+      if (mounted.current) setFeedback({ kind: 'error', message: describeError(failure) });
     } finally {
-      setPending(null);
+      if (mounted.current) setPending(null);
     }
   }
 

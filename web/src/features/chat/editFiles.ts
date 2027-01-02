@@ -35,9 +35,22 @@ async function access<T>(mode: IDBTransactionMode, action: (store: IDBObjectStor
   }
 }
 
+const operations = new Map<string, Promise<unknown>>();
+
+function serialize<T>(id: string, task: () => Promise<T>): Promise<T> {
+  const previous = operations.get(id) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(task);
+  const tail = run.then(() => undefined, () => undefined);
+  operations.set(id, tail);
+  void tail.then(() => {
+    if (operations.get(id) === tail) operations.delete(id);
+  });
+  return run;
+}
+
 export async function saveEditFiles(id: string, ids: string[], files: readonly File[]) {
   const batch: Batch = { saved: Date.now(), files: Object.fromEntries(ids.map((key, i) => [key, files[i]])) };
-  await access('readwrite', store => store.put(batch, id));
+  await serialize(id, () => access('readwrite', store => store.put(batch, id)));
 }
 
 export async function readEditFiles(id: string, items: { id: string; name: string; media_type: string }[]) {
@@ -50,5 +63,5 @@ export async function readEditFiles(id: string, items: { id: string; name: strin
 }
 
 export async function removeEditFiles(id: string) {
-  await access('readwrite', store => store.delete(id));
+  await serialize(id, () => access('readwrite', store => store.delete(id)));
 }

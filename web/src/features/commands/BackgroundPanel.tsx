@@ -722,6 +722,7 @@ export function BackgroundPanel({
   const [pollError, setPollError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const mounted = useRef(true);
+  const loadSeq = useRef(0);
   const [busy, setBusy] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
   const [savingTask, setSavingTask] = useState<'dream' | 'maintenance' | 'distillation' | null>(null);
   const [confirmDream, setConfirmDream] = useState(false);
@@ -735,13 +736,14 @@ export function BackgroundPanel({
   }, []);
 
   const load = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++loadSeq.current;
     try {
       const next = await api.backgroundStatus(signal);
-      if (signal?.aborted) return;
+      if (signal?.aborted || seq !== loadSeq.current || !mounted.current) return;
       setStatus(prev => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
       setPollError('');
     } catch (cause) {
-      if (!signal?.aborted) setPollError(describeError(cause));
+      if (!signal?.aborted && seq === loadSeq.current && mounted.current) setPollError(describeError(cause));
     }
   }, []);
 
@@ -788,16 +790,20 @@ export function BackgroundPanel({
     patch: { enabled?: boolean; interval_hours?: number; next_at?: number },
   ) {
     if (savingTask !== null) return;
+    // 写操作开始和成功时都推进序号，丢弃早于最新写操作的过期状态读取。
+    loadSeq.current += 1;
     setSavingTask(task);
     setOpError('');
     try {
       const next = await api.updateBackgroundSchedule(task, patch);
+      loadSeq.current += 1;
+      if (!mounted.current) return;
       setStatus(next);
       onChanged?.();
     } catch (cause) {
-      setOpError(describeError(cause));
+      if (mounted.current) setOpError(describeError(cause));
     } finally {
-      setSavingTask(null);
+      if (mounted.current) setSavingTask(null);
     }
   }
 

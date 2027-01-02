@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import type { BackgroundStatus } from '../../types';
@@ -244,4 +244,28 @@ describe('BackgroundPanel schedule controls', () => {
     expect(Array.from(maintenanceStats?.querySelectorAll('dt') ?? []).map(node => node.textContent)).not.toContain('Schedule');
   });
 
+  it('drops a stale status read that started before a schedule update', async () => {
+    let resolveSlow!: (value: BackgroundStatus) => void;
+    const slow = new Promise<BackgroundStatus>(resolve => { resolveSlow = resolve; });
+    const read = vi.spyOn(api, 'backgroundStatus')
+      .mockResolvedValueOnce(baseStatus)
+      .mockReturnValueOnce(slow);
+    const updated: BackgroundStatus = { ...baseStatus, dream: { ...baseStatus.dream, enabled: false } };
+    const updateSchedule = vi.spyOn(api, 'updateBackgroundSchedule').mockResolvedValue(updated);
+    render(<BackgroundPanel onClose={vi.fn()} />);
+    const dreamSwitch = await screen.findByRole('switch', { name: 'Automatic Dream' });
+    expect(dreamSwitch.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh background tasks' }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    fireEvent.click(dreamSwitch);
+    await waitFor(() => expect(updateSchedule).toHaveBeenCalledWith('dream', { enabled: false }));
+    await waitFor(() => expect(dreamSwitch.getAttribute('aria-checked')).toBe('false'));
+
+    await act(async () => {
+      resolveSlow(baseStatus);
+      await slow;
+    });
+    expect(dreamSwitch.getAttribute('aria-checked')).toBe('false');
+  });
 });

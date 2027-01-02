@@ -55,12 +55,20 @@ export function loadEdits(): Record<string, FailedEdit> {
 }
 
 export function forgetEdit(sessionId: string, id?: string) {
+  const key = prefix + sessionId;
+  let storedId: string | undefined;
+  let dirty = false;
   try {
-    const key = prefix + sessionId;
     const saved = sessionStorage.getItem(key);
-    const storedId: string | undefined = saved ? JSON.parse(saved).draft.editId : undefined;
-    if (!id || id === storedId) sessionStorage.removeItem(key);
-    id ??= storedId;
+    if (saved) {
+      try {
+        storedId = JSON.parse(saved).draft?.editId;
+      } catch {
+        dirty = true;
+      }
+    }
+    if (!id || id === storedId || dirty) sessionStorage.removeItem(key);
   } catch { /* 仅从内存恢复的内容也可以关闭。 */ }
-  if (id) void removeEditFiles(id).catch(() => undefined);
+  const target = id ?? storedId;
+  if (target) void removeEditFiles(target).catch(() => undefined);
 }

@@ -295,3 +295,42 @@ it('skips overlapping polling reads while a request is still in flight', async (
     vi.useRealTimers();
   }
 });
+
+it('drops a stale poll response after an action returns newer state', async () => {
+  vi.useFakeTimers();
+  try {
+    const shared = remoteData({ share_active: true, runtime: runtimeData({ state: 'pending_idle' }) });
+    const fresh = remoteData({
+      share_active: true,
+      scores: PROBED_SCORES,
+      scores_at: '2026-01-02T00:00:00+00:00',
+      runtime: runtimeData({
+        state: 'idle', current_key: 'jp', current_url: 'https://jp.example.test',
+        pending_target_key: '', switch_candidate: '', cooldown_remaining_s: 0,
+      }),
+    });
+    let resolvePoll!: (value: RemoteSettingsResponse) => void;
+    const poll = new Promise<RemoteSettingsResponse>(resolve => { resolvePoll = resolve; });
+    const read = vi.spyOn(api, 'remoteSettings')
+      .mockResolvedValueOnce(shared)
+      .mockReturnValueOnce(poll);
+    const probe = vi.spyOn(api, 'probeRemoteRoutes').mockResolvedValue(fresh);
+    render(<RemoteSection active />);
+    await act(async () => { await Promise.resolve(); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('remote-state').textContent).toBe('Waiting for idle');
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(read).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByTestId('remote-probe'));
+    await act(async () => { await Promise.resolve(); });
+    expect(probe).toHaveBeenCalledWith(false);
+    expect(screen.getByTestId('remote-state').getAttribute('data-state')).toBe('idle');
+
+    await act(async () => { resolvePoll(shared); await poll; });
+    expect(screen.getByTestId('remote-state').getAttribute('data-state')).toBe('idle');
+    expect(screen.getByTestId('remote-state').textContent).toBe('Idle');
+  } finally {
+    vi.useRealTimers();
+  }
+});
