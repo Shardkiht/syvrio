@@ -570,8 +570,8 @@
 .message-time {
   display: inline-block;
   color: var(--muted);
-  opacity: .82;
-  font-size: 0.84375rem;
+  opacity: .66;
+  font-size: 0.78125rem;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   user-select: none;
@@ -900,7 +900,8 @@
   max-width: 82%;
   padding: var(--space-4) var(--space-7);
   border-radius: var(--radius-lg);
-  background: var(--panel-2);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 10%, transparent);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
