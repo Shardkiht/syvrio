@@ -428,7 +428,7 @@ class ErrorMessage:
         "before enabling route acceleration."
     )
     UNSUPPORTED_NGROK_ROUTE_KEY = (
-        "Unsupported ngrok route key; use ap, jp, au or leave empty for auto."
+        "Unsupported ngrok route key; choose an available region or leave empty for auto."
     )
     USE_DOMAIN_TO_PROVIDE_THE_FULL_NGROK_HOSTNAME_FOR_EXAMPLE = (
         "Use --domain to provide the full ngrok hostname, for example demo.ngrok-free.dev."

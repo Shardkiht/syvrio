@@ -25,6 +25,7 @@ from syvrio.backend.entries.local.contracts import (
     DEFAULT_NGROK_ROUTE_KEY,
     SyvrioError,
     WebShareConfig,
+    current_route_urls,
     normalize_route_key,
     route_key_for_url,
     route_url_for_key,
@@ -259,11 +260,12 @@ class _SharedServer(uvicorn.Server):
                 preferred = ""
             if preferred:
                 return preferred
+        known_routes = current_route_urls()
         for item in command:
             name = Path(str(item)).name
             if name.startswith("route-") and name.endswith(".yml"):
                 key = name[len("route-") : -len(".yml")]
-                if key in {"ap", "jp", "au"}:
+                if key in known_routes:
                     return key
         return DEFAULT_NGROK_ROUTE_KEY
 
@@ -658,8 +660,8 @@ class _SharedServer(uvicorn.Server):
                 return False, "ngrok 配置不完整，无法切换线路。"
             ctx = (port, domain, policy_path, policy_dir, discover_default_ngrok_config())
             old_key = self.route_key
-            if old_key not in {"ap", "jp", "au"}:
-                old_key = route_key_for_url(route_url_for_key(old_key)) or self._initial_key(
+            if old_key not in current_route_urls():
+                old_key = route_key_for_url(old_key) or self._initial_key(
                     self.command, self.share, self.route_controller
                 )
             if self.pooling_supported:

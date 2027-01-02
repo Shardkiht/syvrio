@@ -640,15 +640,15 @@ export interface SessionMemoryChangesResponse {
   topics?: SessionTopicOption[];
 }
 
-export type NgrokRouteKey = '' | 'ap' | 'jp' | 'au';
+export type NgrokRouteKey = string;
 
 export interface NgrokCandidateInfo {
-  key: 'ap' | 'jp' | 'au';
+  key: string;
   url: string;
 }
 
 export interface NgrokCandidateScore {
-  key: 'ap' | 'jp' | 'au';
+  key: string;
   url: string;
   reachable: boolean;
   p50_ms: number | null;

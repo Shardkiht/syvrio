@@ -165,12 +165,12 @@ class ShortcutSettingsRequest(BaseModel):
 
 
 class NgrokCandidateInfo(BaseModel):
-    key: Literal["ap", "jp", "au"]
+    key: str
     url: str
 
 
 class NgrokCandidateScore(BaseModel):
-    key: Literal["ap", "jp", "au"]
+    key: str
     url: str
     reachable: bool
     p50_ms: float | None = None
@@ -193,9 +193,9 @@ class NgrokHealthSample(BaseModel):
 
 class NgrokRouteRuntime(BaseModel):
     state: Literal["idle", "probing", "pending_idle", "switching", "cooldown"]
-    current_key: Literal["", "ap", "jp", "au"] = ""
+    current_key: str = ""
     current_url: str = ""
-    pending_target_key: Literal["", "ap", "jp", "au"] = ""
+    pending_target_key: str = ""
     pooling_supported: bool = True
     active_streams: int = 0
     in_flight: int = 0
@@ -213,7 +213,7 @@ class RemoteSettingsResponse(BaseModel):
     ngrok_token_configured: bool = False
     share_active: bool = False
     auto_route: bool
-    preferred_route: Literal["", "ap", "jp", "au"]
+    preferred_route: str
     candidates: list[NgrokCandidateInfo]
     scores: list[NgrokCandidateScore] = Field(default_factory=list)
     scores_at: str | None = None

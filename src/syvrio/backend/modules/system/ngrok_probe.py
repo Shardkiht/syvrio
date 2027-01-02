@@ -11,7 +11,7 @@ import httpx
 
 from syvrio.backend.infra.base.time import utc_timestamp
 
-from .web_share import NGROK_ROUTE_CANDIDATES
+from .web_share import current_route_candidates, refresh_route_candidates
 
 
 def _utc_now_iso() -> str:
@@ -148,14 +148,23 @@ async def score_candidate(
 
 
 async def probe_candidates(
-    candidates: tuple[tuple[str, str], ...] = NGROK_ROUTE_CANDIDATES,
+    candidates: tuple[tuple[str, str], ...] | None = None,
     *,
     attempts_per_ip: int = 4,
     max_ips: int = 3,
     timeout: float = 2.5,
     stall_seconds: float = 0.8,
+    refresh_catalog: bool = True,
 ) -> list[dict]:
     """并发探测全部候选节点，并按可达性与有效延迟排序返回。"""
+    if candidates is None:
+        resolved = (
+            await refresh_route_candidates(timeout=timeout)
+            if refresh_catalog
+            else current_route_candidates()
+        )
+    else:
+        resolved = candidates
     results = await asyncio.gather(
         *(
             score_candidate(
@@ -166,7 +175,7 @@ async def probe_candidates(
                 timeout=timeout,
                 stall_seconds=stall_seconds,
             )
-            for key, url in candidates
+            for key, url in resolved
         )
     )
     return sorted(

@@ -13,13 +13,26 @@ import type {
 } from '../../types';
 import './remote-settings.css';
 
-const ROUTE_OPTIONS: NgrokRouteKey[] = ['', 'ap', 'jp', 'au'];
-const REGION_KEYS: Exclude<NgrokRouteKey, ''>[] = ['ap', 'jp', 'au'];
-const ROUTE_LABELS: Record<NgrokRouteKey, string> = {
+const FALLBACK_REGION_KEYS: readonly string[] = [
+  'ap',
+  'jp',
+  'au',
+  'in',
+  'us-cal-1',
+  'us',
+  'eu',
+  'sa',
+];
+const KNOWN_ROUTE_LABELS: Readonly<Record<string, string>> = {
   '': 'Auto',
   ap: 'Singapore (ap)',
   jp: 'Tokyo (jp)',
   au: 'Sydney (au)',
+  in: 'Mumbai (in)',
+  'us-cal-1': 'California (us-cal-1)',
+  us: 'Ohio (us)',
+  eu: 'Frankfurt (eu)',
+  sa: 'São Paulo (sa)',
 };
 const STATE_LABELS: Record<NgrokRouteRuntime['state'], string> = {
   idle: 'Idle',
@@ -163,12 +176,17 @@ export function RemoteSection({ active }: { active: boolean }) {
     }
   }
 
+  function routeLabel(key: NgrokRouteKey): string {
+    const known = KNOWN_ROUTE_LABELS[key];
+    return known ? t(known) : key;
+  }
+
   function switchFeedback(result: RemoteSettingsResponse, previousKey: NgrokRouteKey): ActionFeedback {
     const outcome = result.probe_outcome;
     if (!outcome) {
       return { kind: 'warning', message: t('Switch result unavailable; check the current route above.') };
     }
-    const route = t(ROUTE_LABELS[outcome.target_key]);
+    const route = routeLabel(outcome.target_key);
     switch (outcome.outcome) {
       case 'switched': {
         const latency = new Map<NgrokRouteKey, number | null | undefined>(
@@ -226,8 +244,38 @@ export function RemoteSection({ active }: { active: boolean }) {
 
   const scoreByKey = new Map((data?.scores ?? []).map((score) => [score.key, score]));
   const candidateByKey = new Map((data?.candidates ?? []).map((candidate) => [candidate.key, candidate]));
-  const presentKeys = REGION_KEYS.filter((key) => scoreByKey.has(key) || candidateByKey.has(key));
-  const rowKeys = presentKeys.length > 0 ? presentKeys : REGION_KEYS;
+  const regionKeys: string[] = [];
+  const seenKeys = new Set<string>();
+  const addRegionKey = (key: string | null | undefined) => {
+    const trimmed = key?.trim();
+    if (!trimmed || seenKeys.has(trimmed)) return;
+    seenKeys.add(trimmed);
+    regionKeys.push(trimmed);
+  };
+  for (const candidate of data?.candidates ?? []) addRegionKey(candidate.key);
+  for (const score of data?.scores ?? []) addRegionKey(score.key);
+  addRegionKey(data?.preferred_route);
+  addRegionKey(runtime?.current_key);
+  if (regionKeys.length === 0) {
+    for (const key of FALLBACK_REGION_KEYS) addRegionKey(key);
+  }
+  const routeOptions: NgrokRouteKey[] = ['', ...regionKeys];
+  // 测速后优先按后端排序（综合延迟由低到高）展示节点列表；未测速时保持候选顺序。
+  const rowKeys: string[] = [];
+  if (data && data.scores.length > 0) {
+    const listed = new Set<string>();
+    for (const score of data.scores) {
+      if (score.key && !listed.has(score.key)) {
+        listed.add(score.key);
+        rowKeys.push(score.key);
+      }
+    }
+    for (const key of regionKeys) {
+      if (!listed.has(key)) rowKeys.push(key);
+    }
+  } else {
+    rowKeys.push(...regionKeys);
+  }
   let fastest: NgrokCandidateScore | null = null;
   let fastestRank: number | null = null;
   for (const score of data?.scores ?? []) {
@@ -339,7 +387,7 @@ export function RemoteSection({ active }: { active: boolean }) {
                     </div>
                     <div className="remote-status-item">
                       <span>{t('Current route')}</span>
-                      <strong>{currentKey ? t(ROUTE_LABELS[currentKey]) : '—'}</strong>
+                      <strong>{currentKey ? routeLabel(currentKey) : '—'}</strong>
                     </div>
                   </div>
                   <div className="remote-badges">
@@ -359,7 +407,7 @@ export function RemoteSection({ active }: { active: boolean }) {
                     <span>{t('Active streams')}: <strong>{runtime.active_streams}</strong></span>
                     <span>{t('In flight')}: <strong>{runtime.in_flight}</strong></span>
                     {runtime.pending_target_key && (
-                      <span>{t('Next route')}: <strong>{t(ROUTE_LABELS[runtime.pending_target_key])}</strong></span>
+                      <span>{t('Next route')}: <strong>{routeLabel(runtime.pending_target_key)}</strong></span>
                     )}
                   </div>
                 )}
@@ -403,7 +451,7 @@ export function RemoteSection({ active }: { active: boolean }) {
                 next.click();
               }}
             >
-              {ROUTE_OPTIONS.map((key) => {
+              {routeOptions.map((key) => {
                 const selected = data.preferred_route === key;
                 return (
                   <button
@@ -420,7 +468,7 @@ export function RemoteSection({ active }: { active: boolean }) {
                       updateSettings({ preferred_route: key });
                     }}
                   >
-                    <span>{t(ROUTE_LABELS[key])}</span>
+                    <span>{routeLabel(key)}</span>
                     <CheckIcon size={14} className={selected ? 'choice-check' : 'choice-check choice-check-idle'} />
                   </button>
                 );
@@ -466,7 +514,7 @@ export function RemoteSection({ active }: { active: boolean }) {
                     data-testid="remote-switch-fastest"
                     onClick={() => { if (!busy && !switching && hasBetter) switchToFastest(); }}
                   >
-                    {t('Switch to fastest')}{switchCandidate ? ` · ${t(ROUTE_LABELS[switchCandidate])}` : ''}
+                    {t('Switch to fastest')}{switchCandidate ? ` · ${routeLabel(switchCandidate)}` : ''}
                   </button>
                 )}
               </div>
@@ -489,7 +537,7 @@ export function RemoteSection({ active }: { active: boolean }) {
                   >
                     <div className="remote-score-identity">
                       <div className="remote-score-name-row">
-                        <span className="remote-score-name">{t(ROUTE_LABELS[key])}</span>
+                        <span className="remote-score-name">{routeLabel(key)}</span>
                         {isCurrent && <span className="remote-tag" data-tone="accent">{t('Current')}</span>}
                         {isFastest && <span className="remote-tag" data-tone="ok">{t('Fastest')}</span>}
                         {cooling && <span className="remote-tag" data-tone="warn">{t('Cooling down')}</span>}
