@@ -273,6 +273,7 @@ class TurnAttemptResponse(BaseModel):
     attempt_ids: list[str]
     items: list[HistoryItem]
     history_version: str = ""
+    queue_revision: int | None = None
 
 
 class SelectAttemptRequest(BaseModel):

@@ -37,6 +37,7 @@ from .models import (
     UndoOutcome,
 )
 from .scheduling import ConversationScheduler
+from .service.turn_undo import previous_retry_attempt, restore_retry_attempt
 from .turns import ConversationTurn, TurnRegistry
 
 QueuedLine = ConversationTurn
@@ -662,6 +663,12 @@ class ConversationUseCases:
         if turn_id is None:
             record_event("turn.unbound", RuntimeError(ErrorMessage.RUN_TURN_WITHOUT_BEGIN_TURN))
             return TurnResult(status="failed", error="No active turn", turn_id=None)
+        retry_session_id = session_id or self.current_id
+        previous_attempt_id = (
+            previous_retry_attempt(self.sessions, retry_session_id, retry_turn_root)
+            if retry_turn_root is not None and retry_session_id
+            else None
+        )
         try:
             if session_id and self.current_id != session_id:
                 # 后台任务执行时从磁盘新鲜加载，不跨切换复用内存对象（对象会过期）。
@@ -731,6 +738,25 @@ class ConversationUseCases:
                     },
                 )
             except OSError as exc:
+                record_event("chat.history_write_failed", exc)
+
+        if (
+            retry_turn_root is not None
+            and previous_attempt_id is not None
+            and bound["session_id"] is not None
+            and status in ("cancelled", "failed")
+        ):
+            try:
+                restore_retry_attempt(
+                    self.runtime.service,
+                    self.sessions,
+                    session,
+                    bound["session_id"],
+                    bound["turn_root"] or retry_turn_root,
+                    attempt_id,
+                    previous_attempt_id,
+                )
+            except (KeyError, OSError, ValueError) as exc:
                 record_event("chat.history_write_failed", exc)
 
         undo = None

@@ -408,7 +408,9 @@ class SessionQuery:
                 for root, entries in grouped.items():
                     if len(entries) >= 2:
                         attempt_ids = [aid for aid, _ in entries]
-                        active_id = next((aid for aid, flag in entries if flag), attempt_ids[-1])
+                        active_id = next((aid for aid, flag in entries if flag), None)
+                        if active_id is None:
+                            continue
                         attempts[root] = {"ids": attempt_ids, "active_id": active_id}
             return HistoryWindow(
                 session_id,
@@ -458,7 +460,8 @@ class SessionQuery:
             if attempt_id not in ids:
                 raise KeyError(attempt_id)
             active_id = next(
-                (str(row["attempt_id"]) for row in meta_rows if int(row["is_active"])), ids[-1]
+                (str(row["attempt_id"]) for row in meta_rows if int(row["is_active"])),
+                str(attempt_id),
             )
             db.create_function("tool_excerpt", 1, lambda text: (text or "")[:tool_preview])
             db.create_function("tool_length", 1, lambda text: len(text or ""))

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -135,3 +136,135 @@ def test_storage_accepts_extended_name_for_missing_windows_child(tmp_path, monke
     validate_paths(paths)
     with transaction(paths) as db:
         assert db.execute("SELECT 1").fetchone()[0] == 1
+
+
+def _legacy_retry_chain_db() -> sqlite3.Connection:
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.executescript(
+        """
+        CREATE TABLE sessions (id TEXT PRIMARY KEY, undistilled INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE session_events (
+            seq INTEGER PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            message_id TEXT,
+            role TEXT,
+            at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00Z',
+            distilled INTEGER NOT NULL DEFAULT 0,
+            content TEXT,
+            payload TEXT NOT NULL DEFAULT '{}',
+            turn_root TEXT,
+            attempt_id TEXT
+        );
+        CREATE TABLE attachments (session_id TEXT, message_id TEXT, name TEXT, sha256 TEXT);
+        CREATE TABLE search_signatures (
+            event_id INTEGER PRIMARY KEY, c0 INTEGER, c1 INTEGER, p0 INTEGER, p1 INTEGER,
+            ready INTEGER NOT NULL DEFAULT 0
+        );
+        """
+    )
+    db.execute("INSERT INTO sessions(id, undistilled) VALUES ('s1', 4)")
+
+    def add(
+        seq: int,
+        kind: str,
+        *,
+        message_id: str | None = None,
+        role: str | None = None,
+        content: str | None = None,
+        payload: dict | None = None,
+        distilled: int = 0,
+        active: int = 1,
+    ) -> None:
+        db.execute(
+            """INSERT INTO session_events
+               (seq, session_id, kind, active, message_id, role, content, payload, distilled)
+               VALUES (?, 's1', ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                seq,
+                kind,
+                active,
+                message_id,
+                role,
+                content,
+                json.dumps(payload or {}),
+                distilled,
+            ),
+        )
+
+    # 旧版带插话用户消息的重试链：u1 两个用户消息对应 u2 的两个最终消息。
+    add(1, "message", message_id="u1_root", role="user", content="hello", distilled=1)
+    add(
+        2,
+        "message",
+        message_id="u1_extra",
+        role="user",
+        content="extra",
+        payload={"turn_root": "u1_root"},
+    )
+    add(
+        3,
+        "tool",
+        message_id="t1",
+        content="tool output",
+        payload={"turn_undo_recorded": True, "other": 1},
+    )
+    add(4, "assistant", message_id="a1", content="old answer")
+    add(5, "undo", message_id="undo1", payload={"message_id": "u1_root"})
+    add(6, "distilled", message_id="d1", payload={"up_to": "u1_extra"})
+    add(7, "message", message_id="u2_root", role="user", content="hello")
+    add(
+        8,
+        "message",
+        message_id="u2_extra",
+        role="user",
+        content="extra",
+        payload={"turn_root": "u2_root"},
+    )
+    add(9, "assistant", message_id="a2", content="final answer")
+    add(
+        10,
+        "summary",
+        message_id="sum1",
+        content="summary",
+        payload={"covered_records": 2, "distilled_ids": ["u1_root", "u1_extra"]},
+    )
+    db.commit()
+    return db
+
+
+def test_retry_chain_migration_maps_extra_user_distillation_targets():
+    from syvrio.backend.infra.persistence.database import _migrate_session_retry_chains
+
+    db = _legacy_retry_chain_db()
+    try:
+        _migrate_session_retry_chains(db, "s1")
+        rows = db.execute(
+            "SELECT seq, kind, message_id, content, payload, distilled, turn_root FROM session_events ORDER BY seq"
+        ).fetchall()
+        by_id = {str(r["message_id"]): r for r in rows if r["message_id"]}
+        assert "u1_root" not in by_id and "u1_extra" not in by_id
+        assert (by_id["u2_root"]["turn_root"], by_id["u2_root"]["distilled"]) == ("u2_root", 1)
+        assert (by_id["u2_extra"]["turn_root"], by_id["u2_extra"]["distilled"]) == ("u2_root", 1)
+        assert json.loads(by_id["d1"]["payload"])["up_to"] == "u2_extra"
+        assert json.loads(by_id["sum1"]["payload"])["distilled_ids"] == ["u2_root", "u2_extra"]
+        assert db.execute("SELECT undistilled FROM sessions WHERE id='s1'").fetchone()[0] == 0
+    finally:
+        db.close()
+
+
+def test_retry_chain_migration_clears_undo_recorded_on_prior_tool_rows():
+    from syvrio.backend.infra.persistence.database import _migrate_session_retry_chains
+
+    db = _legacy_retry_chain_db()
+    try:
+        _migrate_session_retry_chains(db, "s1")
+        tool = db.execute(
+            "SELECT payload, attempt_id, active FROM session_events WHERE message_id='t1'"
+        ).fetchone()
+        assert json.loads(tool["payload"]) == {"other": 1}
+        assert (tool["attempt_id"], tool["active"]) == ("u1_root", 0)
+    finally:
+        db.close()

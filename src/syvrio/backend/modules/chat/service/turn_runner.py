@@ -26,7 +26,7 @@ from syvrio.backend.modules.chat.models import (
     ThinkingUpdate,
     ToolOutcome,
 )
-from syvrio.backend.modules.memory import TurnJournal
+from syvrio.backend.modules.memory import TurnJournal, TurnUndoError
 from syvrio.backend.modules.sessions import Session, SessionGateway
 
 from ....infra.llm.stream import chat_history, classify_llm_error
@@ -266,17 +266,30 @@ def run_turn(
     has_extra_attachments = False
 
     if retry_turn_root is not None:
+        retry_inputs = runtime.sessions.latest_turn_inputs(session.id)
+        if not retry_inputs or not any(
+            str(item.get("id")) == retry_turn_root for item in retry_inputs
+        ):
+            raise TurnUndoError(ErrorMessage.ONLY_THE_LATEST_TURN_CAN_BE_UNDONE)
+        restored_attachments: dict[str, AttachmentBatch | None] = {}
+        for item in retry_inputs:
+            files = item.get("attachments") or []
+            restored_attachments[str(item["id"])] = (
+                AttachmentBatch.restore(runtime.service.paths.attachments_dir, files)
+                if files
+                else None
+            )
         inputs = prepare_retry_turn(
-            runtime.service, runtime.sessions, session, retry_turn_root, attempt_id
+            runtime.service,
+            runtime.sessions,
+            session,
+            retry_turn_root,
+            attempt_id,
+            validated_inputs=retry_inputs,
         )
         message_id = str(inputs[0]["id"])
         text = str(inputs[0].get("content") or "")
-        root_files = inputs[0].get("attachments") or []
-        attachments = (
-            AttachmentBatch.restore(runtime.service.paths.attachments_dir, root_files)
-            if root_files
-            else None
-        )
+        attachments = restored_attachments.get(message_id)
         journal = TurnJournal(runtime.service.paths, session.id, message_id)
         if turn_meta is not None:
             turn_meta["turn_root"] = message_id
@@ -285,12 +298,7 @@ def run_turn(
         recall_parts = [text] if text else []
         for extra in inputs[1:]:
             extra_text = str(extra.get("content") or "")
-            extra_files = extra.get("attachments") or []
-            extra_att = (
-                AttachmentBatch.restore(runtime.service.paths.attachments_dir, extra_files)
-                if extra_files
-                else None
-            )
+            extra_att = restored_attachments.get(str(extra["id"]))
             if extra_att:
                 has_extra_attachments = True
             extra_at = extra.get("at") or next(

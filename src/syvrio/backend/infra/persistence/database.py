@@ -403,10 +403,12 @@ def _migrate_session_retry_chains(db: sqlite3.Connection, session_id: str) -> No
                     summary_targets.append((int(r["seq"]), target_seq, covered))
 
         deleted_user_ids: dict[str, str] = {}
+        distilled_target_ids: set[str] = set()
+        undo_recorded_tool_seqs: list[int] = []
         delete_seqs: list[int] = []
         delete_att_msg_ids: list[str] = []
         reordered_chains: list[
-            tuple[list[int], list[tuple[sqlite3.Row, str, str | None, int]], str, int]
+            tuple[list[int], list[tuple[sqlite3.Row, str, str | None, int]]]
         ] = []
 
         for chain in chains:
@@ -426,16 +428,22 @@ def _migrate_session_retry_chains(db: sqlite3.Connection, session_id: str) -> No
                     slots.append(int(seg["bridge_undo"]["seq"]))
             slots.sort()
 
-            any_distilled = 0
+            # 同签名重试链按位置把旧用户消息映射到对应的最终用户消息（含插话 extra）。
+            final_user_ids = [
+                str(u["message_id"]) if u["message_id"] else final_root for u in final_seg["users"]
+            ]
             for seg in chain[:-1]:
-                for u in seg["users"]:
+                for u, target_id in zip(seg["users"], final_user_ids, strict=True):
                     delete_seqs.append(int(u["seq"]))
                     if u["message_id"]:
                         uid = str(u["message_id"])
-                        deleted_user_ids[uid] = final_root
+                        deleted_user_ids[uid] = target_id
                         delete_att_msg_ids.append(uid)
-                    if int(u["distilled"]):
-                        any_distilled = 1
+                        if int(u["distilled"]):
+                            distilled_target_ids.add(target_id)
+                for o in seg["outputs"]:
+                    if o["kind"] == "tool":
+                        undo_recorded_tool_seqs.append(int(o["seq"]))
                 if seg["bridge_undo"] is not None:
                     delete_seqs.append(int(seg["bridge_undo"]["seq"]))
 
@@ -448,13 +456,20 @@ def _migrate_session_retry_chains(db: sqlite3.Connection, session_id: str) -> No
                 for o in seg["outputs"]:
                     plan.append((o, final_root, seg_attempt, int(o["active"]) if is_final else 0))
 
-            reordered_chains.append((slots, plan, final_root, any_distilled))
+            reordered_chains.append((slots, plan))
 
         if reordered_chains:
             for msg_id in delete_att_msg_ids:
                 db.execute(
                     "DELETE FROM attachments WHERE session_id=? AND message_id=?",
                     (session_id, msg_id),
+                )
+            for seq in undo_recorded_tool_seqs:
+                db.execute(
+                    """UPDATE session_events
+                       SET payload = json_remove(payload, '$.turn_undo_recorded')
+                       WHERE seq=? AND json_type(payload, '$.turn_undo_recorded') IS NOT NULL""",
+                    (seq,),
                 )
             for seq in delete_seqs:
                 db.execute("DELETE FROM session_events WHERE seq=?", (seq,))
@@ -464,9 +479,8 @@ def _migrate_session_retry_chains(db: sqlite3.Connection, session_id: str) -> No
             )
             temp_seq = min(0, min_seq) - 1
             moved_for_index: list[tuple[int, str, str | None]] = []
-            distilled_retargeted_roots: set[str] = set()
 
-            for slots, plan, final_root, any_distilled in reordered_chains:
+            for slots, plan in reordered_chains:
                 staged: list[tuple[int, int, str, str | None, int, str, str | None]] = []
                 for slot, (row, turn_root, attempt_id, active_flag) in zip(
                     slots, plan, strict=False
@@ -496,8 +510,6 @@ def _migrate_session_retry_chains(db: sqlite3.Connection, session_id: str) -> No
                     )
                     if kind in {"message", "assistant"} and content is not None:
                         moved_for_index.append((target_s, kind, content))
-                if any_distilled:
-                    distilled_retargeted_roots.add(final_root)
 
             # 改写指向已清理旧消息的 distilled 游标与 summary.distilled_ids。
             if deleted_user_ids:
@@ -514,13 +526,13 @@ def _migrate_session_retry_chains(db: sqlite3.Connection, session_id: str) -> No
                             "UPDATE session_events SET payload=? WHERE seq=?",
                             (encode(payload), int(row["seq"])),
                         )
-                        distilled_retargeted_roots.add(new_up_to)
+                        distilled_target_ids.add(new_up_to)
 
-            for root_id in distilled_retargeted_roots:
+            for message_id in distilled_target_ids:
                 db.execute(
                     """UPDATE session_events SET distilled=1
                        WHERE session_id=? AND kind='message' AND role='user' AND message_id=?""",
-                    (session_id, root_id),
+                    (session_id, message_id),
                 )
 
             # 校准 summary.covered_records 下标与 summary.distilled_ids。
@@ -571,7 +583,7 @@ def _migrate_session_retry_chains(db: sqlite3.Connection, session_id: str) -> No
             for target_s, _kind, content in moved_for_index:
                 index_message(db, target_s, content)
 
-            if distilled_retargeted_roots or deleted_user_ids:
+            if distilled_target_ids or deleted_user_ids:
                 undistilled = int(
                     db.execute(
                         """SELECT COUNT(*) FROM session_events
