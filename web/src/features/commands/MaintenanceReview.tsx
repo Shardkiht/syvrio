@@ -226,6 +226,7 @@ export function MaintenanceReview({
   const moreInFlight = useRef(false);
   const requestVersion = useRef(0);
   const moreController = useRef<AbortController | null>(null);
+  const totalRef = useRef<number | undefined>(undefined);
   const onCountChangeRef = useRef(onCountChange);
   onCountChangeRef.current = onCountChange;
   const hidden = usePageHidden();
@@ -243,6 +244,7 @@ export function MaintenanceReview({
       try {
         const result = await api.maintenance(after, ctl.signal);
         if (ctl.signal.aborted || versionId !== requestVersion.current) return;
+        totalRef.current = result.total;
         setPage(result);
         if (result.total != null) onCountChangeRef.current?.(result.total);
         setError('');
@@ -278,6 +280,7 @@ export function MaintenanceReview({
     try {
       const result = await api.maintenance(nextCursor, ctl.signal);
       if (ctl.signal.aborted || versionId !== requestVersion.current) return;
+      totalRef.current = result.total;
       setPage(prev => {
         if (!prev) return result;
         const seen = new Set(prev.items.map(item => item.id));
@@ -353,12 +356,15 @@ export function MaintenanceReview({
         >
           {page?.items.map(item => <Suggestion key={item.id} item={item}
             onResolved={() => {
+              const currentTotal = totalRef.current;
+              const nextTotal = currentTotal != null ? Math.max(0, currentTotal - 1) : currentTotal;
+              totalRef.current = nextTotal;
               setPage(p => p && {
                 ...p,
                 items: p.items.filter(v => v.id !== item.id),
-                total: p.total != null ? Math.max(0, p.total - 1) : p.total,
+                total: nextTotal,
               });
-              if (page?.total != null) onCountChange?.(Math.max(0, page.total - 1));
+              if (nextTotal != null) onCountChangeRef.current?.(nextTotal);
             }} />)}
           {page && !page.items.length && <p>{t('No maintenance suggestions on this page.')}</p>}
           {loadingMore && <p className="pending-meta maintenance-load-more" role="status">{t('Loading more…')}</p>}

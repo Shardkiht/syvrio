@@ -51,10 +51,12 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
   const [progress, setProgress] = useState<UpdateStatus['progress']>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const changed = useRef(onChanged);
+  const notified = useRef(false);
   const hidden = usePageHidden();
   useEffect(() => { changed.current = onChanged; }, [onChanged]);
 
   const watchUpdate = useCallback(() => {
+    notified.current = false;
     setRunning(true);
     setWatch(sequence => sequence + 1);
   }, []);
@@ -132,7 +134,10 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
           setMessage(status.message || t('No active update. Check again for the installed version.'));
         }
         setRelease(null);
-        if (tracking || status.state === 'completed') changed.current();
+        if ((tracking || status.state === 'completed') && !notified.current) {
+          notified.current = true;
+          changed.current();
+        }
         setRunning(false);
       }
     };
@@ -199,7 +204,7 @@ export function SoftwareUpdate({ version, onChanged, checkOnOpen = false, static
         </button>
       )}
       {canReload && !active && (
-        <button type="button" className="setting-choice" onClick={() => window.location.reload()}>
+        <button type="button" className="setting-choice" onClick={() => onReload()}>
           {t('Reload updated interface')}
         </button>
       )}

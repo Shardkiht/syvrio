@@ -383,6 +383,7 @@ export interface TurnAttemptResponse {
   attempt_ids: string[];
   items: HistoryItem[];
   history_version?: string;
+  queue_revision?: number;
 }
 
 export interface MessageDraft {

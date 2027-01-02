@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, NetworkError } from '../../api/client';
+import { setLanguage } from '../../shared/i18n';
 import { SoftwareUpdate } from './SoftwareUpdate';
 
 const current: string = import.meta.env.VITE_SYVRIO_VERSION;
@@ -9,7 +10,7 @@ const release = {
   current, latest, available: true, managed: true, state: 'idle' as const, message: '',
 };
 
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); sessionStorage.clear(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); sessionStorage.clear(); setLanguage('en'); localStorage.removeItem('syvrio.language'); });
 
 describe('software update', () => {
   it('restores measured download progress and clears it on install and failure', async () => {
@@ -202,5 +203,26 @@ describe('software update', () => {
     fireEvent.click(button);
     expect(await screen.findByText(`Syvrio ${latest} is available. Update with your package manager.`)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /install/i })).toBeNull();
+  });
+
+  it('notifies onChanged only once for a completed update when the effect reruns', async () => {
+    const status = vi.spyOn(api, 'updateStatus').mockResolvedValue({ state: 'completed', message: 'Update installed.' });
+    const changed = vi.fn();
+    render(<SoftwareUpdate version={release.current} onChanged={changed} />);
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    act(() => { setLanguage('zh'); });
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('button', { name: '检查更新' })).toBeTruthy();
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads through onReload when pressing the manual reload button', async () => {
+    vi.spyOn(api, 'updateStatus').mockResolvedValue({ state: 'completed', message: 'Update installed.' });
+    const onReload = vi.fn();
+    render(<SoftwareUpdate version={latest} onChanged={vi.fn()} onReload={onReload} />);
+    const button = await screen.findByRole('button', { name: 'Reload updated interface' });
+    expect(onReload).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(onReload).toHaveBeenCalledTimes(1);
   });
 });

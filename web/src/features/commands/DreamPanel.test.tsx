@@ -166,3 +166,22 @@ it('still resumes polling after retryAt when a manual refresh is submitting', as
     vi.useRealTimers();
   }
 });
+
+it('surfaces polling failures as a non-blocking alert and clears it after recovery', async () => {
+  vi.useFakeTimers();
+  try {
+    const pick = vi.fn()
+      .mockRejectedValueOnce(new Error('Backend unavailable.'))
+      .mockResolvedValue(undefined);
+    render(<DreamPanel panel={{ ...idle, state: 'running' }} onPick={pick} onClose={vi.fn()} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(screen.getByRole('alert').textContent).toContain('Backend unavailable.');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh Dream status' }).disabled).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(pick).toHaveBeenLastCalledWith('/dream status');
+  } finally {
+    vi.useRealTimers();
+  }
+});

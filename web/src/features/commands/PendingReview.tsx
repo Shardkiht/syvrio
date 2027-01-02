@@ -1,6 +1,6 @@
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { topicLabels, type PendingAction, type ReviewPanel } from './commands';
 import { CommandDialog, DocumentNavigation } from './CommandUI';
 import { SearchIcon } from '../../shared/Icons';
@@ -288,6 +288,9 @@ function ReviewCard({
   );
 }
 
+/** 内嵌审核区把自身的处理中状态上报给外层 Inbox，避免外层关闭按钮或 Escape 绕过忙态。 */
+const ReviewBusyContext = createContext<((busy: boolean) => void) | null>(null);
+
 export function PendingReview({
   panel,
   onRetry,
@@ -366,6 +369,10 @@ export function PendingReview({
   const childKeyHandler = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
   const onRemoveRef = useRef(onRemove);
   useEffect(() => { onRemoveRef.current = onRemove; }, [onRemove]);
+  const [inferencesBusy, setInferencesBusy] = useState(false);
+  const reportBusy = useContext(ReviewBusyContext);
+  useEffect(() => { reportBusy?.(busy); }, [busy, reportBusy]);
+  useEffect(() => () => { reportBusy?.(false); }, [reportBusy]);
 
   const pending = panel.kind === 'pending';
   const inboxMode = pending && !embedded;
@@ -404,6 +411,10 @@ export function PendingReview({
   );
 
   const activeEditing = inboxMode ? (inboxTab === 'inferences' ? inferencesEditing : editingId !== null) : editingId !== null;
+  const closeLocked = busy || activeEditing || inferencesBusy || action !== null;
+  const requestClose = () => {
+    if (!closeLocked) onClose();
+  };
   useEffect(() => { setInboxTab(initialTab); }, [initialTab]);
   useEffect(() => { onEditingChange?.(editingId !== null); }, [editingId, onEditingChange]);
   useEffect(() => () => { onEditingChange?.(false); }, [onEditingChange]);
@@ -495,14 +506,19 @@ export function PendingReview({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        requestClose();
       }
       return;
     }
     if (event.key === 'Escape') {
       if (embedded) {
+        if (busy) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         // 页签内不关闭 Documents：逐级收起进行中的确认或编辑，其余交给外层窗口。
-        if (busy || (action === null && editingId === null)) return;
+        if (action === null && editingId === null) return;
         event.preventDefault();
         event.stopPropagation();
         setError(null);
@@ -560,6 +576,7 @@ export function PendingReview({
       event.preventDefault();
       startEdit(row);
     } else if (key === 'c' || key === 'r') {
+      if (leaving.includes(row.id) || dismissed.includes(row.id)) return;
       if (key === 'c' && !pending && row.status !== 'hypothesis') return;
       event.preventDefault();
       // 新候选的通过属于新增记忆，单次操作直接生效；推断确认与拒绝仍需二次确认。
@@ -685,8 +702,8 @@ export function PendingReview({
 
   const content = (
     <>
-      {onBack && <DocumentNavigation onBack={onBack} onClose={onClose}
-        backDisabled={inboxBusy} closeDisabled={busy} />}
+      {onBack && <DocumentNavigation onBack={onBack} onClose={requestClose}
+        backDisabled={inboxBusy} closeDisabled={closeLocked} />}
       {!embedded && (
         <header className="pending-header">
           <div>
@@ -704,7 +721,7 @@ export function PendingReview({
               </div>
             )}
           </div>
-          {!onBack && !embedded && <PanelCloseButton aria-label={closeAriaLabel} disabled={busy} onClick={onClose} />}
+          {!onBack && !embedded && <PanelCloseButton aria-label={closeAriaLabel} disabled={closeLocked} onClick={requestClose} />}
         </header>
       )}
       {inboxMode && (
@@ -730,7 +747,9 @@ export function PendingReview({
         </>
       )}
       {inboxMode && inboxTab === 'inferences' ? (
-        <InferenceReview scope="inbox" keyHandler={childKeyHandler} onEditingChange={setInferencesEditing} />
+        <ReviewBusyContext.Provider value={setInferencesBusy}>
+          <InferenceReview scope="inbox" keyHandler={childKeyHandler} onEditingChange={setInferencesEditing} />
+        </ReviewBusyContext.Provider>
       ) : inboxMode && inboxTab === 'suggestions' ? (
         <MaintenanceReview embedded onClose={onClose} />
       ) : (
@@ -745,7 +764,7 @@ export function PendingReview({
   return (
     <CommandDialog title={inboxMode ? t('Inbox') : t(panel.title)} className={`command-panel pending-review${inboxMode ? ' inbox-dialog' : onBack ? ' document-subview' : ''}`}
       overlayClass={inboxMode || onBack ? 'fixed-panel-overlay' : ''}
-      onClose={() => { if (!busy && !activeEditing && action === null) onClose(); }} onKeyDown={onKeyDown}>
+      onClose={requestClose} onKeyDown={onKeyDown}>
       {content}
     </CommandDialog>
   );

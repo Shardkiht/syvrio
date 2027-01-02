@@ -67,10 +67,13 @@ export function ShortcutsSection({
     if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return;
     const combo = comboFromEvent({
       key: event.key,
+      code: event.code,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
       shiftKey: event.shiftKey,
       altKey: event.altKey,
+      isComposing: event.nativeEvent.isComposing,
+      keyCode: event.keyCode,
     });
     if (!combo) {
       setStatus({ kind: 'error', text: t('Use Ctrl or Alt with a letter, digit, or F1–F12.'), action });

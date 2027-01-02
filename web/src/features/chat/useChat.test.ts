@@ -1457,3 +1457,255 @@ it('previews historical attempts read-only, recovers from failures, and discards
   expect(usageSpy.mock.calls.length).toBe(usageBefore);
   unmount();
 });
+
+it('keeps streamed retry output when syncQueue observes the turn before retryTurn returns', async () => {
+  vi.useFakeTimers();
+  try {
+    const sessionId = 's-retry-stream';
+    const initial: HistoryResponse = {
+      session_id: sessionId, title: 'Retry stream', has_earlier: false, summary: null, current: true,
+      items: [
+        { id: 'u1', role: 'user', content: 'question', at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+        {
+          id: 'a1-v1', role: 'assistant', content: 'old reply', at: '', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+      ],
+    };
+    vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+    vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+    vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+    vi.spyOn(api, 'switchSession').mockResolvedValue(switchResponse(initial));
+    vi.spyOn(api, 'history').mockResolvedValue(initial);
+    const empty = { session_id: sessionId, active: null, waiting: [], paused: false, revision: 1 };
+    const queue = vi.spyOn(client, 'queueState').mockResolvedValue(empty);
+    const receipt = deferred<Awaited<ReturnType<typeof client.retryTurn>>>();
+    const retrySpy = vi.spyOn(client, 'retryTurn').mockReturnValue(receipt.promise);
+    const finish = deferred<void>();
+    vi.spyOn(client, 'replayTurn').mockImplementation(async (turnId, _after, emit) => {
+      emit({ type: 'start', seq: 1, turn_id: turnId, session_id: sessionId });
+      emit({ type: 'content_delta', seq: 2, turn_id: turnId, session_id: sessionId, text: 'partial from stream' });
+      await finish.promise;
+      emit({ type: 'done', seq: 3, turn_id: turnId, session_id: sessionId, text: 'partial from stream' });
+    });
+    const { result, unmount } = renderHook(() => useChat());
+    await act(async () => { await result.current.selectSession(sessionId); });
+    queue.mockResolvedValue({
+      ...empty,
+      revision: 2,
+      active: { session_id: sessionId, turn_id: 99, text: 'question', message_id: 'u1', retry_turn_root: 'u1' },
+    });
+    let retried!: Promise<boolean>;
+    act(() => { retried = result.current.retryLastTurn(sessionId, 'u1'); });
+    await act(async () => { await Promise.resolve(); });
+    expect(retrySpy).toHaveBeenCalledWith(sessionId, 'u1');
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(JSON.stringify(result.current.chat.messages)).toContain('partial from stream');
+    await act(async () => {
+      receipt.resolve({ session_id: sessionId, turn_id: 99, text: 'question', message_id: 'u1', retry_turn_root: 'u1' });
+      await retried;
+    });
+    expect(result.current.chat.busy).toBe(true);
+    expect(result.current.chat.messages.at(-1)).toMatchObject({
+      id: 'retry-99',
+      role: 'assistant',
+      streaming: true,
+      segments: [expect.objectContaining({ kind: 'text', content: 'partial from stream' })],
+    });
+    queue.mockResolvedValue({ ...empty, revision: 3 });
+    await act(async () => {
+      finish.resolve();
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not revert a retry that finished before retryTurn resolved back to an empty busy placeholder', async () => {
+  vi.useFakeTimers();
+  try {
+    const sessionId = 's-retry-fast';
+    const initial: HistoryResponse = {
+      session_id: sessionId, title: 'Retry fast', has_earlier: false, summary: null, current: true,
+      items: [
+        { id: 'u1', role: 'user', content: 'question', at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+        {
+          id: 'a1-v1', role: 'assistant', content: 'old reply', at: '', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+      ],
+    };
+    const finalHistory: HistoryResponse = {
+      ...initial,
+      items: [
+        initial.items[0],
+        {
+          id: 'a1-v2', role: 'assistant', content: 'finished reply', at: '', reasoning: null,
+          tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+          turn_root: 'u1', attempt_id: 'a1-v2', attempt_index: 2, attempt_active_index: 2,
+          attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'],
+        },
+      ],
+    };
+    vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+    vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+    vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+    vi.spyOn(api, 'switchSession').mockResolvedValue(switchResponse(initial));
+    vi.spyOn(api, 'history').mockResolvedValue(finalHistory);
+    const empty = { session_id: sessionId, active: null, waiting: [], paused: false, revision: 1 };
+    const queue = vi.spyOn(client, 'queueState').mockResolvedValue(empty);
+    const receipt = deferred<Awaited<ReturnType<typeof client.retryTurn>>>();
+    const retrySpy = vi.spyOn(client, 'retryTurn').mockReturnValue(receipt.promise);
+    vi.spyOn(client, 'replayTurn').mockImplementation(async (turnId, _after, emit) => {
+      queue.mockResolvedValue({ ...empty, revision: 3 });
+      emit({ type: 'start', seq: 1, turn_id: turnId, session_id: sessionId });
+      emit({ type: 'done', seq: 2, turn_id: turnId, session_id: sessionId, text: 'finished reply' });
+    });
+    const { result, unmount } = renderHook(() => useChat());
+    await act(async () => { await result.current.selectSession(sessionId); });
+    queue.mockResolvedValue({
+      ...empty,
+      revision: 2,
+      active: { session_id: sessionId, turn_id: 99, text: 'question', message_id: 'u1', retry_turn_root: 'u1' },
+    });
+    let retried!: Promise<boolean>;
+    act(() => { retried = result.current.retryLastTurn(sessionId, 'u1'); });
+    await act(async () => { await Promise.resolve(); });
+    expect(retrySpy).toHaveBeenCalledWith(sessionId, 'u1');
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(30);
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.chat.busy).toBe(false);
+    expect(JSON.stringify(result.current.chat.messages)).toContain('finished reply');
+    await act(async () => {
+      receipt.resolve({ session_id: sessionId, turn_id: 99, text: 'question', message_id: 'u1', retry_turn_root: 'u1' });
+      await retried;
+    });
+    expect(result.current.chat.busy).toBe(false);
+    expect(result.current.chat.messages.some(message => message.id === 'retry-99')).toBe(false);
+    expect(JSON.stringify(result.current.chat.messages)).toContain('finished reply');
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('applies queue_revision from a selected attempt so the next poll does not reload over it', async () => {
+  const sessionId = 's-select-rev';
+  const initial: HistoryResponse = {
+    session_id: sessionId, title: 'Select revision', has_earlier: false, summary: null, current: true,
+    history_version: 'v1',
+    items: [
+      { id: 'u1', role: 'user', content: 'q1', at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+      {
+        id: 'a1-v2', role: 'assistant', content: 'answer v2', at: '', reasoning: null,
+        tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        turn_root: 'u1', attempt_id: 'a1-v2', attempt_index: 2, attempt_active_index: 2,
+        attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'],
+      },
+    ],
+  };
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'switchSession').mockResolvedValue(switchResponse(initial, 'v1'));
+  const historySpy = vi.spyOn(api, 'history').mockResolvedValue(initial);
+  const empty = { session_id: sessionId, active: null, waiting: [], paused: false, revision: 1 };
+  const queue = vi.spyOn(client, 'queueState').mockResolvedValue(empty);
+  vi.spyOn(api, 'contextUsage').mockResolvedValue({ session_id: sessionId, used: 1, limit: 10, compact_threshold: 8 });
+  vi.spyOn(api, 'selectTurnAttempt').mockResolvedValue({
+    session_id: sessionId, turn_root: 'u1', attempt_id: 'a1-v1', attempt_index: 1, attempt_active_index: 1,
+    attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'], history_version: 'v2', queue_revision: 7,
+    items: [{
+      id: 'a1-v1', role: 'assistant', content: 'answer v1', at: '', reasoning: null,
+      tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+    }],
+  });
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => { await result.current.selectSession(sessionId); });
+  await act(async () => { await Promise.resolve(); });
+  await act(async () => {
+    expect(await result.current.switchTurnAttempt(sessionId, 'u1', 'a1-v1', 'select')).toBe(true);
+  });
+  expect(result.current.chat.messages[1]).toMatchObject({ id: 'a1-v1' });
+  queue.mockResolvedValue({ ...empty, revision: 7 });
+  historySpy.mockClear();
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(historySpy).not.toHaveBeenCalled();
+  expect(result.current.chat.messages[1]).toMatchObject({ id: 'a1-v1' });
+  unmount();
+});
+
+it('invalidates the session cache when selecting an attempt while another turn is previewed', async () => {
+  const sessionId = 's-cache-preview';
+  const initial: HistoryResponse = {
+    session_id: sessionId, title: 'Cache preview', has_earlier: false, summary: null, current: true,
+    history_version: 'v1',
+    items: [
+      { id: 'u1', role: 'user', content: 'q1', at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+      {
+        id: 'a1-v2', role: 'assistant', content: 'answer 1 v2', at: '', reasoning: null,
+        tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        turn_root: 'u1', attempt_id: 'a1-v2', attempt_index: 2, attempt_active_index: 2,
+        attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'],
+      },
+      { id: 'u2', role: 'user', content: 'q2', at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+      {
+        id: 'a2-v2', role: 'assistant', content: 'answer 2 v2', at: '', reasoning: null,
+        tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        turn_root: 'u2', attempt_id: 'a2-v2', attempt_index: 2, attempt_active_index: 2,
+        attempt_count: 2, attempt_ids: ['a2-v1', 'a2-v2'],
+      },
+    ],
+  };
+  vi.spyOn(api, 'health').mockRejectedValue(new Error('unused'));
+  vi.spyOn(api, 'commands').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'listSessions').mockResolvedValue({ items: [] });
+  const switchSpy = vi.spyOn(api, 'switchSession')
+    .mockResolvedValueOnce(switchResponse(initial, 'v1'))
+    .mockResolvedValueOnce(switchResponse(sessionHistory('other'), 'o1'))
+    .mockResolvedValueOnce(switchResponse(initial, 'v3'));
+  vi.spyOn(api, 'history').mockResolvedValue(initial);
+  vi.spyOn(client, 'queueState').mockResolvedValue({
+    session_id: sessionId, active: null, waiting: [], paused: false, revision: 1,
+  });
+  vi.spyOn(api, 'readTurnAttempt').mockResolvedValue({
+    session_id: sessionId, turn_root: 'u1', attempt_id: 'a1-v1', attempt_index: 1, attempt_active_index: 2,
+    attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'],
+    items: [{
+      id: 'a1-v1', role: 'assistant', content: 'answer 1 v1', at: '', reasoning: null,
+      tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+    }],
+  });
+  vi.spyOn(api, 'selectTurnAttempt').mockResolvedValue({
+    session_id: sessionId, turn_root: 'u2', attempt_id: 'a2-v1', attempt_index: 1, attempt_active_index: 1,
+    attempt_count: 2, attempt_ids: ['a2-v1', 'a2-v2'], history_version: 'v2',
+    items: [{
+      id: 'a2-v1', role: 'assistant', content: 'answer 2 v1', at: '', reasoning: null,
+      tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+    }],
+  });
+  vi.spyOn(api, 'contextUsage').mockResolvedValue({ session_id: sessionId, used: 1, limit: 10, compact_threshold: 8 });
+  const { result, unmount } = renderHook(() => useChat());
+  await act(async () => { await result.current.selectSession(sessionId); });
+  await act(async () => {
+    expect(await result.current.switchTurnAttempt(sessionId, 'u1', 'a1-v1', 'preview', false)).toBe(true);
+  });
+  await act(async () => {
+    expect(await result.current.switchTurnAttempt(sessionId, 'u2', 'a2-v1', 'select')).toBe(true);
+  });
+  expect(result.current.chat.messages[1]).toMatchObject({ id: 'a1-v1' });
+  expect(result.current.chat.messages[3]).toMatchObject({ id: 'a2-v1' });
+  await act(async () => { await result.current.selectSession('other'); });
+  await act(async () => { await result.current.selectSession(sessionId); });
+  expect(switchSpy).toHaveBeenLastCalledWith(sessionId);
+  expect(result.current.chat.messages[1]).toMatchObject({ id: 'a1-v2' });
+  unmount();
+});

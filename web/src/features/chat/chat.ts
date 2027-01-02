@@ -690,9 +690,8 @@ export function buildAttemptMessage(
           if (part.at) lastAt = part.at;
         }
       }
-      const lastPart = parsed[parsed.length - 1];
       return {
-        id: lastPart.id || firstAssistant.id,
+        id: firstAssistant.id,
         ...(mergedIds.length > 1 ? { mergedIds } : {}),
         role: 'assistant',
         segments,
@@ -720,17 +719,20 @@ export function replaceTurnAttempt(
   replacement: ChatMessage,
 ): ChatState {
   let replaced = false;
-  const messages = state.messages.map((message) => {
+  const messages: ChatMessage[] = [];
+  for (const message of state.messages) {
     if (
-      !replaced
-      && (message.role === 'assistant' || (message.role === 'info' && Boolean(message.retryable)))
+      (message.role === 'assistant' || (message.role === 'info' && Boolean(message.retryable)))
       && message.attempt?.turnRoot === turnRoot
     ) {
-      replaced = true;
-      return replacement;
+      if (!replaced) {
+        replaced = true;
+        messages.push(replacement);
+      }
+      continue;
     }
-    return message;
-  });
+    messages.push(message);
+  }
   if (!replaced) return state;
   return { ...state, messages };
 }

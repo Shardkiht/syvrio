@@ -21,6 +21,8 @@ const keyLabels: Record<KeyMode, { submit: string; pending: string }> = {
 /** 路由区请求为某家供应商补 Key；保存后由路由区把它加入路由末尾。 */
 export interface SearchKeyPrompt {
   id: string;
+  /** 该供应商使用的共享凭据名；同凭据合并展示时用它定位代表卡。 */
+  credentialName?: string;
   note: string;
 }
 
@@ -184,7 +186,11 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
   }, []);
 
   // 路由区请求补 Key 时，这家供应商的输入框直接打开，直到请求结束。
-  const prompted = prompt ? providers.find((item) => item.id === prompt.id) : undefined;
+  // 多个供应商共用凭据时合并卡只保留代表卡，因此先按 id 精确匹配，未命中再按 credential_name 找代表卡。
+  const prompted = prompt
+    ? providers.find((item) => item.id === prompt.id)
+      ?? (prompt.credentialName ? providers.find((item) => item.credential_name === prompt.credentialName) : undefined)
+    : undefined;
   const editor: KeyEditor | null = prompted
     ? { id: prompted.id, mode: prompted.has_key ? 'update' : 'set' }
     : opened;
@@ -365,7 +371,7 @@ export function SearchCredentials({ providers, autoRefreshingIds, prompt, onProm
                 <button type="button" disabled={busy} onClick={() => void resume(provider)}>{t('Resume now')}</button>
               </div>
             )}
-            {prompt?.id === id && <p className="settings-hint">{prompt.note}</p>}
+            {prompt && prompted?.id === id && <p className="settings-hint">{prompt.note}</p>}
             {mode && mode !== 'remove' && (
               <form key={editorKey} id={editorId} className="provider-form provider-editor"
                 aria-label={t('Edit {provider} API key', { provider: label })}

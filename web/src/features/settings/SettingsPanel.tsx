@@ -62,7 +62,7 @@ function ModelTypePicker({ value, onChange }: { value: ModelType | ''; onChange:
       ref={root}
       className="model-type-picker"
       onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
       <button

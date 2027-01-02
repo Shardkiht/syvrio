@@ -53,6 +53,21 @@ describe('browser-safe shortcut mapping', () => {
     expect(KEY_BINDINGS[0].action).toBe('palette');
     expect(KEY_BINDINGS[0].shift).toBe(true);
   });
+
+  it('falls back to physical key codes for macOS Option combinations', () => {
+    expect(matchShortcut(key({ key: 'π', code: 'KeyP', altKey: true }))).toBe('palette');
+    expect(comboFromEvent(key({ key: 'π', code: 'KeyP', altKey: true }))).toBe('Alt+P');
+    expect(matchShortcut(
+      key({ key: '∫', code: 'KeyB', altKey: true, shiftKey: true }),
+      { sidebar: 'Alt+Shift+B' },
+    )).toBe('sidebar');
+    expect(comboFromEvent(key({ key: '∫', code: 'KeyB', altKey: true, shiftKey: true }))).toBe('Alt+Shift+B');
+    expect(comboFromEvent(key({ key: 'º', code: 'Digit0', altKey: true }))).toBe('Alt+0');
+    expect(matchShortcut(key({ key: 'π', code: 'KeyP', altKey: false }))).toBeNull();
+    expect(matchShortcut(key({ key: 'π', code: 'KeyP', altKey: true, keyCode: 229 }))).toBeNull();
+    expect(matchShortcut(key({ key: 'π', altKey: true }))).toBeNull();
+    expect(comboFromEvent(key({ key: 'π', code: 'KeyP' }))).toBeNull();
+  });
 });
 
 describe('custom shortcut overrides', () => {

@@ -202,4 +202,30 @@ describe('SessionMemoryDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm deprecate' }));
     await waitFor(() => expect(deprecateSpy).toHaveBeenCalledWith('m-2', 12));
   });
+
+  it('clears a stale editing key when a refresh removes the item being edited', async () => {
+    vi.spyOn(api, 'sessionMemories')
+      .mockResolvedValueOnce(SAMPLE)
+      .mockResolvedValue({ ...SAMPLE, total: 2, pending: [] });
+
+    render(
+      <SessionMemoryDrawer
+        sessionId="s-1"
+        initialData={null}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+
+    const pendingCard = await screen.findByTestId('session-pending-p-1');
+    fireEvent.click(within(pendingCard).getByText('下月去深圳出差'));
+    expect(within(pendingCard).getByRole('textbox', { name: 'Memory text' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh session memories' }));
+    await waitFor(() => expect(screen.queryByTestId('session-pending-p-1')).toBeNull());
+
+    const memoryCard = screen.getByTestId('session-memory-m-3');
+    fireEvent.click(within(memoryCard).getByText('中午吃清汤面'));
+    expect(await within(memoryCard).findByRole('textbox', { name: 'Memory text' })).toBeTruthy();
+  });
 });

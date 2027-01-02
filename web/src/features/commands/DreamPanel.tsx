@@ -1,6 +1,6 @@
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DreamPanelState } from './commands';
 import { formatLocalTimestamp } from '../../shared/time';
 import { CommandDialog } from './CommandUI';
@@ -109,7 +109,13 @@ export function DreamPanel({ panel, onPick, onClose }: {
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
+  const [pollError, setPollError] = useState('');
   const [retryDueAt, setRetryDueAt] = useState<number | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const status = describeRun(panel, t);
   const loading = panel.state === 'loading';
   const progress = dreamProgress(panel, t);
@@ -117,6 +123,16 @@ export function DreamPanel({ panel, onPick, onClose }: {
   const submittingRef = useRef(submitting);
   onPickRef.current = onPick;
   submittingRef.current = submitting;
+
+  // 后台轮询失败时展示非阻塞提示，成功拿到状态后清空。
+  const pollStatus = useCallback(async () => {
+    try {
+      await onPickRef.current('/dream status');
+      if (mounted.current) setPollError('');
+    } catch (cause) {
+      if (mounted.current) setPollError(describeError(cause));
+    }
+  }, []);
 
   const retryAtSeconds = panel.state === 'queued' ? panel.retryAt ?? null : null;
   const waitingRetry = Boolean(
@@ -142,12 +158,10 @@ export function DreamPanel({ panel, onPick, onClose }: {
     const timer = window.setInterval(() => {
       if (inFlight || submittingRef.current !== null) return;
       inFlight = true;
-      void onPickRef.current('/dream status')
-        .catch(() => {})
-        .finally(() => { inFlight = false; });
+      void pollStatus().finally(() => { inFlight = false; });
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [shouldPoll]);
+  }, [shouldPoll, pollStatus]);
 
   useEffect(() => {
     if (panel.state !== 'queued') setRetryDueAt(null);
@@ -159,10 +173,10 @@ export function DreamPanel({ panel, onPick, onClose }: {
     const delay = Math.max(0, retryAtSeconds * 1000 - Date.now());
     const timer = window.setTimeout(() => {
       setRetryDueAt(retryAtSeconds);
-      if (submittingRef.current === null) void onPickRef.current('/dream status').catch(() => {});
+      if (submittingRef.current === null) void pollStatus();
     }, Math.min(delay, 2_147_483_647));
     return () => window.clearTimeout(timer);
-  }, [waitingRetry, retryAtSeconds]);
+  }, [waitingRetry, retryAtSeconds, pollStatus]);
 
   async function pick(id: 'run' | 'status') {
     if (submitting !== null) return;
@@ -171,6 +185,7 @@ export function DreamPanel({ panel, onPick, onClose }: {
     try {
       await (id === 'run' ? onPick('/dream run', true) : onPick('/dream status'));
       if (id === 'run') setConfirming(false);
+      else setPollError('');
     } catch (cause) {
       setError(describeError(cause));
     } finally {
@@ -225,7 +240,7 @@ export function DreamPanel({ panel, onPick, onClose }: {
       )}
       {panel.receipt && <p className="action-feedback" data-kind="success" role="status">{panel.receipt}</p>}
       {status && <div className="confirm-message" aria-live="polite">{status}</div>}
-      {error && <div role="alert" className="confirm-message">{error}</div>}
+      {(error || pollError) && <div role="alert" className="confirm-message">{error || pollError}</div>}
       <div className="confirm-actions">
         <button type="button" onClick={onClose}>{t('Close')}</button>
         {!activeRun && (

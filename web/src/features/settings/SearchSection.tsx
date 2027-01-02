@@ -167,6 +167,7 @@ export function SearchSection({ active }: { active: boolean }) {
       setTab('quota');
       setKeyPrompt({
         id,
+        credentialName: byId.get(id)?.credential_name || undefined,
         note: t('{provider} needs an API key first. Saving one adds it to the end of the routing.', {
           provider: byId.get(id)?.label ?? id,
         }),
@@ -254,17 +255,24 @@ export function SearchSection({ active }: { active: boolean }) {
     setTab('routing');
   }
 
+  function promptMatchesCard(prompt: SearchKeyPrompt, id: string): boolean {
+    if (prompt.id === id) return true;
+    const credential = byId.get(id)?.credential_name;
+    return Boolean(prompt.credentialName && credential === prompt.credentialName);
+  }
+
   function keySaved(id: string) {
-    if (keyPrompt?.id !== id) return;
+    if (!keyPrompt || !promptMatchesCard(keyPrompt, id)) return;
+    const requested = keyPrompt.id;
     endPrompt();
-    setEnabled(id, true);
+    setEnabled(requested, true);
   }
 
   // 可选 Key 的供应商删除后回到匿名模式，路由不变；必需 Key 的供应商由服务端移出路由，
   // 草稿按同一规则同步，有其他未保存的更改时保留它们。
   function keyRemoved(id: string, update: SearchSettingsUpdate) {
     accept(update);
-    if (keyPrompt?.id === id) setKeyPrompt(null);
+    if (keyPrompt && promptMatchesCard(keyPrompt, id)) setKeyPrompt(null);
     if (!byId.get(id)?.key_required) return;
     const next = toSettings(update);
     setDraft((current) => {

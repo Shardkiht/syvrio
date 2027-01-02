@@ -191,3 +191,110 @@ it('submits multiple retried blank-chat deliveries and new send in one batch cre
     vi.useRealTimers();
   }
 });
+
+it('retries the second failed message in a blank conversation before accepted updates the current session', async () => {
+  vi.useFakeTimers();
+  try {
+    let session: string | null = null;
+    let online = false;
+    const requests: { message: string; session_id: string | null }[] = [];
+    vi.spyOn(api, 'submitChat').mockImplementation(async body => {
+      requests.push({ message: body.message, session_id: body.session_id ?? null });
+      if (!online) throw new api.NetworkError('Offline');
+      return {
+        turn_id: requests.length,
+        session_id: body.session_id ?? 'assigned',
+        text: body.message,
+        submission_id: body.submission_id,
+      };
+    });
+    let releaseAccepted!: () => void;
+    const acceptedGate = new Promise<void>(resolve => { releaseAccepted = resolve; });
+    const accepted = vi.fn(async (receipt: { session_id: string }) => {
+      await acceptedGate;
+      session = receipt.session_id;
+    });
+    const { result } = renderHook(() => useDeliveries(() => session, accepted));
+    await act(async () => {
+      const first = result.current.send(null, 'first', []);
+      await vi.runAllTimersAsync();
+      await first;
+      const second = result.current.send(null, 'second', []);
+      await vi.runAllTimersAsync();
+      await second;
+    });
+    expect(result.current.items.map(item => item.text)).toEqual(['first', 'second']);
+    online = true;
+    requests.length = 0;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      await vi.runAllTimersAsync();
+    });
+    expect(requests).toEqual([
+      { message: 'first', session_id: null },
+      { message: 'second', session_id: 'assigned' },
+    ]);
+    expect(accepted).toHaveBeenCalledWith(expect.objectContaining({ session_id: 'assigned' }));
+    await act(async () => {
+      releaseAccepted();
+      await vi.runAllTimersAsync();
+    });
+    expect(result.current.items).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('isolates an old message with missing attachment copies so a new message still submits', async () => {
+  vi.useFakeTimers();
+  const originalIndexedDB = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  try {
+    const accepted = vi.fn().mockResolvedValue(undefined);
+    const file = new File(['source'], 'note.txt', { type: 'text/plain' });
+    vi.spyOn(api, 'submitChat').mockRejectedValue(new api.NetworkError('Offline'));
+    const first = renderHook(() => useDeliveries(() => 's-1', accepted));
+    await act(async () => {
+      const task = first.result.current.send('s-1', 'old with attachment', [file]);
+      await vi.runAllTimersAsync();
+      await task;
+    });
+    expect(first.result.current.items[0]).toMatchObject({ reconnect: true });
+    first.unmount();
+
+    // 模拟刷新后 IndexedDB 中的附件副本不可读。
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+    const batches: { message: string; submission_id: string }[][] = [];
+    vi.spyOn(api, 'submitChatBatch').mockImplementation(async (_sid, items) => {
+      batches.push(items.map(entry => ({ message: entry.message, submission_id: entry.submission_id })));
+      const receipts = items.map((entry, index) => ({
+        turn_id: 10 + index,
+        session_id: 's-1',
+        text: entry.message,
+        submission_id: entry.submission_id,
+        status: 'started',
+      }));
+      return { status: 'started', session_id: 's-1', active: receipts[0], receipts };
+    });
+    const second = renderHook(() => useDeliveries(() => 's-1', accepted));
+    expect(second.result.current.items).toHaveLength(1);
+    expect(second.result.current.items[0].files).toBeUndefined();
+    await act(async () => {
+      const task = second.result.current.send('s-1', 'new message', []);
+      await vi.runAllTimersAsync();
+      await task;
+    });
+    expect(batches).toEqual([[{ message: 'new message', submission_id: expect.any(String) }]]);
+    expect(second.result.current.items).toHaveLength(1);
+    expect(second.result.current.items[0]).toMatchObject({
+      text: 'old with attachment',
+      reconnect: false,
+      error: expect.any(String),
+    });
+    expect(accepted).toHaveBeenCalledTimes(1);
+    second.unmount();
+  } finally {
+    if (originalIndexedDB) Object.defineProperty(globalThis, 'indexedDB', originalIndexedDB);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+    vi.useRealTimers();
+  }
+});

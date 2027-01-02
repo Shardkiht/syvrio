@@ -1108,6 +1108,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         await api.switchSession(sessionId);
         offlineRecoverySession.current = null;
       }
+      const stateBeforeRetry = chatRef.current;
       const receipt = await retryTurn(sessionId, messageId);
       if (version !== navigationVersion.current || chatRef.current.sessionId !== sessionId) {
         return false;
@@ -1118,31 +1119,38 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         return true;
       }
       invalidateHistoryRefresh();
-      update(prev => {
-        const saved = prev.messages.findIndex(
-          m => m.role === 'user' && (
-            (receipt.retry_turn_root && m.savedId === receipt.retry_turn_root) ||
-            (receipt.message_id && m.savedId === receipt.message_id) ||
-            m.savedId === messageId
-          ),
-        );
-        if (saved < 0) return prev;
-        let keptEnd = saved;
-        while (keptEnd + 1 < prev.messages.length && prev.messages[keptEnd + 1].role === 'user') {
-          keptEnd += 1;
-        }
-        return {
-          ...prev,
-          busy: true,
-          turnId: null,
-          sessionId: receipt.session_id || sessionId,
-          error: null,
-          messages: [
-            ...prev.messages.slice(0, keptEnd + 1),
-            { id: `retry-${receipt.turn_id}`, role: 'assistant', segments: [], streaming: true, interrupted: false },
-          ],
-        };
-      });
+      const placeholderId = `retry-${receipt.turn_id}`;
+      const streamAlreadyObserved = stream.current?.turnId === receipt.turn_id;
+      const stateAlreadyAdvanced = chatRef.current !== stateBeforeRetry
+        || chatRef.current.turnId === receipt.turn_id
+        || chatRef.current.messages.some(message => message.id === placeholderId);
+      if (!streamAlreadyObserved && !stateAlreadyAdvanced) {
+        update(prev => {
+          const saved = prev.messages.findIndex(
+            m => m.role === 'user' && (
+              (receipt.retry_turn_root && m.savedId === receipt.retry_turn_root) ||
+              (receipt.message_id && m.savedId === receipt.message_id) ||
+              m.savedId === messageId
+            ),
+          );
+          if (saved < 0) return prev;
+          let keptEnd = saved;
+          while (keptEnd + 1 < prev.messages.length && prev.messages[keptEnd + 1].role === 'user') {
+            keptEnd += 1;
+          }
+          return {
+            ...prev,
+            busy: true,
+            turnId: null,
+            sessionId: receipt.session_id || sessionId,
+            error: null,
+            messages: [
+              ...prev.messages.slice(0, keptEnd + 1),
+              { id: placeholderId, role: 'assistant', segments: [], streaming: true, interrupted: false },
+            ],
+          };
+        });
+      }
       if (!stream.current) {
         void syncQueue(receipt).then(() => {
           if (!stream.current && chatRef.current.sessionId === sessionId && chatRef.current.busy) {
@@ -1210,10 +1218,19 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
 
       if (mode === 'select') {
         invalidateHistoryRefresh();
+        if (typeof response.queue_revision === 'number' && revision.current?.session === sessionId) {
+          revision.current = { session: sessionId, value: response.queue_revision };
+        }
         const replacement = buildAttemptMessage(sessionId, response, false, chatRef.current.messages);
         const next = replaceTurnAttempt(chatRef.current, turnRoot, replacement);
         update(() => next);
-        updateCachedSnapshot(sessionId, next, response.history_version);
+        const hasPreviewTurn = next.messages.some((message) => {
+          if (message.role !== 'assistant' && !(message.role === 'info' && Boolean(message.retryable))) return false;
+          const attempt = message.attempt;
+          return Boolean(attempt && attempt.turnRoot !== turnRoot && attempt.index !== attempt.activeIndex);
+        });
+        if (hasPreviewTurn) forget(sessionId);
+        else updateCachedSnapshot(sessionId, next, response.history_version);
         onContextRefresh();
       } else {
         update(prev => {
@@ -1247,7 +1264,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         setSwitchingAttempt(prev => (prev?.turnRoot === turnRoot ? null : prev));
       }
     }
-  }, [invalidateHistoryRefresh, onContextRefresh, update, updateCachedSnapshot]);
+  }, [forget, invalidateHistoryRefresh, onContextRefresh, update, updateCachedSnapshot]);
 
   const showReceipt = useCallback(async (receipt: TurnReceipt) => {
     if (!chatRef.current.sessionId) {

@@ -735,4 +735,71 @@ describe('turn attempts', () => {
 
     expect(replaceTurnAttempt(base, 'missing', errorReplacement)).toBe(base);
   });
+
+  it('removes every remaining reply and retryable failure row for a heavily retried turn', () => {
+    const base = loadHistory(initialChatState, {
+      session_id: 's-orphan',
+      title: 'Orphan',
+      has_earlier: false,
+      summary: null,
+      current: true,
+      items: [
+        { id: 'u1', role: 'user', content: 'q1', at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+        {
+          id: 'a1-v2', role: 'assistant', content: 'reply v2', at: '',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+          turn_root: 'u1', attempt_id: 'a1-v2', attempt_index: 2, attempt_active_index: 2,
+          attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'],
+        },
+        {
+          id: 'e1-orphan', role: 'error', content: 'raw', code: 'llm_timeout', at: '',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+          turn_root: 'u1', attempt_id: 'a1-v2', attempt_index: 1, attempt_active_index: 2,
+          attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'],
+        },
+        { id: 'u2', role: 'user', content: 'q2', at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+        { id: 'a2', role: 'assistant', content: 'other', at: '', reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false },
+      ],
+    });
+    expect(base.messages).toHaveLength(5);
+    const replacement = buildAttemptMessage('s-orphan', {
+      session_id: 's-orphan', turn_root: 'u1', attempt_id: 'a1-v1', attempt_index: 1, attempt_active_index: 2,
+      attempt_count: 2, attempt_ids: ['a1-v1', 'a1-v2'],
+      items: [{
+        id: 'a1-v1', role: 'assistant', content: 'reply v1', at: '',
+        reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+      }],
+    });
+    const next = replaceTurnAttempt(base, 'u1', replacement);
+    expect(next.messages).toHaveLength(4);
+    expect(next.messages[0]).toBe(base.messages[0]);
+    expect(next.messages[1]).toBe(replacement);
+    expect(next.messages[2]).toBe(base.messages[3]);
+    expect(next.messages[3]).toBe(base.messages[4]);
+  });
+
+  it('keeps the first assistant id when a merged attempt also contains a retryable failure row', () => {
+    const merged = buildAttemptMessage('s-merge-err', {
+      session_id: 's-merge-err', turn_root: 'u1', attempt_id: 'att-1', attempt_index: 1, attempt_active_index: 1,
+      attempt_count: 1, attempt_ids: ['att-1'],
+      items: [
+        {
+          id: 'assistant-first', role: 'assistant', content: 'partial answer', at: '2026-12-20T01:00:00Z',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+        {
+          id: 'failure-tail', role: 'error', content: 'raw', code: 'llm_timeout', at: '2026-12-20T01:00:02Z',
+          reasoning: null, tool_calls: [], tool_name: null, tool_ok: null, interrupted: false,
+        },
+      ],
+    });
+    expect(merged).toMatchObject({
+      id: 'assistant-first',
+      role: 'assistant',
+      segments: [
+        { kind: 'text', content: 'partial answer' },
+        { kind: 'event', id: 'failure-tail' },
+      ],
+    });
+  });
 });
