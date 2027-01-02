@@ -30,6 +30,7 @@ from syvrio.backend.infra.persistence.session_indexes import index_message
 from syvrio.backend.infra.persistence.settings import read_setting, write_setting
 from syvrio.backend.modules.chat.conversation import QUEUE_SETTING_KEY
 from syvrio.backend.modules.memory import MemoryService
+from syvrio.backend.modules.sessions import Session
 from syvrio.backend.modules.sessions.repo.store import SessionStore
 from tests.support.proposals import decision_turn
 from tests.support.resident_api import create_app
@@ -846,6 +847,15 @@ def test_permanent_delete_clears_pending_and_persisted_queue(tmp_path):
         )
         backend.directory.load_persisted_queues()
         assert s_del in backend.directory._pending_queues
+        blocked = client.post(f"/api/sessions/{s_del}/archive", headers=headers)
+        assert blocked.status_code == 409
+        assert blocked.json()["error"]["code"] == "session_protected"
+        assert s_del in backend.directory._pending_queues
+        assert read_setting(service.paths, QUEUE_SETTING_KEY) == {
+            s_del: ["queued doomed"],
+            s_keep: ["queued survivor"],
+        }
+        backend.directory.clear_pending_queue(s_del)
         assert client.post(f"/api/sessions/{s_del}/archive", headers=headers).status_code == 200
         # 模拟重启或残留场景下删除前仍存在内存和持久化队列项。
         backend.directory._pending_queues[s_del] = ["stale queued"]
@@ -1003,3 +1013,242 @@ def test_switching_back_to_reverted_memory_attempt_allows_undo_retry_and_tool_de
         )
         gone = client.get(f"/api/sessions/{sid}/tools/{tool_id}", headers=headers)
         assert gone.status_code == 404
+
+
+def test_retry_rejects_corrupt_attachment_before_restoring_journal(tmp_path):
+    model = _ScriptedModel(
+        [
+            AssistantTurn(
+                content="",
+                tool_calls=[
+                    ToolCall(
+                        id="call-1",
+                        name="memorize",
+                        arguments={"topic": "general/notes", "text": "keep memory from v1"},
+                    )
+                ],
+            ),
+            decision_turn("call-2"),
+            AssistantTurn(content="answer v1"),
+        ]
+    )
+    service, backend, client, headers = _make_app_client(tmp_path, model)
+    with client:
+        img_bytes = _new_png_bytes((20, 120, 200))
+        resp = client.post(
+            "/api/chat/attachments",
+            headers=headers,
+            data={"message": "what is this"},
+            files=[("files", ("dot.png", img_bytes, "image/png"))],
+        )
+        assert resp.status_code == 200
+        saved = next(payload for kind, payload in _parse_sse(resp.text) if kind == "message_saved")
+        sid, root_id = saved["session_id"], saved["message_id"]
+        assert [m.text for m in service.store.entries() if m.status == "active"] == [
+            "keep memory from v1"
+        ]
+
+        inputs = backend._sessions.latest_turn_inputs(sid)
+        sha = inputs[0]["attachments"][0]["sha256"]
+        (service.paths.attachments_dir / "objects" / sha[:2] / sha).unlink()
+
+        retry = client.post(
+            "/api/chat/retry",
+            headers=headers,
+            json={"session_id": sid, "message_id": root_id},
+        )
+        assert retry.status_code == 200
+        assert any(kind == "failed" for kind, _ in _parse_sse(retry.text))
+
+        history = client.get(f"/api/sessions/{sid}", headers=headers).json()
+        assistants = [item for item in history["items"] if item["role"] == "assistant"]
+        assert any(item["content"] == "answer v1" for item in assistants)
+        # 附件校验失败发生在 journal.restore 与 select_attempt 之前。
+        assert [m.text for m in service.store.entries() if m.status == "active"] == [
+            "keep memory from v1"
+        ]
+        with transaction(service.paths) as db:
+            assert (
+                db.execute(
+                    "SELECT COUNT(*) FROM session_events WHERE session_id=? AND kind='select_attempt'",
+                    (sid,),
+                ).fetchone()[0]
+                == 0
+            )
+
+
+@pytest.mark.parametrize("mode", ["cancel", "turn_failed_oserror"])
+def test_empty_retry_restores_previous_active_attempt(tmp_path, monkeypatch, mode):
+    from syvrio.backend.modules.chat.service.turn_undo import prepare_retry_turn
+
+    model = _ScriptedModel(
+        [
+            AssistantTurn(content="answer v1"),
+            ChatModelError("boom", code="llm_failed"),
+        ]
+    )
+    service, backend, client, headers = _make_app_client(tmp_path, model)
+    with client:
+        r1 = client.post("/api/chat", headers=headers, json={"message": "retry me"})
+        assert r1.status_code == 200
+        saved = next(payload for kind, payload in _parse_sse(r1.text) if kind == "message_saved")
+        sid, root_id = saved["session_id"], saved["message_id"]
+
+        if mode == "turn_failed_oserror":
+            original_append = backend._sessions.append
+
+            def failing_append(session, record):
+                if record.get("type") == "turn_failed":
+                    raise OSError("disk full")
+                return original_append(session, record)
+
+            monkeypatch.setattr(backend._sessions, "append", failing_append)
+        else:
+            original_ask = backend._runtime.ask
+
+            def cancelling_ask(text, **kwargs):
+                retry_root = kwargs.get("retry_turn_root")
+                if retry_root is None:
+                    return original_ask(text, **kwargs)
+                session = kwargs.get("session") or backend._runtime.ensure_session()
+                if kwargs.get("on_session") is not None:
+                    kwargs["on_session"](session)
+                inputs = session.latest_turn_inputs()
+                prepare_retry_turn(
+                    backend._runtime.service,
+                    backend._runtime.sessions,
+                    session,
+                    str(retry_root),
+                    kwargs["attempt_id"],
+                )
+                if kwargs.get("on_user_message") is not None:
+                    kwargs["on_user_message"](str(inputs[0]["id"]))
+                raise GenerationCancelled("Stopped by user")
+
+            monkeypatch.setattr(backend._runtime, "ask", cancelling_ask)
+
+        r2 = client.post(
+            "/api/chat/retry",
+            headers=headers,
+            json={"session_id": sid, "message_id": root_id},
+        )
+        assert r2.status_code == 200
+        history = client.get(f"/api/sessions/{sid}", headers=headers).json()
+        assistants = [item for item in history["items"] if item["role"] == "assistant"]
+        assert len(assistants) == 1 and assistants[0]["content"] == "answer v1"
+
+        with transaction(service.paths) as db:
+            rows = db.execute(
+                "SELECT active, attempt_id FROM session_events "
+                "WHERE session_id=? AND kind='assistant'",
+                (sid,),
+            ).fetchall()
+            assert len(rows) == 1 and rows[0]["active"] == 1
+            v1_attempt = rows[0]["attempt_id"]
+            selections = [
+                row["attempt_id"]
+                for row in db.execute(
+                    "SELECT attempt_id FROM session_events "
+                    "WHERE session_id=? AND kind='select_attempt' ORDER BY seq",
+                    (sid,),
+                )
+            ]
+            assert len(selections) == 2
+            assert selections[0] != v1_attempt
+            assert selections[-1] == v1_attempt
+
+
+def test_select_attempt_reactivates_all_inactive_single_version(tmp_path):
+    service, backend, client, headers = _make_app_client(tmp_path, _ScriptedModel([]))
+    with client:
+        store = backend._sessions
+        session = store.create()
+        sid = session.id
+        store.append(session, {"type": "message", "id": "u1", "role": "user", "content": "q"})
+        store.append(
+            session,
+            {
+                "type": "assistant",
+                "id": "a1",
+                "turn_root": "u1",
+                "attempt_id": "v1",
+                "content": "one",
+            },
+        )
+        with transaction(service.paths) as db:
+            db.execute(
+                "UPDATE session_events SET active=0 WHERE session_id=? AND kind='assistant'",
+                (sid,),
+            )
+        records, meta = store.read_attempt(sid, "u1", "v1")
+        assert [record.get("id") for record in records] == ["a1"]
+        assert meta["active_id"] == "v1" and meta["active_index"] == 1
+
+        selected = store.select_attempt(sid, "u1", "v1")
+        assert selected["active_id"] == "v1"
+        window = store.history_window(sid, 20, archived=False, before_seq=None, tool_preview=300)
+        assert [r["id"] for r in window.records if r.get("type") == "assistant"] == ["a1"]
+        with transaction(service.paths) as db:
+            assert (
+                db.execute(
+                    "SELECT COUNT(*) FROM session_events "
+                    "WHERE session_id=? AND kind='select_attempt'",
+                    (sid,),
+                ).fetchone()[0]
+                == 1
+            )
+            assert (
+                db.execute(
+                    "SELECT active FROM session_events WHERE session_id=? AND kind='assistant'",
+                    (sid,),
+                ).fetchone()[0]
+                == 1
+            )
+
+
+def test_active_records_preserves_record_order_across_attempt_switches():
+    session = Session(
+        id="s-order",
+        started_at="2026-12-01T10:00:00Z",
+        records=[
+            {"type": "message", "id": "u1", "role": "user", "content": "root"},
+            {
+                "type": "assistant",
+                "id": "a1a",
+                "turn_root": "u1",
+                "attempt_id": "v1",
+                "content": "part a",
+            },
+            {"type": "tool", "id": "t1", "turn_root": "u1", "attempt_id": "v1", "content": "t"},
+            {
+                "type": "message",
+                "id": "u1-extra",
+                "turn_root": "u1",
+                "role": "user",
+                "content": "extra",
+            },
+            {
+                "type": "assistant",
+                "id": "a1b",
+                "turn_root": "u1",
+                "attempt_id": "v1",
+                "content": "part b",
+            },
+            {"type": "select_attempt", "turn_root": "u1", "attempt_id": "v2"},
+            {
+                "type": "assistant",
+                "id": "a2",
+                "turn_root": "u1",
+                "attempt_id": "v2",
+                "content": "v2",
+            },
+            {"type": "select_attempt", "turn_root": "u1", "attempt_id": "v1"},
+        ],
+    )
+    assert [record["id"] for record in session.active_records()] == [
+        "u1",
+        "a1a",
+        "t1",
+        "u1-extra",
+        "a1b",
+    ]

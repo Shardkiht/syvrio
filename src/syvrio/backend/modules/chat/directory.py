@@ -13,7 +13,7 @@ from syvrio.backend.infra.base.errors import ErrorCode, ErrorMessage
 from syvrio.backend.modules.sessions import Session
 
 from ...infra.persistence.attachments import AttachmentBatch
-from ...infra.persistence.errors import ConversationError
+from ...infra.persistence.errors import ConversationError, SessionProtectedError
 from .protocols import ConversationOwner
 from .turns import ConversationTurn
 
@@ -292,15 +292,36 @@ class ConversationDirectory[C: ConversationOwner]:
             bound = self._bound(session_id)
             if bound in self._submitting:
                 raise ConversationError(ErrorCode.BUSY, ErrorMessage.A_MESSAGE_IS_BEING_SUBMITTED)
+            if archived and self._pending_queues.get(session_id):
+                raise SessionProtectedError(ErrorMessage.THIS_SESSION_STILL_HAS_QUEUED_MESSAGES)
             (bound or self.owner).conversation.set_archived(session_id, archived)
-            if archived and self._pending_queues.pop(session_id, None):
-                self.owner.conversation.clear_persisted_queue(session_id)
+            if archived:
+                self._pending_queues.pop(session_id, None)
             if bound is not None and archived:
                 for key in [key for key, channel in self._views.items() if channel is bound]:
                     self._archived[key] = session_id
                     del self._views[key]
                     self._view_last_seen.pop(key, None)
                 self._retire(bound)
+
+    @contextmanager
+    def session_operation(
+        self, session_id: str, name: str, *, require_idle: bool = True
+    ) -> Iterator[C | None]:
+        """锁定目标会话所属通道（未打开时以目录锁阻止并发绑定）执行会话级操作。"""
+        with self._lock:
+            self._require_open()
+            if self.session_busy(session_id):
+                raise ConversationError(
+                    ErrorCode.BUSY,
+                    ErrorMessage.A_REPLY_IS_BEING_GENERATED_STOP_IT_OR_WAIT,
+                )
+            bound = self._bound(session_id)
+            if bound is None:
+                yield None
+                return
+            with bound.conversation.scheduling.operation(name, require_idle=require_idle):
+                yield bound
 
     def set_pinned(self, session_id: str, pinned: bool) -> str:
         with self._lock:

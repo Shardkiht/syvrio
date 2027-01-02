@@ -678,29 +678,36 @@ class APIChannel:
         self, session_id: str, turn_root: str, attempt_id: str
     ) -> TurnAttemptResponse:
         self._validate_session_id(session_id)
-        if self.directory.session_busy(session_id):
-            raise APIError(
-                ErrorCode.BUSY, ErrorMessage.A_REPLY_IS_BEING_GENERATED_STOP_IT_OR_WAIT, 409
-            )
-        bound = self.directory._bound(session_id)
-        target_scheduling = bound.conversation.scheduling if bound is not None else self.scheduling
-        with target_scheduling.operation("select_attempt", require_idle=True):
-            bound = self.directory._bound(session_id)
-            runtime = bound.conversation.runtime if bound is not None else self._runtime
-            live = runtime.session
-            target: Any = live if live is not None and live.id == session_id else session_id
-            try:
-                meta = self._sessions.select_attempt(target, turn_root, attempt_id)
-            except KeyError as exc:
-                raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.NOT_FOUND, 404) from exc
-            except ConversationError as exc:
-                raise APIError.from_conversation(exc) from exc
-            if live is not None and live.id == session_id:
-                runtime.last_plan = None
-                runtime.last_plan_session = None
-            target_scheduling.history_changed()
-        response = self.read_turn_attempt(session_id, turn_root, attempt_id, archived=False)
-        return response.model_copy(update={"history_version": str(meta["history_revision"])})
+        try:
+            with self.directory.session_operation(
+                session_id, "select_attempt", require_idle=True
+            ) as bound:
+                runtime = bound.conversation.runtime if bound is not None else self._runtime
+                live = runtime.session
+                target: Any = live if live is not None and live.id == session_id else session_id
+                try:
+                    meta = self._sessions.select_attempt(target, turn_root, attempt_id)
+                except KeyError as exc:
+                    raise APIError(ErrorCode.NOT_FOUND, ErrorMessage.NOT_FOUND, 404) from exc
+                except ConversationError as exc:
+                    raise APIError.from_conversation(exc) from exc
+                if live is not None and live.id == session_id:
+                    runtime.last_plan = None
+                    runtime.last_plan_session = None
+                queue_revision: int | None = None
+                if bound is not None:
+                    target_scheduling = bound.conversation.scheduling
+                    target_scheduling.history_changed()
+                    queue_revision = target_scheduling.queue_state()["revision"]
+                response = self.read_turn_attempt(session_id, turn_root, attempt_id, archived=False)
+                return response.model_copy(
+                    update={
+                        "history_version": str(meta["history_revision"]),
+                        "queue_revision": queue_revision,
+                    }
+                )
+        except ConversationError as exc:
+            raise APIError.from_conversation(exc) from exc
 
     # 会话生命周期
 

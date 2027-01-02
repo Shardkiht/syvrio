@@ -372,7 +372,7 @@ class SessionStore(SessionQuery):
             if attempt_id not in ids:
                 raise KeyError(attempt_id)
             current_active = next(
-                (str(r["attempt_id"]) for r in attempt_rows if int(r["is_active"])), ids[-1]
+                (str(r["attempt_id"]) for r in attempt_rows if int(r["is_active"])), None
             )
             if current_active != attempt_id:
                 self._append_events(

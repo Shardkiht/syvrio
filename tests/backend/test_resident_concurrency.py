@@ -357,3 +357,67 @@ def test_multichannel_queue_persists_per_session_restores_lazily_and_survives_sh
         assert [row["text"] for row in state_b["waiting"]] == ["legacy B"]
     finally:
         legacy.shutdown()
+
+
+def test_select_turn_attempt_locks_target_session_and_reports_queue_revision(service):
+    service.initialize_files()
+    owner = APIChannel(service=service)
+    store = owner._sessions
+    target_session = store.create()
+    target = target_session.id
+    other = store.create().id
+    store.append(target_session, {"type": "message", "id": "u1", "role": "user", "content": "q"})
+    store.append(
+        target_session,
+        {
+            "type": "assistant",
+            "id": "a1",
+            "turn_root": "u1",
+            "attempt_id": "v1",
+            "content": "one",
+        },
+    )
+    store.append(
+        target_session,
+        {
+            "type": "assistant",
+            "id": "a2",
+            "turn_root": "u1",
+            "attempt_id": "v2",
+            "content": "two",
+        },
+    )
+    store.select_attempt(target_session, "u1", "v2")
+
+    directory = owner.directory
+    directory.select("busy-view", other)
+    busy = directory.channel("busy-view")
+    entered, release = Event(), Event()
+
+    def hold():
+        with busy.scheduling.operation("busy-check", require_idle=False):
+            entered.set()
+            assert release.wait(5)
+
+    with ThreadPoolExecutor() as pool:
+        holder = pool.submit(hold)
+        try:
+            assert entered.wait(5)
+            # 目标会话未打开时不得回退锁调用者通道而误报 BUSY。
+            unbound = busy.select_turn_attempt(target, "u1", "v1")
+            assert unbound.attempt_id == "v1"
+            assert unbound.attempt_active_index == 1
+            assert unbound.items[0].content == "one"
+            assert unbound.queue_revision is None
+
+            target_channel = directory.select("target-view", target)
+            before = target_channel.scheduling.queue_state()["revision"]
+            switched = busy.select_turn_attempt(target, "u1", "v2")
+            assert switched.attempt_id == "v2"
+            assert switched.attempt_active_index == 2
+            assert switched.items[0].content == "two"
+            assert switched.queue_revision == before + 1
+            assert switched.queue_revision == target_channel.scheduling.queue_state()["revision"]
+        finally:
+            release.set()
+        holder.result(5)
