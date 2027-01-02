@@ -12,15 +12,15 @@
     "Liberation Mono", var(--font-cjk), monospace;
 
   --bg: #ffffff;
-  --sidebar-bg: #f7f8fa;
+  --sidebar-bg: #f6f7f9;
   --panel: #ffffff;
-  --panel-2: #f1f3f7;
-  --panel-3: #e8ebf1;
-  --border: #d5dae3;
-  --border-strong: #bcc4d2;
-  --divider: #c0c8d6;
-  --divider-width: 1.5px;
-  --card-border-width: 2px;
+  --panel-2: #eff1f5;
+  --panel-3: #e5e8ef;
+  --border: rgba(15, 23, 42, .10);
+  --border-strong: rgba(15, 23, 42, .18);
+  --divider: rgba(15, 23, 42, .08);
+  --divider-width: 1px;
+  --card-border-width: 1px;
   --text: #0f1115;
   --muted: #626b7a;
   --accent: #3a56d4;
@@ -33,9 +33,9 @@
   --ok: #17784f;
   --code-bg: #f7f8fa;
   --overlay: rgba(15, 23, 42, .32);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .07);
-  --shadow-md: 0 10px 30px rgba(15, 23, 42, .10);
-  --shadow-lg: 0 24px 60px rgba(15, 23, 42, .18);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .05), 0 1px 1px rgba(15, 23, 42, .03);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, .07), 0 1px 3px rgba(15, 23, 42, .05);
+  --shadow-lg: 0 20px 56px rgba(15, 23, 42, .16), 0 4px 14px rgba(15, 23, 42, .06);
 
   --radius-sm: 8px;
   /* 按钮与输入框的外框圆角：图标按钮、标题框、搜索框等可点击控件共用。 */
@@ -118,13 +118,13 @@
   --orb-glass-shade: color-mix(in srgb, var(--accent) 24%, transparent);
   --orb-water-base: #34416c;
   --bg: #292c32;
-  --sidebar-bg: #24272d;
-  --panel: #33373f;
-  --panel-2: #3b4049;
-  --panel-3: #474d59;
-  --border: #555e6d;
-  --border-strong: #737e90;
-  --divider: #667184;
+  --sidebar-bg: #22252b;
+  --panel: #2f333b;
+  --panel-2: #383d47;
+  --panel-3: #434955;
+  --border: rgba(255, 255, 255, .10);
+  --border-strong: rgba(255, 255, 255, .18);
+  --divider: rgba(255, 255, 255, .08);
   --text: #eef0f5;
   --muted: #b8c0cd;
   --accent: #aabaff;
@@ -137,9 +137,9 @@
   --ok: #90d9b5;
   --code-bg: #24272d;
   --overlay: rgba(12, 15, 20, .43);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .16);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, .24);
-  --shadow-lg: 0 20px 52px rgba(0, 0, 0, .32);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .24);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, .32), 0 1px 3px rgba(0, 0, 0, .20);
+  --shadow-lg: 0 20px 56px rgba(0, 0, 0, .44), 0 4px 14px rgba(0, 0, 0, .24);
 }
 
 * { box-sizing: border-box; }
