@@ -1,5 +1,6 @@
 """只读固定证据版本，为发生变化的正式事实生成待人工审核的配对建议。"""
 
+import logging
 import time
 from bisect import bisect_left
 from collections import Counter, defaultdict
@@ -29,6 +30,14 @@ INTERVAL = 7 * 24 * 3600
 MAX_QUERY_TERMS = 8
 POSTING_RADIUS = 16
 MAX_SHORTLIST = 128
+MAX_MAINTENANCE_FAILURES = 6
+
+
+def _exhausted(job) -> bool:
+    return (
+        job.get("state") == "failed"
+        and int(job.get("failures", 0) or 0) >= MAX_MAINTENANCE_FAILURES
+    )
 
 
 def _different_scope(a, b):
@@ -131,8 +140,10 @@ class Maintenance:
         save_job(self.key, job)
         return job
 
-    def _resume(self, job):
+    def _resume(self, job, *, reset_failures: bool = False):
         resumed = {k: v for k, v in job.items() if k not in {"error", "message", "next_at"}}
+        if reset_failures:
+            resumed.pop("failures", None)
         resumed["state"] = "queued"
         save_job(self.key, resumed)
         return resumed
@@ -143,7 +154,7 @@ class Maintenance:
             if job["state"] == "queued":
                 return job
             if job["state"] == "failed":
-                return self._resume(job)
+                return self._resume(job, reset_failures=True)
             return self._queue(db, job["cursor"])
 
     def reschedule(self, now: float | None = None, *, next_at: float | None = None) -> None:
@@ -155,13 +166,21 @@ class Maintenance:
         )
         with transaction(self.service.paths):
             job = self.status()
-            if job["state"] in allowed_states:
+            if job["state"] == "failed" and (next_at is not None or _exhausted(job)):
+                # 手动重排时间或已达上限后的配置/模型变更，清除失败状态并恢复自动调度。
+                save_job(
+                    self.key,
+                    {"state": "idle", "cursor": job.get("cursor", 0), "next_at": target},
+                )
+            elif job["state"] in allowed_states:
                 save_job(self.key, {**job, "next_at": target})
 
     def due(self, now):
         job = self.status()
         if job["state"] == "queued":
             return True
+        if _exhausted(job):
+            return False
         if not self.service.config.maintenance.enabled:
             return False
         return job.get("next_at", 0) <= now
@@ -171,6 +190,8 @@ class Maintenance:
         job = self.status()
         interval = self._interval()
         if job["state"] != "queued":
+            if _exhausted(job):
+                return False
             with transaction(self.service.paths) as db:
                 if self.status() != job or job.get("next_at", 0) > now:
                     return False
@@ -196,18 +217,25 @@ class Maintenance:
             with transaction(self.service.paths):
                 if self.status() == job:
                     # 重试沿用同一已提交切点和游标，与进程重启后的续跑一致。
-                    failures = job.get("failures", 0) + 1
+                    failures = int(job.get("failures", 0) or 0) + 1
+                    exhausted = failures >= MAX_MAINTENANCE_FAILURES
                     save_job(
                         self.key,
                         {
                             **job,
                             "state": "failed",
-                            "next_at": now + min(3600, 30 * 2 ** min(failures - 1, 7)),
+                            "next_at": 0
+                            if exhausted
+                            else now + min(3600, 30 * 2 ** min(failures - 1, 7)),
                             "failures": failures,
                             "error": type(exc).__name__,
                             "message": model.failure_message(exc, "Maintenance"),
                         },
                     )
+                    if exhausted:
+                        logging.getLogger(__name__).warning(
+                            "Maintenance job stopped after %d failures", failures
+                        )
             self.index = None
             return False
 

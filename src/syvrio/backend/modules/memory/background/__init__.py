@@ -383,8 +383,16 @@ class BackgroundMemory:
             if stop.is_set():
                 return False
             with transaction(self.service.paths):
-                if read_job(path) == job:
-                    failures = int(job.get("failures", 0) or 0) + 1
+                current = read_job(path)
+                matched = (
+                    bool(current and current.get("id") == job.get("id"))
+                    if lane == "distillation"
+                    else current == job
+                )
+                if matched:
+                    # 蒸馏执行期间新消息只推进 through，不应让本次失败被跳过或覆盖最新游标。
+                    base = current if lane == "distillation" else job
+                    failures = int(base.get("failures", 0) or 0) + 1
                     limit = self._job_failure_limit()
                     stage = {
                         "title": "Chat title generation",
@@ -392,28 +400,28 @@ class BackgroundMemory:
                         "distillation": "Memory distillation",
                     }.get(lane, "Background task")
                     if failures >= limit:
-                        job.update(
+                        base.update(
                             failures=failures,
                             error=type(exc).__name__,
                             message=failure_message(exc, stage),
                             retry_at=0,
                             state="failed",
                         )
-                        save_job(path, job)
+                        save_job(path, base)
                         logging.getLogger(__name__).warning(
                             "Background %s job %s stopped after %d failures",
                             lane,
-                            job.get("id", "?"),
+                            base.get("id", "?"),
                             failures,
                         )
                     else:
-                        job.update(
+                        base.update(
                             failures=failures,
                             error=type(exc).__name__,
                             message=failure_message(exc, stage),
                             retry_at=time.time() + min(3600, 5 * 2 ** min(10, failures - 1)),
                         )
-                        save_job(path, job)
+                        save_job(path, base)
             return False
         finally:
             with transaction(self.service.paths):

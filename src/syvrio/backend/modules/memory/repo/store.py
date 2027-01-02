@@ -23,6 +23,7 @@ from syvrio.backend.modules.memory.models import RecallRecord as RecallRecord
 from ....infra.persistence.database import DatabaseError, encode, transaction, transaction_mode
 from ....infra.persistence.files import safe_component
 from . import audit, evidence_versions
+from .queue import _ACTIVE_SOURCE
 from .snapshot import MemorySnapshot
 from .undo_store import track
 
@@ -87,11 +88,12 @@ class MemoryStore:
     def counts(self) -> dict[str, int]:
         with transaction(self.paths, write=False) as db:
             return dict(
-                db.execute("""
+                db.execute(f"""
                 SELECT (SELECT count(*) FROM topics WHERE archived=0) AS topics,
                        (SELECT count(*) FROM memories m JOIN topics t ON t.name=m.topic
                         WHERE m.status='active' AND t.archived=0) AS entries,
-                       (SELECT count(*) FROM candidates WHERE state='pending') AS pending
+                       (SELECT count(*) FROM candidates WHERE state='pending'
+                        AND {_ACTIVE_SOURCE}) AS pending
             """).fetchone()
             )
 
@@ -1174,8 +1176,9 @@ class MemoryStore:
     def _move_topic_candidates(self, db, old_name: str, new_name: str) -> None:
         leaf = old_name.rsplit("/", 1)[-1]
         other_same_leaf = db.execute(
-            "SELECT 1 FROM topics WHERE archived=0 AND name<>? AND (name=? OR substr(name,-length(?))=?) LIMIT 1",
-            (old_name, leaf, "/" + leaf, "/" + leaf),
+            "SELECT 1 FROM topics WHERE archived=0 AND name NOT IN (?, ?) "
+            "AND (name=? OR substr(name,-length(?))=?) LIMIT 1",
+            (old_name, new_name, leaf, "/" + leaf, "/" + leaf),
         ).fetchone()
         for row in db.execute("SELECT id, topic FROM candidates").fetchall():
             stored = row["topic"]

@@ -559,3 +559,65 @@ def test_maintenance_skips_validation_error_but_retries_transient_and_storage_er
     assert "maintenance.entry_skipped" in events
     with pytest.raises(ValidationError):
         bad_schema()
+
+
+def test_maintenance_failure_cap_blocks_automatic_retry_until_reset(service, monkeypatch):
+    service.note("Station tea is free")
+    service.note("Free station tea")
+    task = scanner.Maintenance(service)
+    monkeypatch.setattr(scanner, "MAX_MAINTENANCE_FAILURES", 2)
+    now = 1000.0
+    monkeypatch.setattr(scanner.time, "time", lambda: now)
+    calls = []
+
+    def fail(*_):
+        calls.append(1)
+        raise TimeoutError("upstream timeout")
+
+    monkeypatch.setattr(scanner.model, "ask", fail)
+    task.request()
+    for attempt in (1, 2):
+        now += 10000
+        if task.status()["state"] == "failed":
+            assert task.tick(Event()) is True
+        assert task.tick(Event()) is False
+        status = task.status()
+        assert status["state"] == "failed"
+        assert status["failures"] == attempt
+        if attempt == 1:
+            assert status["next_at"] > now
+        else:
+            assert status["next_at"] == 0
+
+    assert len(calls) == 2
+    assert task.due(now + 10**9) is False
+    assert task.tick(Event()) is False
+    assert len(calls) == 2
+
+    # 手动 request 重置连续失败计数，重新排队执行。
+    resumed = task.request()
+    assert resumed["state"] == "queued"
+    assert "failures" not in resumed and "error" not in resumed and "next_at" not in resumed
+    assert task.due(0) is True
+    now += 10000
+    assert task.tick(Event()) is False
+    status = task.status()
+    assert status["state"] == "failed" and status["failures"] == 1 and status["next_at"] > now
+
+    # 配置/模型变更触发 reschedule 后清除失败计数并恢复自动调度。
+    target = now + scanner.INTERVAL
+    task.reschedule(now=now, next_at=target)
+    status = task.status()
+    assert status["state"] == "idle"
+    assert "failures" not in status and "error" not in status and "message" not in status
+    assert status["next_at"] == target
+    assert task.due(target) is True
+
+    fake_model(monkeypatch, lambda *_: "duplicate")
+    now = target
+    assert task.tick(Event()) is True
+    for _ in range(100):
+        if task.status()["state"] != "queued":
+            break
+        task.tick(Event())
+    assert task.status()["state"] == "completed"

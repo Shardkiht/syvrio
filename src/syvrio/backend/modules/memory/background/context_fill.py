@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from threading import Event
+
+from pydantic import ValidationError
 
 from syvrio.backend.modules.memory.models import JobKey, MemoryContext, MemoryUpdate
 from syvrio.backend.modules.memory.repo.jobs import read_job, save_job
@@ -54,7 +57,8 @@ def fill(service, path: JobKey, stop: Event) -> None:
         try:
             with verification_scope(service.paths):
                 context = ask(service.config, PROMPT, payload, MemoryContext)
-        except Exception as exc:
+        except (ValidationError, json.JSONDecodeError) as exc:
+            # 仅模型响应格式不可恢复时降级跳过；网络/超时/限流等瞬时错误上抛走退避重试。
             record_event("catchup.failed", exc)
             context = MemoryContext()
         grounded = grounded_context(context, entry.text, str(message.get("content", "")))

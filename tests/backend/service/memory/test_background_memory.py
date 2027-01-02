@@ -321,7 +321,9 @@ def test_context_fill_only_empty_fields_and_quote_grounding(service, monkeypatch
 
 
 @pytest.mark.parametrize("changed", [True, False])
-def test_context_no_overwrite_when_version_changes_or_provider_fails(service, monkeypatch, changed):
+def test_context_no_overwrite_when_version_changes_or_transient_error_retries(
+    service, monkeypatch, changed
+):
     fact = service.add(MemoryDraft(topic="t", text="我的正式记忆"))
     enqueue_context_fill(service.paths, fact.id, source_version(fact))
     path = job_key(service.paths, "context", fact.id)
@@ -335,13 +337,54 @@ def test_context_no_overwrite_when_version_changes_or_provider_fails(service, mo
         raise TimeoutError
 
     monkeypatch.setattr(context_fill, "ask", extract)
-    context_fill.fill(service, path, Event())
+    if changed:
+        context_fill.fill(service, path, Event())
+    else:
+        with pytest.raises(TimeoutError):
+            context_fill.fill(service, path, Event())
     actual = service.store.find(fact.id)
     assert actual.text == "我的正式记忆"
     assert (actual.context.model_dump(exclude_none=True) if actual.context else {}) == (
         {"location": "新地点"} if changed else {}
     )
+    if changed:
+        assert not read_job(path)
+    else:
+        remaining = read_job(path)
+        assert remaining is not None and "context" not in remaining
+
+
+def test_context_fill_transient_error_uses_backoff_and_validation_error_degrades(
+    service, monkeypatch
+):
+    from pydantic import ValidationError
+
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+    fact = service.add(MemoryDraft(topic="t", text="我的正式记忆"))
+    enqueue_context_fill(service.paths, fact.id, source_version(fact))
+    path = job_key(service.paths, "context", fact.id)
+
+    def transient(*_):
+        raise TimeoutError("upstream timeout")
+
+    monkeypatch.setattr(context_fill, "ask", transient)
+    assert owner._run_job("context", path, Event()) is False
+    failed = read_job(path)
+    assert failed is not None
+    assert failed["failures"] == 1 and failed["retry_at"] > 0
+    assert failed["error"] == "TimeoutError"
+    assert "context" not in failed
+    assert service.store.find(fact.id).context is None
+
+    def invalid(*_):
+        MemoryContext.model_validate_json('{"location": 123}')
+
+    monkeypatch.setattr(context_fill, "ask", invalid)
+    with pytest.raises(ValidationError):
+        invalid()
+    context_fill.fill(service, path, Event())
     assert not read_job(path)
+    assert service.store.find(fact.id).context is None
 
 
 def test_transactional_event_keeps_bad_tail_and_discards_rolled_back_projection(service):
