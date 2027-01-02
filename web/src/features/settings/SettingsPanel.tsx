@@ -272,11 +272,8 @@ export function SettingsPanel({
   const { results, loading: loadingModel } = catalog;
   const modelItems = results?.items ?? [];
   const recentModels = !query && !modelType ? modelItems.filter((item) => item.recent).slice(0, 6) : [];
-  const otherModels = recentModels.length
-    ? modelItems.filter((item) => !recentModels.includes(item))
-    : modelItems;
   const recentGroups = groupModelsByProvider(recentModels);
-  const otherGroups = sortProviderGroups(groupModelsByProvider(otherModels));
+  const allGroups = sortProviderGroups(groupModelsByProvider(modelItems));
   const refreshing = catalog.feedback?.kind === 'pending';
 
   const loadThinking = useCallback(async () => {
@@ -356,7 +353,11 @@ export function SettingsPanel({
     }
   };
 
-  const renderModelOption = (item: ModelSearchResponse['items'][number], hidden = false) => {
+  const renderModelOption = (
+    item: ModelSearchResponse['items'][number],
+    hidden = false,
+    testIdPrefix = 'model',
+  ) => {
     const key = `${item.provider}/${item.model}`;
     const fullLabel = item.label || key;
     const displayName = modelDisplayName(item);
@@ -370,7 +371,7 @@ export function SettingsPanel({
         aria-pressed={selected}
         aria-busy={busy && selected ? true : undefined}
         tabIndex={hidden ? -1 : undefined}
-        data-testid={`model-${item.provider}-${item.model}`}
+        data-testid={`${testIdPrefix}-${item.provider}-${item.model}`}
         onPointerOver={(event) => syncModelTooltip(event.currentTarget, displayName)}
         onFocus={(event) => syncModelTooltip(event.currentTarget, displayName)}
         onClick={() => {
@@ -424,7 +425,7 @@ export function SettingsPanel({
         >
           <div className="model-provider-body-inner">
             <div className="model-provider-items">
-              {group.items.map((item) => renderModelOption(item, collapsed))}
+              {group.items.map((item) => renderModelOption(item, collapsed, collapsible ? 'model' : 'recent-model'))}
             </div>
           </div>
         </div>
@@ -672,7 +673,7 @@ export function SettingsPanel({
                     {results && (
                       <div className="model-group-head model-scope-head">
                         <span className="model-group-label">{query || modelType ? t('Matches') : t('All models')}</span>
-                        <span className="model-group-count">{otherModels.length}</span>
+                        <span className="model-group-count">{modelItems.length}</span>
                         <button
                           type="button"
                           className="model-filter-toggle"
@@ -684,10 +685,10 @@ export function SettingsPanel({
                         </button>
                       </div>
                     )}
-                    {otherGroups.length > 0 && (
+                    {allGroups.length > 0 && (
                       <div className="model-group" data-testid="settings-models-other">
                         <div className="model-provider-list">
-                          {otherGroups.map((group) => renderProviderSection(group, true))}
+                          {allGroups.map((group) => renderProviderSection(group, true))}
                         </div>
                       </div>
                     )}

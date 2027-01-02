@@ -725,7 +725,7 @@ describe('settings panel', () => {
     await waitFor(() => expect(onShortcutsChange).toHaveBeenCalledWith({}));
   });
 
-  it('groups up to 6 recent models first in recency order and keeps remaining models below', async () => {
+  it('groups up to 6 recent models first in recency order and keeps all models below', async () => {
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/settings/models?')) {
         return json({
@@ -763,7 +763,7 @@ describe('settings panel', () => {
       .map((button) => button.textContent);
 
     expect(recentLabels).toEqual(['Current', 'Prev 1', 'Prev 2', 'Prev 3', 'Prev 4', 'Prev 5']);
-    expect(otherLabels).toEqual(['Other A', 'Prev 6']);
+    expect(otherLabels).toEqual(['Other A', 'Prev 4', 'Prev 5', 'Prev 6', 'Current', 'Prev 1', 'Prev 2', 'Prev 3']);
 
     // 搜索时切回直接匹配列表，不显示空分组标题
     const search = screen.getByRole('searchbox', { name: 'Search models by name' });
@@ -806,7 +806,8 @@ describe('settings panel', () => {
       <SettingsPanel health={{ ...HEALTH, provider: 'sensenova', model: 'm2' }} theme="auto" onTheme={() => {}} onClose={() => {}} onChanged={() => {}} />,
     );
     expect(within(screen.getByTestId('settings-models-recent')).getAllByRole('button').map(b => b.textContent)).toEqual(['M1', 'M2']);
-    expect(screen.getByRole('button', { name: 'M2' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(screen.getByTestId('settings-models-recent')).getByRole('button', { name: 'M2' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(screen.getByTestId('settings-models-other')).getByRole('button', { name: 'M2' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('filters providers by label, key, or endpoint in place', async () => {
