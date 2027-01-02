@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import * as binary from '../features/chat/editFiles';
 import { loadEdits } from '../features/chat/editRecovery';
+import { setLanguage } from '../shared/i18n';
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 const file = { id: 'file', name: 'notes.txt', media_type: 'text/plain', message_id: 'original' };
@@ -97,6 +98,7 @@ async function submitEdit() {
 }
 
 afterEach(() => {
+  setLanguage('en');
   cleanup();
   window.sessionStorage.clear();
   vi.restoreAllMocks();
@@ -322,5 +324,25 @@ describe('recovering a message edit', () => {
     expect(region.getByRole('textbox')).toHaveProperty('value', 'recovered text');
     expect(region.queryByRole('button', { name: 'Retry edit' })).toBeNull();
     expect(requests).toHaveLength(1);
+  });
+
+  it('localizes known ApiError codes returned while submitting a message edit', async () => {
+    setLanguage('zh');
+    fixture('invalid');
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const path = url.split('?')[0];
+      if (path === '/api/chat' || path === '/api/chat/attachments') {
+        return json({ error: { code: 'session_generating', message: 'Raw English busy error.' } }, 409);
+      }
+      return baseFetch(url as never, init);
+    });
+    mockFileStore();
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: '编辑并重发上一条消息' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: '编辑上一条消息' }), { target: { value: '改写内容' } });
+    fireEvent.click(screen.getByRole('button', { name: '重发' }));
+    const region = within(await screen.findByRole('region', { name: '已保存的消息编辑' }));
+    expect(region.getByRole('alert').textContent).toBe('会话正在生成或有待处理任务，请稍后重试。');
   });
 });

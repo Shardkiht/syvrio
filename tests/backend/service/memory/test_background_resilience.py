@@ -122,3 +122,113 @@ def test_failure_message_drops_raw_error_and_is_persisted(service, monkeypatch):
     assert raw not in terminal["message"]
     status = owner.distillation_status()
     assert status.get("message") == expected
+
+
+def test_distillation_clears_stale_failures_pairs_status_and_propagates_storage_errors(
+    service, monkeypatch
+):
+    import sqlite3
+
+    from syvrio.backend.modules.memory.repo.jobs import save_job
+
+    owner = BackgroundMemory(service, sessions=SessionStore(service.paths))
+    s1 = owner.sessions.create()
+    s2 = owner.sessions.create()
+    message(owner.sessions, s1, "m1", "第一句")
+    message(owner.sessions, s1, "m2", "第二句")
+    message(owner.sessions, s2, "m1", "另一会话")
+    owner.request_distillation(s1.id)
+    owner.request_distillation(s2.id)
+    p1 = job_key(service.paths, "distillation", s1.id)
+    p2 = job_key(service.paths, "distillation", s2.id)
+
+    # 1. distillation_status() 必须成对记录 (error, message)，不得混拼不同任务的字段。
+    save_job(
+        p1,
+        {
+            "id": s1.id,
+            "through": "m2",
+            "failures": 2,
+            "retry_at": 9999999999.0,
+            "error": "TimeoutError",
+            "message": "timeout detail",
+        },
+    )
+    save_job(
+        p2,
+        {
+            "id": s2.id,
+            "through": "m1",
+            "failures": 1,
+            "retry_at": 9999999999.0,
+            "error": "ValueError",
+        },
+    )
+    paired = owner.distillation_status()
+    assert (paired["error"], paired["message"]) in {
+        ("TimeoutError", "timeout detail"),
+        ("ValueError", None),
+    }
+
+    # 2. 单条推进成功后（仍有后续消息），必须清掉旧 failures/retry_at/error/message。
+    monkeypatch.setattr(distillation, "ask", lambda *_: distillation.Result(memories=[]))
+    assert distillation.process(service, owner.sessions, p1, lambda _: False, Event()) is True
+    remaining = read_job(p1)
+    assert remaining is not None
+    for stale in ("failures", "retry_at", "error", "message", "state"):
+        assert stale not in remaining
+
+    # 3. retry_failed_distillation() 清理旧失败字段与 state。
+    save_job(
+        p2,
+        {
+            "id": s2.id,
+            "through": "m1",
+            "state": "failed",
+            "failures": 3,
+            "retry_at": 9999999999.0,
+            "error": "TimeoutError",
+            "message": "old failure",
+        },
+    )
+    after_retry = owner.retry_failed_distillation()
+    assert after_retry["failed"] == 0
+    assert after_retry["error"] is None and after_retry["message"] is None
+    job2 = read_job(p2)
+    assert job2 is not None and not any(
+        k in job2 for k in ("state", "failures", "retry_at", "error", "message")
+    )
+
+    # 4. 存储异常（sqlite3.Error / OSError）不得被 distillation 或 dream 当成单条坏草稿跳过。
+    monkeypatch.setattr(
+        distillation,
+        "ask",
+        lambda *_: distillation.Result(memories=[MemoryDraft(topic="pets", text="存盘失败测试")]),
+    )
+    monkeypatch.setattr(
+        service,
+        "add",
+        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
+    )
+    with pytest.raises(sqlite3.OperationalError):
+        distillation.process(service, owner.sessions, p2, lambda _: False, Event())
+
+    monkeypatch.undo()
+    first = service.add(MemoryDraft(topic="notes", text="Evidence for dream storage error"))
+    engine = Dream(service)
+    engine.request()
+
+    def gen(_, prompt, data, schema):
+        if prompt == dream_module.PROFILE:
+            return schema(summary="# Profile")
+        return schema(proposals=[{"kind": "interest", "text": "新提案", "source_ids": [first.id]}])
+
+    monkeypatch.setattr(dream_module, "ask", gen)
+    engine.step(Event())  # profile phase
+    monkeypatch.setattr(
+        service,
+        "propose_inference_with_status",
+        lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")),
+    )
+    with pytest.raises(OSError, match="disk full"):
+        engine.step(Event())

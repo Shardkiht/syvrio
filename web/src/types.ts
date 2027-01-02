@@ -97,6 +97,8 @@ export interface StreamEvent {
   steps?: number | null;
   estimated_tokens?: number | null;
   message?: string | null;
+  code?: string | null;
+  params?: Record<string, string | number> | null;
   interrupted?: boolean;
   /** 工具调用结果为 false 表示失败，null 表示结果未知。 */
   ok?: boolean | null;

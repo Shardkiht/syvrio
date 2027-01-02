@@ -16,14 +16,14 @@ export function usePanelRead<T>(
   const lastKey = useRef<unknown>(key);
   reader.current = read;
   useEffect(() => {
-    if (!enabled || initial !== undefined) {
-      setError(null);
-      return;
-    }
-    // 切换目标（key 变化）时丢弃旧结果；同一目标重试或后台刷新时保留上一份数据。
+    // 切换目标（key 变化）时先丢弃旧结果，避免在 disabled 或 initial 阶段残留上一目标的数据。
     if (lastKey.current !== key) {
       lastKey.current = key;
       setLoaded(undefined);
+    }
+    if (!enabled || initial !== undefined) {
+      setError(null);
+      return;
     }
     const controller = new AbortController();
     const current = ++generation.current;

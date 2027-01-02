@@ -64,6 +64,12 @@ def test_redacted_placeholder_is_not_treated_as_secret_and_redaction_is_idempote
 
     assert not contains_secret(f"我的密码是 {REDACTED_PLACEHOLDER}")
     assert not contains_secret(REDACTED_PLACEHOLDER)
+    follow = f"我的密码是 {REDACTED_PLACEHOLDER}，已经改掉了"
+    assert not contains_secret(follow)
+    assert redact_secrets(follow) == follow
+    mixed = f"我的密码是 {REDACTED_PLACEHOLDER}，新密码是 demo-123456"
+    assert contains_secret(mixed)
+    assert redact_secrets(mixed) == f"我的密码是 {REDACTED_PLACEHOLDER}，新{REDACTED_PLACEHOLDER}"
     once = redact_secrets("我的密码是 demo-123456")
     assert REDACTED_PLACEHOLDER in once and not contains_secret(once)
     assert redact_secrets(once) == once

@@ -97,3 +97,75 @@ it('drops a stale facts load-more page after the search query changes', async ()
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   expect(screen.getByText('Fresh fact')).toBeTruthy();
 });
+
+it('clears stale moreError as soon as InferenceReview starts a new Load more request', async () => {
+  let resolveRetry!: (value: Awaited<ReturnType<typeof api.inferencesPage>>) => void;
+  const secondAttempt = new Promise<Awaited<ReturnType<typeof api.inferencesPage>>>(resolve => {
+    resolveRetry = resolve;
+  });
+  vi.spyOn(api, 'inferencesPage')
+    .mockResolvedValueOnce({
+      items: [row('a', 'confirmed', 'First page')], total: 2, next: 'cursor', topics: [],
+    })
+    .mockRejectedValueOnce(new Error('Pagination failed.'))
+    .mockReturnValueOnce(secondAttempt);
+
+  render(<InferenceReview scope="documents" />);
+  expect(await screen.findByText('First page')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Load more/ }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Pagination failed.');
+
+  // 直接点击 Load more（非 Retry 按钮）也应在发起请求前清空旧错误。
+  fireEvent.click(screen.getByRole('button', { name: /Load more/ }));
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  await act(async () => {
+    resolveRetry({
+      items: [row('b', 'confirmed', 'Second page')], total: 2, next: null, topics: [],
+    });
+    await secondAttempt;
+  });
+  expect(await screen.findByText('Second page')).toBeTruthy();
+});
+
+it('guards InboxPanel tab switch, close button, and overlay close while editing facts or inferences and clears hint on exit', async () => {
+  vi.spyOn(api, 'inboxCounts').mockResolvedValue({ facts: 1, inferences: 1, suggestions: 0, total: 2 });
+  vi.spyOn(api, 'topics').mockResolvedValue({ topics: [] });
+  vi.spyOn(api, 'pendingPage').mockResolvedValue({
+    items: [row('f-1', 'hypothesis', 'Fact item')], total: 1, next: null, topics: [],
+  });
+  vi.spyOn(api, 'inferencesPage').mockResolvedValue({
+    items: [row('i-1', 'hypothesis', 'Inference item')], total: 1, next: null, topics: [],
+  });
+  const onClose = vi.fn();
+  render(<InboxPanel onClose={onClose} />);
+
+  // Facts 编辑态保护关闭按钮与遮罩点击，退出编辑后自动清空提示。
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close pending review' }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByText('Finish or cancel the current edit before closing.')).toBeTruthy();
+
+  const overlay = screen.getByRole('dialog').parentElement as HTMLElement;
+  fireEvent.mouseDown(overlay, { button: 0 });
+  fireEvent.mouseUp(overlay, { button: 0 });
+  fireEvent.click(overlay);
+  expect(onClose).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
+  expect(screen.queryByText('Finish or cancel the current edit before closing.')).toBeNull();
+
+  // 切到 Inferences 页签并进入编辑态：阻止切回 Facts 及关闭，退出编辑后恢复正常。
+  fireEvent.click(screen.getByRole('tab', { name: /Inferences/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.click(screen.getByRole('tab', { name: /Facts/ }));
+  expect(screen.getByText('Finish or cancel the current edit before switching tabs.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Close pending review' }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByText('Finish or cancel the current edit before closing.')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
+  expect(screen.queryByText(/Finish or cancel/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Close pending review' }));
+  expect(onClose).toHaveBeenCalledOnce();
+});

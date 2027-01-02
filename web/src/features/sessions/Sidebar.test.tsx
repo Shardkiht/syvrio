@@ -276,6 +276,37 @@ describe('sidebar', () => {
     expect(onRetrySessions).toHaveBeenCalledOnce();
   });
 
+  it('keeps loaded sessions visible with an inline retry banner when a background refresh fails', async () => {
+    let resolveRetry!: () => void;
+    const onRetrySessions = vi.fn(() => new Promise<void>(resolve => { resolveRetry = resolve; }));
+    render(
+      <Sidebar
+        sessions={[session('existing-chat', 0)]}
+        previewTitle={row => row.title}
+        replyingSessionIds={new Set<string>()}
+        currentId="existing-chat"
+        open
+        sessionsError="Network error. Check your connection and retry."
+        onRetrySessions={onRetrySessions}
+        onNew={() => {}}
+        onSelect={() => {}}
+        onArchive={() => {}}
+        onOpenArchive={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('session-existing-chat')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Network error. Check your connection and retry.');
+
+    const retry = screen.getByRole<HTMLButtonElement>('button', { name: 'Retry' });
+    fireEvent.click(retry);
+    expect(onRetrySessions).toHaveBeenCalledOnce();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Refreshing…' }).disabled).toBe(true);
+
+    await act(async () => { resolveRetry(); });
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Retry' }).disabled).toBe(false));
+  });
+
   it('renders load-more button, loading state and inline error', () => {
     const onLoadMore = vi.fn();
     const { rerender } = render(

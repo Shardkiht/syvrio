@@ -35,11 +35,37 @@ class ConversationDirectory[C: ConversationOwner]:
         self._views: dict[str, C] = {}
         self._view_last_seen: dict[str, float] = {}
         self._archived: dict[str, str] = {}
+        self._pending_queues: dict[str, list[str]] = {}
         self._channels = (owner,)
         self._submitting: Counter[C] = Counter()
         self._first_view = True
         self._closed = False
         owner.conversation.scheduling.on_idle = lambda: self._retire(owner)
+
+    def load_persisted_queues(self) -> int:
+        """启动时读取各会话持久化队列并由目录托管，避免孤立挂在未绑定的根通道上。"""
+        persisted = self.owner.conversation.read_persisted_queues()
+        with self._lock:
+            self._pending_queues.clear()
+            total = 0
+            for sid, lines in persisted.items():
+                bound = self._bound(sid)
+                if bound is not None:
+                    total += bound.conversation.restore_session_queue(sid, lines)
+                elif lines:
+                    self._pending_queues[sid] = list(lines)
+                    total += len(lines)
+            return total
+
+    def snapshot_pending_queues(self) -> dict[str, list[str]]:
+        """返回尚未打开加载的待恢复队列快照，供停机时与活跃通道合并持久化。"""
+        with self._lock:
+            return {sid: list(lines) for sid, lines in self._pending_queues.items() if lines}
+
+    def _attach_persisted_queue(self, channel: C, session_id: str) -> None:
+        lines = self._pending_queues.pop(session_id, None)
+        if lines:
+            channel.conversation.restore_session_queue(session_id, lines)
 
     def close(self) -> tuple[C, ...]:
         with self._lock:
@@ -235,6 +261,7 @@ class ConversationDirectory[C: ConversationOwner]:
             if channel is None:
                 channel = self._navigation_channel(view, previous)
                 channel.conversation.browse(session_id)
+            self._attach_persisted_queue(channel, session_id)
             self._views[view] = channel
             self._touch_view(view)
             self._archived.pop(view, None)
@@ -260,6 +287,8 @@ class ConversationDirectory[C: ConversationOwner]:
             if bound in self._submitting:
                 raise ConversationError(ErrorCode.BUSY, ErrorMessage.A_MESSAGE_IS_BEING_SUBMITTED)
             (bound or self.owner).conversation.set_archived(session_id, archived)
+            if archived and self._pending_queues.pop(session_id, None):
+                self.owner.conversation.clear_persisted_queue(session_id)
             if bound is not None and archived:
                 for key in [key for key, channel in self._views.items() if channel is bound]:
                     self._archived[key] = session_id

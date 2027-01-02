@@ -72,8 +72,11 @@ class APIChannel:
         except ConversationError as exc:
             raise APIError.from_conversation(exc) from exc
 
-    def shutdown(self) -> None:
-        self._host.shutdown()
+    def shutdown(self, *, persist_queue: bool = True) -> None:
+        if persist_queue:
+            self._host.shutdown()
+        else:
+            self._host.shutdown(persist_queue=False)
 
     def warm_search_later(self) -> None:
         self._host.warm_search_later()

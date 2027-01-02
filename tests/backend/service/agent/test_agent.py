@@ -1868,3 +1868,33 @@ def test_auto_recall_respects_cancellation(tmp_path, monkeypatch, cancel_during_
     with pytest.raises(GenerationCancelled):
         runtime.ask("我喜欢什么", on_progress=progress, cancel=cancel)
     assert calls == ([1] if cancel_during_recall else [])
+
+
+def test_tool_registry_shared_deadline_returns_already_done_future_with_zero_remaining():
+    import time
+    from threading import Event
+
+    from syvrio.backend.modules.chat.models import ToolOutcome, ToolSpec
+    from syvrio.backend.modules.chat.service.registry import ToolRegistry
+
+    fast_done = Event()
+
+    def slow_tool(_args):
+        time.sleep(0.12)
+        return ToolOutcome(True, "slow", "slow")
+
+    def fast_tool(_args):
+        fast_done.set()
+        return ToolOutcome(True, "fast", "fast")
+
+    registry = ToolRegistry()
+    registry.register(ToolSpec("search", "", {}, slow_tool, timeout=0.05, executor="network"))
+    registry.register(ToolSpec("fetch_web", "", {}, fast_tool, timeout=0.05, executor="network"))
+    cancel = Event()
+    wait_slow = registry.start("search", {}, cancel=cancel, shared_deadline=True)
+    wait_fast = registry.start("fetch_web", {}, cancel=cancel, shared_deadline=True)
+    assert fast_done.wait(2)
+    slow_outcome = wait_slow()
+    fast_outcome = wait_fast()
+    assert slow_outcome.ok is False and "timed out" in slow_outcome.display.lower()
+    assert fast_outcome.ok is True and fast_outcome.content == "fast"

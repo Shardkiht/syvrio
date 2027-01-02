@@ -54,6 +54,7 @@ class ConversationScheduler:
         self._operation: str | None = None
         self._promoting_turns: set[int] = set()
         self._closed = False
+        self._shutdown_remaining: list[tuple[str, str]] = []
         self._revision = 0
 
     def _notify_idle(self) -> None:
@@ -100,6 +101,20 @@ class ConversationScheduler:
                 ErrorCode.SHUTTING_DOWN, ErrorMessage.THE_SERVICE_IS_SHUTTING_DOWN
             )
 
+    def _require_not_mutating_navigation(self) -> None:
+        if self._operation in {"switch", "new", "undo"}:
+            raise ConversationError(
+                ErrorCode.BUSY,
+                ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
+            )
+
+    def _require_blank_session_idle(self, session_id: str | None) -> None:
+        if session_id is None and (self._operation or self.conversation.active_turn):
+            raise ConversationError(
+                ErrorCode.BUSY,
+                ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
+            )
+
     @contextmanager
     def operation(self, name: str, *, require_idle: bool = True) -> Iterator[None]:
         with self._lock:
@@ -109,6 +124,7 @@ class ConversationScheduler:
                 ErrorCode.BUSY,
                 ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
             )
+        entered = False
         try:
             with self._lock:
                 self._require_open()
@@ -122,16 +138,18 @@ class ConversationScheduler:
                     )
                 if require_idle:
                     self._operation = name
+                    entered = True
             try:
                 yield
             finally:
-                if require_idle:
+                if entered:
                     with self._lock:
                         self._operation = None
         finally:
             self.command_lock.release()
-            if require_idle:
-                self._start_next()
+            if entered:
+                with self._lock:
+                    self._start_next()
 
     def execute_command(
         self,
@@ -168,6 +186,7 @@ class ConversationScheduler:
                 busy = self.conversation.ask_active
             return commands.execute(line, busy=busy, confirmed=confirmed)
         turn_setting = commands.changes_turn_settings(name, argument)
+        occupied_operation = False
         with self._lock:
             self._require_open()
             self.check_session(session_id)
@@ -189,6 +208,7 @@ class ConversationScheduler:
                     )
                 if not turn_setting:
                     self._operation = name or "command"
+                    occupied_operation = True
         if name == "undo" and active is not None:
             if not active.undo_claimed:
                 return result
@@ -223,10 +243,13 @@ class ConversationScheduler:
                     line, busy=active is not None, confirmed=confirmed, **target
                 )
         finally:
-            with self._lock:
-                self._operation = None
+            if occupied_operation:
+                with self._lock:
+                    self._operation = None
             self.command_lock.release()
-            self._start_next()
+            if occupied_operation and name != "undo":
+                with self._lock:
+                    self._start_next()
 
     @staticmethod
     def _chat_text(message: str, *, has_attachments: bool = False) -> str:
@@ -251,6 +274,7 @@ class ConversationScheduler:
         text = self._chat_text(message, has_attachments=bool(attachments and attachments.files))
         with self._lock:
             self._require_open()
+            self._require_not_mutating_navigation()
             if session_id is not None:
                 if not SESSION_ID_RE.fullmatch(session_id):
                     raise ConversationError(
@@ -261,6 +285,7 @@ class ConversationScheduler:
                         ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND
                     )
             self.check_session(session_id, exact=True)
+            self._require_blank_session_idle(session_id)
             if session_id is None:
                 session_id = self.conversation.runtime.ensure_session().id
             turn = ConversationTurn(session_id, text, attachments, submission_id=submission_id)
@@ -307,6 +332,7 @@ class ConversationScheduler:
         ]
         with self._lock:
             self._require_open()
+            self._require_not_mutating_navigation()
             if session_id is not None:
                 if not SESSION_ID_RE.fullmatch(session_id):
                     raise ConversationError(
@@ -317,6 +343,7 @@ class ConversationScheduler:
                         ErrorCode.SESSION_NOT_FOUND, ErrorMessage.SESSION_NOT_FOUND
                     )
             self.check_session(session_id, exact=True)
+            self._require_blank_session_idle(session_id)
             if session_id is None:
                 session_id = self.conversation.runtime.ensure_session().id
             turns = [
@@ -328,8 +355,8 @@ class ConversationScheduler:
                 or self._operation
                 or (self.conversation.has_queued and not self.conversation.queue_paused_after_undo)
             ):
+                self.conversation.enqueue_turns(turns)
                 for turn in turns:
-                    self.conversation.enqueue_turn(turn)
                     self.registry.remember(turn)
                 return "queued", None, turns
             # 空闲时整批合入同一回合直接发送给模型，各自保留独立用户消息气泡，不拆入队列。
@@ -462,6 +489,9 @@ class ConversationScheduler:
             self._notify_idle()
 
     def _launch(self, turn: ConversationTurn) -> None:
+        self.registry.remember(turn)
+        for extra in turn.merged_turns:
+            self.registry.remember(extra)
         events = TurnEvents(turn)
         try:
             with self.settings_lock:
@@ -613,12 +643,23 @@ class ConversationScheduler:
         if (
             self._closed
             or self._editing
+            or self._operation
             or self.conversation.active_turn
             or self.conversation.queue_paused_after_undo
         ):
             return
-        while batch := self.conversation.take_next_batch():
+        while True:
+            next_sid = self.conversation.next_queued_session_id()
+            if next_sid is None or next_sid != self.conversation.current_id:
+                return
+            batch = self.conversation.take_next_batch()
+            if not batch:
+                return
             pending = self._merge_queued_batch(batch)
+            if pending.session_id != self.conversation.current_id:
+                pending.merged_turns.clear()
+                self.conversation.requeue_front(batch)
+                return
             try:
                 self._launch(pending)
             except ConversationError:
@@ -689,6 +730,7 @@ class ConversationScheduler:
                         ErrorCode.BUSY,
                         ErrorMessage.ANOTHER_OPERATION_IS_STILL_RUNNING_WAIT_FOR_IT_TO_FINISH,
                     )
+                self.check_session(turn.session_id, exact=True)
                 removed = self.conversation.remove_queued(turn_id)
                 self._launch(removed)
                 return "started"
@@ -770,18 +812,21 @@ class ConversationScheduler:
             if self.conversation.active_turn is not None:
                 self.conversation.request_cancel()
 
-    def shutdown(self, *, timeout: float | None = None) -> bool:
+    def shutdown_remaining(self) -> list[tuple[str, str]]:
+        with self._lock:
+            return list(self._shutdown_remaining)
+
+    def shutdown(self, *, timeout: float | None = None, persist: bool = True) -> bool:
         with self._lock:
             if self._closed:
                 return False
             self._closed = True
-            remaining = [(turn.session_id, turn.line) for turn in self.conversation.queue_items()]
-            while turn := self.conversation.take_next():
+            drained = self.conversation.drain_queue()
+            for turn in drained:
                 self._cancel_queued(turn)
             active = self.conversation.active_turn
             if active:
                 self.conversation.request_cancel()
-        self.conversation.preserve_queue(remaining)
         if active:
             wait_limit = self.shutdown_timeout if timeout is None else float(timeout)
             if not active.finished.wait(wait_limit):
@@ -790,4 +835,16 @@ class ConversationScheduler:
                     wait_limit,
                     active.turn_id,
                 )
+        with self._lock:
+            requeued = self.conversation.drain_queue()
+            for turn in requeued:
+                self._cancel_queued(turn)
+            combined = [
+                (turn.session_id, turn.line)
+                for turn in (*requeued, *drained)
+                if isinstance(turn.session_id, str) and turn.session_id and turn.line.strip()
+            ]
+            self._shutdown_remaining = combined
+        if persist:
+            self.conversation.persist_shutdown_queue(combined)
         return True

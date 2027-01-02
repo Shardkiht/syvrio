@@ -119,4 +119,20 @@ describe('Markdown', () => {
     expect(container.querySelector('.code-block')).toBeNull();
     expect(container.querySelector('.markdown > pre > code')?.textContent).toBe('read-only block\n');
   });
+
+  it('opens http, https, and protocol-relative links in a new tab while keeping relative paths internal', () => {
+    render(
+      <Markdown text={'[HTTPS](https://example.com) [Proto](//cdn.example.com/a) [Internal](/docs)'} />,
+    );
+    const https = screen.getByRole('link', { name: 'HTTPS' });
+    const proto = screen.getByRole('link', { name: 'Proto' });
+    const internal = screen.getByRole('link', { name: 'Internal' });
+
+    expect(https.getAttribute('target')).toBe('_blank');
+    expect(https.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(proto.getAttribute('target')).toBe('_blank');
+    expect(proto.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(internal.getAttribute('target')).toBeNull();
+    expect(internal.getAttribute('rel')).toBeNull();
+  });
 });

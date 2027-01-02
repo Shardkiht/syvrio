@@ -155,6 +155,8 @@ class ToolRegistry:
         while True:
             if cancel.is_set():
                 raise _ToolCancelled
+            if future.done():
+                return future.result(timeout=0)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise FutureTimeout

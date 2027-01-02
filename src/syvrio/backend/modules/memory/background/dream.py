@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -17,6 +18,7 @@ from syvrio.backend.modules.memory.models import ProfileSummaryResponse, Reflect
 
 from ....infra.llm.catalog import effective_context_window
 from ....infra.observability.diagnostics import record_event
+from ....infra.persistence.database import DatabaseError
 from ..prompts import DREAM_INFER_PROMPT as INFER
 from ..prompts import DREAM_PROFILE_PROMPT as PROFILE
 from ..repo.jobs import job_key, read_job, save_job
@@ -370,7 +372,9 @@ class Dream:
                                 proposal.kind,
                                 evidence_commit=commit,
                             )
-                        except Exception as exc:  # noqa: BLE001 - 单条提案失败不能中断整轮 Dream
+                        except (sqlite3.Error, DatabaseError, OSError):
+                            raise
+                        except Exception as exc:  # noqa: BLE001 - 单条提案校验/业务失败不能中断整轮 Dream
                             record_event("reflection.proposal_skipped", exc)
                             continue
                         if created:

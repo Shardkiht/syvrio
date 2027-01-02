@@ -99,11 +99,15 @@ export function SessionTitle({ session, editor }: {
           if (event.key === 'Escape') {
             setConfirmOpen(false);
             if (!edit?.saving) editor.discard(session.id);
+            event.currentTarget.blur();
             return;
           }
           if (edit?.saving) return;
           if (dirty) setConfirmOpen(true);
-          else editor.discard(session.id);
+          else {
+            editor.discard(session.id);
+            event.currentTarget.blur();
+          }
         }} />
     </label>
     <ConfirmPopover

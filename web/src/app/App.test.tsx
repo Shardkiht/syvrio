@@ -1879,7 +1879,7 @@ describe('Background task alert pill', () => {
     await waitFor(() => expect(screen.queryByTestId('preload-stale-banner')).toBeNull());
   });
 
-  it('shows a non-blocking reconnect banner while the connection is down', async () => {
+  it('shows a non-blocking reconnect banner while the connection is down and stacks multiple banners inside one container', async () => {
     installFetch({
       '/api/health': () => json({ error: { code: 'network', message: 'offline' } }, 500),
       '/api/sessions': () => json({ error: { code: 'network', message: 'offline' } }, 500),
@@ -1887,7 +1887,16 @@ describe('Background task alert pill', () => {
     });
     render(<App />);
     await waitFor(() => expect(screen.getByTestId('connection-banner')).toBeTruthy());
-    expect(screen.getByTestId('connection-banner').getAttribute('role')).toBe('status');
+    window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    const wrapper = screen.getByTestId('topbar-banners');
+    const errorBanner = screen.getByTestId('error-banner');
+    const connectionBanner = screen.getByTestId('connection-banner');
+    const staleBanner = await screen.findByTestId('preload-stale-banner');
+    expect(connectionBanner.getAttribute('role')).toBe('status');
+    expect(connectionBanner.style.marginBlockStart).toBe('');
+    expect(wrapper.contains(errorBanner)).toBe(true);
+    expect(wrapper.contains(connectionBanner)).toBe(true);
+    expect(wrapper.contains(staleBanner)).toBe(true);
   });
 });
 

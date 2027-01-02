@@ -135,11 +135,13 @@ export function InferenceReview({
   scope = 'documents',
   onCountChange,
   onResolved,
+  onEditingChange,
 }: {
   keyHandler?: { current: ((event: KeyboardEvent<HTMLDivElement>) => void) | null };
   scope?: 'documents' | 'inbox';
   onCountChange?: (total: number) => void;
   onResolved?: () => void;
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const [filterIndex, setFilterIndex] = useState(0);
   const [query, setQuery] = useState('');
@@ -220,6 +222,7 @@ export function InferenceReview({
     moreController.current = controller;
     moreInFlight.current = true;
     setLoadingMore(true);
+    setMoreError('');
     try {
       const page = await api.inferencesPage(
         status, debouncedQuery, nextCursor, REVIEW_PAGE_SIZE, controller.signal, topic,
@@ -302,6 +305,7 @@ export function InferenceReview({
         topic={topic}
         onTopicChange={setTopic}
         keyHandler={keyHandler}
+        onEditingChange={onEditingChange}
       />
       {moreError && (
         <div className="topics-inline-notice" role="alert">
@@ -340,11 +344,25 @@ export function InboxPanel({
   const [moreError, setMoreError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [factsEditing, setFactsEditing] = useState(false);
+  const [inferencesEditing, setInferencesEditing] = useState(false);
+  const editing = factsEditing || inferencesEditing;
   const [tabHint, setTabHint] = useState('');
   const moreInFlight = useRef(false);
   const requestVersion = useRef(0);
   const moreController = useRef<AbortController | null>(null);
   const childKeyHandler = useRef<((event: KeyboardEvent<HTMLDivElement>) => void) | null>(null);
+
+  useEffect(() => {
+    if (!editing) setTabHint('');
+  }, [editing]);
+
+  const handleClose = useCallback(() => {
+    if (editing) {
+      setTabHint(t('Finish or cancel the current edit before closing.'));
+      return;
+    }
+    onClose();
+  }, [editing, onClose, t]);
 
   useEffect(() => { setTab(initialTab); }, [initialTab]);
   // 主题目录用于为候选主题补齐可读标题；读取失败时回退展示原始路径。
@@ -491,7 +509,7 @@ export function InboxPanel({
       title={t('Inbox')}
       className="command-panel pending-review inbox-dialog"
       overlayClass="fixed-panel-overlay"
-      onClose={onClose}
+      onClose={handleClose}
       onKeyDown={(event) => {
         if (tab === 'facts' || tab === 'inferences') {
           childKeyHandler.current?.(event);
@@ -500,7 +518,7 @@ export function InboxPanel({
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          onClose();
+          handleClose();
         }
       }}
     >
@@ -509,14 +527,14 @@ export function InboxPanel({
           <div className="confirm-title">{t('Inbox')}</div>
           {grandTotal !== null && <span className="inbox-total-count" aria-live="polite">{grandTotal}</span>}
         </div>
-        <PanelCloseButton aria-label={t('Close pending review')} onClick={onClose} />
+        <PanelCloseButton aria-label={t('Close pending review')} onClick={handleClose} />
       </header>
       <TabBar
         tabs={inboxTabs}
         active={tab}
         onChange={(next) => {
           if (next === tab) return;
-          if (factsEditing) {
+          if (editing) {
             setTabHint(t('Finish or cancel the current edit before switching tabs.'));
             return;
           }
@@ -533,11 +551,12 @@ export function InboxPanel({
           keyHandler={childKeyHandler}
           onCountChange={updateInferencesCount}
           onResolved={decrementInferencesCount}
+          onEditingChange={setInferencesEditing}
         />
       ) : tab === 'suggestions' ? (
         <MaintenanceReview
           embedded
-          onClose={onClose}
+          onClose={handleClose}
           onCountChange={updateSuggestionsCount}
         />
       ) : (

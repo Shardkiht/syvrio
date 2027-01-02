@@ -105,7 +105,10 @@ class ResidentChannel:
             self._sessions.recover_deletions()
             open_vault(self._service.paths, self._service.initialize_files)
             try:
-                self._conversation.restore_queue()
+                if self.directory is not None:
+                    self.directory.load_persisted_queues()
+                else:
+                    self._conversation.restore_queue()
             except Exception as exc:
                 record_event("backend.startup_hook_failed", exc)
             self.backup.ensure_schedule_initialized()
@@ -146,12 +149,34 @@ class ResidentChannel:
         except RuntimeError as exc:
             record_event("backend.startup_hook_failed", exc)
 
-    def shutdown(self) -> None:
+    def shutdown(self, *, persist_queue: bool = True) -> None:
+        channels: tuple[Any, ...] = ()
+        aggregate = self._parent is None and hasattr(self.directory, "snapshot_pending_queues")
         if self._parent is None:
-            for channel in self.directory.close():
+            channels = tuple(self.directory.close())
+            for channel in channels:
                 if channel is not self and channel is not self._owner:
-                    channel.shutdown()
-        if not self.scheduling.shutdown():
+                    if aggregate:
+                        channel.shutdown(persist_queue=False)
+                    else:
+                        channel.shutdown()
+        if aggregate:
+            if not self.scheduling.shutdown(persist=False):
+                return
+            merged = self.directory.snapshot_pending_queues()
+            seen: set[int] = set()
+            for channel in (*channels, self):
+                scheduler = getattr(channel, "scheduling", None)
+                if scheduler is None or id(scheduler) in seen:
+                    continue
+                seen.add(id(scheduler))
+                for sid, line in scheduler.shutdown_remaining():
+                    merged.setdefault(sid, []).append(line)
+            self._conversation.preserve_queues(merged)
+        elif persist_queue:
+            if not self.scheduling.shutdown():
+                return
+        elif not self.scheduling.shutdown(persist=False):
             return
         # 在所有写入方停止后才释放客户端锁。关闭时登记剩余工作，
         # 供下次启动处理，避免在关闭过程中再次调用模型。

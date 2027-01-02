@@ -5,6 +5,8 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from math import log1p
 
+from pydantic import ValidationError
+
 from syvrio.backend.modules.memory.models import MAX_CANDIDATES, Assessment, Shortlist
 
 from ....infra.observability.diagnostics import record_event
@@ -244,28 +246,28 @@ class Maintenance:
         target = None
         candidates = {}
         suggestions = []
-        try:
-            if self.index is None or self.index.commit != job["evidence_commit"]:
-                self.index = CandidateIndex(
-                    self.service.store,
-                    job["evidence_commit"],
-                    max_shortlist=self.service.config.maintenance.max_shortlist,
-                )
-            # 同一事实在切点之前可以经历多次变更。审计逐条推进，固定版本只比较一次。
-            target = self.index.entries.get(key) if key not in self.index.checked else None
-            candidates = self.index.candidates(target) if target else {}
-            candidates = {k: e for k, e in candidates.items() if not self.reviews.known(target, e)}
-            if candidates and not stop.is_set():
+        if self.index is None or self.index.commit != job["evidence_commit"]:
+            self.index = CandidateIndex(
+                self.service.store,
+                job["evidence_commit"],
+                max_shortlist=self.service.config.maintenance.max_shortlist,
+            )
+        # 同一事实在切点之前可以经历多次变更。审计逐条推进，固定版本只比较一次。
+        target = self.index.entries.get(key) if key not in self.index.checked else None
+        candidates = self.index.candidates(target) if target else {}
+        candidates = {k: e for k, e in candidates.items() if not self.reviews.known(target, e)}
+        if candidates and not stop.is_set():
 
-                def evidence(e):
-                    return {
-                        "id": e.id,
-                        "topic": e.topic,
-                        "text": e.text,
-                        "recorded_at": e.timestamp,
-                        "context": e.context.model_dump(exclude_none=True) if e.context else {},
-                    }
+            def evidence(e):
+                return {
+                    "id": e.id,
+                    "topic": e.topic,
+                    "text": e.text,
+                    "recorded_at": e.timestamp,
+                    "context": e.context.model_dump(exclude_none=True) if e.context else {},
+                }
 
+            try:
                 with model.verification_scope(self.service.paths):
                     result = model.ask(
                         self.service.config,
@@ -276,15 +278,22 @@ class Maintenance:
                         },
                         Assessment,
                     )
-                suggestions = result.suggestions
-                ids = [s.candidate_id for s in suggestions]
-                if len(set(ids)) != len(ids) or set(ids) - candidates.keys():
-                    raise ValueError("Maintenance returned an unknown or repeated candidate.")
-        except Exception as exc:  # noqa: BLE001 - 单条确定性失败记录后跳过，游标继续推进
-            record_event("maintenance.entry_skipped", exc)
-            target = None
-            candidates = {}
-            suggestions = []
+            except ValidationError as exc:
+                record_event("maintenance.entry_skipped", exc)
+                target = None
+                candidates = {}
+                suggestions = []
+            else:
+                try:
+                    suggestions = result.suggestions
+                    ids = [s.candidate_id for s in suggestions]
+                    if len(set(ids)) != len(ids) or set(ids) - candidates.keys():
+                        raise ValueError("Maintenance returned an unknown or repeated candidate.")
+                except ValueError as exc:
+                    record_event("maintenance.entry_skipped", exc)
+                    target = None
+                    candidates = {}
+                    suggestions = []
         with transaction(self.service.paths) as db:
             if stop.is_set() or self.status() != job:
                 return False

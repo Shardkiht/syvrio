@@ -74,20 +74,6 @@ class ResidentCommands:
         version = self._version
         result = await self._request("POST", "/api/commands", json=data)
         status = result["status"]
-        if status == "busy":
-            message = result.get("message")
-            if name == "new":
-                # 后端仍在忙碌：新会话意图留到本轮生成结束后由轮询接续执行。
-                self._queued_command = line
-                self.notify(
-                    "The reply is still being generated. Starting a new session afterward.",
-                    severity="information",
-                )
-            elif isinstance(self.screen, (PendingScreen, InferenceScreen)):
-                self.screen.show_error(message)
-            else:
-                self.notify(message or status, severity="warning")
-            return
         intent, message = result.get("intent"), result.get("message")
         values = result.get("data") or {}
         if status == "ok" and intent == "undo":
@@ -109,6 +95,20 @@ class ResidentCommands:
             return
         if review_screen is not None and self.screen is not review_screen:
             self.notify(message or status, severity="information" if status == "ok" else "warning")
+            return
+        if status == "busy":
+            detail = message or "The session is busy. Wait a moment and try again."
+            if name == "new":
+                # 后端仍在忙碌：新会话意图留到本轮生成结束后由轮询接续执行。
+                self._queued_command = line
+                self.notify(
+                    "The reply is still being generated. Starting a new session afterward.",
+                    severity="information",
+                )
+            elif isinstance(self.screen, (PendingScreen, InferenceScreen)):
+                self.screen.show_error(detail)
+            else:
+                self.notify(detail, severity="warning")
             return
         if intent == "pending" and values.get("edit_id"):
             await self._pending("", values)
@@ -137,13 +137,17 @@ class ResidentCommands:
                 self.push_screen(UpdateScreen())
             return
         if status != "ok":
-            if status == "unknown":
-                # 无效命令：原文还给输入框，便于修改后重发，而不是直接清空丢失。
-                self.query_one("#input", Input).value = line
+            detail = message or status
+            if status == "unknown" and len(self.screen_stack) == 1:
+                # 无效命令：仅在主屏且输入框为空时将原文还给输入框，避免覆盖用户新输入。
+                field = self.query_one("#input", Input)
+                if not field.value:
+                    field.value = line
+                    field.cursor_position = len(line)
             if isinstance(self.screen, (PendingScreen, InferenceScreen)):
-                self.screen.show_error(message)
+                self.screen.show_error(detail)
             else:
-                self.notify(message or status, severity="warning")
+                self.notify(detail, severity="warning")
             return
         if intent == "new_session":
             self._bind(None)

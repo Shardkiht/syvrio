@@ -648,3 +648,138 @@ async def test_update_screen_recovers_after_restart_interrupt(layout_app, monkey
         await pilot.pause()
         status = str(screen.query_one("#update-status", Static).content)
         assert "Update finished." in status
+
+
+async def test_ctrl_d_guard_excludes_waiting_items_and_refreshes_queue(layout_app):
+    from syvrio.clients.tui.resident import UnsentMessage
+
+    app = layout_app
+    async with app.run_test() as pilot:
+        # 空队列时 check_action 返回 False，不抢占正常输入框 Ctrl+D。
+        assert app.check_action("discard_delivery", ()) is False
+
+        waiting_item = UnsentMessage(
+            "w1", app._submission_view, "waiting", (), waiting_for_session=True
+        )
+        app._unsent.append(waiting_item)
+        assert app.check_action("discard_delivery", ()) is False
+        app.action_discard_delivery()
+        assert app._unsent == [waiting_item]
+
+        failed_item = UnsentMessage("f1", app._submission_view, "failed text", ())
+        app._unsent.append(failed_item)
+        app._refresh_send_queue()
+        assert app.check_action("discard_delivery", ()) is True
+        async with app._submitting:
+            assert app.check_action("discard_delivery", ()) is False
+
+        app.action_discard_delivery()
+        await pilot.pause()
+        assert app._unsent == [waiting_item]
+        assert "failed text" not in str(app.query_one("#send-queue", Static).content)
+
+
+async def test_tui_commands_guard_stale_busy_flush_and_unknown_refill(layout_app, monkeypatch):
+    from textual.widgets import Input
+
+    app = layout_app
+    sent: list[str] = []
+
+    async def fake_request(method, path, **kwargs):
+        if path == "/api/commands":
+            line = kwargs["json"]["line"]
+            if line == "/new":
+                app._version += 1  # 模拟响应返回前已切换会话
+                return {"status": "busy", "message": "", "data": None}
+            if line == "/bogus":
+                return {"status": "unknown", "message": "Unknown command", "data": None}
+        return {"items": []}
+
+    monkeypatch.setattr(app, "_request", fake_request)
+    async with app.run_test():
+        # 会话切换后的迟到 busy 不得误排队 /new。
+        await app._command("/new")
+        assert app._queued_command is None
+
+        # _flush_queued_command 在有 waiting 或 _ask_active 时不刷屏提交；_bind 切会话时清空。
+        monkeypatch.setattr(app, "_submit_command", lambda line: sent.append(line))
+        app._queued_command = "/new"
+        app._waiting = [{"turn_id": 1, "text": "queued"}]
+        app._flush_queued_command()
+        assert app._queued_command == "/new" and sent == []
+        app._waiting = []
+        app._ask_active = True
+        app._flush_queued_command()
+        assert app._queued_command == "/new" and sent == []
+        app._bind("other-session")
+        assert app._queued_command is None
+
+        # status == "unknown" 仅在主屏且输入框为空时回填，不覆盖用户正在输入的新内容。
+        field = app.query_one("#input", Input)
+        field.value = "new user draft"
+        await app._command("/bogus")
+        assert field.value == "new user draft"
+        field.value = ""
+        await app._command("/bogus")
+        assert field.value == "/bogus"
+
+
+async def test_update_screen_rediscovers_on_transport_error_and_stops_on_non_transport(
+    layout_app, monkeypatch
+):
+    import httpx
+
+    from syvrio.backend.entries.local import client as local_client_module
+    from syvrio.backend.entries.local.client import ResidentClient
+    from syvrio.clients.tui.screens import update as update_module
+    from syvrio.clients.tui.screens.update import UpdateScreen
+
+    # 1. ResidentClient.rediscover() 从 discover(paths) 刷新 base 和 token。
+    fake = ResidentClient.from_endpoint(("http://127.0.0.1:1001", "old-tok"))
+    fake.paths = object()
+    monkeypatch.setattr(
+        local_client_module, "discover", lambda paths: ("http://127.0.0.1:1002", "new-tok")
+    )
+    assert fake.rediscover() is True
+    assert (fake.base, fake.token) == ("http://127.0.0.1:1002", "new-tok")
+
+    # 2. UpdateScreen._watch() 遇传输异常调用 rediscover 重试，遇非传输异常直接报错结束。
+    app = layout_app
+    original_sleep = asyncio.sleep
+    monkeypatch.setattr(update_module.asyncio, "sleep", lambda _: original_sleep(0))
+    rediscovered: list[bool] = []
+    monkeypatch.setattr(
+        app.client, "rediscover", lambda: rediscovered.append(True) or True, raising=False
+    )
+    check_result = {
+        "latest": "1.0.0",
+        "current": "0.9.0",
+        "available": True,
+        "managed": True,
+        "message": "",
+        "state": "running",
+        "progress": None,
+    }
+    watch_events = [
+        httpx.ConnectError("restarting"),
+        ValueError("permission denied on status"),
+    ]
+
+    async def fake_request(method, path, **kwargs):
+        if path == "/api/update":
+            return check_result
+        if path == "/api/update/status":
+            item = watch_events.pop(0)
+            raise item
+        return {"items": [], "session_id": None, "revision": 0, "waiting": [], "active": None}
+
+    monkeypatch.setattr(app, "_request", fake_request)
+    async with app.run_test() as pilot:
+        screen = UpdateScreen()
+        app.push_screen(screen)
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert rediscovered == [True]
+        assert "permission denied on status" in str(
+            screen.query_one("#update-status", Static).content
+        )

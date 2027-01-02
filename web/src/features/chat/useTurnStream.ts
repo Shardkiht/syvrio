@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { ApiError, replayTurn, type TurnReceipt } from '../../api/client';
+import { describeMessage } from '../../shared/errors';
 import { reduceChat, startTurn, type ChatState } from './chat';
 import type { CompactionPhase, StreamEvent } from '../../types';
 
@@ -91,7 +92,11 @@ export function useTurnStream({ chat, selectionHistory, syncQueue, update, reloa
       }
       ended = terminal.has(event.type);
       if (event.type === 'failed') {
-        failedMessage = event.message || 'Request failed';
+        failedMessage = describeMessage(
+          event.message || 'Request failed',
+          event.code ?? undefined,
+          event.params ?? undefined,
+        );
       }
       if (event.type === 'cancelled') {
         cancelled = true;

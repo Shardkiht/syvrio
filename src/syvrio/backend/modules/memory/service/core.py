@@ -649,10 +649,13 @@ class MemoryService:
         return entry.as_recall(context)
 
     def active_retrieval_mode(self) -> str:
-        """降级到关键词兜底期间如实报告实际检索模式。"""
+        """降级期间如实报告实际检索模式：混合检索回退关键词，纯向量降级标注 vector-degraded。"""
         mode = self.retrieval_mode
-        if mode in {"hybrid", "vector"} and getattr(self.retriever, "degraded", False):
-            return f"{mode}-fallback-keyword"
+        if getattr(self.retriever, "degraded", False):
+            if isinstance(self.retriever, HybridRetriever):
+                return f"{mode}-fallback-keyword"
+            if mode == "vector":
+                return "vector-degraded"
         return mode
 
     def recall(

@@ -68,6 +68,21 @@ def failure_message(error: BaseException, stage: str) -> str:
             "Retry to continue, or reduce the batch size in settings."
         )
     code, _ = classify_llm_error(error)
+    if code == "llm_missing_key":
+        return (
+            f"{stage} needs an API key for the model provider. "
+            "Add it in Settings -> Providers and retry."
+        )
+    if code == "llm_output_limit":
+        return (
+            f"{stage} stopped because the model reached its output limit. "
+            "Retry to continue, or reduce the batch size in settings."
+        )
+    if code == "llm_unsupported_input":
+        return (
+            f"{stage} could not run because this model cannot handle the input. "
+            "Select a different model and retry."
+        )
     if code == "llm_timeout":
         return f"{stage} timed out waiting for the model. Check the provider connection and retry."
     if code == "llm_rate_limit":

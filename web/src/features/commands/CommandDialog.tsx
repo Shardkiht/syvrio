@@ -21,12 +21,19 @@ export function CommandDialog({
     if (node && !node.contains(document.activeElement)) node.focus();
   }, []);
   const markPress = (event: MouseEvent | PointerEvent) => {
-    pressedOnOverlay.current = event.target === event.currentTarget;
+    pressedOnOverlay.current = event.button === 0 && event.target === event.currentTarget;
+  };
+  const markRelease = (event: MouseEvent | PointerEvent) => {
+    if (event.target !== event.currentTarget) {
+      pressedOnOverlay.current = false;
+    }
   };
   return (
     <div className={`overlay ${overlayClass}`} data-testid={testId}
-      onPointerDown={markPress}
-      onMouseDown={markPress}
+      onPointerDownCapture={markPress}
+      onMouseDownCapture={markPress}
+      onPointerUpCapture={markRelease}
+      onMouseUpCapture={markRelease}
       onClick={(event) => {
         if (event.target === event.currentTarget && pressedOnOverlay.current) onClose();
         pressedOnOverlay.current = false;

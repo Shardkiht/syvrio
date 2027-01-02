@@ -499,4 +499,88 @@ describe('TopicBrowser', () => {
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('resets editingId/adding on discard so Soul leave guard and topic editor return stay accurate', async () => {
+    vi.spyOn(api, 'memories').mockReset().mockResolvedValue(reading);
+    vi.spyOn(api, 'soul').mockReset().mockResolvedValue({
+      text: 'Original soul',
+      exists: true,
+      default_text: 'Default soul',
+      tokens: 3,
+      max_tokens: 2000,
+      truncated: false,
+    });
+    const onClose = vi.fn();
+    render(
+      <TopicBrowser
+        onRun={vi.fn()}
+        initialTopics={topics}
+        initialTopic="library/reading"
+        readTopics={vi.fn().mockResolvedValue(topics)}
+        onClose={onClose}
+      />,
+    );
+
+    // 1) 编辑记忆后切到 Soul 并确认放弃 -> editingId 必须清空，Soul 编辑后仍受防丢守卫保护。
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.change(screen.getByLabelText('Memory text'), { target: { value: 'Unsaved memory' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Soul' }));
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Confirm discard changes' }))
+      .getByRole('button', { name: 'Discard changes' }));
+
+    const soulEditor = await screen.findByLabelText<HTMLTextAreaElement>('Soul content');
+    fireEvent.change(soulEditor, { target: { value: 'Unsaved soul update' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close documents' }));
+    const soulGuard = screen.getByRole('alertdialog', { name: 'Confirm discard changes' });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(soulGuard).getByRole('button', { name: 'Back' }));
+
+    // 切回 Topics 放弃 Soul 改动后，编辑记忆再点击编辑主题并放弃 -> 返回后搜索框不再被锁定。
+    fireEvent.click(screen.getByRole('tab', { name: /Topics/ }));
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Confirm discard changes' }))
+      .getByRole('button', { name: 'Discard changes' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.change(screen.getByLabelText('Memory text'), { target: { value: 'Another unsaved edit' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit topic' })[0]);
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Confirm discard changes' }))
+      .getByRole('button', { name: 'Discard changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back from edit topic' }));
+    expect(screen.getByRole<HTMLInputElement>('searchbox').disabled).toBe(false);
+  });
+
+  it('guards leaving the Inferences tab while editing an inference and clears state after discard', async () => {
+    vi.spyOn(api, 'inferencesPage').mockResolvedValue({
+      items: [{
+        id: 'inf-1',
+        topic: 'general',
+        text: 'Confirmed inference',
+        status: 'confirmed',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      }],
+      total: 1,
+      next: null,
+      topics: [],
+    });
+    const onClose = vi.fn();
+    render(
+      <TopicBrowser
+        onRun={vi.fn()}
+        initialTopics={topics}
+        initialView="inferences"
+        readTopics={vi.fn().mockResolvedValue(topics)}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('textbox', { name: 'Edit inference' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Topics/ }));
+    const guard = screen.getByRole('alertdialog', { name: 'Confirm discard changes' });
+    fireEvent.click(within(guard).getByRole('button', { name: 'Discard changes' }));
+
+    // 卸载 InferenceReview 后编辑态必须已清零，此时关闭窗口不再误弹窗。
+    fireEvent.click(screen.getByRole('button', { name: 'Close documents' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
 });

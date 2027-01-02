@@ -98,6 +98,7 @@ class HistoryItem(BaseModel):
     tool_content_truncated: bool = False
     tool_ok: bool | None = None
     interrupted: bool = False
+    code: str = ""
 
 
 class DraftAttachment(BaseModel):

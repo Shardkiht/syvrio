@@ -238,7 +238,8 @@ class ContextManager:
             raise ChatModelError(
                 f"This request requires about {used} input tokens, including {tool_tokens} for "
                 f"tool definitions. Only {self.input_budget} input tokens are available. "
-                "Increase the context window or shorten the message or attachments."
+                "Increase the context window or shorten the message or attachments.",
+                code="llm_context_length",
             )
 
     def estimate_usage(

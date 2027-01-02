@@ -795,15 +795,20 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
 
   syncRef.current = syncQueue;
   const removeQueued = useCallback(async (turnId: number) => {
+    const version = navigationVersion.current;
     const previous = queueRef.current;
     changeQueue(previous.filter(entry => entry.turn_id !== turnId));
     try {
       await removeQueuedTurn(turnId);
-      await syncQueue();
     } catch (error) {
-      await syncQueue().catch(() => undefined);
+      try {
+        await syncQueue();
+      } catch {
+        if (version === navigationVersion.current) changeQueue(previous);
+      }
       throw error;
     }
+    await syncQueue().catch(() => undefined);
   }, [changeQueue, syncQueue]);
 
   const editQueued = useCallback(async (turnId: number, message: string) => {
@@ -1071,7 +1076,7 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
       const rejected = rejectedCodes.includes(code ?? '');
       const stale = staleCodes.includes(code ?? '');
       const mode = stale ? 'stale' : !draft.receiptUnknown && (!draft.files || rejected) ? 'edit' : 'retry';
-      const message = error instanceof ApiError ? error.message : draft.files ? pending
+      const message = error instanceof ApiError ? describeError(error) : draft.files ? pending
         : describeError(error);
       showFailedEdit(persistEdit({ sessionId, messageId, draft, error: message, mode, warning }));
     } finally {
@@ -1316,6 +1321,13 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
 
   const pinSession = useCallback(async (session: SessionInfo) => {
     const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const sortSessions = (rows: SessionInfo[]) => [...rows].sort((a, b) => {
+      const pinDiff = compareText(b.pinned_at || '', a.pinned_at || '');
+      if (pinDiff !== 0) return pinDiff;
+      const timeDiff = compareText(b.last_message_at || b.updated_at || '', a.last_message_at || a.updated_at || '');
+      if (timeDiff !== 0) return timeDiff;
+      return compareText(a.id, b.id);
+    });
     const entry = pinQueue.current.get(session.id) ?? { version: 0, tail: Promise.resolve() };
     const version = entry.version + 1;
     const nextPinned = !session.pinned_at;
@@ -1324,15 +1336,9 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
     const optimisticPinnedAt = nextPinned ? new Date().toISOString().replace(/Z$/, '+00:00') : '';
     ++sessionsVersion.current;
     setSessions((rows) => {
-      const next = rows
-        .map(row => (row.id === session.id ? { ...row, pinned_at: optimisticPinnedAt } : row))
-        .sort((a, b) => {
-          const pinDiff = compareText(b.pinned_at || '', a.pinned_at || '');
-          if (pinDiff !== 0) return pinDiff;
-          const timeDiff = compareText(b.last_message_at || b.updated_at || '', a.last_message_at || a.updated_at || '');
-          if (timeDiff !== 0) return timeDiff;
-          return compareText(a.id, b.id);
-        });
+      const next = sortSessions(
+        rows.map(row => (row.id === session.id ? { ...row, pinned_at: optimisticPinnedAt } : row)),
+      );
       sessionsRef.current = next;
       return next;
     });
@@ -1347,9 +1353,11 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
         }
       } catch (error) {
         if (pinQueue.current.get(session.id)?.version === version) {
-          // 按版本号回滚乐观置顶值；期间已有更新的置顶意图时不覆盖旧状态。
+          // 按版本号回滚乐观置顶值并按同一排序规则恢复原位置；期间已有更新的置顶意图时不覆盖旧状态。
           setSessions(rows => {
-            const next = rows.map(row => (row.id === session.id ? { ...row, pinned_at: previousPinnedAt } : row));
+            const next = sortSessions(
+              rows.map(row => (row.id === session.id ? { ...row, pinned_at: previousPinnedAt } : row)),
+            );
             sessionsRef.current = next;
             return next;
           });
@@ -1369,47 +1377,81 @@ export function useChat(openFiles?: () => void, assignDraft?: (blankId: string, 
 
   const archiveSession = useCallback(async (session: SessionInfo) => {
     const wasCurrent = chatRef.current.sessionId === session.id;
+    const hasActiveWork = wasCurrent && (
+      chatRef.current.busy
+      || Boolean(stream.current)
+      || queueRef.current.length > 0
+      || pendingInsertsRef.current.some(item => item.sessionId === session.id)
+    );
     const previousChat = wasCurrent ? chatRef.current : null;
     const previousQueue = wasCurrent ? queueRef.current : null;
     const previousPaused = wasCurrent ? queuePaused : false;
     const previousRows = sessionsRef.current;
     const previousIndex = previousRows.findIndex(row => row.id === session.id);
-    ++sessionsVersion.current;
-    setSessions(rows => {
-      const next = rows.filter(row => row.id !== session.id);
-      sessionsRef.current = next;
-      return next;
-    });
-    forget(session.id);
-    if (wasCurrent) {
-      update(() => addInfo(initialChatState, 'This conversation was moved to Archive.'));
-      changeQueue([]);
-      setQueuePaused(false);
-    }
-    try {
-      await api.archiveSession(session.id);
-      void refreshSessions();
-    } catch (error) {
-      // 失败时把会话行按快照位置恢复；期间已有其他刷新写入时不覆盖已存在的条目。
+    if (!hasActiveWork) {
+      ++sessionsVersion.current;
       setSessions(rows => {
-        if (rows.some(row => row.id === session.id)) {
-          sessionsRef.current = rows;
-          return rows;
-        }
-        const next = [...rows];
-        next.splice(Math.min(Math.max(previousIndex, 0), next.length), 0, session);
+        const next = rows.filter(row => row.id !== session.id);
         sessionsRef.current = next;
         return next;
       });
-      if (wasCurrent && previousChat && chatRef.current.sessionId === null) {
-        update(() => previousChat);
-        if (previousQueue) changeQueue(previousQueue);
-        setQueuePaused(previousPaused);
+      forget(session.id);
+      if (wasCurrent) {
+        update(() => addInfo(initialChatState, 'This conversation was moved to Archive.'));
+        changeQueue([]);
+        setQueuePaused(false);
+      }
+    }
+    try {
+      await api.archiveSession(session.id);
+      if (hasActiveWork) {
+        ++sessionsVersion.current;
+        setSessions(rows => {
+          const next = rows.filter(row => row.id !== session.id);
+          sessionsRef.current = next;
+          return next;
+        });
+        forget(session.id);
+        if (chatRef.current.sessionId === session.id) {
+          detach();
+          update(() => addInfo(initialChatState, 'This conversation was moved to Archive.'));
+          changeQueue([]);
+          clearPendingInserts();
+          setQueuePaused(false);
+        }
+      }
+      void refreshSessions();
+    } catch (error) {
+      if (!hasActiveWork) {
+        // 失败时把会话行按快照位置恢复；期间已有其他刷新写入时不覆盖已存在的条目。
+        setSessions(rows => {
+          if (rows.some(row => row.id === session.id)) {
+            sessionsRef.current = rows;
+            return rows;
+          }
+          const next = [...rows];
+          next.splice(Math.min(Math.max(previousIndex, 0), next.length), 0, session);
+          sessionsRef.current = next;
+          return next;
+        });
+        if (wasCurrent && previousChat && chatRef.current.sessionId === null) {
+          update(() => previousChat);
+          if (previousQueue) changeQueue(previousQueue);
+          setQueuePaused(previousPaused);
+        }
+      }
+      if (wasCurrent && chatRef.current.sessionId === session.id) {
+        void syncQueue().then(() => {
+          if (!stream.current && !chatRef.current.busy && chatRef.current.sessionId === session.id) {
+            return reloadHistory(session.id);
+          }
+          return undefined;
+        }).catch(() => undefined);
       }
       setErrorState(describeError(error), () => archiveSessionRef.current(session));
       void refreshSessions();
     }
-  }, [changeQueue, forget, queuePaused, refreshSessions, setErrorState, update]);
+  }, [changeQueue, clearPendingInserts, detach, forget, queuePaused, refreshSessions, reloadHistory, setErrorState, stream, syncQueue, update]);
   archiveSessionRef.current = archiveSession;
 
   const requestDeleteSession = useCallback((session: SessionInfo, notice = '', previous?: DeleteTarget) => {

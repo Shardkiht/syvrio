@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from threading import Event
@@ -11,7 +12,7 @@ from syvrio.backend.modules.memory.repo.jobs import job_key, read_job, save_job
 from syvrio.backend.modules.sessions import SessionGateway
 
 from ....infra.observability.diagnostics import record_event
-from ....infra.persistence.database import transaction
+from ....infra.persistence.database import DatabaseError, transaction
 from ..prompts import DISTILL_PROMPT as PROMPT
 from ..prompts import DISTILL_REVIEW_PROMPT as REVIEW_PROMPT
 from ..repo.store import normalize_text
@@ -181,11 +182,22 @@ def process(
                 )
                 try:
                     service.add(verified, session_id=session_id, message_id=source["id"])
-                except Exception as exc:  # noqa: BLE001 - 单条草稿失败不能回滚整条消息
+                except (sqlite3.Error, DatabaseError, OSError):
+                    raise
+                except Exception as exc:  # noqa: BLE001 - 单条草稿校验/业务失败不能回滚整条消息
                     record_event("distillation.draft_skipped", exc)
                     continue
                 known.add(key)
         sessions.advance_distilled(session_id, source["id"])
         if not sessions.has_pending_through(session_id, latest_job["through"]):
             save_job(path, None)
+        elif any(
+            field in latest_job for field in ("failures", "retry_at", "error", "message", "state")
+        ):
+            cleaned = {
+                k: v
+                for k, v in latest_job.items()
+                if k not in {"failures", "retry_at", "error", "message", "state"}
+            }
+            save_job(path, cleaned)
         return True

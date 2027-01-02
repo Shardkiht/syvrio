@@ -684,3 +684,130 @@ def test_submit_during_running_operation_queues_instead_of_busy(tmp_path):
     active = conv.active_turn
     if active is not None:
         conv.end_turn(active.turn_id)
+
+
+def test_batch_enqueue_and_dequeue_persist_once_and_requeue_persists(tmp_path, monkeypatch):
+    from syvrio.backend.modules.chat import conversation as conv_module
+
+    runtime, conv = build(tmp_path, [])
+    model = GatedModel([AssistantTurn(content="done")])
+    runtime.model = model
+    sid = runtime.ensure_session().id
+    writes: list[dict] = []
+    original_write = conv_module.write_setting
+
+    def count_writes(paths, key, value):
+        if key == conv_module.QUEUE_SETTING_KEY:
+            writes.append(value)
+        return original_write(paths, key, value)
+
+    monkeypatch.setattr(conv_module, "write_setting", count_writes)
+    active = conv.scheduling.submit("first", sid)
+    assert model.entered.wait(5)
+    try:
+        writes.clear()
+        status, _, turns = conv.scheduling.submit_batch(
+            [("a" * 32, "q1", None), ("b" * 32, "q2", None), ("c" * 32, "q3", None)],
+            sid,
+        )
+        assert status == "queued" and len(turns) == 3
+        assert len(writes) == 1
+        assert writes[0] == {sid: ["q1", "q2", "q3"]}
+
+        # 退回未注入的直接插话必须立即持久化到该会话队列。
+        writes.clear()
+        req = conv.insert_message(active.turn_id, "urgent direct")
+        assert req is not None
+        conv.request_cancel()
+    finally:
+        model.release.set()
+        active.finished.wait(5)
+    assert any(sid in entry and entry[sid][0] == "urgent direct" for entry in writes)
+
+    # 批量出队同样只刷盘一次。
+    deletes: list[str] = []
+    original_delete = conv_module.delete_setting
+
+    def count_deletes(paths, key):
+        if key == conv_module.QUEUE_SETTING_KEY:
+            deletes.append(key)
+        return original_delete(paths, key)
+
+    monkeypatch.setattr(conv_module, "delete_setting", count_deletes)
+    writes.clear()
+    batch = conv.take_next_batch()
+    assert [item.line for item in batch] == ["urgent direct", "q1", "q2", "q3"]
+    assert len(writes) == 0 and len(deletes) == 1
+    conv.scheduling.shutdown(timeout=5)
+
+
+def test_scheduling_guards_operation_start_next_and_submit_validation(tmp_path):
+    runtime, conv = build(tmp_path, [AssistantTurn(content="ok")])
+    scheduler = conv.scheduling
+    sid_a = runtime.ensure_session().id
+    sid_b = runtime.sessions.create().id
+
+    # _start_next() 持有 _operation 或队首会话与 current_id 不匹配时不启动也不丢队列。
+    conv.enqueue(sid_a, "queued-a")
+    scheduler._operation = "compact"
+    with scheduler._lock:
+        scheduler._start_next()
+    assert conv.active_turn is None and conv.queue_snapshot().count == 1
+    scheduler._operation = None
+
+    conv.switch(sid_b)
+    with scheduler._lock:
+        scheduler._start_next()
+    assert conv.active_turn is None and conv.queue_snapshot().count == 1
+
+    # operation() 在 yield 前因 has_queued 抛错退出，不得误触发 _start_next()。
+    conv.switch(sid_a)
+    conv.pause_after_undo(False)
+    with pytest.raises(ConversationError) as exc:
+        with scheduler.operation("switch"):
+            pass
+    assert exc.value.code == "busy"
+    assert conv.active_turn is None and conv.queue_snapshot().count == 1
+
+    # switch / new / undo 期间 submit 与 submit_batch 必须拒绝并返回 BUSY。
+    for op in ("switch", "new", "undo"):
+        scheduler._operation = op
+        with pytest.raises(ConversationError) as single_err:
+            scheduler.submit("blocked", sid_a)
+        assert single_err.value.code == "busy"
+        with pytest.raises(ConversationError) as batch_err:
+            scheduler.submit_batch([("d" * 32, "blocked", None)], sid_a)
+        assert batch_err.value.code == "busy"
+    scheduler._operation = None
+
+    # session_id=None 且有 _operation 或 active_turn 时禁止并发 ensure_session()。
+    conv.switch(None)
+    scheduler._operation = "status"
+    with pytest.raises(ConversationError) as blank_err:
+        scheduler.submit("orphan?", None)
+    assert blank_err.value.code == "busy"
+    scheduler._operation = None
+    scheduler.shutdown(timeout=5)
+
+
+def test_idle_undo_command_does_not_auto_launch_queued_messages(tmp_path):
+    from types import SimpleNamespace
+
+    from syvrio.backend.modules.chat.models import CommandResult
+
+    runtime, conv = build(tmp_path, [AssistantTurn(content="should not run")])
+    sid = runtime.ensure_session().id
+    conv.enqueue(sid, "queued follow-up")
+    conv.pause_after_undo(False)
+
+    fake_commands = SimpleNamespace(
+        parse=lambda line: ("undo", ""),
+        is_mutating=lambda name, arg: True,
+        changes_turn_settings=lambda name, arg: False,
+        execute=lambda line, **kwargs: CommandResult("ok", "undo", "undo", "Nothing to undo."),
+    )
+    res = conv.scheduling.execute_command(fake_commands, "/undo", sid, True)
+    assert res.status == "ok"
+    assert conv.active_turn is None
+    assert conv.queue_snapshot().count == 1
+    conv.scheduling.shutdown(timeout=5)

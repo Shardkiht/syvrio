@@ -686,7 +686,8 @@ def run_turn(
 
     if not final.strip():
         raise ChatModelError(
-            ErrorMessage.THE_MODEL_RETURNED_NO_VISIBLE_ANSWER_RETRY_OR_SELECT_ANOTHER
+            ErrorMessage.THE_MODEL_RETURNED_NO_VISIBLE_ANSWER_RETRY_OR_SELECT_ANOTHER,
+            code="llm_empty_response",
         )
 
     if runtime.on_title_needed is not None and not session.saved_title():

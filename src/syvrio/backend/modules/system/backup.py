@@ -21,26 +21,50 @@ from .repo.backup import (
 
 RETRY_BACKOFF = timedelta(minutes=30)
 
+_DISK_FULL_ERROR = "Backup failed: the disk is full. Free some space and retry."
+_PERMISSION_ERROR = "Backup failed: the backup folder is not writable. Check its permissions."
+_READ_ONLY_ERROR = "Backup failed: the backup folder is read-only."
+_TIMEOUT_ERROR = "Backup failed: writing the snapshot timed out. Retry."
+_BUSY_ERROR = "Backup failed: the database was busy. Retry in a moment."
+_GENERIC_ERROR = "Backup failed unexpectedly. Check the backup folder and diagnostics, then retry."
+_KNOWN_FAILURE_TEXTS = frozenset(
+    {
+        _DISK_FULL_ERROR,
+        _PERMISSION_ERROR,
+        _READ_ONLY_ERROR,
+        _TIMEOUT_ERROR,
+        _BUSY_ERROR,
+        _GENERIC_ERROR,
+    }
+)
+
 
 def failure_text(error: BaseException) -> str:
     """把备份失败归约为脱敏的固定文案；原文只进诊断事件。
 
     异常原文常带本机绝对路径、文件名甚至凭据片段，不能直接进 health 与界面。
     """
+    disk_full_errnos = {errno.ENOSPC}
+    if hasattr(errno, "EDQUOT"):
+        disk_full_errnos.add(errno.EDQUOT)
     if isinstance(error, OSError) and error.errno is not None:
-        if error.errno == errno.ENOSPC:
-            return "Backup failed: the disk is full. Free some space and retry."
+        if error.errno in disk_full_errnos:
+            return _DISK_FULL_ERROR
         if error.errno in {errno.EACCES, errno.EPERM}:
-            return "Backup failed: the backup folder is not writable. Check its permissions."
+            return _PERMISSION_ERROR
         if error.errno == errno.EROFS:
-            return "Backup failed: the backup folder is read-only."
+            return _READ_ONLY_ERROR
     name = type(error).__name__.lower()
     text = str(error).lower()
+    if "disk is full" in text or "database or disk is full" in text or "no space left" in text:
+        return _DISK_FULL_ERROR
+    if "readonly" in text or "read-only" in text:
+        return _READ_ONLY_ERROR
     if "timeout" in name or "timed out" in text:
-        return "Backup failed: writing the snapshot timed out. Retry."
+        return _TIMEOUT_ERROR
     if "locked" in text or "busy" in text:
-        return "Backup failed: the database was busy. Retry in a moment."
-    return "Backup failed unexpectedly. Check the backup folder and diagnostics, then retry."
+        return _BUSY_ERROR
+    return _GENERIC_ERROR
 
 
 def _parse_hhmm(value: str) -> time:
@@ -81,6 +105,25 @@ class BackupService:
         self.paths = paths
         self._lock = Lock()
         self._running = False
+        self._fallback_state: dict = {}
+
+    def _write_state(self, state: dict) -> bool:
+        try:
+            written = write_backup_state(self.paths, state)
+        except Exception as exc:  # noqa: BLE001 - 满盘或只读时写状态失败改走内存兜底
+            record_event("degraded.backup_state", exc)
+            return False
+        return written is not False
+
+    def _merged_state(self) -> dict:
+        state = read_backup_state(self.paths)
+        fallback = dict(self._fallback_state)
+        if fallback:
+            db_run = state.get("last_run_at")
+            fb_run = fallback.get("last_run_at")
+            if not (isinstance(db_run, str) and isinstance(fb_run, str) and db_run > fb_run):
+                state = {**state, **fallback}
+        return state
 
     @property
     def running(self) -> bool:
@@ -122,7 +165,7 @@ class BackupService:
         if not cfg.enabled or self._running:
             return False
         local = _local_now(now)
-        state = read_backup_state(self.paths)
+        state = self._merged_state()
         retry_raw = state.get("retry_after")
         if isinstance(retry_raw, str) and retry_raw:
             try:
@@ -135,7 +178,7 @@ class BackupService:
             # 尚未登记首个窗口：锚定到即将到来的 backup.time，本次不立即执行。
             first_due = _next_clock_after(local, cfg.time)
             state["first_due_at"] = serialize_timestamp(first_due)
-            write_backup_state(self.paths, state)
+            self._write_state(state)
             return False
         return local >= target
 
@@ -158,26 +201,29 @@ class BackupService:
                 )
             except Exception as exc:  # noqa: BLE001
                 record_event("backup.failed", exc)
-                state = read_backup_state(self.paths)
-                state.update(
-                    {
-                        "last_run_at": created_at,
-                        "last_trigger": trigger,
-                        "last_status": "failed",
-                        "last_error": failure_text(exc),
-                    }
-                )
+                message = failure_text(exc)
+                failure_fields = {
+                    "last_run_at": created_at,
+                    "last_trigger": trigger,
+                    "last_status": "failed",
+                    "last_error": message,
+                }
                 if trigger == "scheduled":
-                    state["retry_after"] = serialize_timestamp(current_utc + RETRY_BACKOFF)
-                write_backup_state(self.paths, state)
+                    failure_fields["retry_after"] = serialize_timestamp(current_utc + RETRY_BACKOFF)
+                state = self._merged_state()
+                state.update(failure_fields)
+                if self._write_state(state):
+                    self._fallback_state = {}
+                else:
+                    self._fallback_state = dict(failure_fields)
                 return BackupResult(
                     status="failed",
                     trigger=trigger,
                     created_at=created_at,
-                    error=failure_text(exc),
+                    error=message,
                 )
 
-            state = read_backup_state(self.paths)
+            state = self._merged_state()
             state.update(
                 {
                     "last_success_at": created_at,
@@ -191,7 +237,8 @@ class BackupService:
             )
             state.pop("retry_after", None)
             state.pop("first_due_at", None)
-            write_backup_state(self.paths, state)
+            self._fallback_state = {}
+            self._write_state(state)
             return BackupResult(
                 status="ok",
                 trigger=trigger,
@@ -205,26 +252,28 @@ class BackupService:
             self._lock.release()
 
     def record_failure(self, error: BaseException) -> None:
-        """调度器层失败同样落盘失败状态，供 health 与顶栏提示。"""
+        """调度器层失败同样落盘失败状态，写库失败时保留内存兜底供 health 与退避判定。"""
         with self._lock:
-            state = read_backup_state(self.paths)
             now = utc_now()
-            state.update(
-                {
-                    "last_run_at": serialize_timestamp(now),
-                    "last_trigger": "scheduled",
-                    "last_status": "failed",
-                    "last_error": failure_text(error),
-                    "retry_after": serialize_timestamp(now + RETRY_BACKOFF),
-                }
-            )
-            write_backup_state(self.paths, state)
+            failure_fields = {
+                "last_run_at": serialize_timestamp(now),
+                "last_trigger": "scheduled",
+                "last_status": "failed",
+                "last_error": failure_text(error),
+                "retry_after": serialize_timestamp(now + RETRY_BACKOFF),
+            }
+            state = self._merged_state()
+            state.update(failure_fields)
+            if self._write_state(state):
+                self._fallback_state = {}
+            else:
+                self._fallback_state = dict(failure_fields)
 
     def status(self, *, now: datetime | None = None) -> dict:
         """返回可安全展示给 Web/CLI 的状态快照，不包含本机绝对路径。"""
         cfg = self.config.backup
         local = _local_now(now)
-        state = read_backup_state(self.paths)
+        state = self._merged_state()
         snapshots = list_snapshots(self.paths)
         next_due = self._compute_next_due(state, local)
         if next_due is None and cfg.enabled:
@@ -234,6 +283,13 @@ class BackupService:
             if cfg.interval_days == 1
             else f"Every {cfg.interval_days} days at {cfg.time}"
         )
+        raw_error = state.get("last_error")
+        if isinstance(raw_error, str) and raw_error:
+            last_error: str | None = (
+                raw_error if raw_error in _KNOWN_FAILURE_TEXTS else _GENERIC_ERROR
+            )
+        else:
+            last_error = None
         return {
             "enabled": cfg.enabled,
             "schedule": interval_label,
@@ -245,7 +301,7 @@ class BackupService:
             "last_backup_at": state.get("last_success_at"),
             "next_backup_at": serialize_timestamp(next_due) if next_due is not None else None,
             "last_status": state.get("last_status"),
-            "last_error": state.get("last_error"),
+            "last_error": last_error,
             "running": self._running,
         }
 

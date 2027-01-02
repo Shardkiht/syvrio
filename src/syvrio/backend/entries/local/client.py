@@ -40,16 +40,29 @@ def discover_resident(config: Path | None = None) -> tuple[str, str] | None:
 
 class ResidentClient:
     def __init__(self, config: Path | None = None):
-        self.base, self.token = connect(client_paths(config))
+        self.paths = client_paths(config)
+        self.base, self.token = connect(self.paths)
         self.view = uuid4().hex
 
     @classmethod
     def from_endpoint(cls, endpoint: tuple[str, str]) -> ResidentClient:
         """连接已发现的后端，不启动新的实例。"""
         client = cls.__new__(cls)
+        client.paths = None
         client.base, client.token = endpoint
         client.view = uuid4().hex
         return client
+
+    def rediscover(self) -> bool:
+        """常驻服务重启更换端口或令牌后，重新读取端点并刷新连接信息。"""
+        paths = getattr(self, "paths", None)
+        if paths is None:
+            return False
+        endpoint = discover(paths)
+        if endpoint is None:
+            return False
+        self.base, self.token = endpoint
+        return True
 
     def _http(self):
         return httpx.Client(

@@ -81,7 +81,7 @@ export const Sidebar = memo(function Sidebar({
   onClose: () => void;
   sessionsLoading?: boolean;
   sessionsError?: string | null;
-  onRetrySessions?: () => void;
+  onRetrySessions?: () => void | Promise<unknown>;
   sessionsHasMore?: boolean;
   loadingMore?: boolean;
   loadMoreError?: string | null;
@@ -91,6 +91,7 @@ export const Sidebar = memo(function Sidebar({
   const search = useChatSearch();
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exportError, setExportError] = useState<{ id: string; message: string } | null>(null);
+  const [retryingSessions, setRetryingSessions] = useState(false);
   const [menu, setMenu] = useState<SessionMenuState | null>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -211,6 +212,15 @@ export const Sidebar = memo(function Sidebar({
       setExportingId(null);
     }
   }
+  async function handleRetrySessions() {
+    if (!onRetrySessions || retryingSessions) return;
+    setRetryingSessions(true);
+    try {
+      await onRetrySessions();
+    } finally {
+      setRetryingSessions(false);
+    }
+  }
 
   return (
     <>
@@ -267,17 +277,29 @@ export const Sidebar = memo(function Sidebar({
                 {t('Exporting…')}
               </div>
             )}
-            {sessionsLoading ? (
+            {sessionsLoading && sessions.length === 0 ? (
               <div className="empty" role="status">{t('Loading…')}</div>
-            ) : sessionsError ? (
+            ) : sessionsError && sessions.length === 0 ? (
               <div className="session-export-error" role="alert">
                 <span>{sessionsError}</span>
                 {onRetrySessions && (
-                  <button type="button" onClick={onRetrySessions}>{t('Retry')}</button>
+                  <button type="button" disabled={retryingSessions} onClick={() => void handleRetrySessions()}>
+                    {retryingSessions ? t('Refreshing…') : t('Retry')}
+                  </button>
                 )}
               </div>
             ) : (
               <>
+                {sessionsError && (
+                  <div className="session-export-error" role="alert">
+                    <span>{sessionsError}</span>
+                    {onRetrySessions && (
+                      <button type="button" disabled={retryingSessions} onClick={() => void handleRetrySessions()}>
+                        {retryingSessions ? t('Refreshing…') : t('Retry')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {sessions.length === 0 && <div className="empty">{t('No conversations yet')}</div>}
                 {groupSessions(sessions).map((group) => (
               <section className="session-group" key={group.key} aria-label={t(group.label)}>

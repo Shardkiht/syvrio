@@ -14,19 +14,15 @@ SECRET_RE = re.compile(
 
 
 REDACTED_PLACEHOLDER = "[敏感信息已隐藏]"
-_REDACTION_SENTINEL = "\x00SYVRIO_REDACTED\x00"
 
 
 def contains_secret(text: str) -> bool:
-    """脱敏占位符本身不算凭据，避免模型复述占位符时被拦截。"""
-    return bool(SECRET_RE.search(text.replace(REDACTED_PLACEHOLDER, "")))
+    """脱敏占位符本身不算凭据，按占位符分片匹配避免前后文拼接误报。"""
+    return any(SECRET_RE.search(part) for part in text.split(REDACTED_PLACEHOLDER))
 
 
 def redact_secrets(text: str) -> str:
-    """会话落盘前隐藏已识别凭据，保留同一条消息中的其他内容。"""
-    if REDACTED_PLACEHOLDER in text:
-        shielded = text.replace(REDACTED_PLACEHOLDER, _REDACTION_SENTINEL)
-        return SECRET_RE.sub(REDACTED_PLACEHOLDER, shielded).replace(
-            _REDACTION_SENTINEL, REDACTED_PLACEHOLDER
-        )
-    return SECRET_RE.sub(REDACTED_PLACEHOLDER, text)
+    """会话落盘前隐藏已识别凭据，按占位符分片替换保留占位符之后的正常文本。"""
+    return REDACTED_PLACEHOLDER.join(
+        SECRET_RE.sub(REDACTED_PLACEHOLDER, part) for part in text.split(REDACTED_PLACEHOLDER)
+    )
