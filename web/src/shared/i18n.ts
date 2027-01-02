@@ -186,6 +186,13 @@ export const ZH: Record<string, string> = {
   'Close image preview': '关闭图片预览',
   'Scrollable image': '可滚动图片',
 
+  // 移动端导航与设置
+  Workspace: '工作台',
+  Conversations: '最近会话',
+  General: '常规',
+  Capabilities: '扩展能力',
+  App: '应用',
+
   // App shell & topbar
   'New chat': '新会话',
   'Start new chat': '开始新会话',
@@ -241,6 +248,7 @@ export const ZH: Record<string, string> = {
   Older: '更早',
   '{title} · {count} messages': '{title} · {count} 条消息',
   'Generating a reply': '正在生成回复',
+  Pin: '置顶',
   'Pin to top': '置顶',
   Unpin: '取消置顶',
   'Pin {title}': '置顶 {title}',
@@ -249,6 +257,7 @@ export const ZH: Record<string, string> = {
   'Move to Archive': '移入归档',
   'More actions': '更多操作',
   'More actions for {title}': '更多操作：{title}',
+  'Session actions': '会话操作',
   Tasks: '任务',
   Documents: '文档',
   Docs: '文档',
@@ -266,6 +275,7 @@ export const ZH: Record<string, string> = {
 
   // Chat, composer, queue, messages
   'Message Syvrio': '给 Syvrio 发消息',
+  'Message Syvrio…': '给 Syvrio 发消息…',
   Message: '消息',
   'Attach files': '添加附件',
   'Select attachments': '选择附件',

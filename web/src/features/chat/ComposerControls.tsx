@@ -4,6 +4,8 @@ import { describeError, describeMessage } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
 import { CheckIcon, ChevronDownIcon, SparkleIcon } from '../../shared/Icons';
 import { SurfacePresence } from '../../shared/SurfacePresence';
+import { useIsMobile } from '../../shared/device';
+import { MobileBottomSheet } from '../../app/mobile/MobileBottomSheet';
 import type { HealthResponse, ModelSearchResponse } from '../../types';
 import { moveOption } from '../commands/CommandUI';
 import { thinkingOptions } from '../commands/commands';
@@ -37,6 +39,7 @@ export function ComposerControls({
   onError?: (message: string) => void;
 }) {
   const t = useT();
+  const isMobile = useIsMobile();
   const cache = useModelCatalogCache();
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [saving, setSaving] = useState<'model' | 'thinking' | null>(null);
@@ -126,16 +129,17 @@ export function ComposerControls({
   }, [openMenu, loadRecentModels]);
 
   useEffect(() => {
-    if (!openMenu) return;
+    // 移动端由底部抽屉自己处理遮罩与关闭，不挂桌面级外部点击监听。
+    if (!openMenu || isMobile) return;
     const dismiss = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpenMenu(null);
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
-  }, [openMenu]);
+  }, [openMenu, isMobile]);
 
   useLayoutEffect(() => {
-    if (openMenu !== 'model') return;
+    if (isMobile || openMenu !== 'model') return;
     const syncPosition = () => {
       const trigger = modelTrigger.current;
       if (!trigger) return;
@@ -152,7 +156,7 @@ export function ComposerControls({
       window.removeEventListener('resize', syncPosition);
       window.removeEventListener('scroll', syncPosition, true);
     };
-  }, [openMenu]);
+  }, [openMenu, isMobile]);
 
   useLayoutEffect(() => {
     if (!openMenu || !menuRef.current) return;
@@ -255,6 +259,8 @@ export function ComposerControls({
       ref={root}
       className="composer-controls"
       onBlur={(event) => {
+        // 移动端底抽屉点选时会短暂移走焦点，不能立即关闭，否则点击会闪退。
+        if (isMobile) return;
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpenMenu(null);
       }}
     >
@@ -267,11 +273,11 @@ export function ComposerControls({
           aria-label={t('Model: {model}', { model: activeKey })}
           aria-haspopup="menu"
           aria-expanded={openMenu === 'model'}
-          aria-controls={openMenu === 'model' ? 'composer-model-menu' : undefined}
+          aria-controls={openMenu === 'model' && !isMobile ? 'composer-model-menu' : undefined}
           aria-busy={saving === 'model'}
           disabled={saving !== null}
-          onPointerOver={(event) => syncModelTriggerTooltip(event.currentTarget)}
-          onFocus={(event) => syncModelTriggerTooltip(event.currentTarget)}
+          onPointerOver={isMobile ? undefined : (event) => syncModelTriggerTooltip(event.currentTarget)}
+          onFocus={isMobile ? undefined : (event) => syncModelTriggerTooltip(event.currentTarget)}
           onClick={() => setOpenMenu((current) => (current === 'model' ? null : 'model'))}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -284,80 +290,149 @@ export function ComposerControls({
           <ChevronDownIcon size={14} className="composer-chip-chevron" />
         </button>
 
-        <SurfacePresence>
-          {openMenu === 'model' && (
-            <div
-              key="model-menu"
-              id="composer-model-menu"
-              ref={menuRef}
-              className="composer-popover composer-model-popover"
-              style={modelPopoverBottom != null ? ({ '--composer-model-bottom': `${modelPopoverBottom}px` } as CSSProperties) : undefined}
-              data-testid="composer-model-menu"
-              role="menu"
-              aria-label={t('Recent models')}
-              onKeyDown={handleMenuKeyDown}
-            >
-              <div className="composer-popover-head">
-                <div className="composer-popover-title">{t('Recent models')}</div>
-                {onOpenMoreModels && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    className="composer-popover-more"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      onOpenMoreModels();
-                    }}
+        {isMobile ? (
+          <MobileBottomSheet
+            open={openMenu === 'model'}
+            onClose={() => setOpenMenu(null)}
+            title={t('Recent models')}
+            testId="composer-model-menu"
+            role="menu"
+          >
+            {loadingModels && !models && (
+              <div className="m-picker-status" role="status">{t('Loading models…')}</div>
+            )}
+            {modelsError && (
+              <div className="m-picker-error" role="alert">
+                <span>{modelsError}</span>
+                <button type="button" className="m-picker-retry" onClick={() => void loadRecentModels(true)}>
+                  {t('Retry')}
+                </button>
+              </div>
+            )}
+            {models && groupModelsByProvider(models).map((group) => (
+              <div
+                key={group.provider}
+                className="m-picker-group"
+                role="group"
+                aria-label={group.label}
+              >
+                <div className="m-picker-group-label" aria-hidden="true">
+                  {group.label}
+                </div>
+                {group.items.map((item) => {
+                  const isCurrent = item.provider === health.provider && item.model === health.model;
+                  const fullKey = `${item.provider}/${item.model}`;
+                  return (
+                    <button
+                      key={fullKey}
+                      type="button"
+                      role="menuitemradio"
+                      aria-label={item.label || fullKey}
+                      aria-checked={isCurrent}
+                      className={`m-picker-item${isCurrent ? ' is-selected' : ''}`}
+                      style={{ minHeight: 48 }}
+                      onClick={() => void selectModel(item)}
+                    >
+                      <span className="m-picker-label">{item.model}</span>
+                      {isCurrent && <CheckIcon size={16} className="m-picker-check" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            {models && models.length === 0 && !loadingModels && !modelsError && (
+              <div className="m-picker-status" role="status">{t('No models available.')}</div>
+            )}
+            {onOpenMoreModels && (
+              <button
+                type="button"
+                className="m-picker-more"
+                style={{ minHeight: 48 }}
+                onClick={() => {
+                  setOpenMenu(null);
+                  onOpenMoreModels();
+                }}
+              >
+                {t('More models…')}
+              </button>
+            )}
+          </MobileBottomSheet>
+        ) : (
+          <SurfacePresence>
+            {openMenu === 'model' && (
+              <div
+                key="model-menu"
+                id="composer-model-menu"
+                ref={menuRef}
+                className="composer-popover composer-model-popover"
+                style={modelPopoverBottom != null ? ({ '--composer-model-bottom': `${modelPopoverBottom}px` } as CSSProperties) : undefined}
+                data-testid="composer-model-menu"
+                role="menu"
+                aria-label={t('Recent models')}
+                onKeyDown={handleMenuKeyDown}
+              >
+                <div className="composer-popover-head">
+                  <div className="composer-popover-title">{t('Recent models')}</div>
+                  {onOpenMoreModels && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      tabIndex={-1}
+                      className="composer-popover-more"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenMoreModels();
+                      }}
+                    >
+                      {t('More models…')}
+                    </button>
+                  )}
+                </div>
+                {loadingModels && !models && (
+                  <div className="composer-popover-status" role="status">{t('Loading models…')}</div>
+                )}
+                {modelsError && (
+                  <div className="composer-popover-error" role="alert">
+                    <span>{modelsError}</span>
+                    <button type="button" onClick={() => void loadRecentModels(true)}>{t('Retry')}</button>
+                  </div>
+                )}
+                {models && groupModelsByProvider(models).map((group) => (
+                  <div
+                    key={group.provider}
+                    className="composer-model-group"
+                    role="group"
+                    aria-label={group.label}
                   >
-                    {t('More models…')}
-                  </button>
+                    <div className="composer-model-group-label" aria-hidden="true">
+                      {group.label}
+                    </div>
+                    {group.items.map((item) => {
+                      const isCurrent = item.provider === health.provider && item.model === health.model;
+                      const fullKey = `${item.provider}/${item.model}`;
+                      return (
+                        <button
+                          key={fullKey}
+                          type="button"
+                          role="menuitemradio"
+                          tabIndex={-1}
+                          aria-label={item.label || fullKey}
+                          aria-checked={isCurrent}
+                          onClick={() => void selectModel(item)}
+                        >
+                          <span className="composer-popover-label">{item.model}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+                {models && models.length === 0 && !loadingModels && !modelsError && (
+                  <div className="composer-popover-status" role="status">{t('No models available.')}</div>
                 )}
               </div>
-              {loadingModels && !models && (
-                <div className="composer-popover-status" role="status">{t('Loading models…')}</div>
-              )}
-              {modelsError && (
-                <div className="composer-popover-error" role="alert">
-                  <span>{modelsError}</span>
-                  <button type="button" onClick={() => void loadRecentModels(true)}>{t('Retry')}</button>
-                </div>
-              )}
-              {models && groupModelsByProvider(models).map((group) => (
-                <div
-                  key={group.provider}
-                  className="composer-model-group"
-                  role="group"
-                  aria-label={group.label}
-                >
-                  <div className="composer-model-group-label" aria-hidden="true">
-                    {group.label}
-                  </div>
-                  {group.items.map((item) => {
-                    const isCurrent = item.provider === health.provider && item.model === health.model;
-                    const fullKey = `${item.provider}/${item.model}`;
-                    return (
-                      <button
-                        key={fullKey}
-                        type="button"
-                        role="menuitemradio"
-                        tabIndex={-1}
-                        aria-label={item.label || fullKey}
-                        aria-checked={isCurrent}
-                        onClick={() => void selectModel(item)}
-                      >
-                        <span className="composer-popover-label">{item.model}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-              {models && models.length === 0 && !loadingModels && !modelsError && (
-                <div className="composer-popover-status" role="status">{t('No models available.')}</div>
-              )}
-            </div>
-          )}
-        </SurfacePresence>
+            )}
+          </SurfacePresence>
+        )}
       </div>
 
       {hasThinking && (
@@ -370,7 +445,7 @@ export function ComposerControls({
             aria-label={t('Reasoning effort: {effort}', { effort: effortLabel })}
             aria-haspopup="menu"
             aria-expanded={openMenu === 'thinking'}
-            aria-controls={openMenu === 'thinking' ? 'composer-think-menu' : undefined}
+            aria-controls={openMenu === 'thinking' && !isMobile ? 'composer-think-menu' : undefined}
             aria-busy={saving === 'thinking'}
             disabled={saving !== null}
             onClick={() => {
@@ -388,40 +463,70 @@ export function ComposerControls({
             <ChevronDownIcon size={14} className="composer-chip-chevron" />
           </button>
 
-          <SurfacePresence>
-            {openMenu === 'thinking' && (
-              <div
-                key="thinking-menu"
-                id="composer-think-menu"
-                ref={menuRef}
-                className="composer-popover composer-think-popover"
-                data-testid="composer-think-menu"
-                role="menu"
-                aria-label={t('Reasoning effort')}
-                onKeyDown={handleMenuKeyDown}
-              >
-                <div className="composer-popover-title">{t('Reasoning effort')}</div>
-                {options.map((value) => {
-                  const rawLabel = effortDisplayLabel(value);
-                  const label = t(rawLabel);
-                  const isCurrent = currentEffort === value;
-                  return (
-                    <button
-                      key={rawLabel}
-                      type="button"
-                      role="menuitemradio"
-                      tabIndex={-1}
-                      aria-checked={isCurrent}
-                      onClick={() => void selectThinking(value)}
-                    >
-                      <span className="composer-popover-label">{label}</span>
-                      {isCurrent && <CheckIcon size={15} className="composer-popover-check" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </SurfacePresence>
+          {isMobile ? (
+            <MobileBottomSheet
+              open={openMenu === 'thinking'}
+              onClose={() => setOpenMenu(null)}
+              title={t('Reasoning effort')}
+              testId="composer-think-menu"
+              role="menu"
+            >
+              {options.map((value) => {
+                const rawLabel = effortDisplayLabel(value);
+                const label = t(rawLabel);
+                const isCurrent = currentEffort === value;
+                return (
+                  <button
+                    key={rawLabel}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isCurrent}
+                    className={`m-picker-item${isCurrent ? ' is-selected' : ''}`}
+                    style={{ minHeight: 48 }}
+                    onClick={() => void selectThinking(value)}
+                  >
+                    <span className="m-picker-label">{label}</span>
+                    {isCurrent && <CheckIcon size={16} className="m-picker-check" />}
+                  </button>
+                );
+              })}
+            </MobileBottomSheet>
+          ) : (
+            <SurfacePresence>
+              {openMenu === 'thinking' && (
+                <div
+                  key="thinking-menu"
+                  id="composer-think-menu"
+                  ref={menuRef}
+                  className="composer-popover composer-think-popover"
+                  data-testid="composer-think-menu"
+                  role="menu"
+                  aria-label={t('Reasoning effort')}
+                  onKeyDown={handleMenuKeyDown}
+                >
+                  <div className="composer-popover-title">{t('Reasoning effort')}</div>
+                  {options.map((value) => {
+                    const rawLabel = effortDisplayLabel(value);
+                    const label = t(rawLabel);
+                    const isCurrent = currentEffort === value;
+                    return (
+                      <button
+                        key={rawLabel}
+                        type="button"
+                        role="menuitemradio"
+                        tabIndex={-1}
+                        aria-checked={isCurrent}
+                        onClick={() => void selectThinking(value)}
+                      >
+                        <span className="composer-popover-label">{label}</span>
+                        {isCurrent && <CheckIcon size={15} className="composer-popover-check" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </SurfacePresence>
+          )}
         </div>
       )}
     </div>

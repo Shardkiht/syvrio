@@ -1,0 +1,309 @@
+/* 移动端侧栏抽屉 / 2 列工作台卡片 / 分组会话卡片 / 底部操作抽屉与确认抽屉动作。
+   L0 画布 --m-canvas · L1 浮起卡片 --m-surface · L2 磨砂顶栏 --m-glass 与 Sheet · L3 单一主 CTA。
+   全部选择器限定在 .m-* 与 [data-layout="mobile"] 内，不触碰桌面端 [data-layout="desktop"]。 */
+
+/* ---------- L0–L2 变量（主题兜底，仅移动端可见） ---------- */
+[data-layout="mobile"], .m-app, .m-drawer, .m-sheet-backdrop {
+  --m-canvas: #f3f4f7;
+  --m-surface: #ffffff;
+  --m-glass: rgba(243, 244, 247, .84);
+  --m-hairline: rgba(15, 23, 42, .07);
+  --m-shadow-card: 0 1px 2px rgba(15, 23, 42, .04), 0 4px 14px -4px rgba(15, 23, 42, .08);
+  --m-shadow-sheet: 0 -8px 32px rgba(15, 23, 42, .16);
+}
+:root[data-theme="dark"] [data-layout="mobile"], :root[data-theme="dark"] .m-app,
+:root[data-theme="dark"] .m-drawer, :root[data-theme="dark"] .m-sheet-backdrop {
+  --m-canvas: #0d0f13;
+  --m-surface: #171a21;
+  --m-glass: rgba(13, 15, 19, .8);
+  --m-hairline: rgba(255, 255, 255, .08);
+  --m-shadow-card: 0 1px 2px rgba(0, 0, 0, .32), 0 6px 18px -6px rgba(0, 0, 0, .45);
+  --m-shadow-sheet: 0 -8px 32px rgba(0, 0, 0, .5);
+}
+
+/* ---------- 1. 遮罩与抽屉容器 ---------- */
+.m-app .m-drawer-scrim, .m-drawer-scrim {
+  position: fixed; inset: 0; z-index: 38;
+  background: rgba(9, 12, 18, .42);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  transition: opacity 240ms cubic-bezier(.32, .72, 0, 1), visibility 0s linear 240ms;
+}
+.m-app .m-drawer-scrim.is-open, .m-drawer-scrim.is-open {
+  opacity: 1; visibility: visible; pointer-events: auto;
+  transition: opacity 280ms cubic-bezier(.32, .72, 0, 1), visibility 0s linear 0s;
+}
+:root[data-theme="dark"] .m-drawer-scrim { background: rgba(2, 4, 8, .6); }
+
+.m-app .m-drawer {
+  position: fixed; inset: 0 auto 0 0;
+  width: min(85vw, 336px); height: var(--app-height, 100%); z-index: 39;
+  display: flex; flex-direction: column; padding: 0; overflow: hidden; border: 0;
+  background: var(--m-canvas); color: var(--text);
+  transform: translateX(-100%); visibility: hidden; pointer-events: none; will-change: transform;
+  transition: transform 240ms cubic-bezier(.32, .72, 0, 1), visibility 0s linear 240ms;
+  box-shadow: 8px 0 32px rgba(0, 0, 0, .16);
+}
+.m-app .m-drawer.is-open {
+  transform: translateX(0); visibility: visible; pointer-events: auto;
+  transition: transform 280ms cubic-bezier(.32, .72, 0, 1), visibility 0s linear 0s;
+}
+
+/* ---------- 2. 顶部搜索与 L3 主色新建按钮 ---------- */
+.m-app .m-drawer-top {
+  flex: none; display: flex; flex-direction: column; gap: 10px;
+  padding: calc(env(safe-area-inset-top) + 10px) 14px 12px max(14px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--m-hairline); background: var(--m-glass);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+}
+.m-app .m-drawer-head { display: flex; align-items: center; gap: 8px; padding: 0; }
+.m-app .m-drawer-search {
+  flex: 1 1 auto; display: flex; align-items: center; min-width: 0;
+  height: 40px; padding: 0 4px 0 14px;
+  border: 1px solid var(--m-hairline); border-radius: var(--radius-full);
+  background: var(--m-surface); box-shadow: var(--m-shadow-card);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.m-app .m-drawer-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.m-app .m-drawer-search .chat-search-field {
+  flex: 1 1 auto; width: 100%; min-width: 0; height: 100%; min-height: 0;
+  padding: 0; gap: 2px; border: 0; border-radius: inherit;
+  background: transparent; box-shadow: none; opacity: 1; visibility: visible; transform: none;
+}
+.m-app .m-drawer-search .chat-search-field:has(input:focus) { border: 0; box-shadow: none; }
+.m-app .m-drawer-search .chat-search-field input {
+  flex: 1 1 auto; min-width: 0; min-height: 0; height: 38px; padding: 0;
+  border: 0; outline: none; background: transparent; color: var(--text);
+  font-size: 16px; line-height: 1.2;
+}
+.m-app .m-drawer-search .chat-search-field input::placeholder { color: var(--muted); opacity: .9; }
+.m-app .m-drawer-search .chat-search-field .icon-button {
+  flex: none; width: 30px; height: 30px; min-width: 30px; padding: 0;
+  border-radius: 50%; background: transparent; color: var(--muted); font-size: 18px; line-height: 1;
+}
+.m-app .m-drawer-search .chat-search-field .icon-button:enabled:active {
+  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text);
+}
+.m-app .m-drawer-head .m-drawer-close {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; border: 1px solid var(--m-hairline); border-radius: 50%;
+  background: var(--m-surface); color: var(--muted); box-shadow: var(--m-shadow-card);
+  transition: background-color 140ms ease, color 140ms ease, scale 160ms var(--ease-out);
+}
+.m-app .m-drawer-head .m-drawer-close:enabled:active {
+  scale: .94; background: color-mix(in srgb, var(--text) 6%, var(--m-surface)); color: var(--text);
+}
+.m-app .m-drawer-top .m-drawer-new {
+  display: flex; align-items: center; justify-content: center; flex: none; gap: 8px;
+  width: 100%; height: 46px; min-height: 46px; margin: 0; padding: 0 16px;
+  border: 0; border-radius: 14px; background: var(--accent); color: var(--accent-contrast);
+  font-size: var(--text-base); font-weight: 600; line-height: 1; letter-spacing: .01em;
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+  transition: background-color 140ms ease, scale 160ms var(--ease-out), filter 140ms ease;
+}
+.m-app .m-drawer-top .m-drawer-new .new-chat-icon { flex: none; padding: 0; border-radius: 0; background: transparent; color: inherit; }
+.m-app .m-drawer-top .m-drawer-new .new-chat-label { flex: none; min-width: 0; font-weight: 600; }
+.m-app .m-drawer-top .m-drawer-new:enabled:active { scale: .975; filter: brightness(.95); }
+
+/* ---------- 3. 滚动主体与分区眉标 ---------- */
+.m-app .m-drawer-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch;
+  padding: 10px 14px max(20px, env(safe-area-inset-bottom)); scrollbar-width: none;
+}
+.m-app .m-drawer-scroll::-webkit-scrollbar { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .m-app .m-drawer-scroll {
+    opacity: .4; transform: translateX(-10px);
+    transition: transform 220ms cubic-bezier(.32, .72, 0, 1), opacity 180ms ease;
+  }
+  .m-app .m-drawer.is-open .m-drawer-scroll {
+    opacity: 1; transform: translateX(0);
+    transition: transform 300ms cubic-bezier(.32, .72, 0, 1) 25ms, opacity 240ms ease 25ms;
+  }
+}
+.m-app .m-drawer-scroll .sidebar-chat-search { display: block; gap: 0; }
+.m-app .m-drawer-scroll .chat-browse:not([hidden]),
+.m-app .m-drawer-scroll .chat-search-matches { display: block; flex: none; min-height: 0; overflow: visible; padding: 0; }
+.m-app .m-drawer-scroll .chat-search-status { margin: 0; padding: 8px 4px; color: var(--muted); font-size: var(--text-sm); }
+.m-app .m-drawer-scroll .chat-search-results { margin: 0; padding: 0; overflow: visible; list-style: none; }
+.m-app .m-drawer-scroll .chat-search-result {
+  border: 1px solid var(--m-hairline); border-radius: 12px; background: var(--m-surface); box-shadow: var(--m-shadow-card);
+}
+.m-app .m-drawer-section { display: block; }
+.m-app .m-drawer-section + .m-drawer-section { margin-top: 12px; }
+.m-app .m-drawer-section-label { margin: 2px 0 6px 4px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1.3; letter-spacing: .04em; }
+
+/* ---------- 4. 工作台紧凑 3 列快捷卡片（2 行收口，首屏留给会话） ---------- */
+.m-app .m-ws-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.m-app .m-ws-card {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 5px; min-height: 60px; padding: 8px 6px 7px;
+  border: 1px solid var(--m-hairline); border-radius: 12px;
+  background: var(--m-surface); color: var(--text); text-align: center;
+  box-shadow: var(--m-shadow-card); -webkit-tap-highlight-color: transparent;
+  transition: scale 160ms var(--ease-out), background-color 140ms ease, border-color 140ms ease;
+}
+.m-app .m-ws-card:enabled:active { scale: .95; background: color-mix(in srgb, var(--text) 4%, var(--m-surface)); }
+.m-app .m-ws-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.m-app .m-ws-icon svg { width: 17px; height: 17px; }
+.m-app .m-ws-label { max-width: 100%; overflow: hidden; color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.m-app .m-ws-badge {
+  position: absolute; top: 5px; right: 5px; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; margin: 0; padding: 0 5px; border-radius: var(--radius-full);
+  background: var(--accent); color: var(--accent-contrast);
+  font-size: 10.5px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.m-app .m-ws-card .m-ws-alert, .m-app .m-ws-card .m-nav-alert {
+  position: absolute; top: 5px; right: 5px; display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; margin: 0; border-radius: 50%;
+  background: var(--danger); color: var(--accent-contrast); font-size: 11px; font-weight: 700; line-height: 1;
+}
+.m-nav-alert { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--danger); color: var(--accent-contrast); font-size: 11px; font-weight: 700; line-height: 1; }
+.m-app .m-ws-dot { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; margin: 0; border-radius: 50%; background: var(--accent); flex: none; }
+.m-app .m-ws-dot.is-running { background: var(--accent); }
+.m-app .m-ws-dot.is-attention { background: var(--danger); }
+.m-app .m-ws-dot.is-done { background: var(--ok); }
+
+/* ---------- 5. 分组最近会话卡片 ---------- */
+.m-app .m-session-group { display: block; margin: 0; }
+.m-app .m-session-group + .m-session-group { margin-top: 14px; }
+.m-app .m-session-group-title {
+  margin: 10px 0 6px 4px; padding: 0; color: var(--muted);
+  font-size: 12px; font-weight: 600; line-height: 1.3; letter-spacing: .04em;
+}
+.m-app .m-session-card {
+  overflow: hidden; border: 1px solid var(--m-hairline); border-radius: 14px;
+  background: var(--m-surface); box-shadow: var(--m-shadow-card);
+}
+.m-app .m-session-row {
+  position: relative; display: flex; align-items: center; gap: 2px;
+  min-height: 48px; margin: 0; padding: 0 2px 0 0; border-radius: 0; background: transparent;
+  transition: background-color 140ms ease;
+}
+.m-app .m-session-row + .m-session-row { box-shadow: inset 0 1px 0 0 var(--m-hairline); }
+.m-app .m-session-card .m-session-row::before { content: none; }
+.m-app .m-session-row.active { background: var(--accent-soft); }
+.m-app .m-session-row.is-menu-open { background: color-mix(in srgb, var(--text) 5%, var(--m-surface)); }
+.m-app .m-session-row .m-session-main {
+  flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px;
+  padding: 8px 4px 8px 14px; border: 0; border-radius: 0; background: transparent;
+  color: var(--text); text-align: start; transition: background-color 140ms ease;
+}
+.m-app .m-session-row .m-session-main:enabled:active { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.m-app .m-session-row .m-session-title {
+  flex: 1 1 auto; min-width: 0; display: -webkit-box; overflow: hidden;
+  color: inherit; font-size: 14.5px; font-weight: 500; line-height: 1.35;
+  white-space: normal; overflow-wrap: anywhere; text-overflow: ellipsis;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
+.m-app .m-session-pin { flex: none; color: var(--accent); }
+.m-app .m-session-row .m-session-reply-dot {
+  position: static; flex: none; width: 8px; height: 8px; margin: 0; border-radius: 50%;
+  background: var(--accent); animation: m-session-pulse 1.4s ease-in-out infinite;
+}
+.m-app .m-session-row .m-session-more {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--muted);
+  transition: background-color 140ms ease, color 140ms ease, scale 160ms var(--ease-out);
+}
+.m-app .m-session-row .m-session-more:enabled:active {
+  scale: .92; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text);
+}
+.m-app .m-session-row .m-session-more[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+
+.m-app .m-drawer-status { margin: 0; padding: 8px 10px; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
+.m-app .m-drawer-error {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px;
+  background: var(--danger-soft); color: var(--danger); font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere;
+}
+.m-app .m-drawer-error button {
+  flex: none; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; font-size: var(--text-sm); font-weight: 600;
+}
+.m-app .m-drawer-error button:enabled:active { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.m-app .m-drawer-empty { margin: 0; padding: 28px 12px; color: var(--muted); font-size: var(--text-sm); text-align: center; }
+.m-app .m-drawer-more { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 0 4px; color: var(--muted); font-size: var(--text-sm); }
+.m-app .m-drawer-more button {
+  flex: 1 1 auto; width: 100%; min-height: 44px; padding: 0 16px;
+  border: 1px solid var(--m-hairline); border-radius: 12px;
+  background: var(--m-surface); color: var(--text); font-size: var(--text-sm); font-weight: 500;
+  box-shadow: var(--m-shadow-card); transition: scale 160ms var(--ease-out), background-color 140ms ease;
+}
+.m-app .m-drawer-more button:enabled:active { scale: .98; background: color-mix(in srgb, var(--text) 4%, var(--m-surface)); }
+
+/* ---------- 6. 底部操作表与确认抽屉动作 ---------- */
+.m-sheet-backdrop { background: rgba(9, 12, 18, .42); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+:root[data-theme="dark"] .m-sheet-backdrop { background: rgba(2, 4, 8, .6); }
+.m-sheet-backdrop .m-sheet {
+  border: 1px solid var(--m-hairline); border-bottom: 0; border-radius: 24px 24px 0 0;
+  background: var(--m-surface); color: var(--text); box-shadow: var(--m-shadow-sheet);
+}
+.m-sheet-backdrop .m-sheet-handle { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.m-sheet-backdrop .m-sheet-head { border-bottom: 1px solid var(--m-hairline); }
+.m-sheet-backdrop .m-sheet-body { padding-bottom: max(var(--space-8), env(safe-area-inset-bottom)); }
+.m-sheet-backdrop .m-sheet-action {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; height: 48px;
+  margin: 0; padding: 0 14px; border: 0; border-radius: 12px; background: transparent;
+  color: var(--text); font-size: var(--text-base); font-weight: 500; line-height: 1.2; text-align: start;
+  transition: background-color 140ms ease, scale 160ms var(--ease-out);
+}
+.m-sheet-backdrop .m-sheet-action + .m-sheet-action { margin-top: 2px; }
+.m-sheet-backdrop .m-sheet-action > svg { flex: none; color: var(--muted); }
+.m-sheet-backdrop .m-sheet-action > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-sheet-backdrop .m-sheet-action:enabled:active { background: color-mix(in srgb, var(--text) 6%, transparent); scale: .99; }
+.m-sheet-backdrop .m-sheet-action.is-pinned,
+.m-sheet-backdrop .m-sheet-action.is-pinned > svg { color: var(--accent); }
+.m-sheet-backdrop .m-sheet-action.is-danger { color: var(--danger); }
+.m-sheet-backdrop .m-sheet-action.is-danger > svg { color: var(--danger); }
+.m-sheet-backdrop .m-sheet-action.is-danger:enabled:active { background: var(--danger-soft); }
+.m-sheet-backdrop .m-sheet-action:disabled { opacity: var(--btn-disabled-opacity, .5); }
+
+.m-sheet-backdrop .confirm-message { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: var(--leading-normal); }
+:is(.m-sheet-backdrop, .m-confirm-sheet) :is(.confirm-actions, .confirm-popover-actions) {
+  display: flex; flex-direction: row; align-items: stretch; justify-content: stretch;
+  gap: 10px; margin-top: var(--space-8);
+}
+:is(.m-sheet-backdrop, .m-confirm-sheet) :is(.confirm-actions, .confirm-popover-actions) > button {
+  flex: 1 1 0; min-width: 0; min-height: 46px; padding: 0 16px; border: 0; border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 6%, var(--m-surface)); color: var(--text);
+  font-size: var(--text-base); font-weight: 600; line-height: 1;
+  transition: background-color 140ms ease, scale 160ms var(--ease-out), filter 140ms ease;
+}
+:is(.m-sheet-backdrop, .m-confirm-sheet) :is(.confirm-actions, .confirm-popover-actions) > button:not(.confirm-ok):enabled:active {
+  scale: .98; background: color-mix(in srgb, var(--text) 10%, var(--m-surface));
+}
+:is(.m-sheet-backdrop, .m-confirm-sheet) :is(.confirm-actions, .confirm-popover-actions) > .confirm-ok {
+  border-color: transparent; background: var(--accent); color: var(--accent-contrast);
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--accent) 65%, transparent);
+}
+:is(.m-sheet-backdrop, .m-confirm-sheet) :is(.confirm-actions, .confirm-popover-actions) > .confirm-ok:enabled:active {
+  scale: .98; filter: brightness(.95); background: var(--accent);
+}
+:is(.m-sheet-backdrop, .m-confirm-sheet) :is(.confirm-actions, .confirm-popover-actions) > .confirm-ok:is(.is-danger, .is-destructive) {
+  background: var(--danger); color: var(--accent-contrast); box-shadow: none;
+}
+:is(.m-sheet-backdrop, .m-confirm-sheet) :is(.confirm-actions, .confirm-popover-actions) > button:disabled { opacity: var(--btn-disabled-opacity, .5); }
+
+/* ---------- 动效与指针微反馈 ---------- */
+@keyframes m-session-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .m-app .m-drawer-scrim, .m-app .m-drawer-scrim.is-open,
+  .m-app .m-drawer, .m-app .m-drawer.is-open,
+  .m-app .m-drawer-scroll, .m-app .m-drawer.is-open .m-drawer-scroll { transition: none; }
+  .m-app .m-drawer, .m-app .m-drawer.is-open { will-change: auto; }
+  .m-app .m-drawer-scroll, .m-app .m-drawer.is-open .m-drawer-scroll { opacity: 1; transform: none; }
+  .m-app .m-session-row .m-session-reply-dot { animation: none; }
+}
+@media (hover: hover) {
+  .m-app .m-drawer-head .m-drawer-close:hover { color: var(--text); }
+  .m-app .m-drawer-top .m-drawer-new:hover { filter: brightness(1.03); }
+  .m-app .m-ws-card:hover { border-color: color-mix(in srgb, var(--text) 12%, transparent); }
+  .m-app .m-session-row .m-session-main:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+  .m-app .m-drawer-more button:hover { border-color: color-mix(in srgb, var(--text) 14%, transparent); }
+  .m-sheet-backdrop .m-sheet-action:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 5%, transparent); }
+}

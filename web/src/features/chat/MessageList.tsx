@@ -1,5 +1,6 @@
 import { describeError } from '../../shared/errors';
 import { useT } from '../../shared/i18n';
+import { useIsMobile } from '../../shared/device';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ImagePreview, isPreviewImage } from './AttachmentImage';
 import { api, attachmentUrl } from '../../api/client';
@@ -756,6 +757,7 @@ export function MessageList({
   locate?: { sessionId: string; messageId: string; query?: string; nonce: number } | null;
 }) {
   const t = useT();
+  const isMobile = useIsMobile();
   const isBusy = busy || messages.some(message => message.role === 'assistant' && Boolean(message.streaming));
   const latestUser = findLastUserMessage(messages);
   let latestReplyTarget: ChatMessage | null = null;
@@ -1395,7 +1397,7 @@ export function MessageList({
 
   return (
     <>
-      <MessageRail listRef={ref} contentRef={contentRef} revision={messages} measureRef={railMeasure} onJump={locateMessage} />
+      {!isMobile && <MessageRail listRef={ref} contentRef={contentRef} revision={messages} measureRef={railMeasure} onJump={locateMessage} />}
       <div
         className="messages"
         ref={ref}

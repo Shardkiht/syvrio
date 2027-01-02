@@ -3,7 +3,13 @@ import type { CommandPanel } from './commands';
 import type { SessionDeletionPreview, SessionInfo } from '../../types';
 
 export type DeleteTarget = SessionInfo & { preview: SessionDeletionPreview | null; notice: string };
-type Settings = 'model' | 'thinking' | 'context' | 'providers' | 'about' | { section: 'model'; notice: string };
+type Settings =
+  | 'model'
+  | 'thinking'
+  | 'context'
+  | 'providers'
+  | 'about'
+  | { section: 'model'; notice?: string; direct?: boolean };
 type Dialog =
   | { kind: 'panel'; panel: CommandPanel }
   | { kind: 'inbox'; tab: 'facts' | 'inferences' | 'suggestions' }

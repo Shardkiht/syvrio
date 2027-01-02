@@ -1,0 +1,216 @@
+/* 移动端底部抽屉与全屏页面容器：只使用 base.css 的设计变量，自动兼容浅/深色主题。 */
+
+/* ---------- 底部抽屉 ---------- */
+
+.m-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: var(--app-height, 100%);
+  background: var(--overlay);
+  overscroll-behavior: contain;
+}
+
+.m-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  max-height: 84vh;
+  max-height: 84dvh;
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  outline: none;
+}
+
+.m-sheet-handle {
+  flex: none;
+  width: 36px;
+  height: 4px;
+  margin: var(--space-3) auto var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+}
+
+.m-sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-3) var(--space-3) var(--space-7);
+  border-bottom: 1px solid var(--divider);
+}
+
+.m-sheet-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+}
+
+.m-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-5) var(--space-7) var(--space-8);
+}
+
+/* ---------- 全屏页面 ---------- */
+
+.m-page-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: var(--app-height, 100%);
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+
+.m-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: env(safe-area-inset-top) max(var(--space-4), env(safe-area-inset-right)) 0 max(var(--space-4), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--divider);
+  background: var(--bg);
+}
+
+.m-page-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 44×44 触控命中区，与 PanelCloseButton 尺寸一致（--panel-action-size: 44px）。 */
+  width: var(--panel-action-size);
+  height: var(--panel-action-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  transition: background-color var(--control-motion), scale var(--scale-motion);
+}
+@media (hover: hover) {
+  .m-page-back:hover { background: var(--panel-2); }
+}
+.m-page-back:enabled:active { background: var(--panel-3); scale: .92; }
+
+.m-page-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+}
+
+.m-page-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.m-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-5) max(var(--space-5), env(safe-area-inset-right))
+    calc(var(--space-8) + env(safe-area-inset-bottom)) max(var(--space-5), env(safe-area-inset-left));
+}
+
+/* ---------- 进出场动效（减弱动效模式直接跳过，SurfacePresence 也会立即卸载） ---------- */
+
+@keyframes m-sheet-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes m-sheet-backdrop-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes m-sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes m-sheet-out {
+  from { transform: translateY(0); }
+  to { transform: translateY(100%); }
+}
+
+@keyframes m-page-in {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes m-page-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(24px); }
+}
+
+@keyframes m-nav-back-in {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes m-nav-title-push {
+  from { opacity: 0; transform: translateX(10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes m-nav-title-pop {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .m-sheet-backdrop { animation: m-sheet-backdrop-in 220ms ease-out both; }
+  .m-sheet { animation: m-sheet-in 280ms cubic-bezier(.32, .72, 0, 1) both; }
+  .surface-frame[data-closing] > .m-sheet-backdrop { animation: m-sheet-backdrop-out 190ms ease-in both; }
+  .surface-frame[data-closing] > .m-sheet-backdrop > .m-sheet { animation: m-sheet-out 210ms cubic-bezier(.4, 0, 1, 1) both; }
+  .m-page-sheet { animation: m-page-in 260ms cubic-bezier(.32, .72, 0, 1) both; }
+  .surface-frame[data-closing] > .m-page-sheet { animation: m-page-out 200ms cubic-bezier(.4, 0, 1, 1) both; }
+  .m-page-back { animation: m-nav-back-in 200ms cubic-bezier(.32, .72, 0, 1) both; }
+  .m-page-title[data-nav="push"] { animation: m-nav-title-push 220ms cubic-bezier(.32, .72, 0, 1) both; }
+  .m-page-title[data-nav="pop"] { animation: m-nav-title-pop 220ms cubic-bezier(.32, .72, 0, 1) both; }
+}
